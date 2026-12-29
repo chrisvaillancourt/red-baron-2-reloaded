@@ -1658,7 +1658,7 @@ the strongest depth cues a flight sim has.
 - Applied to terrain, trees, towns and aerodromes. Not to aircraft, balloons or ground
   targets yet: they are small and rarely sit inside a shadow edge long enough to notice.
 
-## D-XXX — Logitech Extreme 3D joystick
+## D-125 — Logitech Extreme 3D joystick
 
 The game took only standard-mapped controllers, and browsers report flight sticks without
 that mapping. On 2026-12-29 the owner plugged in a Logitech Extreme 3D and asked for support.
