@@ -16,7 +16,8 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 
 | Track | Branch | Next action |
 |---|---|---|
-| — | — | Nothing in flight. Waiting on the owner's iPhone and Xbox playtest, which now includes a graphics check of the visuals pass ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)) and the Q-07 and Q-09 decisions. |
+| Joystick | `feat/extreme-3d-joystick` | Logitech Extreme 3D support, ready. Owner test-flies it ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)), then decides the merge. |
+| — | — | Waiting on the owner's iPhone and Xbox playtest, which now includes a graphics check of the visuals pass ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)) and the Q-07 and Q-09 decisions. |
 
 ## Next
 

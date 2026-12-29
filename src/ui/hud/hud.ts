@@ -14,6 +14,7 @@ import { codeLabel } from '../bindings';
 import { drawMap, type MapView } from '../map/mapRenderer';
 import { compass, dial, type Gauge } from './gauges';
 import { declutter, visibleThreats } from './declutter';
+import { isFlightPad, isFlightStick } from '../../game/flightStick';
 import { onPadChange } from '../gamepad';
 import { createCrewOverlay } from './crewOverlay';
 import { createNav } from '../nav';
@@ -323,13 +324,13 @@ export function createHud(container: HTMLElement, initialSettings: GameSettings)
 
   function updateMapHint(): void {
     if (!mapHint) return;
-    let controller = false;
+    let controller = '';
     if (settings.controls.gamepadEnabled && controllerOptions) {
       try {
         const pads = navigator.getGamepads?.() ?? [];
         for (const pad of pads) {
-          if (pad?.connected && pad.mapping === 'standard' && controllerOptions.gamepadAllowed(pad)) {
-            controller = true;
+          if (pad?.connected && isFlightPad(pad) && controllerOptions.gamepadAllowed(pad)) {
+            controller = isFlightStick(pad) ? ' / stick 9' : ' / View / B';
             break;
           }
         }
@@ -339,7 +340,7 @@ export function createHud(container: HTMLElement, initialSettings: GameSettings)
     const close = mapHost?.querySelector<HTMLButtonElement>('.map-close');
     if (close) close.tabIndex = controllerOptions?.mapCapturesInput() ? 0 : -1;
     const key = codeLabel(settings.controls.keyBindings.map?.[0] ?? 'KeyM');
-    setText(mapHint, `${key}${controller ? ' / View / B' : ''} — close map`);
+    setText(mapHint, `${key}${controller} — close map`);
   }
 
   function showActions(cb: PauseCallbacks): void {

@@ -880,13 +880,13 @@ export class FlightSession {
   }
 
   /**
-   * The tutorial hint line: the standard-controller hint once the pinned pad has produced
+   * The tutorial hint line: the controller or flight-stick hint once the pinned pad has produced
    * input this flight; until then (an idle pad, a keyboard pilot) the keyboard or touch hint.
    */
   private flightHint(player: AircraftEntity, time: number): string | null {
     if (!this.settings.showTutorialHints) return null;
     const pad = this.settings.controls.gamepadEnabled && this.input.padUsed && this.input.getGamepad() !== null;
-    const padHint = this.controllerHint.update(time, pad, this.input.stationMode, this.input.bombsightMode);
+    const padHint = this.controllerHint.update(time, pad, this.input.stationMode, this.input.bombsightMode, this.input.padScheme);
     if (pad) return padHint;
     if (time >= 20) return null;
     return this.touchActive ? 'Touch stick to steer · FIRE shoots · MENU for views, crew and orders' : START_HINT + (crewStations(player.spec).length > 1 ? CREW_HINT : '');

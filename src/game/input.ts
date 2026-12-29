@@ -1,6 +1,6 @@
 /**
  * Input: keyboard (rebindable actions), mouse (direct stick or mouse-aim
- * "instructor"), gamepad (standard mapping), and normalized touch intent.
+ * "instructor"), gamepad (standard mapping) or a known flight stick, and normalized touch intent.
  * Produces an InputFrame per render frame; the session copies `controls` into the player.
  */
 import { Quaternion, Vector3 } from 'three';
@@ -9,6 +9,9 @@ import type { AircraftEntity, ControlInputs, ControlSettings, FlightModelLevel }
 import { Autopilot } from '../ai/autopilot';
 import { traitsFor } from '../ai/traits';
 import { getCoefficients } from '../sim/coefficients';
+import {
+  createStickAxes, isFlightPad, isFlightStick, LeverThrottle, readStickAxes, StickCentre, type PadScheme, type StickAxes,
+} from './flightStick';
 import type { TouchInputState } from './touchInput';
 
 /** Edge-triggered actions (fire once per press). */
@@ -217,9 +220,13 @@ export interface PadFrame {
   fire: boolean;
   blip: boolean;
   clearJam: boolean;
-  /** Held X in bombsight context; the sim consumes its rising edge. */
+  /** Held X (a stick's button 2) in bombsight context; the sim consumes its rising edge. */
   releaseBomb: boolean;
   throttleDelta: number;
+  /** A stick's throttle lever, 0..1; null without one, or at a gun (the AI pilot's throttle). */
+  lever: number | null;
+  /** A stick's hat, as the look keys report it. */
+  snapLook: { yaw: number; pitch: number } | null;
   commands: EdgeAction[];
   /** Button states to pass back as `prev` next frame (edge detection). */
   pressed: boolean[];
@@ -274,14 +281,73 @@ export function readGamepad(
   out.releaseBomb = !!context.bombsightMode && !!pressed[2];
   out.clearJam = !!(edges & 1);
   out.throttleDelta = (Number(!!pressed[12]) - Number(!!pressed[13])) * THROTTLE_RATE * dt;
+  out.lever = null;
+  out.snapLook = null;
   return out;
 }
 
 function createPadFrame(): PadFrame {
   return {
     roll: 0, pitch: 0, yaw: 0, lookYaw: 0, lookPitch: 0, fire: false, blip: false,
-    releaseBomb: false, clearJam: false, throttleDelta: 0, commands: [], pressed: [],
+    releaseBomb: false, clearJam: false, throttleDelta: 0, lever: null, snapLook: null, commands: [], pressed: [],
   };
+}
+
+/** A stick's x and y need less dead zone than the thumbsticks the setting is tuned for. */
+const STICK_DEADZONE_SCALE = 0.5;
+
+/** The hat's eight directions as look keys, clockwise from forward. */
+const HAT_LOOK = [
+  ['lookUp'], ['lookUp', 'lookRight'], ['lookRight'], ['lookRight', 'lookBack'],
+  ['lookBack'], ['lookBack', 'lookLeft'], ['lookLeft'], ['lookLeft', 'lookUp'],
+].map((actions) => snapLookFrom(new Set(actions)));
+
+/**
+ * Logitech Extreme 3D → flight controls. `axes` are already centred; the buttons are the
+ * numbers printed on the stick, less one. The stick flies (back = nose up), twist is rudder,
+ * the lever is throttle, the hat looks around. Trigger fires, 2 cycles target or drops a
+ * bomb, 3 blips, 4 hammers a jam, 5/6 padlock and padlock nearest (at a gun: previous/next
+ * station), 7/8 cockpit and chase view (at a gun: along the gun/back to the pilot), 9 map,
+ * 10 pause, 11/12 time compression off/on. STICK_PROMPTS (flightPrompts.ts) says the same.
+ */
+export function readFlightStick(
+  pad: Pick<PadLike, 'buttons'>, axes: StickAxes, prev: readonly boolean[], cs: ControlSettings,
+  context: { stationMode?: boolean; bombsightMode?: boolean } = {},
+  out: PadFrame = createPadFrame(),
+): PadFrame {
+  const commands = out.commands;
+  commands.length = 0;
+  let clearJam = false;
+  for (let i = 0; i < pad.buttons.length; i++) {
+    const held = pad.buttons[i].pressed || pad.buttons[i].value > 0.4;
+    const fresh = held && !prev[i];
+    out.pressed[i] = held;
+    if (!fresh) continue;
+    if (i === 1) commands.push(context.bombsightMode ? 'releaseBomb' : 'nextTarget');
+    else if (i === 3) clearJam = true;
+    else if (i === 4) commands.push(context.stationMode ? 'stationPrev' : 'viewPadlock');
+    else if (i === 5) commands.push(context.stationMode ? 'stationNext' : 'padlockNearest');
+    else if (i === 6) commands.push('viewCockpit');
+    else if (i === 7) commands.push(context.stationMode ? 'stationPilot' : 'viewChase');
+    else if (i === 8) commands.push('map');
+    else if (i === 9) commands.push('pause');
+    else if (i === 10) commands.push('timeNormal');
+    else if (i === 11) commands.push('timeCompress');
+  }
+  out.pressed.length = pad.buttons.length;
+  const pressed = out.pressed;
+  const dz = cs.gamepadDeadzone;
+  out.roll = expo(applyDeadzone(axes.x, dz * STICK_DEADZONE_SCALE));
+  out.pitch = expo(applyDeadzone(axes.y, dz * STICK_DEADZONE_SCALE)) * (cs.invertPitch ? -1 : 1);
+  out.yaw = context.stationMode ? 0 : expo(applyDeadzone(axes.twist, dz));
+  out.lookYaw = out.lookPitch = out.throttleDelta = 0;
+  out.lever = context.stationMode ? null : axes.lever;
+  out.snapLook = axes.hat === null ? null : HAT_LOOK[axes.hat];
+  out.fire = !!pressed[0];
+  out.blip = !!pressed[2];
+  out.releaseBomb = !!context.bombsightMode && !!pressed[1];
+  out.clearJam = clearJam;
+  return out;
 }
 
 const _inv = new Quaternion();
@@ -364,6 +430,8 @@ const THROTTLE_RATE = 0.5;
 // Same full-deflection camera rates as the gamepad, in radians per second.
 const TOUCH_LOOK_YAW_RATE = 2.5;
 const TOUCH_LOOK_PITCH_RATE = 2.0;
+/** A stick rests within this of its centre even with the dead zone set to nothing. */
+const MIN_REST_TOLERANCE = 0.05;
 
 /** Snap-look directions (radians): yaw + = left. */
 export function snapLookFrom(actions: ReadonlySet<string>): { yaw: number; pitch: number } | null {
@@ -380,8 +448,8 @@ export function snapLookFrom(actions: ReadonlySet<string>): { yaw: number; pitch
   return { yaw, pitch };
 }
 
-/** Standard-mapping X: target cycle, or bomb release in bombsight view. */
-const PAD_X = 2;
+/** The button that cycles targets, or releases bombs in bombsight view: X, or a stick's 2. */
+const BOMB_BUTTON: Record<PadScheme, number> = { pad: 2, stick: 1 };
 
 export class InputManager {
   private held = new Set<string>();
@@ -401,6 +469,12 @@ export class InputManager {
   private _gamepadOwner: Readonly<{ index: number; id: string }> | null = null;
   private padArmed = false;
   private padLoss = false;
+  private _padScheme: PadScheme = 'pad';
+  private readonly stickAxes = createStickAxes();
+  private stickCentre = new StickCentre();
+  private readonly lever = new LeverThrottle();
+  /** The flight stick has the controls, even centred: the mouse only looks until it clicks. */
+  private stickFlies = false;
   private lastGamepadEnabled: boolean | null = null;
   private aim: Vector3 | null = null;
   private aimState = createMouseAimState();
@@ -438,7 +512,7 @@ export class InputManager {
 
   /**
    * Camera context is independent of whether the player occupies a gunner seat. It only
-   * changes what X means, so a change disturbs nothing else: an X held across it waits for
+   * changes what X (a stick's 2) means, so a change disturbs nothing else: one held across it waits for
    * release (no bomb, no target cycle), while keys, mouse, aim, sticks and triggers carry on.
    */
   private _bombsightMode = false;
@@ -447,7 +521,7 @@ export class InputManager {
   set bombsightMode(value: boolean) {
     if (this._bombsightMode === value) return;
     this._bombsightMode = value;
-    if (this.padFrame.pressed[PAD_X]) this.xLatched = true;
+    if (this.padFrame.pressed[BOMB_BUTTON[this._padScheme]]) this.xLatched = true;
   }
 
   private _padUsed = false;
@@ -459,11 +533,14 @@ export class InputManager {
 
   get gamepadOwner(): Readonly<{ index: number; id: string }> | null { return this._gamepadOwner; }
 
-  /** Current pinned standard pad, for a session-scoped menu (never another pad). */
+  /** Which control table the owning pad follows. */
+  get padScheme(): PadScheme { return this._padScheme; }
+
+  /** Current pinned pad, for a session-scoped menu (never another pad). */
   getGamepad(): Gamepad | null {
     if (!this._gamepadOwner || typeof navigator === 'undefined' || !navigator.getGamepads) return null;
     for (const pad of navigator.getGamepads()) {
-      if (pad?.connected && pad.mapping === 'standard' &&
+      if (pad?.connected && isFlightPad(pad) &&
           pad.index === this._gamepadOwner.index && pad.id === this._gamepadOwner.id) return pad;
     }
     return null;
@@ -486,6 +563,9 @@ export class InputManager {
 
   private adoptPad(pad: Gamepad): void {
     this._gamepadOwner = Object.freeze({ index: pad.index, id: pad.id });
+    this._padScheme = isFlightStick(pad) ? 'stick' : 'pad';
+    this.stickCentre = new StickCentre();
+    this.lever.release();
     this.padArmed = false;
     this.snapshotPad(pad);
   }
@@ -506,7 +586,7 @@ export class InputManager {
     private readonly getLevel: () => FlightModelLevel = () => 'standard',
     /**
      * The standard pad that owned menu navigation at launch. The flight inherits it as
-     * owner (instead of the first standard pad) and disarms it: controls held through the
+     * owner (instead of the first pad or flight stick) and disarms it: controls held through the
      * launch stay neutral until released.
      */
     initialPad: Gamepad | null = null,
@@ -528,7 +608,7 @@ export class InputManager {
     const onHidden = () => { if (document.hidden) this.cancelTransientInput(); };
     const onPadConnected = (e: GamepadEvent) => {
       const pad = e.gamepad;
-      if (!this.getControls().gamepadEnabled || pad.mapping !== 'standard' || !pad.connected) return;
+      if (!this.getControls().gamepadEnabled || !isFlightPad(pad) || !pad.connected) return;
       if (!this._gamepadOwner) this.adoptPad(pad);
       else if (pad.index === this._gamepadOwner.index && pad.id === this._gamepadOwner.id) {
         this.padArmed = false;
@@ -601,6 +681,7 @@ export class InputManager {
 
   setThrottle(t: number): void {
     this.throttle = clamp(t, 0, 1);
+    this.lever.release();
   }
 
   get throttleValue(): number { return this.throttle; }
@@ -647,7 +728,7 @@ export class InputManager {
     if (!pad && this._gamepadOwner) this.losePad();
     if (!pad) {
       for (const candidate of navigator.getGamepads()) {
-        if (candidate?.connected && candidate.mapping === 'standard') {
+        if (candidate?.connected && isFlightPad(candidate)) {
           pad = candidate;
           this.adoptPad(pad);
           break;
@@ -655,23 +736,39 @@ export class InputManager {
       }
     }
     if (!pad) return null;
-    // The mapper reads each history slot before overwriting it, so reuse its pressed storage.
-    const frame = readGamepad(pad, this.padFrame.pressed, cs, dt, this, this.padFrame);
+    const stick = this._padScheme === 'stick';
+    // At rest is learned from the raw axes, so settle before centring them.
+    let axesNeutral = true;
+    if (stick) {
+      readStickAxes(pad.axes, this.stickAxes);
+      if (!this.padArmed) {
+        const dz = cs.gamepadDeadzone;
+        axesNeutral = this.enabled && this.stickAxes.hat === null
+          && this.stickCentre.settle(this.stickAxes, Math.max(dz * STICK_DEADZONE_SCALE, MIN_REST_TOLERANCE), Math.max(dz, MIN_REST_TOLERANCE), dt);
+      }
+      this.stickCentre.apply(this.stickAxes);
+    } else {
+      for (let i = 0; i < 4; i++) if (Math.abs(pad.axes[i] ?? 0) > cs.gamepadDeadzone) axesNeutral = false;
+    }
+    // The mappers read each history slot before overwriting it, so reuse its pressed storage.
+    const frame = stick
+      ? readFlightStick(pad, this.stickAxes, this.padFrame.pressed, cs, this, this.padFrame)
+      : readGamepad(pad, this.padFrame.pressed, cs, dt, this, this.padFrame);
     if (this.xLatched) {
       // Held across a bombsight change: the history already blocks its edge.
-      if (frame.pressed[PAD_X]) frame.releaseBomb = false;
+      if (frame.pressed[BOMB_BUTTON[this._padScheme]]) frame.releaseBomb = false;
       else this.xLatched = false;
     }
     if (this.padArmed && !this._padUsed) {
       for (const held of frame.pressed) if (held) this._padUsed = true;
-      for (let i = 0; i < 4; i++) if (Math.abs(pad.axes[i] ?? 0) > cs.gamepadDeadzone) this._padUsed = true;
+      if (stick ? frame.roll || frame.pitch || frame.yaw || frame.snapLook : !axesNeutral) this._padUsed = true;
     }
     if (!this.padArmed) {
-      let neutral = true;
+      let neutral = axesNeutral;
       for (const held of frame.pressed) if (held) neutral = false;
-      for (let i = 0; i < 4; i++) if (Math.abs(pad.axes[i] ?? 0) > cs.gamepadDeadzone) neutral = false;
       if (neutral && this.enabled) this.padArmed = true;
       frame.roll = frame.pitch = frame.yaw = frame.lookYaw = frame.lookPitch = frame.throttleDelta = 0;
+      frame.lever = frame.snapLook = null;
       frame.fire = frame.blip = frame.clearJam = frame.releaseBomb = false;
       // Menu and map-close remain available on a genuinely new press during disarm.
       let count = 0;
@@ -694,7 +791,7 @@ export class InputManager {
    */
   syncTo(ac: AircraftEntity): void {
     this.cancelTransientInput();
-    this.throttle = clamp(ac.controls.throttle, 0, 1);
+    this.setThrottle(ac.controls.throttle);
     this.stickX = clamp(ac.controls.roll, -1, 1);
     this.stickY = clamp(ac.controls.pitch, -1, 1);
     this.resetAim(ac);
@@ -753,7 +850,7 @@ export class InputManager {
     let padRoll = 0;
     let padYaw = 0;
     const lookDelta = { yaw: 0, pitch: 0 };
-    const snapLook = snapLookFrom(actions);
+    let snapLook = snapLookFrom(actions);
 
     // --- gamepad
     const g = this.pollGamepad(cs, dt);
@@ -767,9 +864,11 @@ export class InputManager {
       blip ||= g.blip;
       clearJam ||= g.clearJam;
       this.throttle += g.throttleDelta;
+      snapLook ??= g.snapLook;
       commands.push(...g.commands);
     }
     this.throttle = clamp(this.throttle, 0, 1);
+    if (g && g.lever !== null) this.throttle = this.lever.update(g.lever, this.throttle);
 
     // Screen down pulls the pilot's stick back; at a gun it lowers the aim.
     // Shape with the same deadzone/response as the pad, applying pitch inversion only at use.
@@ -793,6 +892,20 @@ export class InputManager {
     let mouseYaw = 0;
     const leftDown = !this.touchActive && (this.mouseButtons & 1) !== 0;
     const rightDown = !this.touchActive && (this.mouseButtons & 2) !== 0;
+    // Moving a flight stick takes the aircraft from the mouse for good, so that centring the
+    // stick means centred controls and not the instructor's. A left click gives it back.
+    if (!g || this._padScheme !== 'stick') this.stickFlies = false;
+    else if (!this.stationMode) {
+      const moved = padPitch !== 0 || padRoll !== 0;
+      if (moved || leftDown) {
+        if (this.stickFlies !== moved) {
+          this.aim = null;
+          this.stickX = this.stickY = 0;
+        }
+        this.stickFlies = moved;
+      }
+    }
+    const mouseMode = this.stickFlies && !this.stationMode ? 'off' : cs.mouseMode;
     let stationAim: InputFrame['stationAim'];
     if (this.stationMode) {
       // Gunner: every mouse mode aims the gun (right button drags the view instead).
@@ -809,7 +922,7 @@ export class InputManager {
         dt,
       );
       if (leftDown && cs.mouseMode !== 'off') fire = true;
-    } else if (!this.touchActive && cs.mouseMode === 'mouse-aim' && player) {
+    } else if (!this.touchActive && mouseMode === 'mouse-aim' && player) {
       if (!this.aim) this.resetAim(player);
       if (mouseSteers && !rightDown) {
         // Rotate the aim direction: yaw about world up, pitch about the aim's right axis.
@@ -834,7 +947,7 @@ export class InputManager {
       mouseRoll = out.roll;
       mouseYaw = out.yaw;
       if (leftDown) fire = true;
-    } else if (!this.touchActive && cs.mouseMode === 'direct-stick') {
+    } else if (!this.touchActive && mouseMode === 'direct-stick') {
       if (rightDown || !mouseSteers) {
         lookDelta.yaw -= mdx * 0.003 * sens;
         lookDelta.pitch -= mdy * 0.003 * sens;
@@ -856,12 +969,12 @@ export class InputManager {
     const keyActive = Math.abs(this.keyPitch) + Math.abs(this.keyRoll) + Math.abs(this.keyYaw) > 0.01;
     const padActive = Math.abs(padPitch) + Math.abs(padRoll) + Math.abs(padYaw) > 0.01;
     // At a gun the keys and stick aim it; they don't fly (and don't reset the mouse-aim point).
-    const manualOverride = !this.stationMode && (this.touchActive || keyActive || padActive);
+    const manualOverride = !this.stationMode && (this.touchActive || keyActive || padActive || this.stickFlies);
     const invertKeys = cs.invertPitch ? -1 : 1;
     let pitch: number, roll: number, yaw: number;
     if (this.stationMode) {
       pitch = roll = yaw = 0;
-    } else if (cs.mouseMode === 'mouse-aim' && manualOverride) {
+    } else if (mouseMode === 'mouse-aim' && manualOverride) {
       pitch = this.keyPitch * invertKeys + padPitch + touchPitch * invertKeys;
       roll = this.keyRoll + padRoll + touchRoll;
       yaw = this.keyYaw + padYaw + touchYaw;

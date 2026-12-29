@@ -3,7 +3,7 @@ import { artBackground, h } from '../dom';
 import { ACTION_GROUPS, ACTIONS, codeLabel } from '../bindings';
 import { screenShell, withHints } from '../components';
 import { showFlyingSchool } from '../flyingSchool';
-import { PAD_PROMPTS } from '../../game/flightPrompts';
+import { PAD_PROMPTS, STICK_PROMPTS } from '../../game/flightPrompts';
 
 /** The first key bound to an action, as the Manual prints it. */
 const keyOf = (b: Record<string, string[]>, action: string) => (b[action]?.[0] ? codeLabel(b[action][0]) : 'unbound');
@@ -92,6 +92,15 @@ export const controlsScreen: ScreenFactory = (ctx) => {
     h('p', { class: 'typed muted' }, 'In the gunner’s seat, LB / RB change crew station and B returns to the pilot; LS aims, RT fires, and A clears a jam. In bombsight view, X is not target selection: hold X to release a bomb. These are standard-mapped controls, not a promise that every aircraft or sortie carries bombs or has a gunner.'),
     h('p', { class: 'typed muted' }, 'Menu pauses the flight. On the pause card, B resumes and Flight actions lists the other commands; on that card B returns to pause, and choosing an action resumes the flight with it. B cancels a confirmation. View / Back opens and closes the map, and B also closes it.'),
     h('p', { class: 'typed muted' }, 'Controls outside this list are on the pause card’s Flight actions. Text fields, names, custom seeds and key-binding capture use the keyboard; controller navigation can adjust native selects and ranges. Keyboard bindings remain the assignments shown above; controller labels do not imply pad remapping.'),
+    h('h3', null, 'Joystick: Logitech Extreme 3D'),
+    h(
+      'div',
+      { class: 'key-grid' },
+      // Built from the prompt table that flightPrompts.test.ts checks against readFlightStick.
+      ...STICK_PROMPTS.map((p) => h('div', { class: 'k' }, h('span', null, p.doc), h('kbd', null, p.glyph))),
+    ),
+    h('p', { class: 'typed muted' }, 'Numbers are the ones printed on the stick. Press any button on it once so the browser reports it. The joystick works in flight, not in the menus or Airfield Defense. Chrome and other Chromium browsers read every control; Safari and Firefox do not report the throttle lever, so use the keys or the wheel there.'),
+    h('p', { class: 'typed muted' }, 'Let go of the stick for a moment as a flight starts: the game learns where it rests. If your machine drifts with your hand off it, pause, resume, and keep your hand off it for three seconds. Once you move the stick it has the controls and the mouse only looks around, with the right button held; click the left button to fly by mouse again.'),
     h('h3', null, 'At a gun or the bombsight'),
     h('p', { class: 'typed muted' }, 'Your pilot flies while you work a gun or the bombsight; the throttle and flight keys are his.'),
     h(

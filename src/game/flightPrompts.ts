@@ -1,12 +1,14 @@
 /**
- * Standard-controller prompts for flight. The hint sentences, the Flying Manual's
- * controller table and the Flying School's pad lines are all built from `PAD_PROMPTS`.
- * Each row also records the effect it claims, which flightPrompts.test.ts checks against
- * `readGamepad` (src/game/input.ts), so the text cannot drift from the mapping.
+ * Controller prompts for flight. The hint sentences, the Flying Manual's controller tables
+ * and the Flying School's pad lines are all built from `PAD_PROMPTS` (standard controllers)
+ * and `STICK_PROMPTS` (the Logitech Extreme 3D). Each row also records the effect it claims,
+ * which flightPrompts.test.ts checks against `readGamepad` and `readFlightStick`
+ * (src/game/input.ts), so the text cannot drift from the mapping.
  */
+import type { PadScheme } from './flightStick';
 import type { EdgeAction } from './input';
 
-/** What a control claims to do; checked against readGamepad's output. */
+/** What a control claims to do; checked against the mapping's output. */
 export type PadEffect =
   /** One edge command per button in `buttons`, in order. */
   | { commands: EdgeAction[] }
@@ -14,6 +16,8 @@ export type PadEffect =
   | { held: 'fire' | 'blip' | 'releaseBomb' | 'clearJam' }
   /** Left stick: roll and pitch, or a gun's swing (station aim); right stick: look. */
   | { stick: 'flight' | 'aim' | 'look' }
+  /** A flight stick's own axes: twist is rudder, the lever sets the throttle, the hat looks. */
+  | { axis: 'twist' | 'lever' | 'hat' }
   /** The first button moves the value by `first`'s sign, the second the other way. */
   | { signed: 'yaw' | 'throttleDelta'; first: -1 | 1 };
 
@@ -22,7 +26,7 @@ export interface PadPrompt {
   glyph: string;
   /** The control's name in a sentence: 'RT', 'LB/RB', 'left stick'. */
   name: string;
-  /** Standard-mapping button indices (none for a stick). */
+  /** Button indices: standard-mapping, or a flight stick's printed number less one. None for an axis. */
   buttons: number[];
   /** Sentence fragment after `name` in the pilot's seat ('fires'). */
   pilot: string;
@@ -67,8 +71,44 @@ export const PAD_PROMPTS: readonly PadPrompt[] = [
     doc: 'Normal time / compress time', effect: { pilot: { commands: ['timeNormal', 'timeCompress'] } } },
 ];
 
-/** How to reach every other command: Menu opens pause, whose card has Flight actions. */
-export const FLIGHT_ACTIONS_PATH = 'For other actions, press Menu and choose Flight actions; B backs out.';
+/** The Logitech Extreme 3D. Its buttons carry printed numbers, which the prompts use. */
+export const STICK_PROMPTS: readonly PadPrompt[] = [
+  { glyph: 'Stick', name: 'stick', buttons: [], pilot: 'flies', gunner: 'aims',
+    doc: 'Pilot: pitch & roll. At a gun: aim the gun.', effect: { pilot: { stick: 'flight' }, gunner: { stick: 'aim' } } },
+  { glyph: 'Twist', name: 'twist', buttons: [], pilot: 'steers rudder', gunner: null,
+    doc: 'Left / right rudder', effect: { pilot: { axis: 'twist' } } },
+  { glyph: 'Lever', name: 'lever', buttons: [], pilot: 'sets throttle', gunner: null,
+    doc: 'Throttle, forward for full. Takes effect once you move it.', effect: { pilot: { axis: 'lever' } } },
+  { glyph: 'Hat', name: 'hat', buttons: [], pilot: 'looks around',
+    doc: 'Look around while held, from the cockpit or a gun', effect: { pilot: { axis: 'hat' } } },
+  { glyph: 'Trigger', name: 'trigger', buttons: [0], pilot: 'fires', doc: 'Fire the guns while held', effect: { pilot: { held: 'fire' } } },
+  { glyph: '2', name: '2', buttons: [1], pilot: 'cycles target', bombsight: 'held releases a bomb instead of cycling target',
+    doc: 'Cycle target. In bombsight view: hold to release a bomb.',
+    effect: { pilot: { commands: ['nextTarget'] }, bombsight: { held: 'releaseBomb' } } },
+  { glyph: '3', name: '3', buttons: [2], pilot: 'blips', gunner: null, doc: 'Blip switch while held', effect: { pilot: { held: 'blip' } } },
+  { glyph: '4', name: '4', buttons: [3], pilot: 'clears a jam', doc: 'Hammer a jammed gun', effect: { pilot: { held: 'clearJam' } } },
+  { glyph: '5/6', name: '5/6', buttons: [4, 5], pilot: 'padlock the target / nearest enemy', gunner: 'change crew station',
+    doc: 'Pilot: padlock view / padlock nearest enemy. At a gun: previous / next crew station.',
+    effect: { pilot: { commands: ['viewPadlock', 'padlockNearest'] }, gunner: { commands: ['stationPrev', 'stationNext'] } } },
+  { glyph: '7', name: '7', buttons: [6], pilot: 'selects cockpit view', gunner: 'looks along the gun',
+    doc: 'Pilot: cockpit view. At a gun: look along the gun.', effect: { pilot: { commands: ['viewCockpit'] } } },
+  { glyph: '8', name: '8', buttons: [7], pilot: 'selects chase view', gunner: 'returns to the pilot',
+    doc: 'Pilot: chase view. At a gun: return to the pilot.',
+    effect: { pilot: { commands: ['viewChase'] }, gunner: { commands: ['stationPilot'] } } },
+  { glyph: '9', name: '9', buttons: [8], pilot: 'opens the map', doc: 'Open or close the map', effect: { pilot: { commands: ['map'] } } },
+  { glyph: '10', name: '10', buttons: [9], pilot: 'pauses',
+    doc: 'Pause. On the pause card the stick moves, the trigger selects and 2 backs out.', effect: { pilot: { commands: ['pause'] } } },
+  { glyph: '11/12', name: '11/12', buttons: [10, 11], pilot: 'change time compression',
+    doc: 'Normal time / compress time', effect: { pilot: { commands: ['timeNormal', 'timeCompress'] } } },
+];
+
+export const PROMPTS: Record<PadScheme, readonly PadPrompt[]> = { pad: PAD_PROMPTS, stick: STICK_PROMPTS };
+
+/** How to reach every other command: pause, whose card has Flight actions. */
+export const FLIGHT_ACTIONS_PATH: Record<PadScheme, string> = {
+  pad: 'For other actions, press Menu and choose Flight actions; B backs out.',
+  stick: 'For other actions, press 10 and choose Flight actions with the trigger; 2 backs out.',
+};
 
 /** The fragment a row contributes in a context, or null when it has none there. */
 export function padPromptText(p: PadPrompt, atGun: boolean, bombsight: boolean): string | null {
@@ -85,12 +125,12 @@ export function padPromptEffect(p: PadPrompt, atGun: boolean, bombsight: boolean
 const prefix = (atGun: boolean, bombsight: boolean) =>
   bombsight ? (atGun ? 'At the gunner’s bombsight' : 'Pilot in bombsight view') : atGun ? 'Gunner' : 'Pilot';
 
-/** The standard-controller hint for the current flight control context. */
-export function controllerFlightHint(atGun: boolean, bombsight: boolean): string {
+/** The controller hint for the current flight control context. */
+export function controllerFlightHint(atGun: boolean, bombsight: boolean, scheme: PadScheme = 'pad'): string {
   const parts: string[] = [];
-  for (const p of PAD_PROMPTS) {
+  for (const p of PROMPTS[scheme]) {
     const text = padPromptText(p, atGun, bombsight);
     if (text) parts.push(`${p.name} ${text}`);
   }
-  return `${prefix(atGun, bombsight)}: ${parts.join('; ')}. ${FLIGHT_ACTIONS_PATH}`;
+  return `${prefix(atGun, bombsight)}: ${parts.join('; ')}. ${FLIGHT_ACTIONS_PATH[scheme]}`;
 }

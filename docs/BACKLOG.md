@@ -217,6 +217,8 @@ sensitivity.
 
 **State.** Deferred until a reproducible physical or accessibility need shows that the
 existing enablement, deadzone, pitch inversion and stable standard owner cannot suffice.
+The Logitech Extreme 3D was one such need; it got a fixed table, not options
+([game.md](game.md#flight-stick)).
 
 **Evidence.** `src/core/settings.ts`,
 [Q-13 history](BACKLOG-ARCHIVE.md#q-13--xbox-controller-coverage-and-ergonomics).

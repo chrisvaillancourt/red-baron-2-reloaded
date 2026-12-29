@@ -109,8 +109,8 @@ squadron gives you. Hold on to your pilot: death and capture end a career.
   - target view
 - **Flying aids.** Time compression, wingman orders, a map overlay, and "end flight" when
   it's safe.
-- **Controls.** Mouse-aim (point, and the aircraft follows), direct stick, gamepad, and
-  rebindable keys.
+- **Controls.** Mouse-aim (point, and the aircraft follows), direct stick, gamepad, a
+  Logitech Extreme 3D joystick, and rebindable keys.
 
 ## Controls (defaults)
 
@@ -129,8 +129,12 @@ squadron gives you. Hold on to your pilot: death and capture end a career.
 | Time | K compress · L normal |
 | Map, HUD, end flight, pause | M · H · N · Esc |
 
-The full list of flight keys, with the gamepad mapping, is in the in-game **Flying
+The full list of flight keys, with the gamepad and joystick mappings, is in the in-game **Flying
 Manual**. Flight actions can be rebound under **Options → Keys**.
+
+**Joystick.** The Logitech Extreme 3D flies the aircraft in Chrome and other Chromium
+browsers: stick, twist rudder, throttle lever, hat to look, trigger to fire. Press any
+button on it once so the browser reports it. Menus and Airfield Defense don't use it.
 
 **Airfield Defense** supports mouse, keyboard and a standard-mapped Xbox controller
 (not touch). Mouse / arrows aim; left mouse / the shared fire binding fires; right
