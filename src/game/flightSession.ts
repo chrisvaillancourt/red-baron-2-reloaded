@@ -24,6 +24,7 @@ import { CameraRig, type CameraMode } from './cameras';
 import { RenderInterpolator } from './renderInterp';
 import { advanceWaypoint, buildHudView } from './hudView';
 import { InputManager, type EdgeAction } from './input';
+import { stickButtons } from './stickButtons';
 import { getActiveDefense } from './activeDefense';
 import type { MissionDirector } from './missionDirector';
 import type { GameModules } from './moduleTypes';
@@ -888,7 +889,8 @@ export class FlightSession {
   private flightHint(player: AircraftEntity, time: number): string | null {
     if (!this.settings.showTutorialHints) return null;
     const pad = this.settings.controls.gamepadEnabled && this.input.padUsed && this.input.getGamepad() !== null;
-    const padHint = this.controllerHint.update(time, pad, this.input.stationMode, this.input.bombsightMode, this.input.padScheme);
+    const stick = this.input.padScheme === 'stick' ? stickButtons(this.settings.controls) : null;
+    const padHint = this.controllerHint.update(time, pad, this.input.stationMode, this.input.bombsightMode, stick);
     if (pad) return padHint;
     if (time >= 20) return null;
     return this.touchActive ? 'Touch stick to steer · FIRE shoots · MENU for views, crew and orders' : START_HINT + (crewStations(player.spec).length > 1 ? CREW_HINT : '');

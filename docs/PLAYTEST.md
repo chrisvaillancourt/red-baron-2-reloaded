@@ -102,6 +102,8 @@ its model and connection (USB or Bluetooth).
 - [ ] Throttle lever: nothing until it moves, then forward is full and back is idle.
 - [ ] Hat looks the way it points in cockpit view; trigger fires; each numbered button does
       what the hint says.
+- [ ] Options → Joystick: pressing a button lights its row; a changed button does its new
+      job in the next flight, and the hint says so.
 - [ ] 10 pauses; stick and trigger work the card; 2 resumes.
 - [ ] Unplug it mid-flight and plug it back in: nothing stays held.
 - [ ] Feel: dead zone, sensitivity, rudder twist, any button in the wrong place.

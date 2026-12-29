@@ -28,6 +28,7 @@ into a menu half (bound at boot) and a flight half (a lazily loaded chunk).
 | `missionDirector.ts` | Objectives, kill credit → `VictoryClaim`, radio chatter, end conditions, `MissionResult`. |
 | `input.ts` | Keyboard (rebindable actions), mouse (direct stick / mouse-aim instructor), gamepad, flight stick. |
 | `flightStick.ts` | Which non-standard sticks fly, their axes per browser, the learned centre, the throttle lever. No flight imports, so the menus use it too. See "Flight stick". |
+| `stickButtons.ts` | What a flight stick's buttons do: default layout, the player's own, gun and bombsight meanings. Also free of flight imports. |
 | `cameras.ts` | Cockpit (head look, snap views), chase, padlock, fly-by, target, orbit, and the crew views: gunner and bombsight. |
 | `hudView.ts` | `buildHudView` → the UI's `HudView` each frame; `toScreen`, `advanceWaypoint`. |
 | `crewSeat.ts` | Crew-seat logic (pure): seat cycling, the starting seat, the AI pilot's route pickup, a flexible gun's aim clamped to its station's fire arcs, the arcs' outer edge, `StationInputs` from aim and buttons. See "Crew stations". |
@@ -323,14 +324,21 @@ Regression tests on the real sim: `mouseAim.realsim.test.ts` (duels; full
 ## Flight stick
 
 The Logitech Extreme 3D (USB 046d:c215) has no standard gamepad mapping, so `isFlightStick`
-recognizes it by id and `readFlightStick` (`input.ts`) gives it its own table. The player's
-version is `STICK_PROMPTS` (`flightPrompts.ts`), checked against the mapping by test.
+recognizes it by id and `readFlightStick` (`input.ts`) gives it its own mapping. Hints and
+manual pages come from `stickPrompts` (`flightPrompts.ts`), checked against it by test.
 Ownership, arming and loss work as for a standard pad (`InputManager`).
 
 - **Axes.** Chromium on macOS indexes them by HID usage: X 0, Y 1, twist 5, lever 6 (-1 is
   forward), hat 9 (eighths over -1..1, centred at 9/7). Firefox on macOS packs X, Y, hat,
   twist, and Safari X, Y, twist; neither reports the lever. All three were read from the
   browsers' sources. Linux gives the stick and buttons alone.
+- **Buttons.** `DEFAULT_STICK_BUTTONS` until the player changes one in Options → Joystick,
+  then `controls.stickButtons` (an action per button). Any edge action, fire, blip or
+  nothing. At a gun, padlock view / padlock nearest / chase view become previous station /
+  next station / back to the pilot, and in the bombsight the cockpit/chase switch drops a
+  bomb. Those meanings follow the action to whatever button it is on, and give way when the
+  crew or bomb action has a button of its own. On the pause card the trigger always selects
+  and 2 always goes back, because the browser numbers them as a pad's A and B.
 - **Centre.** The owner's stick rests at x +0.13, y -0.24, past the default dead zone.
   `StickCentre` learns the rest position while the stick is disarmed and still for 0.5 s,
   then scales each side so both stops still give full deflection. A stick held still at the

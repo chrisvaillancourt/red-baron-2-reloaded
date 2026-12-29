@@ -169,7 +169,11 @@ seat change. Opening or closing the desktop map leaves held keys, mouse and pad 
 alone; only a capturing (touch-capable) map releases them.
 A flight stick navigates these cards too: the stick moves, the trigger is A and button 2 is
 B, because the browser reports them at the same indices. It does not close the desktop map
-with button 2; button 9 does.
+with button 2; its map button (9 by default) does.
+**Options → Joystick** (`screens/joystickOptions.ts`) gives each stick button an action and
+lights the row of a button being pressed. Values change in place, so the adjusted select
+keeps the focus. Choosing an action another button has swaps the two, counted from when the
+select was taken up, so stepping past options with a D-pad disturbs nothing.
 Once the pinned pad has produced input this flight (`InputManager.padUsed`;
 controls held through the launch don't count), the tutorial hint line shows
 `controllerFlightHint` (standard pad or flight stick) for the pilot/gunner and bombsight context, at the start and

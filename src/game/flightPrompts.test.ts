@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../core/settings';
-import { controllerFlightHint, PAD_PROMPTS, padPromptEffect, padPromptText, PROMPTS, type PadEffect } from './flightPrompts';
-import type { PadScheme } from './flightStick';
+import { controllerFlightHint, PAD_PROMPTS, padPromptEffect, padPromptText, stickPrompts, type PadEffect } from './flightPrompts';
+import { DEFAULT_STICK_BUTTONS, type StickAction } from './stickButtons';
 import { InputManager, readFlightStick, readGamepad, type PadFrame, type PadLike } from './input';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -12,13 +12,22 @@ const CONTEXTS = [[false, false], [true, false], [false, true], [true, true]] as
 function pad(buttons: number[] = [], axes: number[] = [0, 0, 0, 0]): PadLike {
   return { axes, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: buttons.includes(i), value: buttons.includes(i) ? 1 : 0 })) };
 }
+type Stick = readonly StickAction[] | null;
+/** The standard pad, and the flight stick with three layouts that between them use most actions. */
+const DEVICES: Record<string, Stick> = {
+  pad: null,
+  stick: DEFAULT_STICK_BUTTONS,
+  'stick with orders and views': ['fire', 'none', 'viewTarget', 'viewFlyby', 'endFlight', 'wingmenMenu', 'wingmenAttack', 'wingmenEngage', 'wingmenFormUp', 'wingmenCover', 'wingmenHome', 'toggleHud'],
+  'stick with crew buttons': ['fire', 'releaseBomb', 'stationNext', 'stationPrev', 'stationPilot', 'viewBombsight', 'viewToggle', 'viewPadlock', 'padlockNearest', 'viewChase', 'viewCockpit', 'pause'],
+};
+const promptsOf = (stick: Stick) => (stick ? stickPrompts(stick) : PAD_PROMPTS);
 const CENTRED = { x: 0, y: 0, twist: 0, lever: null, hat: null };
-const readStick = (p: PadLike, axes: Partial<Parameters<typeof readFlightStick>[1]>, atGun: boolean, bombsight: boolean): PadFrame =>
-  readFlightStick(p, { ...CENTRED, ...axes }, [], cs, { stationMode: atGun, bombsightMode: bombsight });
+const readStick = (stick: Stick, p: PadLike, axes: Partial<Parameters<typeof readFlightStick>[1]>, atGun: boolean, bombsight: boolean): PadFrame =>
+  readFlightStick(p, { ...CENTRED, ...axes }, [], { ...cs, stickButtons: [...(stick ?? [])] }, { stationMode: atGun, bombsightMode: bombsight });
 
-function expectEffect(scheme: PadScheme, effect: PadEffect, buttons: number[], atGun: boolean, bombsight: boolean): void {
-  const read = (p: PadLike, gun: boolean, sight: boolean): PadFrame => scheme === 'stick'
-    ? readStick(p, { x: p.axes[0], y: p.axes[1] }, gun, sight)
+function expectEffect(stick: Stick, effect: PadEffect, buttons: number[], atGun: boolean, bombsight: boolean): void {
+  const read = (p: PadLike, gun: boolean, sight: boolean): PadFrame => stick
+    ? readStick(stick, p, { x: p.axes[0], y: p.axes[1] }, gun, sight)
     : readGamepad(p, [], cs, 1 / 60, { stationMode: gun, bombsightMode: sight });
   if ('commands' in effect) {
     expect(effect.commands).toHaveLength(buttons.length);
@@ -29,13 +38,13 @@ function expectEffect(scheme: PadScheme, effect: PadEffect, buttons: number[], a
     expect(Math.sign(read(pad([buttons[0]]), atGun, bombsight)[effect.signed])).toBe(effect.first);
     expect(Math.sign(read(pad([buttons[1]]), atGun, bombsight)[effect.signed])).toBe(-effect.first);
   } else if ('axis' in effect) {
-    if (effect.axis === 'twist') expect(readStick(pad(), { twist: 0.9 }, atGun, bombsight).yaw).toBeGreaterThan(0);
-    else if (effect.axis === 'lever') expect(readStick(pad(), { lever: 0.7 }, atGun, bombsight).lever).toBe(0.7);
-    else expect(readStick(pad(), { hat: 2 }, atGun, bombsight).snapLook!.yaw).toBeLessThan(0); // right
+    if (effect.axis === 'twist') expect(readStick(stick, pad(), { twist: 0.9 }, atGun, bombsight).yaw).toBeGreaterThan(0);
+    else if (effect.axis === 'lever') expect(readStick(stick, pad(), { lever: 0.7 }, atGun, bombsight).lever).toBe(0.7);
+    else expect(readStick(stick, pad(), { hat: 2 }, atGun, bombsight).snapLook!.yaw).toBeLessThan(0); // right
   } else if (effect.stick === 'aim') {
     // At a gun the stick swings the gun through InputManager, not the flight controls.
-    const p = { ...pad(), index: 0, id: scheme === 'stick' ? 'Logitech Extreme 3D (Vendor: 046d Product: c215)' : 'pad',
-      mapping: scheme === 'stick' ? '' : 'standard', connected: true, axes: [0, 0, 0, 0] };
+    const p = { ...pad(), index: 0, id: stick ? 'Logitech Extreme 3D (Vendor: 046d Product: c215)' : 'pad',
+      mapping: stick ? '' : 'standard', connected: true, axes: [0, 0, 0, 0] };
     vi.stubGlobal('navigator', { getGamepads: () => [p] });
     const input = new InputManager({} as HTMLElement, () => ({ ...cs, mouseMode: 'off' as const, gamepadEnabled: true }));
     input.stationMode = atGun;
@@ -61,9 +70,9 @@ function expectEffect(scheme: PadScheme, effect: PadEffect, buttons: number[], a
  * Every button that changes the mapping's output in a context, from the mapping itself.
  * At a gun the AI pilot owns blip, throttle and rudder, so those outputs do nothing there.
  */
-function mappedButtons(scheme: PadScheme, atGun: boolean, bombsight: boolean): number[] {
-  const read = (p: PadLike, gun: boolean, sight: boolean): PadFrame => scheme === 'stick'
-    ? readStick(p, {}, gun, sight)
+function mappedButtons(stick: Stick, atGun: boolean, bombsight: boolean): number[] {
+  const read = (p: PadLike, gun: boolean, sight: boolean): PadFrame => stick
+    ? readStick(stick, p, {}, gun, sight)
     : readGamepad(p, [], cs, 1 / 60, { stationMode: gun, bombsightMode: sight });
   const live = (f: PadFrame) => JSON.stringify({ ...f, pressed: [], ...(atGun ? { blip: false, throttleDelta: 0, yaw: 0 } : {}) });
   const idle = live(read(pad(), atGun, bombsight));
@@ -75,19 +84,19 @@ function mappedButtons(scheme: PadScheme, atGun: boolean, bombsight: boolean): n
 }
 
 describe('controller prompts follow the mapping', () => {
-  for (const scheme of ['pad', 'stick'] as const) for (const [atGun, bombsight] of CONTEXTS) {
-    const label = `${scheme} ${atGun ? 'gunner' : 'pilot'}${bombsight ? ' in bombsight view' : ''}`;
+  for (const [device, stick] of Object.entries(DEVICES)) for (const [atGun, bombsight] of CONTEXTS) {
+    const label = `${device} ${atGun ? 'gunner' : 'pilot'}${bombsight ? ' in bombsight view' : ''}`;
 
     it(`every ${label} prompt does what its text says`, () => {
-      for (const p of PROMPTS[scheme]) {
+      for (const p of promptsOf(stick)) {
         if (padPromptText(p, atGun, bombsight) === null) continue;
-        expectEffect(scheme, padPromptEffect(p, atGun, bombsight), p.buttons, atGun, bombsight);
+        expectEffect(stick, padPromptEffect(p, atGun, bombsight), p.buttons, atGun, bombsight);
       }
     });
 
     it(`every button that acts for the ${label} is in that context's hint`, () => {
-      const prompted = new Set(PROMPTS[scheme].filter((p) => padPromptText(p, atGun, bombsight) !== null).flatMap((p) => p.buttons));
-      expect(mappedButtons(scheme, atGun, bombsight).filter((b) => !prompted.has(b))).toEqual([]);
+      const prompted = new Set(promptsOf(stick).filter((p) => padPromptText(p, atGun, bombsight) !== null).flatMap((p) => p.buttons));
+      expect(mappedButtons(stick, atGun, bombsight).filter((b) => !prompted.has(b))).toEqual([]);
     });
   }
 
@@ -105,8 +114,9 @@ describe('controller prompts follow the mapping', () => {
     expect(controllerFlightHint(true, false)).toContain('B returns to the pilot');
     expect(controllerFlightHint(true, false)).not.toContain('LT');
     expect(controllerFlightHint(false, true)).toContain('X held releases a bomb');
-    expect(controllerFlightHint(false, false, 'stick')).toContain('stick flies; twist steers rudder; lever sets throttle');
-    expect(controllerFlightHint(true, false, 'stick')).toContain('8 returns to the pilot');
-    expect(controllerFlightHint(false, false, 'stick')).toContain('press 10 and choose Flight actions');
+    expect(controllerFlightHint(false, false, DEFAULT_STICK_BUTTONS)).toContain('stick flies; twist steers rudder; lever sets throttle');
+    expect(controllerFlightHint(true, false, DEFAULT_STICK_BUTTONS)).toContain('8 returns to the pilot');
+    expect(controllerFlightHint(false, false, DEFAULT_STICK_BUTTONS)).toContain('press 10 and choose Flight actions');
+    expect(controllerFlightHint(false, false, DEVICES['stick with orders and views'])).toContain('press Esc and choose Flight actions');
   });
 });

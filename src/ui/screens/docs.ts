@@ -3,7 +3,8 @@ import { artBackground, h } from '../dom';
 import { ACTION_GROUPS, ACTIONS, codeLabel } from '../bindings';
 import { screenShell, withHints } from '../components';
 import { showFlyingSchool } from '../flyingSchool';
-import { PAD_PROMPTS, STICK_PROMPTS } from '../../game/flightPrompts';
+import { PAD_PROMPTS, stickPrompts } from '../../game/flightPrompts';
+import { stickButtons } from '../../game/stickButtons';
 
 /** The first key bound to an action, as the Manual prints it. */
 const keyOf = (b: Record<string, string[]>, action: string) => (b[action]?.[0] ? codeLabel(b[action][0]) : 'unbound');
@@ -97,9 +98,9 @@ export const controlsScreen: ScreenFactory = (ctx) => {
       'div',
       { class: 'key-grid' },
       // Built from the prompt table that flightPrompts.test.ts checks against readFlightStick.
-      ...STICK_PROMPTS.map((p) => h('div', { class: 'k' }, h('span', null, p.doc), h('kbd', null, p.glyph))),
+      ...stickPrompts(stickButtons(s.controls)).map((p) => h('div', { class: 'k' }, h('span', null, p.doc), h('kbd', null, p.glyph))),
     ),
-    h('p', { class: 'typed muted' }, 'Numbers are the ones printed on the stick. Press any button on it once so the browser reports it. The joystick works in flight, not in the menus or Airfield Defense. Chrome and other Chromium browsers read every control; Safari and Firefox do not report the throttle lever, so use the keys or the wheel there.'),
+    h('p', { class: 'typed muted' }, 'Numbers are the ones printed on the stick; change what they do under Options → Joystick. On the pause card the stick moves, the trigger selects and 2 goes back. Press any button on it once so the browser reports it. The joystick works in flight, not in the menus or Airfield Defense. Chrome and other Chromium browsers read every control; Safari and Firefox do not report the throttle lever, so use the keys or the wheel there.'),
     h('p', { class: 'typed muted' }, 'Let go of the stick for a moment as a flight starts: the game learns where it rests. If your machine drifts with your hand off it, pause, resume, and keep your hand off it for three seconds. Once you move the stick it has the controls and the mouse only looks around, with the right button held; click the left button to fly by mouse again.'),
     h('h3', null, 'At a gun or the bombsight'),
     h('p', { class: 'typed muted' }, 'Your pilot flies while you work a gun or the bombsight; the throttle and flight keys are his.'),

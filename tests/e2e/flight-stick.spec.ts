@@ -2,8 +2,8 @@ import { expect, test, waitForFlightReady, type Page } from './fixtures';
 
 /**
  * The Logitech Extreme 3D in the real flight: axes as Chromium reports them, resting off
- * centre as the real one does. It flies, sets the throttle, works the pause card and shows
- * its own hint. The stub is not hardware evidence (docs/PLAYTEST.md has that checklist).
+ * centre as the real one does. A button gets a new action in Options, which survives a reload;
+ * then the stick flies, sets the throttle, works the pause card and shows its own hint. The stub is not hardware evidence (docs/PLAYTEST.md has that checklist).
  */
 const REST = { 0: 0.126, 1: -0.232, 5: -0.012, 6: -1, 9: 9 / 7 };
 
@@ -24,7 +24,7 @@ const flight = (page: Page) => page.evaluate(() => {
   return { paused: s.paused, mode: s.cameraMode, roll: c.roll, pitch: c.pitch, throttle: c.throttle };
 });
 
-test('flight stick: flies from its resting place, lever, hat, pause card and hint', async ({ browser, baseURL }) => {
+test('flight stick: button choice in Options, flies from its resting place, lever, hat, pause card and hint', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   const errors: string[] = [];
   try {
@@ -36,6 +36,19 @@ test('flight stick: flies from its resting place, lever, hat, pause card and hin
     const page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto('/');
+    await page.waitForFunction(() => !!window.__rb2?.services, undefined, { timeout: 30_000 });
+
+    await page.getByRole('button', { name: /Options/ }).click();
+    const options = page.locator('[data-screen="options"]:not(.leaving)');
+    await options.getByRole('tab', { name: 'Joystick', exact: true }).click();
+    await expect(options.getByRole('status')).toHaveText('Logitech Extreme 3D connected.');
+    await page.evaluate(() => Object.assign(navigator.getGamepads()[0]!.buttons[2], { pressed: true, value: 1 }));
+    await expect(options.locator('tr.pressed')).toHaveCount(1);
+    await expect(options.locator('tr.pressed td').first()).toHaveText('3');
+    await options.getByRole('combobox', { name: 'Joystick button 3' }).selectOption('viewFlyby');
+    await page.waitForTimeout(500); // The screen's entrance fade.
+    await page.screenshot({ path: 'test-results/flight-stick-options.png' });
+    await page.reload();
     await page.waitForFunction(() => !!window.__rb2?.services, undefined, { timeout: 30_000 });
     await page.evaluate(() => {
       const s = window.__rb2!.services!;
@@ -58,6 +71,7 @@ test('flight stick: flies from its resting place, lever, hat, pause card and hin
     // Centred is centred: neither the resting offset nor the mouse-aim pilot moves the controls.
     expect(await flight(page)).toMatchObject({ roll: 0, pitch: 0, throttle: start.throttle });
     await expect(page.locator('.hud-hint')).toContainText('Pilot: stick flies; twist steers rudder; lever sets throttle');
+    await expect(page.locator('.hud-hint')).toContainText('3 selects fly-by view');
 
     await axes(page, { 6: 0.004 }); // the middle: 128 of 255
     expect((await flight(page)).throttle).toBeCloseTo(0.5, 2);
@@ -66,6 +80,10 @@ test('flight stick: flies from its resting place, lever, hat, pause card and hin
     expect((await flight(page)).mode).toBe('chase');
     await tap(page, 8); // chase again: orbit
     expect((await flight(page)).mode).toBe('orbit');
+    await tap(page, 2);
+    expect((await flight(page)).mode).toBe('cockpit');
+    await tap(page, 3); // the button changed in Options
+    expect((await flight(page)).mode).toBe('flyby');
     await tap(page, 2);
     expect((await flight(page)).mode).toBe('cockpit');
     await axes(page, { 9: norm(6) }); // hat left

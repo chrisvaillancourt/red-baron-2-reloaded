@@ -12,6 +12,7 @@ import { getCoefficients } from '../sim/coefficients';
 import {
   createStickAxes, isFlightPad, isFlightStick, LeverThrottle, readStickAxes, StickCentre, type PadScheme, type StickAxes,
 } from './flightStick';
+import { stickAction, stickButtons } from './stickButtons';
 import type { TouchInputState } from './touchInput';
 
 /** Edge-triggered actions (fire once per press). */
@@ -221,7 +222,7 @@ export interface PadFrame {
   fire: boolean;
   blip: boolean;
   clearJam: boolean;
-  /** Held X (a stick's button 2) in bombsight context; the sim consumes its rising edge. */
+  /** Held X (a stick's bomb button) in bombsight context; the sim consumes its rising edge. */
   releaseBomb: boolean;
   throttleDelta: number;
   /** A stick's throttle lever, 0..1; null without one, or at a gun (the AI pilot's throttle). */
@@ -304,12 +305,10 @@ const HAT_LOOK = [
 ].map((actions) => snapLookFrom(new Set(actions)));
 
 /**
- * Logitech Extreme 3D → flight controls. `axes` are already centred; the buttons are the
- * numbers printed on the stick, less one. The stick flies (back = nose up), twist is rudder,
- * the lever is throttle, the hat looks around. Trigger fires, 2 switches between inside
- * and chase view or drops a bomb, 3 blips, 4 hammers a jam, 5/6 padlock and padlock nearest
- * (at a gun: previous/next station), 7 cycles target, 8 chase view (at a gun: back to the
- * pilot), 9 map, 10 pause, 11/12 time compression off/on. STICK_PROMPTS (flightPrompts.ts) says the same.
+ * Logitech Extreme 3D → flight controls. `axes` are already centred. The stick flies (back =
+ * nose up), twist is rudder, the lever is throttle, the hat looks around; the buttons do what
+ * the layout in the settings says here (stickButtons.ts). `stickPrompts` (flightPrompts.ts)
+ * describes the same.
  */
 export function readFlightStick(
   pad: Pick<PadLike, 'buttons'>, axes: StickAxes, prev: readonly boolean[], cs: ControlSettings,
@@ -318,25 +317,24 @@ export function readFlightStick(
 ): PadFrame {
   const commands = out.commands;
   commands.length = 0;
-  let clearJam = false;
+  const buttons = stickButtons(cs);
+  out.fire = out.blip = out.releaseBomb = out.clearJam = false;
   for (let i = 0; i < pad.buttons.length; i++) {
     const held = pad.buttons[i].pressed || pad.buttons[i].value > 0.4;
     const fresh = held && !prev[i];
     out.pressed[i] = held;
-    if (!fresh) continue;
-    if (i === 1) commands.push(context.bombsightMode ? 'releaseBomb' : 'viewToggle');
-    else if (i === 3) clearJam = true;
-    else if (i === 4) commands.push(context.stationMode ? 'stationPrev' : 'viewPadlock');
-    else if (i === 5) commands.push(context.stationMode ? 'stationNext' : 'padlockNearest');
-    else if (i === 6) commands.push('nextTarget');
-    else if (i === 7) commands.push(context.stationMode ? 'stationPilot' : 'viewChase');
-    else if (i === 8) commands.push('map');
-    else if (i === 9) commands.push('pause');
-    else if (i === 10) commands.push('timeNormal');
-    else if (i === 11) commands.push('timeCompress');
+    if (!held) continue;
+    const action = stickAction(buttons, i, context);
+    if (action === 'none') continue;
+    else if (action === 'fire') out.fire = true;
+    else if (action === 'blip') out.blip = true;
+    else if (action === 'clearJam') out.clearJam ||= fresh;
+    else {
+      if (action === 'releaseBomb') out.releaseBomb = true;
+      if (fresh) commands.push(action);
+    }
   }
   out.pressed.length = pad.buttons.length;
-  const pressed = out.pressed;
   const dz = cs.gamepadDeadzone;
   out.roll = expo(applyDeadzone(axes.x, dz * STICK_DEADZONE_SCALE));
   out.pitch = expo(applyDeadzone(axes.y, dz * STICK_DEADZONE_SCALE)) * (cs.invertPitch ? -1 : 1);
@@ -344,10 +342,6 @@ export function readFlightStick(
   out.lookYaw = out.lookPitch = out.throttleDelta = 0;
   out.lever = context.stationMode ? null : axes.lever;
   out.snapLook = axes.hat === null ? null : HAT_LOOK[axes.hat];
-  out.fire = !!pressed[0];
-  out.blip = !!pressed[2];
-  out.releaseBomb = !!context.bombsightMode && !!pressed[1];
-  out.clearJam = clearJam;
   return out;
 }
 
@@ -449,8 +443,8 @@ export function snapLookFrom(actions: ReadonlySet<string>): { yaw: number; pitch
   return { yaw, pitch };
 }
 
-/** The button that releases bombs in bombsight view and does something else outside it: X, or a stick's 2. */
-const BOMB_BUTTON: Record<PadScheme, number> = { pad: 2, stick: 1 };
+/** Standard-mapping X: target cycle, or bomb release in bombsight view. */
+const PAD_X = 2;
 
 export class InputManager {
   private held = new Set<string>();
@@ -513,7 +507,7 @@ export class InputManager {
 
   /**
    * Camera context is independent of whether the player occupies a gunner seat. It only
-   * changes what X (a stick's 2) means, so a change disturbs nothing else: one held across it waits for
+   * changes what X (or a stick's bomb button) means, so a change disturbs nothing else: one held across it waits for
    * release (no bomb, no target cycle), while keys, mouse, aim, sticks and triggers carry on.
    */
   private _bombsightMode = false;
@@ -522,7 +516,13 @@ export class InputManager {
   set bombsightMode(value: boolean) {
     if (this._bombsightMode === value) return;
     this._bombsightMode = value;
-    if (this.padFrame.pressed[BOMB_BUTTON[this._padScheme]]) this.xLatched = true;
+    if (this.bombButtonHeld()) this.xLatched = true;
+  }
+  private bombButtonHeld(): boolean {
+    const { pressed } = this.padFrame;
+    if (this._padScheme === 'pad') return !!pressed[PAD_X];
+    const buttons = stickButtons(this.getControls());
+    return pressed.some((held, i) => held && stickAction(buttons, i, { bombsightMode: true }) === 'releaseBomb');
   }
 
   private _padUsed = false;
@@ -757,7 +757,7 @@ export class InputManager {
       : readGamepad(pad, this.padFrame.pressed, cs, dt, this, this.padFrame);
     if (this.xLatched) {
       // Held across a bombsight change: the history already blocks its edge.
-      if (frame.pressed[BOMB_BUTTON[this._padScheme]]) frame.releaseBomb = false;
+      if (this.bombButtonHeld()) frame.releaseBomb = false;
       else this.xLatched = false;
     }
     if (this.padArmed && !this._padUsed) {

@@ -1663,8 +1663,14 @@ the strongest depth cues a flight sim has.
 The game took only standard-mapped controllers, and browsers report flight sticks without
 that mapping. On 2026-12-29 the owner plugged in a Logitech Extreme 3D and asked for support.
 
-- **One known stick with a fixed table,** not remapping. A generic "any joystick" default
-  would guess at axes and buttons, and a remapping screen is a much larger job (Q-13-OPTIONS).
+- **One known stick,** recognized by USB id. A generic "any joystick" default would guess at
+  axes and buttons.
+- **Its buttons can be reassigned, its axes can't.** The owner asked for the view switch on a
+  handier button, then for an Options section for the rest. An action
+  that changes at a gun or in the bombsight carries that meaning to its new button.
+  Rejected: separate layouts for the gun and the bombsight (three times the screen for a few
+  buttons). `ControlSettings.stickButtons` is optional; absent means the default, so a later
+  change to the default reaches everyone who hasn't changed theirs.
 - **The centre is learned, not assumed.** Read over USB, the untouched stick sat at x +0.13,
   y -0.24: with the 12 % dead zone and no centring it would push the nose down and never
   count as released. Learning happens only while the flight ignores the stick (its start,

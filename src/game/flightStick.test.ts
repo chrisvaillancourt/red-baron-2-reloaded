@@ -226,6 +226,28 @@ describe('Logitech Extreme 3D in flight', () => {
     expect(t.frame()).toMatchObject({ controls: { releaseBomb: true }, commands: ['releaseBomb'] });
   });
 
+  it('flies with the layout from the settings, changed even in flight', () => {
+    const t = setup();
+    t.run(1);
+    t.controls.stickButtons = ['blip', 'fire', 'none', 'viewFlyby', 'releaseBomb'];
+    t.press(1);
+    expect(t.frame().controls).toMatchObject({ fireGuns: false, blip: true });
+    t.press(2);
+    expect(t.frame().controls.fireGuns).toBe(true);
+    for (const n of [3, 9]) t.press(n); // nothing, and past the end of the list
+    expect(t.frame().commands).toEqual([]);
+    t.press(4);
+    expect(t.frame().commands).toEqual(['viewFlyby']);
+    t.press(5);
+    expect(t.frame()).toMatchObject({ controls: { releaseBomb: true }, commands: ['releaseBomb'] });
+    t.input.bombsightMode = true; // held across the change: waits for a fresh press
+    expect(t.frame().controls.releaseBomb).toBe(false);
+    t.press(5, false);
+    t.frame();
+    t.press(5);
+    expect(t.frame().controls.releaseBomb).toBe(true);
+  });
+
   it('works a gun: the stick aims, 5 / 6 change station and 8 returns to the pilot', () => {
     const t = setup();
     t.input.stationMode = true;

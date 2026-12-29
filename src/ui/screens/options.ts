@@ -3,6 +3,7 @@ import type { GameSettings, RealismSettings } from '../../core/types';
 import type { ScreenFactory } from '../context';
 import { artBackground, h, setChildren } from '../dom';
 import { ACTION_GROUPS, ACTIONS, actionLabel, codeLabel, findConflicts, rebind, RESERVED_CODES, unbind } from '../bindings';
+import { joystickOptions } from './joystickOptions';
 import { folderTabs, optRow, rangeInput, screenShell, segmented, selectInput, toggle, withHints } from '../components';
 
 export const REALISM_PRESETS: Record<'novice' | 'standard' | 'authentic', RealismSettings> = {
@@ -332,6 +333,7 @@ export const optionsScreen: ScreenFactory = (ctx) => {
       { id: 'audio', label: 'Sound', render: audio },
       { id: 'controls', label: 'Controls', render: controls },
       { id: 'keys', label: 'Keys', render: keys },
+      { id: 'joystick', label: 'Joystick', render: () => joystickOptions(ctx) },
     ],
     0,
     () => stopListening?.(),

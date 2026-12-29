@@ -133,8 +133,8 @@ The full list of flight keys, with the gamepad and joystick mappings, is in the 
 Manual**. Flight actions can be rebound under **Options → Keys**.
 
 **Joystick.** The Logitech Extreme 3D flies the aircraft in Chrome and other Chromium
-browsers: stick, twist rudder, throttle lever, hat to look, trigger to fire. Press any
-button on it once so the browser reports it. Menus and Airfield Defense don't use it.
+browsers: stick, twist rudder, throttle lever, hat to look, trigger to fire. **Options →
+Joystick** sets what each button does. Press any button on it once so the browser reports it. Menus and Airfield Defense don't use it.
 
 **Airfield Defense** supports mouse, keyboard and a standard-mapped Xbox controller
 (not touch). Mouse / arrows aim; left mouse / the shared fire binding fires; right

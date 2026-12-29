@@ -5,8 +5,8 @@
  */
 import type { Hud } from '../ui/hud/types';
 import { controllerFlightHint } from './flightPrompts';
-import type { PadScheme } from './flightStick';
 import type { EdgeAction } from './input';
+import type { StickAction } from './stickButtons';
 
 export interface FlightControllerDeps {
   hud: Pick<Hud, 'setControllerOptions'>;
@@ -61,7 +61,7 @@ export class ControllerHint {
   private context: string | null = null;
   private until = ControllerHint.START_SECONDS;
 
-  update(time: number, padActive: boolean, atGun: boolean, bombsight: boolean, scheme: PadScheme = 'pad'): string | null {
+  update(time: number, padActive: boolean, atGun: boolean, bombsight: boolean, stick: readonly StickAction[] | null = null): string | null {
     if (!padActive) {
       this.context = null;
       return null;
@@ -70,6 +70,6 @@ export class ControllerHint {
     if (this.context !== null && this.context !== context) this.until = time + ControllerHint.CHANGE_SECONDS;
     else if (this.context === null && time >= this.until) this.until = time + ControllerHint.CHANGE_SECONDS;
     this.context = context;
-    return time < this.until ? controllerFlightHint(atGun, bombsight, scheme) : null;
+    return time < this.until ? controllerFlightHint(atGun, bombsight, stick) : null;
   }
 }

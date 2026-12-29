@@ -10,6 +10,7 @@ import { rankDisplay } from '../catalog';
 import { maybeShowFlyingSchool } from '../flyingSchool';
 import { connectedFlightStick, connectedPad } from '../gamepad';
 import { controllerFlightHint } from '../../game/flightPrompts';
+import { stickButtons } from '../../game/stickButtons';
 
 export const briefingScreen: ScreenFactory<'briefing'> = (ctx, params) => {
   const mission = params.mission;
@@ -139,7 +140,7 @@ export const briefingScreen: ScreenFactory<'briefing'> = (ctx, params) => {
       controllerEnabled
         ? h('span', { class: 'typed', style: 'color:rgba(235,224,198,.7);font-size:.8em' }, 'Enabled standard controller: A takes off; B goes back. In flight: ', controllerFlightHint(false, false))
         : stickEnabled
-          ? h('span', { class: 'typed', style: 'color:rgba(235,224,198,.7);font-size:.8em' }, 'Joystick, in flight only: ', controllerFlightHint(false, false, 'stick'))
+          ? h('span', { class: 'typed', style: 'color:rgba(235,224,198,.7);font-size:.8em' }, 'Joystick, in flight only: ', controllerFlightHint(false, false, stickButtons(ctx.settings().controls)))
           : null,
       takeOff,
     ),

@@ -15,6 +15,7 @@ import { drawMap, type MapView } from '../map/mapRenderer';
 import { compass, dial, type Gauge } from './gauges';
 import { declutter, visibleThreats } from './declutter';
 import { isFlightPad, isFlightStick } from '../../game/flightStick';
+import { stickButtonFor, stickButtons } from '../../game/stickButtons';
 import { onPadChange } from '../gamepad';
 import { createCrewOverlay } from './crewOverlay';
 import { createNav } from '../nav';
@@ -330,7 +331,8 @@ export function createHud(container: HTMLElement, initialSettings: GameSettings)
         const pads = navigator.getGamepads?.() ?? [];
         for (const pad of pads) {
           if (pad?.connected && isFlightPad(pad) && controllerOptions.gamepadAllowed(pad)) {
-            controller = isFlightStick(pad) ? ' / stick 9' : ' / View / B';
+            const button = stickButtonFor(stickButtons(settings.controls), 'map');
+            controller = !isFlightStick(pad) ? ' / View / B' : button ? ` / stick ${button}` : '';
             break;
           }
         }

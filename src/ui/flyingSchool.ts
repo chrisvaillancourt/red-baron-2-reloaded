@@ -7,8 +7,9 @@ import type { UiContext } from './context';
 import { h } from './dom';
 import { codeLabel } from './bindings';
 import { connectedFlightStick, connectedPad, padGlyph } from './gamepad';
-import { controllerFlightHint, PROMPTS } from '../game/flightPrompts';
+import { controllerFlightHint, PAD_PROMPTS, stickPrompts } from '../game/flightPrompts';
 import type { PadScheme } from '../game/flightStick';
+import { stickButtonFor, stickButtons } from '../game/stickButtons';
 
 const SEEN_KEY = 'rb2r.flyingSchool.seen.v1';
 
@@ -65,18 +66,20 @@ export function showFlyingSchool(ctx: UiContext): Promise<boolean> {
 
   // Show live controller guidance only for an enabled standard pad or known flight stick.
   const pad: PadScheme | null = !s.controls.gamepadEnabled ? null : connectedPad() ? 'pad' : connectedFlightStick() ? 'stick' : null;
-  /** Each lesson's controller row, from the tables checked against the mappings. */
+  const stick = pad === 'stick' ? stickButtons(s.controls) : null;
+  const prompts = stick ? stickPrompts(stick) : PAD_PROMPTS;
+  /** Each lesson's controller row, from the tables checked against the mappings: glyphs, or a stick button's action. */
   const PAD_LESSONS: Record<string, Record<PadScheme, string[]>> = {
     I: { pad: ['Left stick', 'LB / RB'], stick: ['Stick', 'Twist'] },
-    II: { pad: ['D-pad ↑ / ↓', 'LT'], stick: ['Lever', '3'] },
-    III: { pad: ['RT', 'A'], stick: ['Trigger', '4'] },
-    IV: { pad: ['Y', 'X', 'R3'], stick: ['5/6', '7'] },
-    V: { pad: ['L3', 'B', 'Right stick'], stick: ['2', '8', 'Hat'] },
-    VI: { pad: ['View / Back', 'Menu / Start', 'D-pad ← / →'], stick: ['9', '10', '11/12'] },
+    II: { pad: ['D-pad ↑ / ↓', 'LT'], stick: ['Lever', 'blip'] },
+    III: { pad: ['RT', 'A'], stick: ['fire', 'clearJam'] },
+    IV: { pad: ['Y', 'X', 'R3'], stick: ['viewPadlock', 'padlockNearest', 'nextTarget'] },
+    V: { pad: ['L3', 'B', 'Right stick'], stick: ['viewToggle', 'viewCockpit', 'viewChase', 'Hat'] },
+    VI: { pad: ['View / Back', 'Menu / Start', 'D-pad ← / →'], stick: ['map', 'pause', 'timeNormal', 'timeCompress'] },
   };
   const padRow = (n: string, scheme: PadScheme) =>
-    PROMPTS[scheme].filter((p) => PAD_LESSONS[n]?.[scheme].includes(p.glyph)).flatMap((p, i) => [i ? ' · ' : '', padGlyph(p.glyph), ` ${p.pilot}`]);
-  const bombButton = pad && PROMPTS[pad].find((p) => p.bombsight);
+    prompts.filter((p) => PAD_LESSONS[n]?.[scheme].includes(p.action ?? p.glyph)).flatMap((p, i) => [i ? ' · ' : '', padGlyph(p.glyph), ` ${p.pilot}`]);
+  const bombButton = pad && prompts.find((p) => p.bombsight);
   const lesson = (n: string, title: string, text: Node | string, ...k: (Node | string)[]) =>
     h(
       'div',
@@ -117,8 +120,8 @@ export function showFlyingSchool(ctx: UiContext): Promise<boolean> {
       lesson('V', 'Views', 'The cockpit is where the fighting is done; the outside views help you learn your machine.', ...keys('viewCockpit', 1), ' cockpit · ', ...keys('viewChase', 1), ' chase'),
       lesson('VI', 'Coming home', 'Land at your aerodrome, or end the flight over friendly ground when no enemy is near. The map shows your route.', ...keys('endFlight', 1), ' end flight · ', ...keys('map', 1), ' map · ', ...keys('pause', 1), ' pause'),
     ),
-    pad ? h('p', { class: 'typed fs-intro fs-pad' }, controllerFlightHint(true, false, pad)) : null,
-    bombButton ? h('p', { class: 'typed fs-intro fs-pad' }, `In bombsight view, ${bombButton.name} ${bombButton.bombsight}. ${pad === 'stick' ? '10 pauses; on the pause card, 2 resumes.' : 'Menu pauses; on the pause card, B resumes.'} Guns and bomb racks depend on the aircraft and sortie.`) : null,
+    pad ? h('p', { class: 'typed fs-intro fs-pad' }, controllerFlightHint(true, false, stick)) : null,
+    bombButton ? h('p', { class: 'typed fs-intro fs-pad' }, `In bombsight view, ${bombButton.name} ${bombButton.bombsight}. ${stick ? `${stickButtonFor(stick, 'pause') ?? 'Esc'} pauses; on the pause card, 2 resumes.` : 'Menu pauses; on the pause card, B resumes.'} Guns and bomb racks depend on the aircraft and sortie.`) : null,
     h('p', { class: 'typed fs-intro' }, 'Keyboard, mouse and touch controls remain available. Text fields, names, custom seeds and key-binding capture use the keyboard; standard-controller navigation can adjust native selects and ranges.'),
     touch ? h('p', { class: 'typed fs-intro' }, 'Touch controls appear automatically; Hide touch controls turns them off and Touch controls brings them back. Menu stays available even with the HUD hidden. Its scrollable action sheet pauses your flight and includes crew stations, bombsight, bomb release and wingman orders. At a crew station the AI pilot flies; hand back with Menu → Pilot station.') : null,
   );
