@@ -42,6 +42,18 @@ describe('height cache', () => {
     expect(Math.abs(a - b)).toBeLessThan(0.05);
   });
 
+  it('samples only the corners of the cell asked about, and each one once', () => {
+    const asked: string[] = [];
+    const cache = createHeightCache((x, z) => { asked.push(`${x},${z}`); return x + z; });
+    // No query may pay for a whole tile: that was a 4-5 ms hitch each time a flight reached new ground.
+    expect(cache(16, 16)).toBe(32);
+    expect(asked.sort()).toEqual(['0,0', '0,32', '32,0', '32,32']);
+    expect(cache(20, 5)).toBe(25);
+    expect(asked.length).toBe(4);
+    expect(cache(40, 16)).toBe(56); // the next cell shares an edge
+    expect(asked.length).toBe(6);
+  });
+
   it('retains a frequently sampled tile while evicting cold tiles at the bound', () => {
     let calls = 0;
     const cache = createHeightCache((x, z) => { calls++; return x + z; });
@@ -56,7 +68,7 @@ describe('height cache', () => {
     expect(cache.tileCount).toBe(600);
     const before = calls;
     expect(cache(1040, 16)).toBe(1056);
-    expect(calls - before).toBe(33 * 33);
+    expect(calls - before).toBe(4);
     expect(cache.tileCount).toBe(600);
   });
 
@@ -73,13 +85,13 @@ describe('height cache', () => {
     for (let tx = 2; tx <= 592; tx++) cache(tx * 1024, 0);
     expect(cache.tileCount).toBe(600);
     cache.prefetch(0, 0, 0);
-    expect(calls).toBe(prefetched + 591 * 33 * 33);
+    expect(calls).toBe(prefetched + 591 * 4);
     for (let tx = 593; tx <= 1191; tx++) cache(tx * 1024, 0);
     const before = calls;
     expect(cache(16, 16)).toBe(32);
     expect(calls).toBe(before);
     expect(cache(-1000, -1000)).toBe(-2000);
-    expect(calls - before).toBe(33 * 33);
+    expect(calls - before).toBe(4);
     expect(cache.tileCount).toBe(600);
   });
 
@@ -96,50 +108,33 @@ describe('height cache', () => {
     expect(cache(0, 0)).toBe(Math.fround(1 / 3));
   });
 
-  it('keeps completed tiles intact when exact sampling throws', () => {
+  it('stays correct when exact sampling throws', () => {
     let fail = false;
-    let calls = 0;
     const cache = createHeightCache((x, z) => {
-      calls++;
       if (fail) throw new Error('sampling failed');
       return x + z;
     });
     for (let tx = 0; tx < 600; tx++) cache(tx * 1024, 0);
     fail = true;
     expect(() => cache(600 * 1024, 0)).toThrow('sampling failed');
-    const before = calls;
-    expect(cache(0, 0)).toBe(0);
-    expect(calls).toBe(before);
-    expect(cache.tileCount).toBe(600);
+    expect(cache(599 * 1024, 0)).toBe(599 * 1024); // already sampled
     fail = false;
     expect(cache(600 * 1024, 0)).toBe(600 * 1024);
+    expect(cache(0, 0)).toBe(0);
     expect(cache.tileCount).toBe(600);
   });
 
-  it('does not reuse in-progress samples during nested exact callbacks', () => {
-    let nested = false;
-    let triggered = false;
-    let ready = false;
-    let calls = 0;
+  it('does not store a sample in a tile recycled by a nested exact callback', () => {
+    let nest = false;
     const cache = createHeightCache((x, z) => {
-      calls++;
-      if (ready && x === 601 * 1024 && z === 0 && !triggered) {
-        triggered = true;
-        nested = true;
-        // Complete the same tile recursively, then another tile at capacity.
-        expect(cache(x + 16, 16)).toBe(x + 32 + 10);
-        expect(cache(602 * 1024 + 16, 16)).toBe(602 * 1024 + 32 + 10);
-        nested = false;
+      if (nest) {
+        nest = false;
+        for (let tx = 1; tx <= 600; tx++) cache(tx * 1024 + 16, 16); // recycles every tile, the caller's too
       }
-      return x + z + (nested ? 10 : 0);
+      return x + z;
     });
-    for (let tx = 0; tx <= 600; tx++) cache(tx * 1024, 0);
-    ready = true;
-    expect(cache(601 * 1024 + 16, 16)).toBe(601 * 1024 + 32);
-    const before = calls;
-    expect(cache(601 * 1024 + 16, 16)).toBe(601 * 1024 + 32);
-    expect(cache(602 * 1024 + 16, 16)).toBe(602 * 1024 + 32 + 10);
-    expect(calls).toBe(before);
-    expect(cache.tileCount).toBe(600);
+    nest = true;
+    expect(cache(16, 16)).toBe(32);
+    for (let tx = 0; tx <= 600; tx++) expect(cache(tx * 1024 + 16, 16)).toBe(tx * 1024 + 32);
   });
 });
