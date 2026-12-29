@@ -136,6 +136,9 @@ interface Tile {
   cz: number;
 }
 
+/** Tiles in range are looked at again once the camera has moved this far, m. */
+const RECHECK_M = 40;
+
 export class TownLayer {
   readonly group = new Group();
   private readonly tiles = new Map<string, Tile>();
@@ -162,6 +165,7 @@ export class TownLayer {
 
   /** Tiles in range still waiting to be built (for loading screens). */
   pendingCount = 0;
+  private readonly checkedAt = new Vector3(Infinity, 0, 0);
   /** Diagnostics: worst main-thread tile build/upload since last read. */
   buildMaxMs = 0;
 
@@ -194,6 +198,7 @@ export class TownLayer {
     this.generation++;
     for (const t of this.tiles.values()) this.clearTile(t);
     this.tiles.clear();
+    this.checkedAt.set(Infinity, 0, 0);
   }
 
   private clearTile(t: Tile): void {
@@ -204,6 +209,9 @@ export class TownLayer {
   }
 
   update(cam: Vector3): void {
+    // Nothing to do until the camera has moved a little, unless tiles are on their way.
+    if (this.pendingCount === 0 && cam.distanceToSquared(this.checkedAt) < RECHECK_M * RECHECK_M) return;
+    this.checkedAt.copy(cam);
     const R = this.q.buildingDistance;
     const t0x = Math.floor((cam.x - R) / TILE);
     const t1x = Math.floor((cam.x + R) / TILE);

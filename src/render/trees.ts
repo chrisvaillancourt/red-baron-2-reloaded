@@ -25,6 +25,8 @@ import { buildTreeCell, CELL, KIND_BROAD, KIND_STUMP, KINDS, type CellData, type
 import type { QualityPreset } from './quality';
 
 const NEAR_DIST = 1300;
+/** Cells in range are looked at again once the camera has moved this far, m. */
+const RECHECK_M = 25;
 
 function paint(g: BufferGeometry, c: Color): BufferGeometry {
   const n = g.getAttribute('position').count;
@@ -141,8 +143,11 @@ export class TreeLayer {
   private date: string;
   private season: Season = 'summer';
   private lastPackPos = new Vector3(1e9, 0, 0);
+  private readonly checkedAt = new Vector3(Infinity, 0, 0);
   private lastPackTime = 0;
   private agl = 0;
+  /** Trees are drawn this far out: the preset's radius, halved high up. */
+  private drawRadius = 0;
   private dirty = true;
   /** Cell generation runs in a worker; results for a stale date/season generation are dropped. */
   private worker: Worker | null = null;
@@ -201,6 +206,9 @@ export class TreeLayer {
     this.farMesh.count = 0;
     this.farMesh.frustumCulled = false;
     this.group.add(this.farMesh);
+    // All of them tinted from the start: they share a material, and one with tints beside one
+    // without makes three re-derive its shader for each, every frame.
+    for (const m of [...this.meshes, this.farMesh]) this.ensureColor(m);
   }
 
   /** Lit materials, for renderer-wide shading such as cloud shadows. */
@@ -236,6 +244,7 @@ export class TreeLayer {
   }
 
   private invalidate(): void {
+    this.checkedAt.set(Infinity, 0, 0);
     this.generation++;
     this.inFlight.clear();
   }
@@ -257,6 +266,19 @@ export class TreeLayer {
   }
 
   update(cam: Vector3): void {
+    if (this.pendingCount > 0 || cam.distanceToSquared(this.checkedAt) >= RECHECK_M * RECHECK_M) this.stream(cam);
+    const now = performance.now();
+    if ((this.dirty && now - this.lastPackTime > 300) || cam.distanceTo(this.lastPackPos) > 120) {
+      this.lastPackTime = now;
+      this.pack(cam, this.drawRadius);
+      this.perf.packMax = Math.max(this.perf.packMax, performance.now() - now);
+      this.perf.packs++;
+    }
+  }
+
+  /** Ask for the cells in range that are missing, nearest first, and drop those far behind. */
+  private stream(cam: Vector3): void {
+    this.checkedAt.copy(cam);
     const R = this.q.treeRadius;
     // Build a few cells per frame, nearest first.
     const need: [number, number, number][] = [];
@@ -266,6 +288,7 @@ export class TreeLayer {
     this.agl = heightFade;
     // At high altitude individual trees are sub-pixel: shrink the radius.
     const effR = heightFade > 2500 ? R * 0.5 : R;
+    this.drawRadius = effR;
     for (let i = -rc; i <= rc; i++)
       for (let j = -rc; j <= rc; j++) {
         const x = (cx + i + 0.5) * CELL, z = (cz + j + 0.5) * CELL;
@@ -299,15 +322,6 @@ export class TreeLayer {
     this.pendingCount = need.length - built;
     this.perf.buildMax = Math.max(this.perf.buildMax, performance.now() - t0);
     this.perf.built += built;
-    const now = performance.now();
-    if ((this.dirty && now - this.lastPackTime > 300) || cam.distanceTo(this.lastPackPos) > 120) {
-      this.lastPackTime = now;
-      const tp = performance.now();
-      this.pack(cam, effR);
-      const dtp = performance.now() - tp;
-      this.perf.packMax = Math.max(this.perf.packMax, dtp);
-      this.perf.packs++;
-    }
     // Evict far cells.
     if (this.cells.size > 1200) {
       for (const [k, c] of this.cells) if (Math.hypot(c.cx - cam.x, c.cz - cam.z) > R * 2) this.cells.delete(k);

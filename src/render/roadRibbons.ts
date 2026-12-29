@@ -11,6 +11,10 @@ import type { Pt } from '../world/segmentIndex';
 const PIECE = 1000;
 const SHOW = 2200;
 const STEP = 12;
+/** Pieces draped per frame at most, about 0.5 ms each. */
+const BUILDS_PER_FRAME = 2;
+/** The visible set is looked at again once the camera has moved this far, m. */
+const RECHECK_M = 20;
 
 interface Piece {
   pts: Pt[];
@@ -24,6 +28,7 @@ interface Piece {
 export class RoadRibbons {
   readonly group = new Group();
   private readonly pieces: Piece[] = [];
+  private readonly checkedAt = new Vector3(Infinity, 0, 0);
   private readonly material = new MeshStandardMaterial({
     color: 0x8f8672,
     roughness: 0.95,
@@ -98,15 +103,20 @@ export class RoadRibbons {
   }
 
   update(cam: Vector3): void {
+    if (cam.distanceToSquared(this.checkedAt) < RECHECK_M * RECHECK_M) return;
     let built = 0;
+    let waiting = false;
     for (const p of this.pieces) {
       const d = Math.hypot(p.cx - cam.x, p.cz - cam.z) - p.radius;
       const want = d < SHOW && cam.y < 2500;
-      if (want && !p.mesh && built < 6) {
-        p.mesh = this.build(p);
-        built++;
+      if (want && !p.mesh) {
+        if (built < BUILDS_PER_FRAME) {
+          p.mesh = this.build(p);
+          built++;
+        } else waiting = true;
       }
       if (p.mesh) p.mesh.visible = want;
     }
+    if (!waiting) this.checkedAt.copy(cam);
   }
 }

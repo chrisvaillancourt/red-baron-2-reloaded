@@ -9,6 +9,8 @@ import { riverPolylines } from '../world/terrain';
 const PIECE = 1500; // metres of river per mesh
 /** 3D distance within which the terrain LOD is fine enough to resolve the valley floor under the ribbon. */
 const SHOW_DIST = 2600;
+/** The visible set is looked at again once the camera has moved this far, m. */
+const RECHECK_M = 20;
 
 interface Piece {
   mesh: Mesh;
@@ -20,6 +22,7 @@ interface Piece {
 export class RiverRibbons {
   readonly group = new Group();
   private readonly pieces: Piece[] = [];
+  private readonly checkedAt = new Vector3(Infinity, 0, 0);
   private readonly material = new MeshStandardMaterial({
     color: 0x28393d,
     roughness: 0.06,
@@ -94,6 +97,8 @@ export class RiverRibbons {
   }
 
   update(cam: Vector3): void {
+    if (cam.distanceToSquared(this.checkedAt) < RECHECK_M * RECHECK_M) return;
+    this.checkedAt.copy(cam);
     for (const p of this.pieces) {
       // Beyond this the terrain mask draws the water; coarse terrain LOD would bead the ribbon.
       const d = Math.hypot(p.cx - cam.x, p.cz - cam.z, cam.y) - p.radius;
