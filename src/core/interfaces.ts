@@ -242,6 +242,8 @@ export interface AudioEngine {
   setVolumes(master: number, music: number, effects: number): void;
   playMusic(cue: MusicCue): void;
   playUi(sound: 'click' | 'hover' | 'confirm' | 'back' | 'typewriter' | 'stamp'): void;
+  /** Render every flight sound ahead of time (behind the loading screen), so none is made mid-flight. */
+  warmUp?(): Promise<void>;
   /** Called every frame in flight. listener = active camera. */
   updateFlight(listener: Camera, player: AircraftEntity | null, world: WorldQuery, dt: number, cockpitView: boolean): void;
   handleEvent(e: GameEvent, listenerPos: Vector3): void;

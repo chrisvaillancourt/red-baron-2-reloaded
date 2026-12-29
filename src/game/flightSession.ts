@@ -332,7 +332,12 @@ export class FlightSession {
     window.addEventListener('blur', this.onBlur);
     window.addEventListener('keydown', this.onMapKey, true);
     this.resize();
+    // Everything first used in flight is made now, behind the loading screen: the cockpit's
+    // gauges, every sound, and (once the terrain is in) every shader.
+    if (player) this.visuals.get(player.id)?.setCockpitView(this.rig.inPilotCockpit && !this.crew.atGun);
+    const sounds = this.warmUpAudio();
     await this.warmUpTerrain(loading);
+    await sounds;
     if (this.finished) return;
     loading.remove();
     this.canvas.focus();
@@ -561,6 +566,15 @@ export class FlightSession {
     const t = tid !== null ? this.world.getEntity(tid) : undefined;
     const live = t?.kind === 'aircraft' && t.outcome === null && t.state.position.distanceTo(ac.state.position) < 1200;
     ext.aimFlexibleGun(live ? t.state.position : null);
+  }
+
+  /** Render the flight's sounds; without them the flight still works, so a failure only warns. */
+  private async warmUpAudio(): Promise<void> {
+    try {
+      await this.audio.warmUp?.();
+    } catch (e) {
+      console.warn('[flight] audio warm-up failed', e);
+    }
   }
 
   /** Stream terrain around the start position behind the loading screen (max ~12 s). */

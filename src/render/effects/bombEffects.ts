@@ -156,6 +156,7 @@ export class BombEffects {
     this.craters.frustumCulled = false;
     this.craters.renderOrder = 1;
     this.group.add(this.craters);
+    this.addMesh().visible = false; // so its shader is ready before the first bomb falls (prewarm.ts)
   }
 
   /** Bombs drawn in the air after the last update. */

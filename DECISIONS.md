@@ -1682,3 +1682,36 @@ that mapping. On 2026-12-29 the owner plugged in a Logitech Extreme 3D and asked
   instructor, which holds a heading. On a real stick that feels like a fault, so the stick
   keeps the controls until a left click.
 - Details: [docs/game.md](docs/game.md#flight-stick).
+
+## D-XXX — The terrain has no cliffs, and a test walks it
+
+The owner saw a cliff on a quick mission. It was a 45 m wall 80 km long: the Artois
+escarpment's added height was looked up within 12 km of its line, and stopped dead there.
+
+- **Every term of `terrainHeightAt` must be zero where its query gives up** and must not
+  depend on which of two lines happens to be nearest. The scarp now eases out over 3–12 km
+  behind its edge and over the last 6 km towards each end.
+- **Each river cuts its own valley and the lowest wins,** where a point used to take only its
+  nearest river's. A tributary's water comes down with the main valley's side, so rivers meet
+  at one level. A canal crossing a river dips into its valley and out again, without locks.
+- Cost: none (3.1 → 2.9 µs a call). Heights change on the Artois plateau (up to 45 m), near
+  confluences and in the polders, so deterministic mission and sim traces differ from before.
+- `world.test.ts` walks lines 1 km apart across the sector and fails on any step.
+
+## D-XXX — A flight makes its sounds and shaders before take-off
+
+The owner reported a regular stutter. Traces of two-minute dogfights showed no single beat but
+several separate pauses a minute: shaders compiled at the first burst and the first hit
+(70–110 ms each), sounds synthesised at first use (up to 15 ms), a square kilometre of terrain
+heights sampled at once whenever anyone reached new ground (4–5 ms, many times a flight), and
+a 10 ms garbage collection every 15–20 s.
+
+- **Behind the loading screen:** every flight sound is rendered (`warmUp`), and the scene is
+  drawn once with everything visible (`src/render/prewarm.ts`). Loading takes no longer.
+- **Lazily:** the height cache takes a sample when a query needs it. Same heights.
+- **Less garbage:** the scenery layers rescan only after the camera has moved. Allocation fell
+  from 40 to 22 MB/s; most of what is left is three.js uploading uniforms.
+- Longest main-thread frame in the same two-minute fight: 84 ms before, 6 ms after. Frames
+  over 8.3 ms (a 120 Hz frame): 6 before, none after.
+- Rejected: compiling with `renderer.compile()` alone. It prepares programs but not the
+  driver's pipelines, which are built at the first draw.

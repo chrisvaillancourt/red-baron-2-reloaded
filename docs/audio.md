@@ -12,8 +12,8 @@ audio.setVolumes(s.masterVolume, s.musicVolume, s.effectsVolume);
 audio.playMusic('menu');                    // 'briefing' | 'victory' | 'defeat' | 'medal' | 'flight' (= silence) | 'none'
 audio.playUi('click');
 
-// Mission load:
-audio.warmUp();                             // pre-render flight buffers (~100 ms) so the first shot doesn't hitch
+// Mission load (FlightSession does this behind the loading screen):
+await audio.warmUp();                       // render every flight sound, so none is made mid-flight
 audio.playMusic('flight');
 bus.onAny((e) => audio.handleEvent(e, camera.position));
 // Every frame, after cameras update:
@@ -39,7 +39,7 @@ no event needed).
 | File | Role |
 |---|---|
 | `synthBuffers.ts` | Pure-TS offline synthesis (Node-testable): engine pulse loops, guns, hits, flak, explosions, bombs (release, whistle, burst), balloon, crash, gun handling, loops, UI, hall IR |
-| `bank.ts` | Renders those into AudioBuffers per context, with random variants |
+| `bank.ts` | Renders those into AudioBuffers per context, with random variants. `FLIGHT_SOUNDS` lists what `warmFlight()` renders at mission load; the type makes a new sound join it |
 | `voices.ts` | `EngineVoice` (pulse loop → shaper → lowpass → ignition gain + prop wash), `MultiEngineVoice` (one per engine, detuned), `LoopVoice` |
 | `audioEngine.ts` | `WebAudioEngine`: buses, listener, player voice & loops, nearest-6 remote engines, one-shots |
 | `spatial.ts` | Doppler, air absorption, speed-of-sound delay, nearest-N voice selection |
