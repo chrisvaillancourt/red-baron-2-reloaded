@@ -17,6 +17,7 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 | Track | Branch | Next action |
 |---|---|---|
 | Joystick | `main` | Logitech Extreme 3D support merged 2026-12-29 (D-125). Live once `main` is pushed. Owner checks it on the real stick ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)); so far only a simulated stick has flown. |
+| Visual bugs and stutter | `fix/visual-bugs-stutter` | Terrain cliffs, floating aircraft parts and in-flight pauses fixed 2026-12-29 (two D-XXX entries). Owner flies the branch, then merge. Not covered: at 1512×860 and pixel ratio 1.5 a High frame takes about 9–10 ms of GPU time on the M3 Max, too long for a 120 Hz screen. |
 | — | — | Waiting on the owner's iPhone and Xbox playtest, which now includes a graphics check of the visuals pass ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)) and the Q-07 and Q-09 decisions. |
 
 ## Next
