@@ -121,6 +121,10 @@ const RIDGES: Ridge[] = [
 const ESCARPMENT = new SegmentIndex([
   smoothPolyline([ll(50.6, 2.2), ll(50.54, 2.45), ll(50.47, 2.62), ll(50.42, 2.73), ll(50.38, 2.785), ll(50.35, 2.805), ll(50.32, 2.81), ll(50.28, 2.86)], 2),
 ]);
+/** How far the escarpment reaches behind its edge. Its height must be zero by here. */
+const ESCARPMENT_REACH = 12_000;
+/** The scarp dies away over this distance towards each end of its line. */
+const ESCARPMENT_TAPER = 6000;
 
 function smoothstep(e0: number, e1: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
@@ -136,7 +140,6 @@ interface RiverInfo {
   pts: Pt[];
   /** Floor elevation at each point (monotonic non-increasing downstream). */
   floor: number[];
-  cum: number[];
   /** Valley half-width (flat floor), and slope width. */
   floorHalf: number;
   slope: number;
@@ -160,6 +163,11 @@ const RIVER_PARAMS: Record<string, { floorHalf: number; slope: number; depth: nu
   Aa: { floorHalf: 200, slope: 900, depth: 20 },
 };
 
+/** No river shapes the ground farther from its line than this (widest floorHalf + slope). */
+const RIVER_REACH = 2000;
+/** Point spacing where a river comes down into another's valley, so its level follows the slope. */
+const CONFLUENCE_STEP = 200;
+
 let riverInfos: RiverInfo[] | null = null;
 let riverIndex: SegmentIndex | null = null;
 
@@ -168,22 +176,59 @@ function preTerrain(x: number, z: number): number {
   return coarseElevation(x, z) + featureRelief(x, z) + noiseRelief(x, z);
 }
 
+function floorAt(r: RiverInfo, segment: number, t: number): number {
+  const a = r.floor[segment];
+  return a + (r.floor[Math.min(segment + 1, r.floor.length - 1)] - a) * t;
+}
+
+/** The ground that is `h` high without this river, `distance` m from its line where its floor is at `floor`. */
+function valley(r: RiverInfo, floor: number, distance: number, h: number): number {
+  return h > floor ? floor + (h - floor) * smoothstep(r.floorHalf, r.floorHalf + r.slope, distance) : h;
+}
+
 function buildRivers(): void {
-  riverInfos = RIVERS.map((r) => {
+  const rivers = RIVERS.map((r): RiverInfo => {
     const pts = smoothPolyline(r.points.map(([lat, lon]) => ll(lat, lon)), 3);
     const p = RIVER_PARAMS[r.name] ?? { floorHalf: 150, slope: 800, depth: 15 };
-    const cum = [0];
-    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
     // Floor: local base minus depth, then enforce monotonic downstream, smoothed.
     const raw = pts.map((q) => Math.max(0.5, preTerrain(q.x, q.z) - p.depth));
     const floor: number[] = [];
     let m = Infinity;
     for (const v of raw) floor.push((m = Math.min(m, v)));
-    return { name: r.name, width: r.width, pts, floor, cum, ...p };
+    return { name: r.name, width: r.width, pts, floor, ...p };
+  });
+  riverIndex = new SegmentIndex(rivers.map((r) => r.pts), 4000);
+  // Where a river enters a lower one's valley, its water comes down with the valley side and
+  // meets the other at its level. Left at their own levels, the two valleys met in a cliff.
+  riverInfos = rivers.map((r, line) => {
+    const pts: Pt[] = [];
+    const floor: number[] = [];
+    const add = (x: number, z: number, level: number) => {
+      let f = level;
+      const near = riverIndex!.nearestPerLine(x, z, RIVER_REACH);
+      for (let k = 0; k < near.count; k++) {
+        const h = near.hits[k];
+        if (h.line !== line) f = Math.min(f, valley(rivers[h.line], floorAt(rivers[h.line], h.segment, h.t), h.distance, level));
+      }
+      pts.push({ x, z });
+      floor.push(f);
+    };
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      const a = r.pts[i];
+      const b = r.pts[i + 1];
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      const mid = riverIndex!.nearestPerLine((a.x + b.x) / 2, (a.z + b.z) / 2, RIVER_REACH + len / 2);
+      const n = mid.count > 1 ? Math.max(1, Math.ceil(len / CONFLUENCE_STEP)) : 1;
+      for (let k = 0; k < n; k++) add(a.x + ((b.x - a.x) * k) / n, a.z + ((b.z - a.z) * k) / n, r.floor[i] + ((r.floor[i + 1] - r.floor[i]) * k) / n);
+    }
+    const end = r.pts.length - 1;
+    add(r.pts[end].x, r.pts[end].z, r.floor[end]);
+    return { ...r, pts, floor };
   });
   riverIndex = new SegmentIndex(riverInfos.map((r) => r.pts), 4000);
 }
 
+const scarpHit: NearestHit = { distance: 0, line: 0, segment: 0, t: 0, along: 0, side: 1 };
 const riverHit: NearestHit = { distance: 0, line: 0, segment: 0, t: 0, along: 0, side: 1 };
 
 /** Nearest river info: distance, river, floor elevation. Exported for land use/rendering. */
@@ -192,8 +237,7 @@ export function riverQuery(x: number, z: number, maxDistance = 4000): { distance
   const h = riverIndex!.nearest(x, z, maxDistance, riverHit);
   if (h.line < 0) return { distance: Infinity, river: null, floor: 0 };
   const r = riverInfos![h.line];
-  const f = r.floor[h.segment] + (r.floor[Math.min(h.segment + 1, r.floor.length - 1)] - r.floor[h.segment]) * h.t;
-  return { distance: h.distance, river: r, floor: f };
+  return { distance: h.distance, river: r, floor: floorAt(r, h.segment, h.t) };
 }
 
 export function riverPolylines(): { name: string; width: number; points: Pt[]; floor: number[] }[] {
@@ -279,10 +323,15 @@ function featureRelief(x: number, z: number): number {
     if (d !== Infinity) h += r.height * Math.exp(-((d / r.halfWidth) ** 2));
   }
   // Escarpment: +45 m on the plateau side, sharp falloff over ~1.2 km.
-  const e = ESCARPMENT.signedDistance(x, z, 12_000);
-  if (Number.isFinite(e)) {
+  const hit = ESCARPMENT.nearest(x, z, ESCARPMENT_REACH, scarpHit);
+  if (hit.line >= 0) {
     // Polyline runs NW→SE; the plateau (south-west) is on the right of travel (positive).
-    h += 45 * smoothstep(-600, 900, e) - 10 * smoothstep(-4000, -500, e) * (1 - smoothstep(-500, 0, e));
+    const e = hit.distance * hit.side;
+    // The plateau eases back down to the regional relief behind the edge, and the scarp fades out
+    // towards its ends, where the side of the line flips. Cutting either short leaves a 45 m wall.
+    const back = 1 - smoothstep(3000, ESCARPMENT_REACH, e);
+    const ends = smoothstep(0, ESCARPMENT_TAPER, Math.min(hit.along, ESCARPMENT.lineLengths[0] - hit.along));
+    h += ends * (45 * smoothstep(-600, 900, e) * back - 10 * smoothstep(-4000, -500, e) * (1 - smoothstep(-500, 0, e)));
   }
   return h;
 }
@@ -304,28 +353,29 @@ function aerodromeLevels(): { x: number; z: number; h: number }[] {
 // ---------------------------------------------------------------------------
 
 function naturalHeight(x: number, z: number): number {
-  let h = preTerrain(x, z);
-  // Rivers
-  const rq = riverQuery(x, z, 4000);
-  if (rq.river) {
-    const r = rq.river;
-    const floor = rq.floor;
-    if (h > floor) {
-      const w = smoothstep(r.floorHalf, r.floorHalf + r.slope, rq.distance);
-      h = floor + (h - floor) * w;
-    }
+  // Dry land everywhere behind the shore, rising 2 m per km over the first 1.5 km: the polders'
+  // relief dips below the sea's level. Rivers still cut below this.
+  const cd = coastDistance(x, z);
+  const base = cd >= 0 ? Math.max(preTerrain(x, z), 0.4 + Math.min(cd, 1500) * 0.002) : preTerrain(x, z);
+  let h = base;
+  // Rivers: each valley is cut into the same ground and the lowest wins. Taking only the
+  // nearest river's valley leaves a cliff along the line where the nearest one changes.
+  if (!riverIndex) buildRivers();
+  const near = riverIndex!.nearestPerLine(x, z, RIVER_REACH);
+  for (let k = 0; k < near.count; k++) {
+    const hit = near.hits[k];
+    const r = riverInfos![hit.line];
+    const floor = floorAt(r, hit.segment, hit.t);
+    h = Math.min(h, valley(r, floor, hit.distance, base));
     // Channel dip (under the water surface).
     const chan = r.width * 0.5;
-    if (rq.distance < chan + 6) h = Math.min(h, floor - 1.8 * (1 - smoothstep(chan * 0.6, chan + 6, rq.distance)));
+    if (hit.distance < chan + 6) h = Math.min(h, floor - 1.8 * (1 - smoothstep(chan * 0.6, chan + 6, hit.distance)));
   }
   // Coast: land within 1.5 km slopes to a low beach; sea floor drops away.
-  const cd = coastDistance(x, z);
   if (cd < 1500) {
-    const landH = Math.max(h, 0);
     if (cd >= 0) {
       const beach = 1.5 + cd * 0.004;
-      h = Math.min(landH, beach + (landH - beach) * smoothstep(100, 1500, cd));
-      h = Math.max(h, 0.4 + cd * 0.002);
+      h = Math.min(h, beach + (h - beach) * smoothstep(100, 1500, cd));
     } else {
       h = Math.max(-35, -0.5 + cd * 0.01);
     }

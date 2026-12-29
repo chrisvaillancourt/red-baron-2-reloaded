@@ -26,6 +26,9 @@ export interface NearestHit {
   side: number;
 }
 
+/** One polyline's nearest point (see nearestPerLine). */
+export type LineHit = Pick<NearestHit, 'distance' | 'line' | 'segment' | 't'>;
+
 interface Seg {
   ax: number;
   az: number;
@@ -57,6 +60,7 @@ export class SegmentIndex {
   private readonly gridH: number = 0;
   private readonly seen: Uint32Array;
   private generation = 0;
+  private readonly lineHits: { count: number; hits: LineHit[] } = { count: 0, hits: [] };
   private minCX = Infinity;
   private maxCX = -Infinity;
   private minCZ = Infinity;
@@ -222,6 +226,47 @@ export class SegmentIndex {
     }
     hit.side = (x - qx) * nx + (z - qz) * nz >= 0 ? 1 : -1;
     return hit;
+  }
+
+  /**
+   * The nearest point on every polyline closer than `maxDistance`, one entry per line.
+   * Entries are reused by the next call; `count` says how many are valid.
+   */
+  nearestPerLine(x: number, z: number, maxDistance: number): { count: number; hits: LineHit[] } {
+    const out = this.lineHits;
+    out.count = 0;
+    const cx0 = Math.max(this.minCX, Math.floor((x - maxDistance) / this.cell));
+    const cx1 = Math.min(this.maxCX, Math.floor((x + maxDistance) / this.cell));
+    const cz0 = Math.max(this.minCZ, Math.floor((z - maxDistance) / this.cell));
+    const cz1 = Math.min(this.maxCZ, Math.floor((z + maxDistance) / this.cell));
+    for (let cx = cx0; cx <= cx1; cx++)
+      for (let cz = cz0; cz <= cz1; cz++) {
+        const b = this.grid[(cx - this.minCX) * this.gridH + (cz - this.minCZ)];
+        if (!b) continue;
+        for (const si of b) {
+          const s = this.segs[si];
+          const abx = s.bx - s.ax;
+          const abz = s.bz - s.az;
+          let t = ((x - s.ax) * abx + (z - s.az) * abz) / (s.len * s.len);
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const px = s.ax + abx * t - x;
+          const pz = s.az + abz * t - z;
+          const d = Math.sqrt(px * px + pz * pz);
+          if (d >= maxDistance) continue;
+          let k = 0;
+          while (k < out.count && out.hits[k].line !== s.line) k++;
+          if (k === out.count) {
+            if (k === out.hits.length) out.hits.push({ distance: 0, line: 0, segment: 0, t: 0 });
+            out.count++;
+          } else if (d >= out.hits[k].distance) continue;
+          const h = out.hits[k];
+          h.distance = d;
+          h.line = s.line;
+          h.segment = s.index;
+          h.t = t;
+        }
+      }
+    return out;
   }
 
   /** Distance positive on the right-hand side of travel, negative on the left. */
