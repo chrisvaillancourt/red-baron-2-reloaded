@@ -68,8 +68,8 @@ avoid generating preview images as well.
   O/400 carries its sixteen 112 lb bombs inside (`INTERNAL_BOMBS`), so it has no bomb nodes.
 * `tools/blender/build_models.py` — builds and exports every type to `public/models/<id>.glb`
   and optionally renders EEVEE previews. `--stats` prints the largest parts by
-  triangle count. The current ceiling is 12,000 triangles per model; later cockpit
-  evidence in this file records regenerated counts.
+  triangle count. The current ceiling is 12,000 triangles per model (the Gotha, at 11,968,
+  is the closest); later cockpit evidence in this file records regenerated counts.
   Historical bomber-wave inventory at `ba65d43`: 33 types, 9.0 MB total;
   single-seaters 4.9–6.7k triangles (195–255 KB), two-seaters 6.9–7.7k (260–305 KB),
   Voisin/D.H.9/Breguet 7.5–9.3k, twins 10.3–10.8k (≈420–460 KB), about 1.45× the
@@ -80,6 +80,18 @@ avoid generating preview images as well.
   control wiggle, firing, damage, wing break). `pnpm exec node tools/hangar-shots.mjs <url> <outDir> '<json>'`
   screenshots it with Playwright (uses the installed Chrome channel).
 * `src/render/aircraft/models.test.ts` parses every GLB in Node and checks the contract below.
+
+## Joints
+
+Parts must meet the surface that was built, not the profile's bounding box: on a round or oval
+body the box corner at 0.8 of the half-width hangs 10 cm or more in the air, and from the
+cockpit that gap is plain. Place anything that touches the fuselage with `skin_z(y, x)` or
+`skin_x(y, z)` (the ring polygon, nose blends included), and anything that touches a wing with
+`wing_surface_z()`, whose heights sit about a centimetre inside the wing. Wing panels start at
+`wing_root_x()`, just inside the skin along the whole chord. A triplane's middle wing sits at
+the upper longerons, and the instrument panel and floor are cut to the cross-section.
+`src/render/aircraft/modelConnections.test.ts` checks every shipped GLB: no strut or wire end,
+gear leg, gun or cockpit part more than 12 mm from its neighbour, and no wing root outside the skin.
 
 ## Frame
 
