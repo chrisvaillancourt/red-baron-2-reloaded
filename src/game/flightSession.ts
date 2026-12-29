@@ -596,6 +596,8 @@ export class FlightSession {
       this.renderer.render(cam);
       await new Promise((r) => requestAnimationFrame(r));
     }
+    // After the wait, not as part of it: if the terrain is late, this still happens before take-off.
+    if (!this.finished) this.renderer.prewarm?.(cam);
   }
 
   private onEvent(e: GameEvent): void {

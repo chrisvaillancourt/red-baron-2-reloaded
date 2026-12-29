@@ -61,6 +61,9 @@ export class RoadRibbons {
       cur.push(r.points[r.points.length - 1]);
       this.addPiece(cur, r.width);
     }
+    // One piece from the start, hidden, so the road shader is ready before the first road (prewarm.ts).
+    const first = this.pieces[0];
+    if (first) (first.mesh = this.build(first)).visible = false;
   }
 
   private addPiece(pts: Pt[], width: number): void {

@@ -377,10 +377,8 @@ export class WorldRendererImpl implements WorldRenderer {
   /** Raw CPU ms per subsystem for the most recent frame (hitch diagnosis). */
   readonly lastCpu: Record<string, number> = {};
   debugCameraHook: ((camera: Camera) => void) | null = null;
-  private lastCamera: Camera | null = null;
 
   render(camera: Camera): void {
-    this.lastCamera = camera;
     this.debugCameraHook?.(camera);
     const now = performance.now();
     this.frameTimes.push(now - this.lastFrame);
@@ -418,11 +416,7 @@ export class WorldRendererImpl implements WorldRenderer {
     setGroundTargetDestroyed(obj);
   }
 
-  /**
-   * Resolves once terrain, near trees and town tiles around the camera have streamed in and
-   * every shader in the scene is compiled (loading screens keep calling update() and render()).
-   * Add everything the flight will draw to `scene` first.
-   */
+  /** Resolves once terrain, near trees and town tiles around the camera have streamed in (loading screens keep calling update()). */
   async whenReady(): Promise<void> {
     await this.terrain.whenReady();
     await this.craterGrids.whenReady();
@@ -434,8 +428,11 @@ export class WorldRendererImpl implements WorldRenderer {
       };
       check();
     });
-    const camera = this.lastCamera;
-    if (!camera || this.renderer.getContext().isContextLost()) return;
+  }
+
+  /** Compile the shaders of everything now in `scene`, hidden or not (loading screens call it last; see prewarm.ts). */
+  prewarm(camera: Camera): void {
+    if (this.renderer.getContext().isContextLost()) return;
     drawEverythingOnce(this.scene, this.terrain.group, () => this.renderer.render(this.scene, camera));
     this.render(camera); // never leave that frame on the screen
   }

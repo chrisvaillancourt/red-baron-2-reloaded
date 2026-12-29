@@ -1696,7 +1696,7 @@ escarpment's added height was looked up within 12 km of its line, and stopped de
   at one level. A canal crossing a river dips into its valley and out again, without locks.
 - Cost: none (3.1 → 2.9 µs a call). Heights change on the Artois plateau (up to 45 m), near
   confluences and in the polders, so deterministic mission and sim traces differ from before.
-- `world.test.ts` walks lines 1 km apart across the sector and fails on any step.
+- `world.test.ts` walks lines 1 km apart across the sector and fails on any wall over 4 m.
 
 ## D-XXX — A flight makes its sounds and shaders before take-off
 

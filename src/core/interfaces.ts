@@ -178,6 +178,11 @@ export interface WorldRenderer {
   readonly far?: number;
   /** Resolves once terrain around the last update() camera has streamed in (optional). */
   whenReady?(): Promise<void>;
+  /**
+   * Draw everything in `scene` once, so no shader is compiled mid-flight (optional). Call it last
+   * behind the loading screen, whether or not whenReady() came in time.
+   */
+  prewarm?(camera: Camera): void;
   /** Swap a ground-target visual to its wrecked state (optional). */
   setGroundTargetDestroyed?(obj: Object3D): void;
   /** Configure sky/sun/fog/clouds for date & weather. */

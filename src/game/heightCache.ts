@@ -87,9 +87,8 @@ export function createHeightCache(exact: (x: number, z: number) => number): Heig
     return t;
   }
 
-  /** Take sample (i, j) of a tile and return it as stored. */
-  function take(t: TileEntry, tx: number, tz: number, i: number, j: number): number {
-    const k = t.key;
+  /** Take sample (i, j) of tile (tx, tz), key `k`, held by `t` when the query began; return it as stored. */
+  function take(t: TileEntry, k: number, tx: number, tz: number, i: number, j: number): number {
     const h = Math.fround(exact(tx * TILE + i * CELL, tz * TILE + j * CELL));
     // `exact` is a callback: if it queried the cache, this entry may hold another tile by now.
     if (t.key === k) t.samples[j * SIDE + i] = h;
@@ -100,6 +99,7 @@ export function createHeightCache(exact: (x: number, z: number) => number): Heig
     const tx = Math.floor(x / TILE);
     const tz = Math.floor(z / TILE);
     const t = tile(tx, tz);
+    const k = t.key;
     const fx = (x - tx * TILE) / CELL;
     const fz = (z - tz * TILE) / CELL;
     const i = Math.min(TILE_CELLS - 1, Math.floor(fx));
@@ -112,10 +112,10 @@ export function createHeightCache(exact: (x: number, z: number) => number): Heig
     let h01 = t.samples[r + SIDE];
     let h11 = t.samples[r + SIDE + 1];
     // NaN is the only value that differs from itself: not sampled yet.
-    if (h00 !== h00) h00 = take(t, tx, tz, i, j);
-    if (h10 !== h10) h10 = take(t, tx, tz, i + 1, j);
-    if (h01 !== h01) h01 = take(t, tx, tz, i, j + 1);
-    if (h11 !== h11) h11 = take(t, tx, tz, i + 1, j + 1);
+    if (h00 !== h00) h00 = take(t, k, tx, tz, i, j);
+    if (h10 !== h10) h10 = take(t, k, tx, tz, i + 1, j);
+    if (h01 !== h01) h01 = take(t, k, tx, tz, i, j + 1);
+    if (h11 !== h11) h11 = take(t, k, tx, tz, i + 1, j + 1);
     return (h00 * (1 - u) + h10 * u) * (1 - v) + (h01 * (1 - u) + h11 * u) * v;
   }) as HeightCache;
 
@@ -127,7 +127,8 @@ export function createHeightCache(exact: (x: number, z: number) => number): Heig
     for (let tx = a; tx <= b; tx++)
       for (let tz = c; tz <= d; tz++) {
         const t = tile(tx, tz);
-        for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) if (Number.isNaN(t.samples[j * SIDE + i])) take(t, tx, tz, i, j);
+        const k = t.key;
+        for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) if (Number.isNaN(t.samples[j * SIDE + i])) take(t, k, tx, tz, i, j);
       }
   };
   Object.defineProperty(fn, 'tileCount', { get: () => tiles.size });

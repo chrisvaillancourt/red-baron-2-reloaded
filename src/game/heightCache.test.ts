@@ -135,6 +135,8 @@ describe('height cache', () => {
     });
     nest = true;
     expect(cache(16, 16)).toBe(32);
+    // The caller's entry now holds tile 600: ask for it first, before the loop below recycles it again.
+    expect(cache(600 * 1024 + 16, 16)).toBe(600 * 1024 + 32);
     for (let tx = 0; tx <= 600; tx++) expect(cache(tx * 1024 + 16, 16)).toBe(tx * 1024 + 32);
   });
 });
