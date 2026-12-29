@@ -10,6 +10,8 @@ permissions. Historical workarounds are observations, not permission to bypass a
 
 ## Claude Code
 - Claude Code is the primary driver (D-119).
+- **Cloud sessions** (`claude --cloud`, claude.ai/code) set themselves up and get their own
+  rules through a SessionStart hook: [CLOUD.md](CLOUD.md). They deliver by pull request.
 - **Editing subagents:** explicitly request worktree isolation, or set `isolation: worktree`
   in a reusable implementation-agent definition. A separate agent conversation alone does
   not isolate files. Follow Base commit verification below before the child edits.
