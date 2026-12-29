@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-11-05 by the Claude Code integration session. STATUS is a plan, not proof:
+Updated 2026-12-29 by the Claude Code integration session. STATUS is a plan, not proof:
 confirm a claim in git or CI before relying on it. Update it in the same commit as the work
 that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 
@@ -16,7 +16,8 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 
 | Track | Branch | Next action |
 |---|---|---|
-| — | — | Nothing in flight. Waiting on the owner's iPhone and Xbox playtest, which now includes a graphics check of the visuals pass ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)) and the Q-07 and Q-09 decisions. |
+| Joystick | `main` | Logitech Extreme 3D support merged 2026-12-29 (D-125). Live once `main` is pushed. Owner checks it on the real stick ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)); so far only a simulated stick has flown. |
+| — | — | Waiting on the owner's iPhone and Xbox playtest, which now includes a graphics check of the visuals pass ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)) and the Q-07 and Q-09 decisions. |
 
 ## Next
 

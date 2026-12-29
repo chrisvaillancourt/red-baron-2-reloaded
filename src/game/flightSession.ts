@@ -24,6 +24,7 @@ import { CameraRig, type CameraMode } from './cameras';
 import { RenderInterpolator } from './renderInterp';
 import { advanceWaypoint, buildHudView } from './hudView';
 import { InputManager, type EdgeAction } from './input';
+import { stickButtons } from './stickButtons';
 import { getActiveDefense } from './activeDefense';
 import type { MissionDirector } from './missionDirector';
 import type { GameModules } from './moduleTypes';
@@ -625,7 +626,9 @@ export class FlightSession {
 
   private handleCommands(cmds: EdgeAction[]): void {
     const player = this.world.player;
-    for (const c of cmds) {
+    for (const cmd of cmds) {
+      // One button for both views: out to chase from any inside view, back in from any other.
+      const c = cmd !== 'viewToggle' ? cmd : this.rig.inCockpit ? 'viewChase' : 'viewCockpit';
       if (c === 'map' && this.inputCaptured && !this.canCloseMap) continue;
       // Seats, the bombsight, bomb release, and F1 at a gun (the gunner's view).
       const station = this.core.playerStation;
@@ -880,13 +883,14 @@ export class FlightSession {
   }
 
   /**
-   * The tutorial hint line: the standard-controller hint once the pinned pad has produced
+   * The tutorial hint line: the controller or flight-stick hint once the pinned pad has produced
    * input this flight; until then (an idle pad, a keyboard pilot) the keyboard or touch hint.
    */
   private flightHint(player: AircraftEntity, time: number): string | null {
     if (!this.settings.showTutorialHints) return null;
     const pad = this.settings.controls.gamepadEnabled && this.input.padUsed && this.input.getGamepad() !== null;
-    const padHint = this.controllerHint.update(time, pad, this.input.stationMode, this.input.bombsightMode);
+    const stick = this.input.padScheme === 'stick' ? stickButtons(this.settings.controls) : null;
+    const padHint = this.controllerHint.update(time, pad, this.input.stationMode, this.input.bombsightMode, stick);
     if (pad) return padHint;
     if (time >= 20) return null;
     return this.touchActive ? 'Touch stick to steer · FIRE shoots · MENU for views, crew and orders' : START_HINT + (crewStations(player.spec).length > 1 ? CREW_HINT : '');

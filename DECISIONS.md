@@ -1657,3 +1657,28 @@ the strongest depth cues a flight sim has.
   sun below about 5°, where shadows stretch into noise.
 - Applied to terrain, trees, towns and aerodromes. Not to aircraft, balloons or ground
   targets yet: they are small and rarely sit inside a shadow edge long enough to notice.
+
+## D-125 — Logitech Extreme 3D joystick
+
+The game took only standard-mapped controllers, and browsers report flight sticks without
+that mapping. On 2026-12-29 the owner plugged in a Logitech Extreme 3D and asked for support.
+
+- **One known stick,** recognized by USB id. A generic "any joystick" default would guess at
+  axes and buttons.
+- **Its buttons can be reassigned, its axes can't.** The owner asked for the view switch on a
+  handier button, then for an Options section for the rest. An action
+  that changes at a gun or in the bombsight carries that meaning to its new button.
+  Rejected: separate layouts for the gun and the bombsight (three times the screen for a few
+  buttons). `ControlSettings.stickButtons` is optional; absent means the default, so a later
+  change to the default reaches everyone who hasn't changed theirs.
+- **The centre is learned, not assumed.** Read over USB, the untouched stick sat at x +0.13,
+  y -0.24: with the 12 % dead zone and no centring it would push the nose down and never
+  count as released. Learning happens only while the flight ignores the stick (its start,
+  after a pause or a station change), so a long steady turn can't move the centre. Rejected: a calibration screen (an extra step before
+  the first flight) and a wider dead zone (it would eat a quarter of the travel).
+- **The lever acts once it moves.** A flight sets its own starting throttle, and the lever
+  could be anywhere.
+- **The last device used flies.** With mouse-aim on, a centred controller hands back to the
+  instructor, which holds a heading. On a real stick that feels like a fault, so the stick
+  keeps the controls until a left click.
+- Details: [docs/game.md](docs/game.md#flight-stick).
