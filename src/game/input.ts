@@ -21,6 +21,7 @@ export const EDGE_ACTIONS = [
   'clearJam',
   'viewCockpit',
   'viewChase',
+  'viewToggle',
   'viewPadlock',
   'viewTarget',
   'viewFlyby',
@@ -305,10 +306,10 @@ const HAT_LOOK = [
 /**
  * Logitech Extreme 3D → flight controls. `axes` are already centred; the buttons are the
  * numbers printed on the stick, less one. The stick flies (back = nose up), twist is rudder,
- * the lever is throttle, the hat looks around. Trigger fires, 2 cycles target or drops a
- * bomb, 3 blips, 4 hammers a jam, 5/6 padlock and padlock nearest (at a gun: previous/next
- * station), 7/8 cockpit and chase view (at a gun: along the gun/back to the pilot), 9 map,
- * 10 pause, 11/12 time compression off/on. STICK_PROMPTS (flightPrompts.ts) says the same.
+ * the lever is throttle, the hat looks around. Trigger fires, 2 switches between inside
+ * and chase view or drops a bomb, 3 blips, 4 hammers a jam, 5/6 padlock and padlock nearest
+ * (at a gun: previous/next station), 7 cycles target, 8 chase view (at a gun: back to the
+ * pilot), 9 map, 10 pause, 11/12 time compression off/on. STICK_PROMPTS (flightPrompts.ts) says the same.
  */
 export function readFlightStick(
   pad: Pick<PadLike, 'buttons'>, axes: StickAxes, prev: readonly boolean[], cs: ControlSettings,
@@ -323,11 +324,11 @@ export function readFlightStick(
     const fresh = held && !prev[i];
     out.pressed[i] = held;
     if (!fresh) continue;
-    if (i === 1) commands.push(context.bombsightMode ? 'releaseBomb' : 'nextTarget');
+    if (i === 1) commands.push(context.bombsightMode ? 'releaseBomb' : 'viewToggle');
     else if (i === 3) clearJam = true;
     else if (i === 4) commands.push(context.stationMode ? 'stationPrev' : 'viewPadlock');
     else if (i === 5) commands.push(context.stationMode ? 'stationNext' : 'padlockNearest');
-    else if (i === 6) commands.push('viewCockpit');
+    else if (i === 6) commands.push('nextTarget');
     else if (i === 7) commands.push(context.stationMode ? 'stationPilot' : 'viewChase');
     else if (i === 8) commands.push('map');
     else if (i === 9) commands.push('pause');
@@ -448,7 +449,7 @@ export function snapLookFrom(actions: ReadonlySet<string>): { yaw: number; pitch
   return { yaw, pitch };
 }
 
-/** The button that cycles targets, or releases bombs in bombsight view: X, or a stick's 2. */
+/** The button that releases bombs in bombsight view and does something else outside it: X, or a stick's 2. */
 const BOMB_BUTTON: Record<PadScheme, number> = { pad: 2, stick: 1 };
 
 export class InputManager {

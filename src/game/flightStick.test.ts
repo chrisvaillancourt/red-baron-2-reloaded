@@ -198,7 +198,7 @@ describe('Logitech Extreme 3D in flight', () => {
     const t = setup();
     t.run(1);
     const commands: Record<number, string> = {
-      2: 'nextTarget', 5: 'viewPadlock', 6: 'padlockNearest', 7: 'viewCockpit', 8: 'viewChase', 9: 'map', 10: 'pause', 11: 'timeNormal', 12: 'timeCompress',
+      2: 'viewToggle', 5: 'viewPadlock', 6: 'padlockNearest', 7: 'nextTarget', 8: 'viewChase', 9: 'map', 10: 'pause', 11: 'timeNormal', 12: 'timeCompress',
     };
     for (const [n, command] of Object.entries(commands)) {
       t.press(Number(n));

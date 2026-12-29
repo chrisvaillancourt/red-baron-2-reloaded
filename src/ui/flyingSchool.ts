@@ -70,8 +70,8 @@ export function showFlyingSchool(ctx: UiContext): Promise<boolean> {
     I: { pad: ['Left stick', 'LB / RB'], stick: ['Stick', 'Twist'] },
     II: { pad: ['D-pad ↑ / ↓', 'LT'], stick: ['Lever', '3'] },
     III: { pad: ['RT', 'A'], stick: ['Trigger', '4'] },
-    IV: { pad: ['Y', 'X', 'R3'], stick: ['5/6', '2'] },
-    V: { pad: ['L3', 'B', 'Right stick'], stick: ['7', '8', 'Hat'] },
+    IV: { pad: ['Y', 'X', 'R3'], stick: ['5/6', '7'] },
+    V: { pad: ['L3', 'B', 'Right stick'], stick: ['2', '8', 'Hat'] },
     VI: { pad: ['View / Back', 'Menu / Start', 'D-pad ← / →'], stick: ['9', '10', '11/12'] },
   };
   const padRow = (n: string, scheme: PadScheme) =>

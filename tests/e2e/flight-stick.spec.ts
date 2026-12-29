@@ -61,9 +61,12 @@ test('flight stick: flies from its resting place, lever, hat, pause card and hin
 
     await axes(page, { 6: 0.004 }); // the middle: 128 of 255
     expect((await flight(page)).throttle).toBeCloseTo(0.5, 2);
-    await tap(page, 8);
+    expect(start.mode).toBe('cockpit');
+    await tap(page, 2);
     expect((await flight(page)).mode).toBe('chase');
-    await tap(page, 7);
+    await tap(page, 8); // chase again: orbit
+    expect((await flight(page)).mode).toBe('orbit');
+    await tap(page, 2);
     expect((await flight(page)).mode).toBe('cockpit');
     await axes(page, { 9: norm(6) }); // hat left
     await page.waitForTimeout(500);

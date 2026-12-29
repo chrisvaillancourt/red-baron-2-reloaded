@@ -625,7 +625,9 @@ export class FlightSession {
 
   private handleCommands(cmds: EdgeAction[]): void {
     const player = this.world.player;
-    for (const c of cmds) {
+    for (const cmd of cmds) {
+      // One button for both views: out to chase from any inside view, back in from any other.
+      const c = cmd !== 'viewToggle' ? cmd : this.rig.inCockpit ? 'viewChase' : 'viewCockpit';
       if (c === 'map' && this.inputCaptured && !this.canCloseMap) continue;
       // Seats, the bombsight, bomb release, and F1 at a gun (the gunner's view).
       const station = this.core.playerStation;
