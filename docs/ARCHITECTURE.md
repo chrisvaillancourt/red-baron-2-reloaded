@@ -167,6 +167,27 @@ and closes its browser after its awaited callback; operation and cleanup failure
 remain distinguishable. Use it for one bounded sequence, not as a daemon or a
 replacement for regression server isolation.
 
+### Performance checks
+
+`tools/playtest/perf-check.mjs` measures the real game in headless Chrome. It starts and stops
+its own dev server. Limits are in `tools/playtest/perf-limits.json`; exit 0 is within them,
+1 over, 2 could not measure (which is never a pass).
+
+- **`pnpm perf:flight`** (a minute; needs a GPU): the player flies a seeded twelve-aircraft
+  dogfight, invulnerable, firing and changing views. It times the work inside every animation
+  frame, because headless Chrome's 60 Hz interval hides any pause under 16 ms, and the gaps
+  between frames, because a shader the GPU process compiles shows up only there. A run over a
+  limit is repeated once and the check fails only if both do. It is GPU work: one job at a time.
+- **`pnpm perf:counts`** (seconds with a GPU, minutes without): the same fight held still from
+  its first frame, counted from five fixed cameras, then every effect set off at once to catch a
+  shader that `prewarm` missed. Repeat runs and software rendering give identical counts, so the
+  limits sit only 5% above them. After an intended
+  increase, rerun with `--update` and give the reason in the commit.
+
+Run `perf:counts` after changing anything drawn, and both after changing the frame loop, the
+effects or what a flight loads. To compare two versions' frame times, alternate several runs of
+each: single runs on a shared machine have pointed at the wrong cause (F-131).
+
 ### Exact CPU differential probes
 
 Compare existing baseline/candidate checkouts with one scenario and one set of inputs:
