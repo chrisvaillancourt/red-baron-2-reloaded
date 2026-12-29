@@ -830,6 +830,8 @@ export interface ControlSettings {
   gamepadDeadzone: number;
   /** Action -> KeyboardEvent.code bindings. */
   keyBindings: Record<string, string[]>;
+  /** Flight stick actions by button (src/game/stickButtons.ts); absent means the default layout. */
+  stickButtons?: string[];
 }
 
 export interface GameSettings {

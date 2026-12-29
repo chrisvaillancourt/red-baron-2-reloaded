@@ -9,6 +9,8 @@ import { buildChunk, buildChunkIndices, CHUNK_SEGMENTS, type ChunkData, type Chu
 
 const ROOT_SIZE = 262_144;
 const ROOT_MIN = -ROOT_SIZE / 2;
+/** Chunks are selected again once the camera has moved this far (the finest are 256 m across, on Ultra). */
+const RESELECT_M = 5;
 
 interface Node {
   key: string;
@@ -46,6 +48,9 @@ export class TerrainSystem {
   private frame = 0;
   private date: string;
   private readonly camPos = new Vector3();
+  private readonly selectedAt = new Vector3(Infinity, 0, 0);
+  /** A chunk has arrived or gone since the last selection. */
+  private changed = true;
   private readyResolvers: (() => void)[] = [];
   /** Number of chunks currently drawn (for stats). */
   drawnCount = 0;
@@ -80,6 +85,7 @@ export class TerrainSystem {
     this.nodes.clear();
     this.inFlight.clear();
     this.queue = [];
+    this.changed = true;
   }
 
   setMaterial(m: Material): void {
@@ -180,8 +186,20 @@ export class TerrainSystem {
   }
 
   update(camera: Camera): void {
-    this.frame++;
     camera.getWorldPosition(this.camPos);
+    if (this.changed || this.queue.length > 0 || this.camPos.distanceToSquared(this.selectedAt) >= RESELECT_M * RESELECT_M) this.select();
+    if (this.readyResolvers.length && this.queue.length === 0 && this.inFlight.size === 0) {
+      const rs = this.readyResolvers;
+      this.readyResolvers = [];
+      rs.forEach((r) => r());
+    }
+  }
+
+  /** Choose the chunks to draw, ask for the missing ones and drop the stale. `frame` counts these passes. */
+  private select(): void {
+    this.frame++;
+    this.changed = false;
+    this.selectedAt.copy(this.camPos);
     const memo = new Map<Node, boolean>();
     const out: Node[] = [];
     // Root is split into a 4x4 grid of level-2 nodes, which are always requested.
@@ -197,11 +215,6 @@ export class TerrainSystem {
     this.drawnCount = out.length;
     this.pump();
     this.evict();
-    if (this.readyResolvers.length && this.queue.length === 0 && this.inFlight.size === 0) {
-      const rs = this.readyResolvers;
-      this.readyResolvers = [];
-      rs.forEach((r) => r());
-    }
   }
 
   private pump(): void {
@@ -244,6 +257,7 @@ export class TerrainSystem {
     this.inFlight.delete(d.id);
     if (!n || this.nodes.get(n.key) !== n) return; // stale (date changed)
     n.pending = false;
+    this.changed = true;
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(d.positions, 3));
     g.setAttribute('normal', new BufferAttribute(d.normals, 3));

@@ -29,7 +29,7 @@ export class NullAudioEngine implements ReloadedAudioEngine {
   updateBullets(): void {}
   handleEvent(): void {}
   stopFlight(): void {}
-  warmUp(): void {}
+  async warmUp(): Promise<void> {}
 }
 
 export function createAudioEngine(ctx?: AudioContext): ReloadedAudioEngine {

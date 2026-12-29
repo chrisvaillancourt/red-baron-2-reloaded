@@ -36,6 +36,7 @@ import { CraterGridLoader } from './terrain/craterGridLoader';
 import { createGroundTargetVisual, setGroundTargetDestroyed } from './objects/groundTargets';
 import { releaseGpuResources } from './releaseGpu';
 import { PostFx } from './post/postFx';
+import { drawEverythingOnce } from './prewarm';
 import { gradeFor } from './post/grade';
 import { QUALITY, type QualityPreset } from './quality';
 import { RiverRibbons } from './rivers';
@@ -427,6 +428,13 @@ export class WorldRendererImpl implements WorldRenderer {
       };
       check();
     });
+  }
+
+  /** Compile the shaders of everything now in `scene`, hidden or not (loading screens call it last; see prewarm.ts). */
+  prewarm(camera: Camera): void {
+    if (this.renderer.getContext().isContextLost()) return;
+    drawEverythingOnce(this.scene, this.terrain.group, () => this.renderer.render(this.scene, camera));
+    this.render(camera); // never leave that frame on the screen
   }
 
   stats(): WorldRendererStats {

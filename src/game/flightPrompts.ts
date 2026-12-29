@@ -1,12 +1,14 @@
 /**
- * Standard-controller prompts for flight. The hint sentences, the Flying Manual's
- * controller table and the Flying School's pad lines are all built from `PAD_PROMPTS`.
- * Each row also records the effect it claims, which flightPrompts.test.ts checks against
- * `readGamepad` (src/game/input.ts), so the text cannot drift from the mapping.
+ * Controller prompts for flight. The hint sentences, the Flying Manual's controller tables
+ * and the Flying School's pad lines are all built from `PAD_PROMPTS` (standard controllers)
+ * and `stickPrompts` (the Logitech Extreme 3D, with the player's own button layout). Each row also records the effect it claims,
+ * which flightPrompts.test.ts checks against `readGamepad` and `readFlightStick`
+ * (src/game/input.ts), so the text cannot drift from the mapping.
  */
 import type { EdgeAction } from './input';
+import { stickAction, stickActionLabel, stickButtonFor, stickButtonName, type StickAction } from './stickButtons';
 
-/** What a control claims to do; checked against readGamepad's output. */
+/** What a control claims to do; checked against the mapping's output. */
 export type PadEffect =
   /** One edge command per button in `buttons`, in order. */
   | { commands: EdgeAction[] }
@@ -14,6 +16,8 @@ export type PadEffect =
   | { held: 'fire' | 'blip' | 'releaseBomb' | 'clearJam' }
   /** Left stick: roll and pitch, or a gun's swing (station aim); right stick: look. */
   | { stick: 'flight' | 'aim' | 'look' }
+  /** A flight stick's own axes: twist is rudder, the lever sets the throttle, the hat looks. */
+  | { axis: 'twist' | 'lever' | 'hat' }
   /** The first button moves the value by `first`'s sign, the second the other way. */
   | { signed: 'yaw' | 'throttleDelta'; first: -1 | 1 };
 
@@ -22,8 +26,10 @@ export interface PadPrompt {
   glyph: string;
   /** The control's name in a sentence: 'RT', 'LB/RB', 'left stick'. */
   name: string;
-  /** Standard-mapping button indices (none for a stick). */
+  /** Button indices: standard-mapping, or a flight stick's printed number less one. None for an axis. */
   buttons: number[];
+  /** A stick button's action. */
+  action?: StickAction;
   /** Sentence fragment after `name` in the pilot's seat ('fires'). */
   pilot: string;
   /** At a gun; undefined means the same as the pilot, null means nothing to say there. */
@@ -67,8 +73,98 @@ export const PAD_PROMPTS: readonly PadPrompt[] = [
     doc: 'Normal time / compress time', effect: { pilot: { commands: ['timeNormal', 'timeCompress'] } } },
 ];
 
-/** How to reach every other command: Menu opens pause, whose card has Flight actions. */
-export const FLIGHT_ACTIONS_PATH = 'For other actions, press Menu and choose Flight actions; B backs out.';
+/** The Logitech Extreme 3D's axes, which no setting changes. */
+const STICK_AXES: readonly PadPrompt[] = [
+  { glyph: 'Stick', name: 'stick', buttons: [], pilot: 'flies', gunner: 'aims',
+    doc: 'Pilot: pitch & roll. At a gun: aim the gun.', effect: { pilot: { stick: 'flight' }, gunner: { stick: 'aim' } } },
+  { glyph: 'Twist', name: 'twist', buttons: [], pilot: 'steers rudder', gunner: null,
+    doc: 'Left / right rudder', effect: { pilot: { axis: 'twist' } } },
+  { glyph: 'Lever', name: 'lever', buttons: [], pilot: 'sets throttle', gunner: null,
+    doc: 'Throttle, forward for full. Takes effect once you move it.', effect: { pilot: { axis: 'lever' } } },
+  { glyph: 'Hat', name: 'hat', buttons: [], pilot: 'looks around',
+    doc: 'Look around while held, from the cockpit or a gun', effect: { pilot: { axis: 'hat' } } },
+];
+
+/** What a button does, as a sentence fragment after its name; then at a gun, where that differs. */
+const STICK_VERBS: Record<Exclude<StickAction, 'none'>, [pilot: string, gunner?: string | null]> = {
+  fire: ['fires'],
+  blip: ['blips', null],
+  throttleFull: ['sets full throttle', null],
+  throttleCut: ['cuts the throttle', null],
+  clearJam: ['clears a jam'],
+  viewCockpit: ['selects cockpit view', 'looks along the gun'],
+  viewChase: ['selects chase or orbit view'],
+  viewToggle: ['switches cockpit/chase view', 'switches gun/chase view'],
+  viewPadlock: ['padlocks the target'],
+  viewTarget: ['selects target view'],
+  viewFlyby: ['selects fly-by view'],
+  nextTarget: ['cycles target'],
+  padlockNearest: ['padlocks the nearest enemy'],
+  timeCompress: ['compresses time'],
+  timeNormal: ['returns to normal time'],
+  pause: ['pauses'],
+  map: ['opens the map'],
+  endFlight: ['ends the flight'],
+  wingmenMenu: ['shows wingman orders'],
+  wingmenAttack: ['sends wingmen at your target'],
+  wingmenEngage: ['lets wingmen engage'],
+  wingmenFormUp: ['forms wingmen up'],
+  wingmenCover: ['calls wingmen to cover you'],
+  wingmenHome: ['sends wingmen home'],
+  toggleHud: ['shows or hides the HUD'],
+  stationNext: ['takes the next crew station'],
+  stationPrev: ['takes the previous crew station'],
+  stationPilot: ['returns to the pilot'],
+  releaseBomb: ['held releases a bomb'],
+  viewBombsight: ['opens or closes the bombsight'],
+};
+
+function stickEffect(action: StickAction): PadEffect {
+  return action === 'fire' || action === 'blip' || action === 'clearJam' || action === 'releaseBomb'
+    ? { held: action }
+    : { commands: [action as EdgeAction] };
+}
+
+function stickButtonPrompt(buttons: readonly StickAction[], i: number): PadPrompt | null {
+  const action = stickAction(buttons, i, {});
+  if (action === 'none' || !STICK_VERBS[action]) return null; // unknown: from another version's settings
+  const gun = stickAction(buttons, i, { stationMode: true }) as keyof typeof STICK_VERBS;
+  const bombs = stickAction(buttons, i, { bombsightMode: true }) !== action;
+  const [pilot, gunner] = STICK_VERBS[action];
+  const name = stickButtonName(i);
+  return {
+    glyph: i === 0 ? 'Trigger' : name,
+    name,
+    buttons: [i],
+    action,
+    pilot,
+    gunner: gun === action ? gunner : STICK_VERBS[gun][0],
+    bombsight: bombs ? 'held releases a bomb instead' : undefined,
+    doc: `${stickActionLabel(action)}${gun === action ? '' : `. At a gun: ${stickActionLabel(gun).toLowerCase()}`}${bombs ? '. In bombsight view: hold to release a bomb' : ''}`,
+    effect: {
+      pilot: stickEffect(action),
+      gunner: gun === action ? undefined : stickEffect(gun),
+      bombsight: bombs ? { held: 'releaseBomb' } : undefined,
+    },
+  };
+}
+
+let built: { buttons: readonly StickAction[]; prompts: readonly PadPrompt[] } | null = null;
+
+/** The Logitech Extreme 3D's prompts for a button layout. The last one is kept: the HUD asks every frame. */
+export function stickPrompts(buttons: readonly StickAction[]): readonly PadPrompt[] {
+  if (built?.buttons !== buttons) {
+    built = { buttons, prompts: [...STICK_AXES, ...buttons.map((_, i) => stickButtonPrompt(buttons, i)).filter((p) => p !== null)] };
+  }
+  return built.prompts;
+}
+
+/** How to reach every other command: pause, whose card has Flight actions. */
+export function flightActionsPath(stick: readonly StickAction[] | null = null): string {
+  return stick
+    ? `For other actions, press ${stickButtonFor(stick, 'pause') ?? 'Esc'} and choose Flight actions with the trigger; 2 backs out.`
+    : 'For other actions, press Menu and choose Flight actions; B backs out.';
+}
 
 /** The fragment a row contributes in a context, or null when it has none there. */
 export function padPromptText(p: PadPrompt, atGun: boolean, bombsight: boolean): string | null {
@@ -85,12 +181,12 @@ export function padPromptEffect(p: PadPrompt, atGun: boolean, bombsight: boolean
 const prefix = (atGun: boolean, bombsight: boolean) =>
   bombsight ? (atGun ? 'At the gunner’s bombsight' : 'Pilot in bombsight view') : atGun ? 'Gunner' : 'Pilot';
 
-/** The standard-controller hint for the current flight control context. */
-export function controllerFlightHint(atGun: boolean, bombsight: boolean): string {
+/** The controller hint for the current flight control context; `stick` is a flight stick's button layout. */
+export function controllerFlightHint(atGun: boolean, bombsight: boolean, stick: readonly StickAction[] | null = null): string {
   const parts: string[] = [];
-  for (const p of PAD_PROMPTS) {
+  for (const p of stick ? stickPrompts(stick) : PAD_PROMPTS) {
     const text = padPromptText(p, atGun, bombsight);
     if (text) parts.push(`${p.name} ${text}`);
   }
-  return `${prefix(atGun, bombsight)}: ${parts.join('; ')}. ${FLIGHT_ACTIONS_PATH}`;
+  return `${prefix(atGun, bombsight)}: ${parts.join('; ')}. ${flightActionsPath(stick)}`;
 }

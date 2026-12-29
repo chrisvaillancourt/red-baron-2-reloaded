@@ -63,6 +63,8 @@ BAYS_M = {'gotha_gv': [1.85, 2.95, 6.4, 10.5], 'aeg_giv': [1.6, 2.6, 5.5, 8.1], 
 # Upper-wing overhang braced by raked struts from the lower wing tip (O/400).
 OVERHANG_STRUTS = {'handley_page_o400'}
 FOUR_BLADES = {'handley_page_o400'}
+# Where the cabane struts and the inner landing wires meet the upper wing, metres from the centre line.
+CABANE_X = 0.32
 PROP_RADIUS = {'gotha_gv': 1.5, 'aeg_giv': 1.35, 'handley_page_o400': 1.65, 'voisin_iii': 1.35}
 # Cockpit centre (Blender y) for the twins: the pilot sits between the nose gunner and the wings.
 PILOT_Y = {'gotha_gv': 1.75, 'aeg_giv': 1.5, 'handley_page_o400': 4.3, 'voisin_iii': 1.35}
@@ -554,6 +556,35 @@ class Aircraft:
     def fuselage_halfw(self, y):
         return self.profile(self.t_of(y))[0]
 
+    # Joints: parts meet the skin that was built, not the profile's bounding box. On a round or
+    # oval body the box corner at 0.8 of the half-width hangs 10 cm or more off the surface.
+    def skin_section(self, y):
+        """The built fuselage cross-section at y: [(x, z)], interpolated between mesh rings."""
+        tl, rings, _ = self.hole_rings
+        t = max(tl[0], min(tl[-1], self.t_of(y)))
+        i = max(k for k in range(len(tl) - 1) if tl[k] <= t + 1e-9)
+        k = (t - tl[i]) / (tl[i + 1] - tl[i])
+        return [(lerp(p[0], q[0], k), lerp(p[2], q[2], k)) for p, q in zip(rings[i], rings[i + 1])]
+
+    def skin_z(self, y, x, top=True):
+        """Height of the upper (or lower) skin at (x, y); x is held inside the body."""
+        sec = self.skin_section(y)
+        x = max(min(x, 0.98 * max(p[0] for p in sec)), 0.98 * min(p[0] for p in sec))
+        zs = []
+        for (x0, z0), (x1, z1) in zip(sec, sec[1:] + sec[:1]):
+            if min(x0, x1) <= x <= max(x0, x1) and abs(x1 - x0) > 1e-9:
+                zs.append(z0 + (z1 - z0) * (x - x0) / (x1 - x0))
+        return max(zs) if top else min(zs)
+
+    def skin_x(self, y, z):
+        """Half-width of the skin at height z, or 0 where the body doesn't reach z."""
+        sec = self.skin_section(y)
+        xs = [0.0]
+        for (x0, z0), (x1, z1) in zip(sec, sec[1:] + sec[:1]):
+            if min(z0, z1) <= z <= max(z0, z1) and abs(z1 - z0) > 1e-9:
+                xs.append(x0 + (x1 - x0) * (z - z0) / (z1 - z0))
+        return max(xs)
+
     def build_fuselage(self, parent):
         N = 24
         mb = MB(['Livery_Fuselage', 'Livery_Cowling'])
@@ -832,7 +863,11 @@ class Aircraft:
             zl = self.fuselage_bot(yl) + 0.06
             gap = self.g['gap']
             W['Lower'] = (zl, self.lowerLE, self.lchord, self.g['lowerSpan'])
-            W['Middle'] = (zl + gap, self.midLE, self.chord, self.g['middleSpan'])
+            # The middle wing joins the body at the upper longerons, its crown level with the
+            # decking. Halfway between the others it hung in the air above the fuselage.
+            crown = max(airfoil(k / 8, self.thick)[0] for k in range(9)) * self.chord
+            deck = min(self.fuselage_top(self.midLE - self.chord * k / 8) for k in range(9))
+            W['Middle'] = (min(zl + gap, deck - crown), self.midLE, self.chord, self.g['middleSpan'])
             W['Upper'] = (zl + 2 * gap, self.upperLE, self.chord, self.span)
         else:
             zl = self.fuselage_bot(yl) + 0.06
@@ -844,6 +879,17 @@ class Aircraft:
             W['Lower'] = (zl, self.lowerLE, self.lchord, self.g['lowerSpan'])
             W['Upper'] = (zl + gap, self.upperLE, self.chord, self.span)
         return W
+
+    def wing_root_x(self, z0, le, ch):
+        """Where a wing panel starts: just inside the skin along its whole chord. A wing level with
+        the decking (Dr.I middle wing, E.III) stops at the body's side, clear of the cockpit."""
+        root = self.W
+        for k in range(9):
+            f = k / 8
+            y = le - f * ch
+            deck = self.skin_z(y, 0.0) - 0.06
+            root = min(root, max(self.skin_x(y, min(deck, z0 + zz * ch)) for zz in airfoil(f, self.thick)))
+        return max(0.0, root - 0.03)
 
     def build_wings(self, parent):
         W = self.wing_z()
@@ -857,12 +903,10 @@ class Aircraft:
             z0, le, ch, sp = W[n]
             if sp <= 0:
                 continue
-            if n in ('Upper', 'Main'):
+            if n == 'Upper' or self.layout == 'parasol' or self.id in LOWER_WING_BELOW or self.pusher:
                 root = 0.0
-            elif n == 'Middle':
-                root = self.fuselage_halfw(le - ch * 0.4) * 0.92
             else:
-                root = 0.0 if self.id in LOWER_WING_BELOW or self.pusher else self.fuselage_halfw(le - ch * 0.4) * 0.92
+                root = self.wing_root_x(z0, le, ch)
             ail = n in ('Upper', 'Main') and self.id != 'fokker_eiii'
             objs += self.build_wing(parent, n, sp, ch, le, z0, root,
                                     0.0 if n == topmost else 0.5, 0.0 if n == botmost else 0.5, ail)
@@ -875,11 +919,12 @@ class Aircraft:
 
     # ------------------------------------------------------------ struts
     def wing_surface_z(self, name, x, y):
+        """(upper, lower) heights for parts that meet the wing: each is a little inside its skin."""
         z0, le, ch, sp = self.wings[name]
         f = max(0.0, min(1.0, (le - y) / ch))
         zu, zl = airfoil(f, self.thick)
         dz = abs(x) * math.tan(math.radians(self.g['dihedralDeg']))
-        return z0 + dz + zu * ch * 0.8, z0 + dz + zl * ch * 0.8
+        return z0 + dz + zu * ch * 0.8, z0 + dz + zl * ch + 0.012
 
     def build_struts(self, parent):
         mb = MB(['Wood', 'Metal'])
@@ -897,21 +942,18 @@ class Aircraft:
         if lay in ('biplane', 'sesquiplane', 'triplane', 'parasol') and not self.pusher:
             for f in (fs, rs):
                 yu = spar_y(top_name, f)
-                zt = self.fuselage_top(yu) - 0.03
                 hw = self.fuselage_halfw(yu) * 0.8
-                zu = self.wing_surface_z(top_name, 0.35, yu)[1]
+                zt = self.skin_z(yu - 0.05, hw) - 0.03
+                xw = CABANE_X if lay != 'parasol' else 0.55
+                zu = self.wing_surface_z(top_name, xw, yu)[1]
                 for s in (-1, 1):
-                    xw = 0.32 if lay != 'parasol' else 0.55
-                    strut(mb, (s * hw, yu - 0.05, zt), (s * xw, yu, zu + 0.01), chord=0.05, thick=0.02, mat=1 if lay != 'parasol' else 0)
-                if self.layout != 'parasol':
-                    # cross-bracing wires in the cabane
-                    pass
+                    strut(mb, (s * hw, yu - 0.05, zt), (s * xw, yu, zu), chord=0.05, thick=0.02, mat=1 if lay != 'parasol' else 0)
         if lay == 'parasol':
             # N-struts from lower longerons to wing
             for f in (fs, rs):
                 yu = spar_y('Main', f)
                 zb = self.fuselage_bot(yu) + 0.08
-                hw = self.fuselage_halfw(yu)
+                hw = self.skin_x(yu, zb) - 0.015
                 zu = self.wing_surface_z('Main', 1.25, yu)[1]
                 for s in (-1, 1):
                     strut(mb, (s * hw, yu, zb), (s * 1.25, yu, zu), chord=0.06, thick=0.022, mat=1)
@@ -922,7 +964,7 @@ class Aircraft:
             apex = (0, yp, zt + 0.65)
             for s in (-1, 1):
                 for dy in (0.25, -0.25):
-                    strut(mb, (s * 0.2, yp + dy, zt - 0.02), apex, chord=0.035, thick=0.02, mat=1)
+                    strut(mb, (s * 0.2, yp + dy, self.skin_z(yp + dy, 0.2) - 0.02), apex, chord=0.035, thick=0.02, mat=1)
             z0, le, ch, sp = W['Main']
             under = (0, yp, self.fuselage_bot(yp) - 0.45)
             for s in (-1, 1):
@@ -996,14 +1038,19 @@ class Aircraft:
                 for s in (-1, 1):
                     inner_x = self.fuselage_halfw(spar_y(lower, 0.3)) if not self.pusher else 0.6
                     xs = [inner_x] + [lsp * st for st in stations]
-                    for f in (fs + 0.02, rs - 0.02):
-                        yl = spar_y(lower, f)
+                    head = CABANE_X if not self.pusher else inner_x  # the first landing wire starts at the cabane
+                    for f in (fs, rs):
                         yu = spar_y(upper, f)
                         for a, b in zip(xs[:-1], xs[1:]):
+                            # A V-strut's foot is one point on the lower wing, its head 0.15 m outboard.
+                            vee = lay == 'sesquiplane'
+                            yl, yf = spar_y(lower, f), spar_y(lower, 0.35 if vee else f)
+                            bu = b + 0.15 if vee else b
                             la = (s * a, yl, self.wing_surface_z(lower, a, yl)[0])
-                            ub = (s * b, yu, self.wing_surface_z(upper, b, yu)[1])
-                            ua = (s * max(a, 0.35), yu, self.wing_surface_z(upper, max(a, 0.35), yu)[1])
-                            lb = (s * b, yl, self.wing_surface_z(lower, b, yl)[0])
+                            ub = (s * bu, yu, self.wing_surface_z(upper, bu, yu)[1])
+                            au = head if a == inner_x else a
+                            ua = (s * au, yu, self.wing_surface_z(upper, au, yu)[1])
+                            lb = (s * b, yf, self.wing_surface_z(lower, b, yf)[0])
                             tube(wm, [la, ub], radius=0.004, sides=3)
                             tube(wm, [ua, lb], radius=0.004, sides=3)
         # Pusher tail booms
@@ -1034,16 +1081,15 @@ class Aircraft:
                         strut(mb, (s * xx, yy, zl_), (s * xx, yy, zu_), chord=0.03, thick=0.02, mat=1)
             # boom cross struts
             strut(mb, (-tx, tail_y + 0.2, zt_tail), (tx, tail_y + 0.2, zt_tail), chord=0.03, thick=0.02, mat=1)
-            if self.two:
-                strut(mb, (-tx, tail_y + 0.2, 0.02), (tx, tail_y + 0.2, 0.02), chord=0.03, thick=0.02, mat=1)
+            strut(mb, (-tx, tail_y + 0.2, 0.02), (tx, tail_y + 0.2, 0.02), chord=0.03, thick=0.02, mat=1)
         if self.id in LOWER_WING_BELOW:
             # Bristol: lower wing hangs below fuselage on short struts
             for f in (fs, rs):
                 y = spar_y('Lower', f)
-                zb = self.fuselage_bot(y)
+                zb = self.skin_z(y, 0.35, top=False)
                 zl = self.wing_surface_z('Lower', 0.35, y)[0]
                 for s in (-1, 1):
-                    strut(mb, (s * 0.35, y, zb + 0.02), (s * 0.35, y, zl), chord=0.05, thick=0.02, mat=1)
+                    strut(mb, (s * 0.35, y, zb + 0.03), (s * 0.35, y, zl), chord=0.05, thick=0.02, mat=1)
         objs = [mb.build('Struts', parent, smooth=False)]
         if wm.f:
             objs.append(wm.build('Wires', parent, smooth=False))
@@ -1184,6 +1230,15 @@ class Aircraft:
                     a, b = ring_i[j], ring_i[(j + 1) % N]
                     mb.face([c, b, a] if k == 0 else [c, a, b], None, 0)
             top = zc + R * 1.12
+
+            def nacelle_z(y, dx, sgn):
+                """Nacelle skin at (cx + dx, y), above (sgn 1) or below (-1) its centre line: (dx, z), dx held on the nacelle."""
+                t = max(0.0, min(1.0, (y0 - y) / (y0 - y1)))
+                k = max(i for i in range(len(prof) - 1) if prof[i][0] <= t)
+                r = R * lerp(prof[k][1], prof[k + 1][1], (t - prof[k][0]) / (prof[k + 1][0] - prof[k][0]))
+                dx = math.copysign(min(abs(dx), 0.7 * r), dx)
+                return dx, zc + sgn * 1.12 * math.sqrt(r * r - dx * dx) * math.cos(math.pi / N)
+
             if not n['pusher']:
                 # Radiator block across the nacelle front, ahead of the propeller shaft.
                 box(mb, (cx, y0 + 0.03, zc + R * 0.15), (R * 1.5, 0.08, R * 1.6), mat=1)
@@ -1194,7 +1249,10 @@ class Aircraft:
                 for k in range(6):
                     y = y0 - (0.35 if n['pusher'] else 0.5) - k * 0.2
                     box(mb, (cx, y, top - 0.02), (0.13, 0.12, 0.14), mat=1)
-                pts = [(cx + s * (R * 0.62), y0 - 0.45 - k * 0.2, top - 0.1) for k in range(6)]
+                pts = []
+                for k in range(6):
+                    dx, zz = nacelle_z(y0 - 0.45 - k * 0.2, R * 0.62, 1)
+                    pts.append((cx + s * dx, y0 - 0.45 - k * 0.2, zz + 0.02))
                 tube(mb, pts + [(pts[-1][0] + s * 0.1, pts[-1][1] - 0.3, pts[-1][2] + 0.25)], radius=0.035, sides=6, mat=1)
             else:
                 # Rolls-Royce Eagle: cowled, with short exhaust stacks each side.
@@ -1203,7 +1261,7 @@ class Aircraft:
                         cylinder(mb, (cx + sx * R * 0.92, y0 - 0.9 - k * 0.35, zc + R * 0.5), (sx * 0.3, -0.4, 1), 0.035, 0.35, sides=6, mat=1)
             # Bearers down to the lower wing and up to the upper wing, at the spars.
             for f in (0.18, 0.68):
-                for name, zz in (('Lower', zc - R * 1.05), ('Upper', top)):
+                for name, sgn in (('Lower', -1), ('Upper', 1)):
                     wz, wle, wch, _ = self.wings[name]
                     yy = wle - f * wch
                     if not (y1 - 0.05 <= yy <= y0 + 0.05):
@@ -1211,7 +1269,8 @@ class Aircraft:
                     zu, zlw = self.wing_surface_z(name, cx, yy)
                     end = zu if name == 'Lower' else zlw
                     for dx in (-0.22, 0.22):
-                        strut(mb, (cx + dx, yy, zz), (cx + dx * 1.3, yy, end), chord=0.05, thick=0.022, mat=1)
+                        fx, fz = nacelle_z(yy, dx, sgn)
+                        strut(mb, (cx + fx, yy, fz - sgn * 0.03), (cx + dx * 1.3, yy, end), chord=0.05, thick=0.022, mat=1)
             objs.append(mb.build(f'Engine_{side}', parent, smooth=True, sharp_angle=40))
         self.meta['nacelle_offset_x'] = self.nac_x
         return objs
@@ -1227,19 +1286,19 @@ class Aircraft:
             mb = MB(['Metal', 'Livery_Cowling'])
             top = self.fuselage_top(y)
             box(mb, (0, y, 0.05), (0.5, 0.75, 0.5), mat=0)
-            box(mb, (0, y - 0.05, top + 0.12), (0.34, 0.6, 0.18), mat=0)  # cylinder block over the nacelle line
+            box(mb, (0, y - 0.05, top + 0.08), (0.34, 0.6, 0.26), mat=0)  # cylinder block over the nacelle line
             if self.id == 'fe2b':
                 # radiator behind the pilot, standing up over the engine
-                box(mb, (0, y + 0.45, top + 0.28), (0.62, 0.1, 0.55), mat=0)
+                box(mb, (0, y + 0.45, top + 0.25), (0.62, 0.1, 0.61), mat=0)
                 for s in (-1, 1):
-                    tube(mb, [(s * 0.2, y - 0.2, top + 0.2), (s * 0.3, y - 0.45, top + 0.55)], radius=0.035, sides=6)
+                    tube(mb, [(s * 0.15, y - 0.2, top + 0.16), (s * 0.3, y - 0.45, top + 0.55)], radius=0.035, sides=6)
             else:
                 # air-cooled V-8: cowled fan shroud and short exhaust stacks
                 cylinder(mb, (0, y + 0.42, 0.1), (0, 1, 0), 0.3, 0.12, sides=14, mat=1)
                 for s in (-1, 1):
                     for k in range(4):
                         yy = y + 0.25 - k * 0.15
-                        cylinder(mb, (s * 0.22, yy, top + 0.2), (s * 0.2, 0, 1), 0.025, 0.2, sides=6)
+                        cylinder(mb, (s * 0.17, yy, top + 0.27), (s * 0.2, 0, 1), 0.025, 0.2, sides=6)
             objs.append(mb.build('Engine', parent, smooth=False))
             return objs
         if self.pusher:
@@ -1289,11 +1348,15 @@ class Aircraft:
             if self.id in EXPOSED_HEADS:
                 for k in range(6):
                     y = y0 - 0.15 - k * 0.14
-                    box(mb, (0.0, y, self.fuselage_top(y) + 0.05), (0.13, 0.11, 0.12), mat=0)
-                # exhaust manifold (right side)
+                    box(mb, (0.0, y, self.fuselage_top(y) + 0.035), (0.13, 0.11, 0.15), mat=0)
+                # exhaust manifold (right side), lying along the cowling
                 yy = [y0 - 0.1 - k * 0.14 for k in range(6)]
-                pts = [(self.fuselage_halfw(y) + 0.07, y, self.fuselage_top(y) - 0.05) for y in yy]
-                tube(mb, pts + [(pts[-1][0] + 0.05, pts[-1][1] - 0.25, pts[-1][2] + 0.15)], radius=0.035, sides=6)
+                pts = []
+                for y in yy:
+                    zc = lerp(self.fuselage_bot(y), self.fuselage_top(y), 0.8)
+                    pts.append((self.skin_x(y, zc) + 0.02, y, zc))
+                tail = yy[-1] - 0.25
+                tube(mb, pts + [(self.skin_x(tail, pts[-1][2]) + 0.06, tail, pts[-1][2] - 0.02)], radius=0.035, sides=6)
             else:
                 # exhaust stubs both sides
                 for s in (-1, 1):
@@ -1304,7 +1367,7 @@ class Aircraft:
                         cylinder(mb, (x, y, z), (s * 0.3, -1, -0.4), 0.025, 0.25 if self.id != 'spad_xiii' else 0.8, sides=6)
             if self.id in EXHAUST_STACKS:
                 for s in (-1, 1):
-                    tube(mb, [(s * 0.3, y0 - 0.3, self.fuselage_top(y0 - 0.3)), (s * 0.35, y0 - 0.5, self.fuselage_top(y0) + 1.3)], radius=0.05, sides=6)
+                    tube(mb, [(s * 0.3, y0 - 0.3, self.skin_z(y0 - 0.3, 0.3) - 0.04), (s * 0.35, y0 - 0.5, self.fuselage_top(y0) + 1.3)], radius=0.05, sides=6)
             if self.id in WING_RADIATOR and 'Upper' in self.wings:
                 z0, le, ch, sp = self.wings['Upper']
                 box(mb, (0.3, le - ch * 0.35, z0 + 0.02), (0.55, 0.45, 0.07), mat=0)
@@ -1416,10 +1479,12 @@ class Aircraft:
             cylinder(mb, (s * ax, axleY, axleZ), (1, 0, 0), 0.03, 0.8, sides=6)
             for sx in (-0.3, 0.3):
                 x = s * ax + sx
-                zw = self.wing_surface_z('Lower', x, axleY + 0.5)[1]
-                strut(mb, (x, axleY + 0.55, zw), (s * ax + sx * 0.2, axleY, axleZ + 0.03), chord=0.06, thick=0.035, mat=0)
-                zw = self.wing_surface_z('Lower', x, axleY - 0.6)[1]
-                strut(mb, (x, axleY - 0.6, zw), (s * ax + sx * 0.2, axleY, axleZ + 0.03), chord=0.06, thick=0.035, mat=0)
+                _, le, ch, _ = self.wings['Lower']
+                for dy in (0.55, -0.6):
+                    # The axle can sit ahead of the wing: both legs still rake back to its spars.
+                    y = max(le - ch * 0.8, min(le - ch * 0.12, axleY + dy))
+                    zw = self.wing_surface_z('Lower', x, y)[1]
+                    strut(mb, (x, y, zw), (s * ax + sx * 0.2, axleY, axleZ + 0.03), chord=0.06, thick=0.035, mat=0)
         skidX, skid_bottom, skidBodyZ = contacts['tail']
         skidY = -skidBodyZ
         top = self.skid_ztop
@@ -1447,8 +1512,9 @@ class Aircraft:
         hw = self.fuselage_halfw(axleY) * 0.8 if not self.pusher else 0.25
         ax = track / 2
         for s in (-1, 1):
-            strut(mb, (s * hw, axleY + 0.45, yb + 0.03), (s * ax * 0.55, axleY, axleZ + 0.02), chord=0.05, thick=0.03, mat=0)
-            strut(mb, (s * hw, axleY - 0.45, yb + 0.03), (s * ax * 0.55, axleY, axleZ + 0.02), chord=0.05, thick=0.03, mat=0)
+            for dy in (0.45, -0.45):
+                zl = self.skin_z(axleY + dy, hw, top=False) + 0.03
+                strut(mb, (s * hw, axleY + dy, zl), (s * ax * 0.55, axleY, axleZ + 0.02), chord=0.05, thick=0.03, mat=0)
             # wheel
             cx = s * ax
             N = 16
@@ -1480,11 +1546,11 @@ class Aircraft:
         if self.id in FOUR_WHEEL:
             # Voisin quadricycle: a second pair of wheels under the nacelle nose.
             fy = self.noseY - 0.7
-            fb = self.fuselage_bot(fy)
             for s in (-1, 1):
                 self.wheel(wh, s * ax * 0.85, fy, axleZ + 0.04, r * 0.92)
-                strut(mb, (s * 0.2, fy + 0.25, fb + 0.02), (s * ax * 0.55, fy, axleZ + 0.06), chord=0.05, thick=0.03, mat=0)
-                strut(mb, (s * 0.2, fy - 0.35, fb + 0.02), (s * ax * 0.55, fy, axleZ + 0.06), chord=0.05, thick=0.03, mat=0)
+                for dy in (0.25, -0.35):
+                    foot = self.skin_z(fy + dy, 0.2, top=False) + 0.03
+                    strut(mb, (s * 0.2, fy + dy, foot), (s * ax * 0.55, fy, axleZ + 0.06), chord=0.05, thick=0.03, mat=0)
             cylinder(mb, (0, fy, axleZ + 0.04), (1, 0, 0), 0.025, track * 0.85, sides=6)
         # tail skid
         skidY = self.skid_y
@@ -1494,12 +1560,14 @@ class Aircraft:
         top = self.skid_ztop
         if skid_bottom > top - 0.08:
             skid_bottom = top - 0.08
-        strut(mb, (0, skidY + 0.25, top + 0.02), (0, skidY - 0.1, skid_bottom), chord=0.05, thick=0.03, mat=1)
+        skid_foot = (0, skidY + 0.25, top + 0.02) if not self.pusher else (0, self.postY + 0.2, 0.02)
+        strut(mb, skid_foot, (0, skidY - 0.1, skid_bottom), chord=0.05, thick=0.03, mat=1)
         if self.id == 'fokker_dri' and 'Lower' in self.wings:
             z0, le, ch, sp = self.wings['Lower']
             for s in (-1, 1):
                 x = sp / 2 * 0.93
-                tube(mb, [(s * x, le - 0.1, z0 - 0.02), (s * x, le - 0.35, z0 - 0.22), (s * x, le - 0.7, z0 - 0.03)], radius=0.018, sides=5)
+                ends = [self.wing_surface_z('Lower', x, le - d)[1] for d in (0.1, 0.7)]
+                tube(mb, [(s * x, le - 0.1, ends[0]), (s * x, le - 0.35, z0 - 0.22), (s * x, le - 0.7, ends[1])], radius=0.018, sides=5)
         objs = [mb.build('Undercarriage', parent, smooth=False), wh.build('Wheels', parent, smooth=True, sharp_angle=50)]
         self.contacts = {
             'Contact_WheelL': (-ax, axleY, wheel_bottom),
@@ -1544,7 +1612,13 @@ class Aircraft:
             box(mb, (mx, my - length * 0.72, mz), (0.06, length * 0.35, 0.09), mat=mat)
             if drum or gtype == 'lewis':
                 cylinder(mb, (mx, my - length * 0.62, mz + 0.07), (0, 0, 1), 0.12, 0.05, sides=12, mat=mat)
-            box(mb, (mx, my - length * 1.0, mz - 0.05), (0.04, 0.2, 0.12), mat=mat)
+            box(mb, (mx, my - length * 0.88 - 0.1, mz - 0.05), (0.04, 0.2, 0.12), mat=mat)
+
+    def gun_bracket(self, mb, x, y, z):
+        """A short plate from a gun's underside at z down into the decking below it."""
+        deck = self.skin_z(y, x)
+        if z - deck > 0.004:
+            box(mb, (x, y, (z + deck - 0.02) / 2), (0.05, 0.05, z - deck + 0.02))
 
     def build_guns(self, parent, cockpit):
         mb = MB(['Metal'])
@@ -1569,7 +1643,11 @@ class Aircraft:
                 if self.id in ('bristol_f2b', 'dh4', 're8', 'rumpler_civ', 'halberstadt_clii') and abs(x) < 0.01:
                     x = 0.0
                 muzzle = (x, muzzle_y, z)
-                self.gun_mesh(mb, gt, muzzle, min(1.15, length))
+                length = min(1.15, length)
+                self.gun_mesh(mb, gt, muzzle, length)
+                # Mounting brackets from the breech and the jacket down to the decking.
+                for along in (-0.88, -0.55):
+                    self.gun_bracket(mb, x, muzzle_y + along * length, z - 0.04)
             elif mount == 'fixed-overwing':
                 top_name = 'Upper' if 'Upper' in self.wings else 'Main'
                 z0, le, ch, sp = self.wings[top_name]
@@ -1581,11 +1659,13 @@ class Aircraft:
                     pts = [(0.0, le - ch * 0.5 + 0.3 * (1 - math.cos(a)), z - 0.05 - 0.45 * math.sin(a)) for a in [k * 0.25 for k in range(6)]]
                     tube(mb, pts, radius=0.012, sides=4)
                 else:
-                    strut(mb, (0, le - 0.4, z - 0.12), (0, le - 0.4, z - 0.02), chord=0.06, thick=0.02)
+                    strut(mb, (0, le - 0.4, z - 0.16), (0, le - 0.4, z - 0.02), chord=0.06, thick=0.02)
             elif mount == 'fixed-pusher':
                 y = self.noseY - 0.05
                 muzzle = (0.0, y + 0.4, self.fuselage_top(y + 0.2) - 0.05 if False else self.profile(0.1)[1] - 0.05)
                 self.gun_mesh(mb, 'lewis', muzzle, 1.2, drum=True)
+                for along in (-0.8, -0.5):
+                    self.gun_bracket(mb, 0.0, muzzle[1] + along * 1.2, muzzle[2] - 0.03)
             else:  # flexible: built per station below
                 continue
             self.muzzles.append((i, muzzle, None))
@@ -1864,27 +1944,53 @@ class Aircraft:
         # Shaped shoulders, a bevel and a lower bearer give the existing bulkhead
         # thickness and construction while leaving every instrument centre fixed.
         pw = phw * 0.96
-        outline = [(-pw * 0.88, pbot), (pw * 0.88, pbot),
-                   (pw, pbot + 0.06), (pw, ptop - 0.075),
-                   (pw * 0.85, ptop - 0.025), (pw * 0.5, ptop),
-                   (-pw * 0.5, ptop), (-pw * 0.85, ptop - 0.025),
-                   (-pw, ptop - 0.075), (-pw, pbot + 0.06)]
+        # Each edge stops just inside the skin: on round bodies a square panel's corners came
+        # out through the sides. The skin's own wall closes the gap to the panel.
+        fit = lambda x, z: math.copysign(min(abs(x), max(0.05, self.skin_x(panelY, z) - 0.006)), x)
+        half = [(pw * 0.88, pbot), (pw, pbot + 0.06)]
+        half += [(pw, lerp(pbot + 0.06, ptop - 0.075, k / 4)) for k in range(1, 4)]
+        half += [(pw, ptop - 0.075), (pw * 0.85, ptop - 0.025), (pw * 0.5, ptop)]
+        half = [(fit(x, z), z) for x, z in half]
+        outline = half + [(-x, z) for x, z in reversed(half)]
         midz = (ptop + pbot) / 2
         panel = []
         for y, inset in ((panelY + 0.01, 0.0), (panelY - 0.002, 0.0), (panelY - 0.01, 0.006)):
             panel.append([(x * (1 - inset / pw), y, z + math.copysign(inset, midz - z))
                           for x, z in outline])
         loft(mb, panel, cap_start=True, cap_end=True)
-        box(mb, (0, panelY - 0.016, ptop - 0.255), (pw * 1.85, 0.016, 0.018), mat=0)
-        for x in (-pw * 0.82, pw * 0.82):
-            for z in (ptop - 0.09, ptop - 0.255):
-                cylinder(mb, (x, panelY - 0.013, z), (0, 1, 0), 0.007, 0.006, sides=6, mat=2)
-        box(mb, (0, cy, bot + 0.12), (hw * 1.6, 1.1, 0.02), mat=0)  # floor
+        box(mb, (0, panelY - 0.016, ptop - 0.255), (2 * fit(pw * 0.925, ptop - 0.255), 0.016, 0.018), mat=0)
+        for z in (ptop - 0.09, ptop - 0.255):
+            for s in (-1, 1):
+                cylinder(mb, (s * (fit(pw, z) - 0.035), panelY - 0.013, z), (0, 1, 0), 0.007, 0.006, sides=6, mat=2)
+        # Glare shield: closes the opening between the panel's top edge and the front coaming,
+        # where the pilot otherwise looked down past the panel into the empty nose.
+        front = cy + 0.39
+        shield = []
+        for y, drop in ((panelY - 0.004, 0.0), (front, 0.012)):
+            row = []
+            for x in (-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1):
+                x *= fit(pw * 0.85, ptop - 0.025)
+                z = self.skin_z(front, x) - drop if drop else min(ptop, self.skin_z(panelY, x) - 0.006)
+                row.append((x, y, z))
+            shield.append(row)
+        loft(mb, shield + [[(x, y, z - 0.008) for x, y, z in r] for r in reversed(shield)] + [shield[0]], closed=False, mats=lambda i, j: 1)
+        # The floor lies over the lower wing's carry-through and stops at the skin.
+        floor = bot + 0.12
+        if 'Lower' in self.wings and not self.pusher:
+            z0, le, ch, _ = self.wings['Lower']
+            for y in (cy - 0.5, cy - 0.25, cy, cy + 0.25, cy + 0.5):
+                if 0 <= (le - y) / ch <= 1:
+                    floor = max(floor, z0 + airfoil((le - y) / ch, self.thick)[0] * ch + 0.02)
+        floor = min(floor, bot + 0.24)
+        fw = min(hw * 0.8, min(self.skin_x(cy + dy, floor - 0.01) for dy in (-0.55, 0, 0.55)) - 0.004)
+        box(mb, (0, cy, floor), (fw * 2, 1.1, 0.02), mat=0)
         box(mb, (0, cy - 0.3, bot + 0.3), (0.42, 0.35, 0.05), mat=1)  # seat
+        box(mb, (0, cy - 0.3, (floor + bot + 0.3) / 2), (0.3, 0.25, bot + 0.3 - floor), mat=0)  # its frame
         box(mb, (0, cy - 0.47, bot + 0.52), (0.42, 0.05, 0.45), mat=1)  # seat back
-        tube(mb, [(0, cy + 0.08, bot + 0.14), (0, cy + 0.12, top - 0.28)], radius=0.015, sides=5, mat=2)  # stick
+        tube(mb, [(0, cy + 0.08, floor), (0, cy + 0.12, top - 0.28)], radius=0.015, sides=5, mat=2)  # stick
         cylinder(mb, (0, cy + 0.12, top - 0.26), (0, 0, 1), 0.025, 0.08, sides=6, mat=1)
-        box(mb, (0, cy + 0.36, bot + 0.18), (0.55, 0.05, 0.04), mat=2)  # rudder bar
+        box(mb, (0, cy + 0.36, floor + 0.06), (2 * min(0.275, fw), 0.05, 0.04), mat=2)  # rudder bar
+        box(mb, (0, cy + 0.36, floor + 0.025), (0.05, 0.05, 0.05), mat=2)  # and its pivot
         mb.build('CockpitInterior', ck, smooth=False)
         gm = MB(['Gauge'])
         gz = ptop - 0.075  # gauges just under the coaming line, in the forward view

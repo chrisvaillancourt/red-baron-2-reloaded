@@ -13,6 +13,13 @@
 | `forestDensityAt`, `townDensityAt`, `aerodromeClearance`, `nearestTown`, `TOWNS_WORLD` | Land-use helpers (towns bucketed). |
 | `riverQuery`, `riverPolylines`, `coastDistance`, `roadNetwork` | Water/coast/roads for placement and rendering. |
 
+**The ground is continuous away from the shoreline,** and `world.test.ts` walks the sector to
+prove it (any wall over 4 m). Anything added to `terrainHeightAt` must reach zero by the distance where its query
+gives up, and must not depend on which of two lines is the nearest: both leave a wall. The
+Artois scarp fades out behind its edge and towards its ends; each river cuts its own valley
+into the same ground and the lowest wins (`nearestPerLine`); a tributary's water comes down
+with the main river's valley side, so the two meet at one level.
+
 `SegmentIndex` serves nearest-segment and signed-distance queries for front lines,
 rivers, coast and ridges. Buckets live in a dense grid over the occupied cell bounding
 box. Queries visit bucket-ring perimeters in stable column/row order, clipped to that box
@@ -72,6 +79,10 @@ world.render(camera);
 * Ground grain (`terrain/detailTexture.ts`): a 256² tileable texture generated at startup (R fine grain, G clumps, each centred on 0.5) is sampled at 2.6 m and 21 m in the terrain shader as a brightness modulation and a small bump. Mipmaps average it to 0.5 with distance, so it fades out on its own and stays crisp at grazing angles with anisotropic filtering. Crop fields also get ridge-and-furrow relief and along-row growth streaks; pasture gets tussocks. Both are masked out of churned ground, woods and towns.
 * House detail (`facades.ts`): the instanced walls get windows, a door, shutters on some houses, sills and rising damp, laid out in metres from the instance scale (more bays on longer walls, a window row per 2.9 m storey where the whole window fits under the eaves; about one building in eight stays a plain barn). Roofs get tile courses and patchy weathering. Every feature is box-filtered by its pixel footprint, so it fades to its average tone from altitude. Ruins use a separate plain material.
 * Aerodrome landing grounds (`aerodromes.ts` `wearGrass`): the mown decal is slightly desaturated with patchy growth, a worn landing lane by the T, a scuffed apron before the hangars, and a ragged ~25 m alpha-feathered edge into the fields (transparent, no depth write).
+
+* First use happens behind the loading screen: `prewarm(camera)` draws the scene once with everything visible, because three compiles a shader the first time something is drawn with it, 70–110 ms in the middle of a fight. Call it last, whether or not `whenReady()` came in time, with everything a flight draws already in `scene`, and give an effect that appears later (a decal, a pooled mesh) a hidden stand-in from the start.
+* Scenery layers look at the world again only when the camera has moved (5 m for terrain, 20–40 m for ribbons, trees and towns) or a build has landed. Scanning every frame made 40 MB of garbage a second, and collecting it cost a 10 ms pause every 15–20 s.
+* Two traps that make three re-derive a material's shader for every draw: a transparent `DoubleSide` material without `forceSinglePass`, and one material shared by instanced meshes with and without instance colours.
 
 ### Components
 Sky (`sky.ts`, Preetham with a CPU port for matching haze), terrain (`terrain/`: quadtree LOD built in a worker pool, land-use shader, feature mask for water/roads), sea, river & road ribbons (near camera), towns/farms/ruins (`towns.ts`, instanced per 8 km tile, released two tiles beyond building distance), trees (`trees.ts`, streamed 500 m cells), aerodromes, clouds (billboard cumulus + overcast deck, in-cloud whiteout), effects (`effects/`: particles, tracers, event handling, bombs).

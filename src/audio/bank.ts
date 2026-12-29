@@ -57,6 +57,36 @@ const VARIANTS: Partial<Record<string, number>> = {
   'ui:typewriter': 4,
 };
 
+/** Every sound a flight can play. Typed as a full record, so a new sound can't be left out. */
+const FLIGHT_SOUNDS: Record<Exclude<SoundId, `ui:${UiSound}`>, true> = {
+  'gun:vickers': true,
+  'gun:spandau': true,
+  'gun:lewis': true,
+  'gun:parabellum': true,
+  'gun:hotchkiss': true,
+  'hit:fabric': true,
+  'hit:wood': true,
+  'hit:metal': true,
+  whizz: true,
+  flak: true,
+  explosion: true,
+  'explosion-small': true,
+  whoomph: true,
+  crash: true,
+  jam: true,
+  hammer: true,
+  latch: true,
+  dryclick: true,
+  scrape: true,
+  'bomb-release': true,
+  'bomb-whistle': true,
+  'bomb-burst': true,
+};
+const ENGINES: Record<EngineKind, true> = { rotary9: true, inline6: true, v8: true, v12: true };
+
+/** Rendering stops for a frame after this long, so a loading screen keeps moving, ms. */
+const WARM_SLICE_MS = 12;
+
 export class SoundBank {
   private readonly cache = new Map<string, AudioBuffer[]>();
   private readonly loops = new Map<string, AudioBuffer>();
@@ -105,15 +135,24 @@ export class SoundBank {
     return list[Math.floor(Math.random() * list.length)];
   }
 
-  /** Pre-render the sounds needed in flight so the first shot doesn't hitch. */
-  warmFlight(): void {
-    for (const g of ['vickers', 'spandau', 'lewis', 'parabellum', 'hotchkiss'] as const) this.get(`gun:${g}`);
-    for (const m of ['fabric', 'wood', 'metal'] as const) this.get(`hit:${m}`);
-    this.get('flak');
-    this.get('whizz');
-    for (const b of ['bomb-release', 'bomb-whistle', 'bomb-burst'] as const) this.get(b);
-    this.engine('rotary9');
-    this.engine('inline6');
+  /**
+   * Render every sound a flight can play, a slice at a time. A sound rendered in flight costs
+   * its first use up to 15 ms of a frame (the flak's three variants).
+   */
+  async warmFlight(): Promise<void> {
+    const jobs: (() => unknown)[] = [
+      ...(Object.keys(FLIGHT_SOUNDS) as SoundId[]).map((id) => () => this.get(id)),
+      ...(Object.keys(ENGINES) as EngineKind[]).map((kind) => () => this.engine(kind)),
+      ...(['white', 'pink', 'brown'] as const).map((kind) => () => this.noise(kind)),
+      () => this.fire(),
+    ];
+    let t0 = performance.now();
+    for (const job of jobs) {
+      job();
+      if (performance.now() - t0 < WARM_SLICE_MS) continue;
+      await new Promise((r) => setTimeout(r, 0));
+      t0 = performance.now();
+    }
   }
 
   engine(kind: EngineKind): AudioBuffer {

@@ -3,7 +3,7 @@ import { latLonToWorld } from '../core/geo';
 import { AERODROMES } from '../data/aerodromes';
 import { craterGridsForDate, craterIntensityAt, frontLineAt, hasCraterGrids, installCraterGrids, sideOfFrontAt, signedDistanceToFront } from './frontline';
 import { landUseAt } from './landuse';
-import { coastDistance, terrainHeightAt } from './terrain';
+import { coastDistance, riverPolylines, terrainHeightAt } from './terrain';
 
 const at = (lat: number, lon: number) => latLonToWorld(lat, lon);
 
@@ -104,6 +104,54 @@ describe('terrain', () => {
         expect(Math.abs(terrainHeightAt(a.x + dx, a.z + dz) - c)).toBeLessThan(0.05);
       }
     }
+  });
+  it('has no cliffs: the ground is continuous away from the shoreline', () => {
+    // Walk lines 1 km apart both ways across the sector in 100 m steps. Where the ground moves
+    // more than 4 m in a step, halve the step to under a metre: a slope flattens out, a cliff stays.
+    const step = 100;
+    const cliffs: string[] = [];
+    let steepSteps = 0;
+    const walk = (point: (t: number) => [number, number], length: number) => {
+      const height = (t: number) => terrainHeightAt(...point(t));
+      let last = height(0);
+      for (let t = step; t <= length; t += step) {
+        const next = height(t);
+        if (Math.abs(next - last) > 4) {
+          steepSteps++;
+          let [a, b, ha, hb] = [t - step, t, last, next];
+          for (let i = 0; i < 8; i++) {
+            const m = (a + b) / 2;
+            const hm = height(m);
+            if (Math.abs(hm - ha) > Math.abs(hb - hm)) [b, hb] = [m, hm];
+            else [a, ha] = [m, hm];
+          }
+          const [x, z] = point(a);
+          if (Math.abs(hb - ha) > 0.8 && Math.abs(coastDistance(x, z)) > 20) cliffs.push(`${Math.abs(hb - ha).toFixed(1)} m at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+        }
+        last = next;
+      }
+    };
+    for (let x = -65_000; x <= 78_000; x += 1000) walk((t) => [x, -90_000 + t], 168_000);
+    for (let z = -90_000; z <= 78_000; z += 1000) walk((t) => [-65_000 + t, z], 143_000);
+    expect(steepSteps).toBeGreaterThan(50); // the sector's real slopes were looked at
+    expect(cliffs).toEqual([]);
+  }, 60_000);
+  it('brings tributaries down to the level of the river they join', () => {
+    const rivers = riverPolylines();
+    const level = (name: string, at: { x: number; z: number }) => {
+      const r = rivers.find((q) => q.name === name)!;
+      let best = 0;
+      r.points.forEach((p, i) => {
+        if (Math.hypot(p.x - at.x, p.z - at.z) < Math.hypot(r.points[best].x - at.x, r.points[best].z - at.z)) best = i;
+      });
+      return r.floor[best];
+    };
+    for (const [tributary, main] of [['Ancre', 'Somme'], ['Avre', 'Somme'], ['Deûle', 'Lys'], ['Sensée', 'Escaut (Scheldt)']]) {
+      const mouth = rivers.find((r) => r.name === tributary)!.points.at(-1)!;
+      expect(Math.abs(level(tributary, mouth) - level(main, mouth)), `${tributary} into ${main}`).toBeLessThan(3);
+    }
+    // The water ribbon lies on the ground it was levelled for.
+    for (const r of rivers) r.points.forEach((p, i) => expect(r.floor[i] + 0.15 - terrainHeightAt(p.x, p.z), r.name).toBeLessThan(2.5));
   });
   it('is fast enough for mesh generation', () => {
     const { n, xs, zs } = SECTOR_POINTS;

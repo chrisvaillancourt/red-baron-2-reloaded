@@ -96,6 +96,18 @@ its model and connection (USB or Bluetooth).
 - [ ] Airfield Defense with the pad: aim, fire, reload, pause, resupply.
 - [ ] Feel: anything awkward, too sensitive or hard to reach. Say which button.
 
+**Logitech Extreme 3D joystick**
+- [ ] In a flight, let go of the stick for a second: the aircraft flies hands-off with no
+      steady roll or pitch. Then right rolls right, back climbs, twist right yaws right.
+- [ ] Throttle lever: nothing until it moves, then forward is full and back is idle.
+- [ ] Hat looks the way it points in cockpit view; trigger fires; each numbered button does
+      what the hint says.
+- [ ] Options → Joystick: pressing a button lights its row; a changed button does its new
+      job in the next flight, and the hint says so.
+- [ ] 10 pauses; stick and trigger work the card; 2 resumes.
+- [ ] Unplug it mid-flight and plug it back in: nothing stays held.
+- [ ] Feel: dead zone, sensitivity, rudder twist, any button in the wrong place.
+
 ## Historical wave-7 release check
 
 The real app was played in headless Chrome, through the real menus and controls:

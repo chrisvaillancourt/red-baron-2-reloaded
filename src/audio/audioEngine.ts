@@ -48,8 +48,6 @@ export interface ReloadedAudioEngine extends AudioEngine {
   readonly context: AudioContext | null;
   /** Optional per-frame feed of live bullets for near-miss whizzes (call after updateFlight). */
   updateBullets(bullets: readonly BulletView[]): void;
-  /** Render the flight sound bank ahead of time (call during mission load). */
-  warmUp(): void;
   readonly currentMusic: MusicCue;
 }
 
@@ -164,8 +162,8 @@ export class WebAudioEngine implements ReloadedAudioEngine {
     this.oneShot(`ui:${sound}`, { bus: this.uiBus, rate, gain: UI_GAIN[sound] });
   }
 
-  warmUp(): void {
-    this.bank.warmFlight();
+  warmUp(): Promise<void> {
+    return this.bank.warmFlight();
   }
 
   // -------------------------------------------------------------------------

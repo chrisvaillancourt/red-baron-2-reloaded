@@ -178,6 +178,11 @@ export interface WorldRenderer {
   readonly far?: number;
   /** Resolves once terrain around the last update() camera has streamed in (optional). */
   whenReady?(): Promise<void>;
+  /**
+   * Draw everything in `scene` once, so no shader is compiled mid-flight (optional). Call it last
+   * behind the loading screen, whether or not whenReady() came in time.
+   */
+  prewarm?(camera: Camera): void;
   /** Swap a ground-target visual to its wrecked state (optional). */
   setGroundTargetDestroyed?(obj: Object3D): void;
   /** Configure sky/sun/fog/clouds for date & weather. */
@@ -242,6 +247,8 @@ export interface AudioEngine {
   setVolumes(master: number, music: number, effects: number): void;
   playMusic(cue: MusicCue): void;
   playUi(sound: 'click' | 'hover' | 'confirm' | 'back' | 'typewriter' | 'stamp'): void;
+  /** Render every flight sound ahead of time (behind the loading screen), so none is made mid-flight. */
+  warmUp?(): Promise<void>;
   /** Called every frame in flight. listener = active camera. */
   updateFlight(listener: Camera, player: AircraftEntity | null, world: WorldQuery, dt: number, cockpitView: boolean): void;
   handleEvent(e: GameEvent, listenerPos: Vector3): void;

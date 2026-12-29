@@ -2,11 +2,12 @@
  * Gamepad presence and button glyphs for the UI. The button *mapping* lives
  * in src/game/input.ts (readGamepad); the glyph labels here must match it.
  */
+import { isFlightPad, isFlightStick } from '../game/flightStick';
 import { h } from './dom';
 
 let chosen: { index: number; id: string } | null = null;
 
-/** A connected standard gamepad, if any. */
+/** A connected standard gamepad, if any: the pad that drives the menus. */
 export function connectedPad(): Gamepad | null {
   try {
     const pads = globalThis.navigator?.getGamepads?.() ?? [];
@@ -26,12 +27,20 @@ export function connectedPad(): Gamepad | null {
   }
 }
 
+/** A connected flight stick, if any. It flies, and works the in-flight cards, but not the menus. */
+export function connectedFlightStick(): Gamepad | null {
+  try {
+    for (const pad of globalThis.navigator?.getGamepads?.() ?? []) if (pad?.connected && isFlightStick(pad)) return pad;
+  } catch { /* No Gamepad API access. */ }
+  return null;
+}
+
 /** Short readable name: "Xbox Wireless Controller" from the raw vendor string. */
 export function padName(id: string): string {
   const clean = id
     .replace(/\(.*?\)/g, '')
     .replace(/Vendor:\s*\w+|Product:\s*\w+/gi, '')
-    .replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '')
+    .replace(/^[0-9a-f]{3,4}-[0-9a-f]{3,4}-/i, '')
     .replace(/\s+/g, ' ')
     .trim();
   return clean || 'Controller';
@@ -54,11 +63,11 @@ export function onPadChange(onChange: (name: string, connected: boolean) => void
   if (typeof window === 'undefined') return () => {};
   const on = (e: Event) => {
     const pad = (e as GamepadEvent).gamepad;
-    if (pad?.mapping === 'standard') onChange(padName(pad.id), true);
+    if (isFlightPad(pad)) onChange(padName(pad.id), true);
   };
   const off = (e: Event) => {
     const pad = (e as GamepadEvent).gamepad;
-    if (pad?.mapping !== 'standard') return;
+    if (!isFlightPad(pad)) return;
     if (chosen?.index === pad.index && chosen.id === pad.id) chosen = null;
     onChange(padName(pad.id), false);
   };

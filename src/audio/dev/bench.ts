@@ -119,7 +119,7 @@ function emit(e: GameEvent): void {
 }
 
 // --- Controls ---------------------------------------------------------------
-$('start').onclick = async () => { await audio.resume(); audio.warmUp(); };
+$('start').onclick = async () => { await audio.resume(); await audio.warmUp?.(); };
 
 let vol = { master: 0.8, music: 0.6, fx: 0.9 };
 const applyVol = () => audio.setVolumes(vol.master, vol.music, vol.fx);

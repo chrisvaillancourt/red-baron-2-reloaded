@@ -497,7 +497,8 @@ class AircraftVisualImpl implements AircraftVisual {
       if (!pivot) continue;
       const blades = root.getObjectByName(bladesName);
       const sign = propSpinSign(node, root.worldToLocal(pivot.getWorldPosition(new Vector3())).z);
-      const discMat = new MeshBasicMaterial({ map: propDiscTexture(), transparent: true, depthWrite: false, side: DoubleSide, opacity: 0 });
+      // One pass: three draws a see-through double-sided material twice, re-deriving its shader both times, every frame.
+      const discMat = new MeshBasicMaterial({ map: propDiscTexture(), transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true, opacity: 0 });
       this.ownedMaterials.push(discMat);
       const disc = new Mesh(discGeo, discMat);
       disc.name = 'PropDisc';
@@ -528,6 +529,25 @@ class AircraftVisualImpl implements AircraftVisual {
     // Bullet-hole decals
     this.holeMat = new MeshBasicMaterial({ color: 0x0d0b09, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: DoubleSide });
     this.ownedMaterials.push(this.holeMat);
+    // One decal mesh from the start, hidden until the first hit, so its shader is ready by then.
+    const skin = this.zoneMeshes.get('fuselage')?.[0];
+    if (skin) this.decalOn(skin).visible = false;
+  }
+
+  /** The bullet-hole mesh of a part. It lives in the part's own space so it follows detached and moving parts. */
+  private decalOn(mesh: Mesh): Mesh {
+    let decal = this.holeMeshes.get(mesh);
+    if (!decal) {
+      const g = new BufferGeometry();
+      g.setAttribute('position', new Float32BufferAttribute(new Float32Array(HOLES_PER_PART * 18 * 3), 3));
+      g.setDrawRange(0, 0);
+      decal = new Mesh(g, this.holeMat);
+      decal.name = 'BulletHoles';
+      decal.frustumCulled = false;
+      mesh.add(decal);
+      this.holeMeshes.set(mesh, decal);
+    }
+    return decal;
   }
 
   update(ac: AircraftEntity, dt: number): void {
@@ -695,18 +715,8 @@ class AircraftVisualImpl implements AircraftVisual {
     const n = b.clone().sub(a).cross(c.clone().sub(a));
     if (n.lengthSq() < 1e-12) return;
     n.normalize();
-    // Decals live in the part's own space so they follow detached/animated parts.
-    let decal = this.holeMeshes.get(mesh);
-    if (!decal) {
-      const g = new BufferGeometry();
-      g.setAttribute('position', new Float32BufferAttribute(new Float32Array(HOLES_PER_PART * 18 * 3), 3));
-      g.setDrawRange(0, 0);
-      decal = new Mesh(g, this.holeMat);
-      decal.name = 'BulletHoles';
-      decal.frustumCulled = false;
-      mesh.add(decal);
-      this.holeMeshes.set(mesh, decal);
-    }
+    const decal = this.decalOn(mesh);
+    decal.visible = true;
     const g = decal.geometry;
     const used = g.drawRange.count / 18;
     if (used >= HOLES_PER_PART) return;

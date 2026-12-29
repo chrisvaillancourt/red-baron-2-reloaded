@@ -8,8 +8,9 @@ import { screenShell, stamp, withHints } from '../components';
 import { MISSION_TYPE_LABEL, SKILL_LABEL, TIME_LABEL, weatherSummary, windFrom } from '../labels';
 import { rankDisplay } from '../catalog';
 import { maybeShowFlyingSchool } from '../flyingSchool';
-import { connectedPad } from '../gamepad';
+import { connectedFlightStick, connectedPad } from '../gamepad';
 import { controllerFlightHint } from '../../game/flightPrompts';
+import { stickButtons } from '../../game/stickButtons';
 
 export const briefingScreen: ScreenFactory<'briefing'> = (ctx, params) => {
   const mission = params.mission;
@@ -19,6 +20,8 @@ export const briefingScreen: ScreenFactory<'briefing'> = (ctx, params) => {
   const units = resolveUnits(ctx.settings().units, player?.nation ?? 'britain');
   const pad = connectedPad();
   const controllerEnabled = ctx.settings().controls.gamepadEnabled && !!pad && pad.mapping === 'standard';
+  // A standard pad that has driven the menus owns the flight (InputManager), so its hint wins.
+  const stickEnabled = ctx.settings().controls.gamepadEnabled && !controllerEnabled && !!connectedFlightStick();
 
   const shell = screenShell({
     id: 'briefing',
@@ -136,7 +139,9 @@ export const briefingScreen: ScreenFactory<'briefing'> = (ctx, params) => {
       h('span', { class: 'typed', style: 'color:rgba(235,224,198,.7);font-size:.8em' }, 'Study the map. Once aloft, press M for the map and N to end the flight when safe.'),
       controllerEnabled
         ? h('span', { class: 'typed', style: 'color:rgba(235,224,198,.7);font-size:.8em' }, 'Enabled standard controller: A takes off; B goes back. In flight: ', controllerFlightHint(false, false))
-        : null,
+        : stickEnabled
+          ? h('span', { class: 'typed', style: 'color:rgba(235,224,198,.7);font-size:.8em' }, 'Joystick, in flight only: ', controllerFlightHint(false, false, stickButtons(ctx.settings().controls)))
+          : null,
       takeOff,
     ),
   );
