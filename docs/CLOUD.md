@@ -18,7 +18,10 @@ nothing on a local machine. `AGENTS.md` still applies; where the two differ, thi
 - Dependencies are installed with `pnpm install --frozen-lockfile`, as in CI. `sfw` is not set
   up here, so don't add or upgrade dependencies; name what you need in the PR.
 - There is no GPU, gamepad or `playtests/inbox/`. `E2E_SWIFTSHADER=1` is set, so Playwright
-  renders in software.
+  renders in software. Measured 2026-12-29 at 1280×720: menus and briefing work normally; a
+  flight takes 18–25 s to load and runs at about 1 fps on High and 2 fps on Low.
+- So check menus and still pictures of a flight here. Leave the full e2e suite, frame times,
+  stutter and control feel to the Mac, and list them in the PR.
 
 ## Working
 - Verify before claiming done, and report what you ran. Reproduce a bug before fixing it.
