@@ -1715,3 +1715,16 @@ a 10 ms garbage collection every 15–20 s.
   over 8.3 ms (a 120 Hz frame): 6 before, none after.
 - Rejected: compiling with `renderer.compile()` alone. It prepares programs but not the
   driver's pipelines, which are built at the first draw.
+
+## D-128 — Cloud sessions set themselves up and deliver by pull request
+
+The owner wants to use Claude Code cloud sessions without configuring an environment by hand.
+
+- **Setup lives in the repo:** a SessionStart hook (`tools/cloud/session-start.sh`) that exits at
+  once outside the cloud. User-level instructions and settings don't reach a cloud VM.
+- **Pull requests only:** the hook installs a pre-push guard against `main`, because a push
+  there deploys the site. It stops mistakes, not a determined bypass; `main` has no branch
+  protection, since the owner pushes to it directly from the Mac.
+- **What the VM is good for** (measured 2026-12-29): logic, unit and DOM tests, menus and still
+  pictures. Flights run at 1–2 fps, so frame times, stutter and the full e2e suite stay on the Mac.
+- Rules for those sessions: [docs/CLOUD.md](docs/CLOUD.md).

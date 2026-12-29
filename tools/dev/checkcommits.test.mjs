@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { processAlive } from './process-alive.mjs';
 import { withScratchWorktree } from './scratch-worktree.mjs';
 
 const CLI = fileURLToPath(new URL('./checkcommits.mjs', import.meta.url));
@@ -81,7 +82,6 @@ async function runCli(t, root, bin, args, { env = {}, pathPrefix = '', onStderr 
 
 const registered = (root) => git(root, 'worktree', 'list', '--porcelain')
   .split('\n').filter((line) => line.startsWith('worktree ')).length;
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const interruptAt = (marker) => {
   let sent = false;
   return (stderr, child) => {
@@ -213,7 +213,7 @@ for (const mode of ['hang', 'detach']) {
     assert.equal(report.results[1].status, 'not-run');
     assert.equal(registered(root), 1);
     assert.deepEqual(leftovers, []);
-    assert.equal(alive(Number(await readFile(pidFile, 'utf8'))), false, 'background child of the gate was stopped');
+    assert.equal(processAlive(Number(await readFile(pidFile, 'utf8'))), false, 'background child of the gate was stopped');
   });
 }
 
@@ -224,7 +224,7 @@ test('a gate that exits while its child still holds the output pipe does not han
   const { code, report } = await runCli(t, root, bin, ['HEAD'], { env: { RB2R_CHILD_PID: pidFile } });
   assert.equal(code, 0);
   assert.equal(report.results[0].gates.typecheck.status, 'passed');
-  assert.equal(alive(Number(await readFile(pidFile, 'utf8'))), false, 'leftover child of the gate was stopped');
+  assert.equal(processAlive(Number(await readFile(pidFile, 'utf8'))), false, 'leftover child of the gate was stopped');
 });
 
 test('withScratchWorktree uses the caller prefix and removes the tree when the action throws', async (t) => {

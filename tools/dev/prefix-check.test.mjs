@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { processAlive } from './process-alive.mjs';
 
 const CLI = fileURLToPath(new URL('./prefix-check.mjs', import.meta.url));
 
@@ -109,7 +110,6 @@ async function runCli(t, root, bin, args, { env = {}, onStderr } = {}) {
 
 const registered = (root) => git(root, 'worktree', 'list', '--porcelain')
   .split('\n').filter((line) => line.startsWith('worktree ')).length;
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 test('red: a new test fails against HEAD sources while the fixed source stays in the caller tree', async (t) => {
   const bin = await fakeBin(t);
@@ -212,7 +212,7 @@ test('Ctrl-C stops vitest and its children and removes the scratch tree', async 
   assert.equal(report.cleanup, 'removed');
   assert.equal(registered(root), 1);
   assert.deepEqual(leftovers, []);
-  assert.equal(alive(Number(await readFile(pidFile, 'utf8'))), false);
+  assert.equal(processAlive(Number(await readFile(pidFile, 'utf8'))), false);
 });
 
 test('a test that calls a symbol HEAD does not export is inconclusive, not red', async (t) => {
