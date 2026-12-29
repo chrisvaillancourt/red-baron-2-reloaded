@@ -1683,7 +1683,7 @@ that mapping. On 2026-12-29 the owner plugged in a Logitech Extreme 3D and asked
   keeps the controls until a left click.
 - Details: [docs/game.md](docs/game.md#flight-stick).
 
-## D-XXX — The terrain has no cliffs, and a test walks it
+## D-126 — The terrain has no cliffs, and a test walks it
 
 The owner saw a cliff on a quick mission. It was a 45 m wall 80 km long: the Artois
 escarpment's added height was looked up within 12 km of its line, and stopped dead there.
@@ -1698,7 +1698,7 @@ escarpment's added height was looked up within 12 km of its line, and stopped de
   confluences and in the polders, so deterministic mission and sim traces differ from before.
 - `world.test.ts` walks lines 1 km apart across the sector and fails on any wall over 4 m.
 
-## D-XXX — A flight makes its sounds and shaders before take-off
+## D-127 — A flight makes its sounds and shaders before take-off
 
 The owner reported a regular stutter. Traces of two-minute dogfights showed no single beat but
 several separate pauses a minute: shaders compiled at the first burst and the first hit
