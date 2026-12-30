@@ -3,7 +3,7 @@ import { Vector3 } from 'three';
 import type { AircraftEntity, BalloonEntity, GameEvent, GroundTargetEntity } from '../core/types';
 import { setGunnerTarget } from './combat';
 import { SIM_FLAGS } from './flags';
-import { SIM_DT, orientationFrom } from './flightModel';
+import { SIM_DT, getSimInternal, orientationFrom } from './flightModel';
 import { getHitModel } from './hitboxes';
 import { aimAt, count, scenario, type Scenario } from './testing/scenario';
 
@@ -71,6 +71,17 @@ describe('guns', () => {
     expect(lewis.sparesLeft).toBe(3);
   });
 });
+
+/** Let a Camel far off fire `n` rounds, for a test to put where it likes. Any beyond `n` stay out of the way. */
+function liveRounds(s: Scenario, n: number): { position: Vector3; velocity: Vector3 }[] {
+  const shooter = s.add(1, 'sopwith_camel', 5000, 0, 1000);
+  shooter.controls.fireGuns = true;
+  while (s.combat.bullets.length < n) s.step(SIM_DT, undefined, false);
+  shooter.controls.fireGuns = false;
+  const live = s.combat.bullets as unknown as { position: Vector3; velocity: Vector3 }[];
+  for (const b of live.slice(n)) b.position.set(0, 5000, 0);
+  return live.slice(0, n);
+}
 
 describe('hits and kills', () => {
   it('bullets damage the target and a kill is credited to the shooter', () => {
@@ -149,6 +160,53 @@ describe('hits and kills', () => {
     expect(victim.outcome).toBe('shot-down');
   });
 
+  describe('rounds that arrive in the same step', () => {
+    /** Put the rounds 2 m above an aircraft, going straight down through its cockpit. */
+    const downThrough = (rounds: { position: Vector3; velocity: Vector3 }[], ac: AircraftEntity) => {
+      for (const b of rounds) {
+        b.position.copy(ac.state.position).add(new Vector3(0, 2, 0.1));
+        b.velocity.set(0, -700, 0);
+      }
+    };
+    const level = (ac: AircraftEntity) => {
+      ac.controller = 'none';
+      ac.state.orientation.set(0, 0, 0, 1);
+      ac.state.velocity.set(0, 0, 0);
+      return ac;
+    };
+    const hitsOn = (s: Scenario, id: number) => s.events.filter((e) => e.type === 'bullet-hit' && e.targetId === id).length;
+
+    it('those behind the one that kills the pilot still strike the wreck, and the kill is reported once', () => {
+      const s = scenario({ realism: { gunJams: false } });
+      const rounds = liveRounds(s, 16);
+      const victim = level(s.add(2, 'albatros_dv', 0, 0, 1000, 0, 'germany'));
+      victim.damage.zones.pilot = 0.9; // the next round to find him is fatal
+      downThrough(rounds, victim);
+      const before = s.events.length;
+      s.step(SIM_DT, undefined, false);
+      const events = s.events.slice(before);
+      const kill = events.findIndex((e) => e.type === 'aircraft-destroyed');
+      expect(kill).toBeGreaterThan(-1);
+      expect(events.slice(kill).filter((e) => e.type === 'bullet-hit').length).toBeGreaterThan(0);
+      expect(hitsOn(s, 2)).toBe(16);
+      expect(count(s.events, 'aircraft-destroyed')).toBe(1);
+      expect(victim.outcome).toBe('pilot-killed');
+    });
+
+    it('find an aircraft that joined since the last step, and pass one that has hit the ground', () => {
+      const s = scenario({ realism: { gunJams: false } });
+      const rounds = liveRounds(s, 2);
+      const wreck = level(s.add(2, 'albatros_dv', 0, 0, 1000, 0, 'germany'));
+      downThrough([rounds[0]], wreck);
+      getSimInternal(wreck).impacted = true;
+      const joined = level(s.add(3, 'albatros_dv', 300, 0, 1000, 0, 'germany'));
+      downThrough([rounds[1]], joined);
+      s.step(SIM_DT, undefined, false);
+      expect(hitsOn(s, 2)).toBe(0);
+      expect(hitsOn(s, 3)).toBe(1);
+    });
+  });
+
   it('forcing a damaged aircraft into the ground counts as a victory; a lone crash does not', () => {
     const s = scenario();
     const victim = s.add(2, 'albatros_dv', 0, 0, 120, 0, 'germany');
@@ -219,16 +277,10 @@ describe('hits and kills', () => {
   });
 
   describe('ground hits near the vertical reject bound', () => {
-    // Fire a short burst far away, then re-aim the live rounds as level shots along -z
-    // over x = 0 at the given heights.
+    // Level shots along -z over x = 0 at the given heights.
     function rounds(s: Scenario, ys: number[]) {
-      const shooter = s.add(1, 'sopwith_camel', 5000, 0, 1000);
-      shooter.controls.fireGuns = true;
-      while (s.combat.bullets.length < ys.length) s.step(SIM_DT, undefined, false);
-      shooter.controls.fireGuns = false;
-      const live = s.combat.bullets as unknown as { position: Vector3; velocity: Vector3 }[];
-      live.forEach((b, i) => {
-        b.position.set(0, ys[i] ?? 5000, 40);
+      liveRounds(s, ys.length).forEach((b, i) => {
+        b.position.set(0, ys[i], 40);
         b.velocity.set(0, 0, -600);
       });
     }
