@@ -344,11 +344,17 @@
   font-size: 0.6em;
   letter-spacing: 0.1em;
   color: var(--brass);
+  flex: none;
   width: 2.4em;
 }
+/* The label never shrinks (the plaque is nowrap); a subtitle too long for the plaque
+   wraps inside it, right-aligned, instead of running past the edge. */
 .plaque .sub {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   margin-left: auto;
+  white-space: normal;
+  text-align: right;
   padding-left: 1em;
   font-family: var(--font-type);
   font-variant: normal;
@@ -971,7 +977,7 @@ select.input option {
   line-height: 1.6;
 }
 .title-menu {
-  width: min(22em, 30vw);
+  width: min(26em, 33vw);
   margin: 2.2vh 0 auto;
   display: flex;
   flex-direction: column;
