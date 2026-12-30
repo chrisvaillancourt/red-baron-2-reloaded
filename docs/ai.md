@@ -390,14 +390,15 @@ its time-ordered `samples` under a key that sorts before summaries), such as
 `$["cases"][3]["samples"][697]["aircraft"][1]["angularVelocity"][0]` (case, 10 Hz
 sample, aircraft, field). `{"suite":"long"}` adds 150 s furballs and a quick bombing
 raid (about 30 s). `tools/dev/scenarios/flight-equivalence.mjs` with
-`--input '{"suite":"default"}' --timeout-ms 600000` flies 14 complete missions of every kind
-through `SimCore` (take-off, balloon, strafing and bomb runs, escort, landing, a player at a
-gun) in about a minute and compares a digest of every step; `{"suite":"all"}` flies 35 in
-four. When a digest differs, `{"cases":["<id>"],"detail":{"case":"<id>","from":s,"to":s}}`
-records that window in full. For a change to guns, bombs or damage, also run
-`tools/dev/scenarios/combat-equivalence.mjs` (`--input '{"seeds":[3,7,11]}'`): strafers
-over flak and ground fire, and dense four-rank gun lines, with aircraft forced
-`impacted` mid-run, traced at 10 Hz. Equal output covers only the paths these cases exercise: a change in
+`--input '{"suite":"default"}' --timeout-ms 600000` flies 18 missions, at least one of every
+type, through `SimCore` (take-off, balloon, strafing and bomb runs, escort, landing, a player
+at a gun) in about two minutes and compares a digest of every step; `{"suite":"all"}` flies 39
+in five. A flight stops when its mission ends or after 3 to 30 minutes. When a digest differs,
+`{"cases":["<id>"],"detail":{"case":"<id>","from":s,"to":s}}` records that window in full. For
+a change to guns, bombs or damage, also run `tools/dev/scenarios/combat-equivalence.mjs`
+(`--input '{"seeds":[3,7,11]}'`): strafers over flak and ground fire, and dense four-rank gun
+lines, with aircraft forced `impacted` mid-run, traced at 10 Hz. Equal output covers only the
+paths these cases exercise: a change in
 an unvisited branch (for example the sun-line stalk, with no sun in the harness) stays
 equal. `ab.mjs` stays the tool for behavior changes. CI runs the default suite against
 itself (`tools/dev/differential-probe.test.mjs`) to catch nondeterminism; no golden

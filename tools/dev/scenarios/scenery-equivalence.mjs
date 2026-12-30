@@ -1,13 +1,14 @@
 // Scenery equivalence for refactor-only changes in src/world and in the pure builders the
 // workers run (terrain chunks, tree cells, town tiles). world-equivalence records about a
-// hundred points in full; this one keeps digests of the finished data, bit for bit, over the
-// whole sector, so a change in the last bit of one height shows.
+// hundred points in full; this one keeps digests, bit for bit, of some 30,000 samples across the
+// sector and of what the builders make at chosen places, so a change in the last bit of one
+// height there shows.
 //
 // Input: { parts?: ['queries', 'network', 'chunks', 'trees', 'towns'] } (default all).
 // Each digest covers one row, chunk, cell or tile, so the first differing path names it.
 // Coverage (F-115): queries must meet woods, towns, rivers, coast, craters and both sides of
-// the line; builders must place skirts on the coast and the battlefield, every kind of tree
-// and every kind of building.
+// the line; builders must meet coast, battlefield, woods and towns, and place every kind of
+// tree and every kind of building.
 import { createHash } from 'node:crypto';
 import { requireCoverage } from './coverage.mjs';
 
@@ -72,7 +73,7 @@ export default async function sceneryEquivalence({ load, input }) {
     const rivers = terrain.riverPolylines();
     const grids = DATES.map((date) => front.craterGridsForDate(date));
     out.network = {
-      roads: network.map((r) => digest([+!!r.major, ...r.points.flatMap((p) => [p.x, p.z])])),
+      roads: network.map((r) => digest([+!!r.major, r.width, ...r.points.flatMap((p) => [p.x, p.z])])),
       rivers: rivers.map((r) => ({ name: r.name, digest: digest([r.width, ...r.points.flatMap((p) => [p.x, p.z]), ...r.floor]) })),
       craters: grids.map((g, i) => ({ date: DATES[i], grid: g ? digest(g[0]) : null, fresh: g ? digest(g[1]) : null })),
     };
