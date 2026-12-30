@@ -16,14 +16,12 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 | Track | Branch | Next action |
 |---|---|---|
 | Joystick | live | Owner checks the Logitech Extreme 3D on the real stick ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)); so far only a simulated stick has flown. |
-| Stutter | live | The pauses fixed in D-127 are gone, and the rare 100 ms gap between frames is not the game's: headless Chrome sat idle through it ([Q-16](BACKLOG-ARCHIVE.md#q-16--rare-100-ms-gap-between-frames)). Ten flights in a visible window at 1280×720 kept up with the 120 Hz screen without a late frame. At a real window size (1512×860, pixel ratio 1.5) High does drop frames, mostly in the fly-by view, and the cause is the number of pixels, not the game's code ([Q-17](BACKLOG.md#q-17--frame-rate-in-real-play)). |
+| Stutter | live | The pauses fixed in D-127 are gone, and the rare 100 ms gap between frames is not the game's: headless Chrome sat idle through it ([Q-16](BACKLOG-ARCHIVE.md#q-16--rare-100-ms-gap-between-frames)). Ten flights in a visible window at 1280×720 kept up with the 120 Hz screen without a late frame. At a real window size High ran at about 120 fps with no late frame, and the steady 30 fps in older human flights was almost certainly the browser's Energy Saver ([Q-17](BACKLOG-ARCHIVE.md#q-17--frame-rate-in-real-play)). |
 | — | — | Waiting on the owner's iPhone and Xbox playtest, which now includes a graphics check of the visuals pass ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)) and the Q-07 and Q-09 decisions. |
 
 ## Next
 
-1. [Q-17](BACKLOG.md#q-17--frame-rate-in-real-play): the last six saved human flights ran at a steady
-   30 fps. Main suspect: the browser's Energy Saver, set until 2026-12-30 to draw every page at 30 fps on
-   battery. Flight reports now record what would tell. Needs one human flight on this code.
+Nothing queued that isn't waiting on the owner.
 
 Other open contracts: [BACKLOG](BACKLOG.md). Visual follow-ups from the visuals pass are parked as H-32 to H-34 in
 [DEFERRED-TODOS](DEFERRED-TODOS.md#historical-conditional-ideas-preserve-individually-do-not-redispatch).

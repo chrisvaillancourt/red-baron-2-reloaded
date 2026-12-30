@@ -239,79 +239,6 @@ The Logitech Extreme 3D was one such need: its buttons can be reassigned
 
 **Evidence.** [Finish plan](BACKLOG-ARCHIVE.md#finish-plan--2026-11-04).
 
-## Q-17 — Frame rate in real play
-
-**Goal.** Know what frame rate people really get and what limits it, so any change to the game
-rests on that rather than on a small test window.
-
-**Acceptance.**
-- Flight reports also record the window size, the pixel ratio drawn at, the browser, and the number
-  and longest length of late frames. Additive under schema 1: old reports still parse.
-- `perf:flight` can fly at a chosen window size and pixel ratio, headless or `--headed`, and has been
-  run at 1512×860 with a pixel ratio of 1.5.
-- A human flight on a build with both is read, and the item says whether real play still runs at
-  about 30 fps and why.
-
-**Non-goals.** Changing graphics or resolution before the results are in; collecting data from
-visitors to the public site.
-
-**What is known.** The 19 human reports in `playtests/inbox/`, by date (`performance.p50`):
-
-| Flights | Preset | Typical fps |
-|---|---|---|
-| first 3, 2026-09-29 | High | 121 |
-| next 6, 2026-09-29 | High | 58 |
-| next 4, 2026-09-29 | Ultra | 52–58 |
-| last 6, 2026-09-29 (5) and 2026-11-07 (1) | High | 30 |
-
-- The last six are steady (95% of frames at 27–29 fps or better), which looks more like a limit than
-  random load. **Main suspect: the browser's Energy Saver** (D-XXX), which holds every page to 30 fps:
-  - Measured on 2026-12-30 in headless Chrome 159 with an empty page, twice each: 60 fps with it off,
-    30.0 with it on.
-  - The owner's default browser, Vivaldi, has the same setting. It was "Turn On When Running on
-    Battery" until the owner changed it to "Turn On at 20% Battery or Lower" on 2026-12-30.
-  - Not known: whether those six flights were flown in Vivaldi and on battery. Their reports don't
-    say; new ones do. Vivaldi would not run headless, so its own limit was not measured.
-- All 19 predate the stutter fixes (D-127), so current play may differ.
-- At 1512×860 and pixel ratio 1.5 a High frame takes about 9–10 ms of GPU time on the M3 Max; a
-  120 Hz screen allows 8.3 ms. At 1280×720 and pixel ratio 1, about a third of those pixels,
-  `perf:flight` keeps up with 120 Hz (Q-16).
-- **At a real window size the GPU sometimes can't hold 60 fps** (2026-12-30, headless, mains power,
-  60 s flights of the same fight, the three rows alternating):
-
-  | Preset | Pixels drawn | Late frames (over 25 ms) in each flight |
-  |---|---|---|
-  | High | 1280×720 | 1, 0 |
-  | High | 2268×1290 (1512×860 at 1.5) | 41, 159 |
-  | Ultra | 3024×1720 (1512×860 at 2) | 233, 145 |
-
-  - Typical fps was 59.9 in all six, the most headless Chrome gives, so this does not explain a steady 30.
-  - On High the game's own work per frame was the same at both sizes (3.2–3.3 ms), so the extra
-    pixels, not the game's code, make frames late. By the script's timing, 179 of the 200 came in the
-    fly-by view and the rest in the cockpit view after it.
-  - The one late frame at 1280×720 was an 83.4 ms gap, like headless Chrome's own (Q-16).
-  - Ultra also had main-thread frames of up to 60 ms. Not looked into; the game may have been waiting
-    for the GPU.
-
-**Options weighed** (2026-12-30).
-
-| Option | Disposition |
-|---|---|
-| Richer flight reports | Built |
-| `perf:flight` at real window sizes | Built |
-| Lower the pixel ratio automatically when frames are late | Defer until a human flight shows the GPU is the limit in real play; it changes how the game looks |
-| Find what makes the fly-by view slow | Defer until then too, but before lowering the pixel ratio: it may be cheaper and changes nothing people see |
-| `perf:counts` on pull requests | Defer: about 5 minutes in a cloud session, not tried on a GitHub runner |
-| Monitoring visitors' performance online | Skip: privacy, and a new service |
-| A benchmark of the simulation alone | Skip: all of the game's own work is about 3 ms a frame |
-
-**State.** The first two options are built. Waiting on the owner: a normal quick mission flown on this
-code, on battery with more than 20% charge. If Energy Saver was the cause, it is no longer at 30 fps.
-
-**Evidence.** `src/game/flightRecorder.ts`, `src/core/flightReport.ts`, `src/render/quality.ts`,
-[performance checks](ARCHITECTURE.md#performance-checks),
-[Q-16](BACKLOG-ARCHIVE.md#q-16--rare-100-ms-gap-between-frames).
-
 ## Closed items
 
 Delivered, dropped or superseded. History is in [BACKLOG-ARCHIVE](BACKLOG-ARCHIVE.md#closed-items).
@@ -329,3 +256,4 @@ Delivered, dropped or superseded. History is in [BACKLOG-ARCHIVE](BACKLOG-ARCHIV
 | Q-14 | Airfield Defense released | D-110, D-113, [PR #13](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/13), [PR #14](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/14) | [Q-14](BACKLOG-ARCHIVE.md#q-14--production-airfield-defense), [release review](BACKLOG-ARCHIVE.md#airfield-defense-release-review--2026-10-04) |
 | Q-15 | Claude worker routing superseded | D-119 | [Q-15](BACKLOG-ARCHIVE.md#q-15--deferred-claude-worker-routing) |
 | Q-16 | Rare 100 ms gap between frames: not the game, and not seen in a visible window | No game change | [Q-16](BACKLOG-ARCHIVE.md#q-16--rare-100-ms-gap-between-frames) |
+| Q-17 | Steady 30 fps in saved flights: the browser's Energy Saver, almost certainly, not the game | D-XXX; no graphics change | [Q-17](BACKLOG-ARCHIVE.md#q-17--frame-rate-in-real-play) |

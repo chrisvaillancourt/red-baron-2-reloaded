@@ -1737,7 +1737,7 @@ The last six saved human flights ran at a steady 30 fps and their reports could 
   work per frame in `performance`; and `display`: view size, pixel ratio, browser, battery.
 - **Battery, because of Energy Saver** in Chrome and browsers built on it. On a computer it draws every
   page at 30 fps (`StartThrottlingAllFrameSinks(base::Hertz(30))` in Chromium's
-  `battery_saver_mode_manager.cc`; measured in Chrome 159). It comes on below 20% charge or whenever
+  `battery_saver_mode_manager.cc`; measured in Chrome 159 and Vivaldi 8.3). It comes on below 20% charge or whenever
   unplugged, depending on the setting, and a page can't ask whether it is on. The report records what
   a page can see: charging or not, and the charge.
 - **Privacy:** the browser's name and version, not the full user agent. A career pilot's name is still

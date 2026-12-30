@@ -501,6 +501,7 @@ can wrap any `SimCore` (`src/game/testing/recordedFlight.ts`).
   is left out, because nothing is drawn there.
 - **Display** (`display`, added by `FlightSession`): the view's size in CSS pixels, the
   pixel ratio drawn at, the browser and its version, and in Chromium browsers the battery.
+  Vivaldi passes for Chrome.
   Reading them together helps say what limits a slow flight:
   - `workMs` near the frame time: the game's own code, or a WebGL call waiting for a GPU
     that has fallen behind.

@@ -441,6 +441,59 @@ that a busy Mac is not needed for it.
 
 **Reopen** if a player reports a hitch, or a `--headed` flight shows a gap. Record it with `--trace`.
 
+### Q-17 — Frame rate in real play
+
+**Goal.** Know what frame rate people really get and what limits it. **Outcome (2026-12-30):** the
+steady 30 fps in the last six saved human flights was almost certainly the browser's Energy Saver.
+With it off, High in a large window runs at about 120 fps on the owner's M3 Max. No graphics changed.
+
+**The question.** The 19 human reports in `playtests/inbox/`, by date (`performance`):
+
+| Flights | Preset | fps p50 | fps p95 |
+|---|---|---|---|
+| first 3, 2026-09-29 | High | 121.2 | 58–108.1 |
+| next 6, 2026-09-29 | High | 58 | 36.7–44.9 |
+| next 4, 2026-09-29 | Ultra | 51.9–58 | 26.8–38.1 |
+| last 6, 2026-09-29 (5) and 2026-11-07 (1) | High | 30.1 | 26.8–29.2 |
+
+**The answer.** Energy Saver (D-XXX) was set to "Turn On When Running on Battery" in Vivaldi, the
+owner's default browser, until the owner changed it to "Turn On at 20% Battery or Lower" on
+2026-12-30. Measured that day in a visible Vivaldi 8.3 window with a throwaway profile (view 1681×961,
+pixel ratio 1.5, High, mains power, 120 Hz screen), as the new flight reports record it:
+
+| Energy Saver | Flights | fps p50 | fps p95 |
+|---|---|---|---|
+| always on | 8 s and 24 s | 30.1, 30.1 | 29.2, 28.8 |
+| off | 24 s, twice | 121.2, 121.2 | 97.6, 97.6 |
+
+- An empty page in headless Chrome 159 did the same: 60 fps with it off, 30.0 with it on.
+- **Not established:** that those six flights were flown in Vivaldi and on battery. Their reports don't
+  say. Scripted flights stood in for a human one, at the owner's request.
+- **Not looked into:** the ten flights at 52–58 fps. They predate the stutter fixes (D-127).
+
+**Window size.** The same one-minute fight in `pnpm perf:flight`, 60 s each, on mains power:
+
+| Window | Preset | Pixels drawn | Late frames (over 25 ms) in each flight |
+|---|---|---|---|
+| headless, 60 fps at most | High | 1280×720 | 1, 0 |
+| headless, 60 fps at most | High | 2268×1290 (1512×860 at 1.5) | 41, 159 |
+| headless, 60 fps at most | Ultra | 3024×1720 (1512×860 at 2) | 233, 145 |
+| visible, 120 Hz | High | 2268×1290 | 0 |
+
+- The visible flight ran at 120.5 fps typical, 99 at p95, longest gap 18.7 ms. So the late frames at
+  that size belong to headless Chrome, and say nothing about play. Why is not known. Ultra was not
+  flown in a visible window.
+- Judge large windows with `--headed`.
+
+**Options weighed.** Built: richer flight reports; `perf:flight --size` and `--pixel-ratio`. Dropped,
+because High keeps up: lowering the pixel ratio when frames are late, and a faster fly-by view.
+Skipped: monitoring visitors (privacy, a new service) and a benchmark of the simulation alone (all of
+the game's own work is about 3 ms a frame). Not taken up: `perf:counts` on pull requests (about 5
+minutes in a cloud session, not tried on a GitHub runner).
+
+**Reopen** if a flight report shows a low frame rate with the machine plugged in, or on battery above
+the charge where Energy Saver starts.
+
 ## Open-item history
 
 The original contract text and receipts for items still open. The current contracts
