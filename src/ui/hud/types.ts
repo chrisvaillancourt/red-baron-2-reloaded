@@ -6,7 +6,7 @@
  * Screen positions are normalised: x, y in 0..1 from the top-left of the
  * viewport. Screen-space angles are radians, 0 = up, clockwise positive.
  */
-import type { GameSettings, Nation } from '../../core/types';
+import type { Nation } from '../../core/types';
 import type { EdgeAction } from '../../game/input';
 import type { MapView } from '../map/mapRenderer';
 
@@ -278,6 +278,5 @@ export interface Hud {
   /** Red flash when hit, 0..1; decays automatically. */
   setDamageFlash(intensity: number): void;
   setVisible(visible: boolean): void;
-  setSettings(s: GameSettings): void;
   dispose(): void;
 }

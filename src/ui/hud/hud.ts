@@ -51,8 +51,7 @@ function damageColour(v: number): string {
   return '#5a0a05';
 }
 
-export function createHud(container: HTMLElement, initialSettings: GameSettings): Hud {
-  let settings = initialSettings;
+export function createHud(container: HTMLElement, settings: GameSettings): Hud {
   let units: UnitPrefs = resolveUnits(settings.units, 'britain');
   let unitsKey = '';
 
@@ -669,12 +668,6 @@ export function createHud(container: HTMLElement, initialSettings: GameSettings)
 
     setVisible(visible) {
       root.hidden = !visible;
-    },
-
-    setSettings(s) {
-      settings = s;
-      unitsKey = '';
-      updateMapHint();
     },
 
     dispose() {

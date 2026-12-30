@@ -252,7 +252,8 @@ track) and the cue line ("RUN-IN · 12 s · STEER LEFT 60 m", "RELEASE — R"). 
 
 HUD methods: `showMessage`, `showWingmanMenu`, `showPauseMenu` /
 `showEndFlightPrompt` (cards capture the keyboard while open), `showMap(MapView|null)`,
-`setGEffect(-1..1)`, `setDamageFlash(0..1)`, `setVisible`, `setSettings`, `dispose`.
+`setGEffect(-1..1)`, `setDamageFlash(0..1)`, `setVisible`, `dispose`.
+A HUD keeps the settings it was made with.
 
 ## Map
 
