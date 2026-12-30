@@ -398,6 +398,46 @@ driver. Nothing below was implemented; it is kept as history.
 - No Claude CLI/bridge/model/auth/permission settings change is made before the
   owner resumes this deferred item. Native Playwright remains the gameplay QA path.
 
+### Q-16 — Rare 100 ms gap between frames
+
+**Goal.** Find what causes a rare gap of about 100 ms between frames in flight, and fix it if the
+game does. **Outcome (2026-12-30):** the game does not. In headless Chrome the browser itself sat
+idle through each gap, and ten flights in a visible window had none. No game code changed.
+
+**Before tracing** (2026-12-29, `pnpm perf:flight`: 60 s, High, 1280×720, headless Chrome 159, M3
+Max, macOS 27.2.1). Two of three flights before the stutter fix (D-127) and one of seven after it
+had one gap of 83 or 100 ms. No frame callback in the 100.1 ms case took over 7.5 ms.
+
+**Ten traced headless flights** (2026-12-29, `perf:flight --runs 1 --trace <dir>`, code `61c511c`,
+owner away). Three had a gap:
+
+| Flight | Gap | Clock time at its end |
+|---|---|---|
+| 1 | 83.4 ms, 59.7 s in | 21:56:31.024 |
+| 5 | 100.0 ms, 47.2 s in | 22:01:20.998 |
+| 9 | 83.3 ms, 43.0 s in | 22:06:15.009 |
+
+- In each gap the game's main thread and the GPU process's main thread did 3–4 ms of ordinary work
+  each, then went idle. No garbage collection or shader compile was running.
+- Headless Chrome starts each frame from a timer. That timer, and timers in the GPU process, the
+  gamepad poller and the audio service, went silent and resumed within 0.6 ms of each other. The
+  gamepad poller does not depend on the game. A 50 ms timer in the page still fired on time.
+- The recorder was checked first on two gaps made on purpose (a blocking timer, a slow shader) and
+  named both. A traced flight had the same frame times as an untraced one.
+
+**Outside Chrome** (2026-12-30). Two plain 4 ms timers in their own processes ran for 15 minutes
+with no test Chrome and no game. Neither stalled for 50 ms.
+
+**Ten flights in a visible window** (2026-12-30, `--headed --trace <dir>`, code `96c6e88`, owner
+away, the same two timers alongside). Frames came at the screen's 120 Hz: 72,609 frames, the longest
+gap 9.5 ms, the longest frame callback 6.3 ms. Neither timer stalled for 25 ms. If a visible window
+had gaps as often as those headless flights, ten clean flights would be about a 3% chance.
+
+**Not established.** What held headless Chrome's timers back: Chrome or macOS. Headless flights were
+not repeated beside the visible ones, so the stall may simply not have happened that night.
+
+**Reopen** if a player reports a hitch, or a `--headed` flight shows a gap. Record it with `--trace`.
+
 ## Open-item history
 
 The original contract text and receipts for items still open. The current contracts

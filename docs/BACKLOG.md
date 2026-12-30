@@ -239,91 +239,6 @@ The Logitech Extreme 3D was one such need: its buttons can be reassigned
 
 **Evidence.** [Finish plan](BACKLOG-ARCHIVE.md#finish-plan--2026-11-04).
 
-## Q-16 — Rare 100 ms gap between frames
-
-**Goal.** Find out what causes a rare gap of about 100 ms between frames in flight, and fix it
-if the game does.
-
-**Acceptance.**
-- A trace that contains a gap names what was busy: the game's main thread (and which task),
-  garbage collection, Chrome's GPU process, or nothing in Chrome at all.
-- If the game is the cause: a fix, with alternated before and after flights in enough number to
-  tell the rates apart. If it is not: the evidence is recorded here and the item closes.
-- If about ten traced flights on a quiet machine show no gap, close it until a player reports
-  a hitch.
-
-**Non-goals.** Frame rate or GPU time in general; guessing at a fix without a trace.
-
-**What is known** (2026-12-29, `pnpm perf:flight`: 60 s, High, 1280×720, headless Chrome 159,
-M3 Max, macOS 27.2.1).
-
-| Code | Flights | Flights with a gap | Gaps |
-|---|---|---|---|
-| `d6e11e9`, before the stutter fix (D-127) | 3 | 2 | 83.4 ms, time not recorded; 100.0 ms at 30.3 s |
-| PR #19's branch, same game code as `main` at `9d58cec` | 7 | 1 | 100.1 ms at 33.1 s |
-
-- The stutter fix did not cause it. Ten flights are too few to say whether it changed the rate.
-- The lengths are five or six missed 60 Hz frames. In the 33.1 s case no frame callback in the
-  whole flight took over 7.5 ms, no shader was linked, and the other 3,624 frames were on time.
-- Both known times are 30–33 s in. That may be chance: seven flights had nothing there. The
-  script switches to the cockpit view at about 32 s, which could explain only the later one.
-- The machine was not quiet: other commands and a review agent were running during the 33.1 s
-  flight. Uncapped runs on this Mac have shown 200 ms stalls before (F-131).
-
-**What `perf:flight` cannot see.** It times work inside the animation-frame callback and the
-interval between frames. Main-thread work between frames is not timed: worker replies (terrain
-chunks in `terrainSystem.ts`, `trees.ts`, `towns.ts`), audio timers, garbage collection. Nor is
-the GPU process. So "no matching work in the game", as PR #19 says, claims too much. Its limit
-of two gaps a minute also lets a single gap pass.
-
-**Suspects, none tested.** Main-thread work between frames, though a large town tile is only
-about 10 ms ([world.md](world.md#historical-performance-370b6cb-wave-6-era-m3-max1280720highheadless-chrome));
-a GPU process or GPU queue stall; a major garbage collection; another program on the Mac.
-
-**Method.**
-1. Done: `perf:flight --trace <dir>` ([ARCHITECTURE](ARCHITECTURE.md#performance-checks)). Tried on
-   two gaps made on purpose, it named both: a 120 ms timer in the game (main thread, all of it
-   processor time) and a slow shader (main thread and GPU process both waiting on the compiler).
-2. Done: a traced 60 s flight had no pause over 8 ms and no gap, and the same frame work (p50 3.2,
-   p95 4.1 ms) as an untraced 30 s one (3.3, 4.4).
-3. Done: ten traced flights, each its own process (`--runs 1`), with the owner away. Three had a gap.
-4. Done: `timer-watch.mjs` (a plain 4 ms timer that prints any stall of 50 ms or more) as two
-   processes for 15 minutes on 2026-12-30, on mains power, with no test Chrome and no game. Neither
-   stalled, though about three stalls were expected if the gaps' five-minute spacing were regular.
-   So either the delay reaches only Chrome, or it did not happen in those 15 minutes.
-5. Next: ten traced flights in a visible window (`--headed`) with the two timers running beside
-   them (`fly-visible.sh visible 10 --headed`). Every gap so far was in headless Chrome, whose
-   frames come from an ordinary timer, the one that went silent. A visible window should follow the
-   screen instead, so players may never see this gap. The recording will show which it uses.
-
-**What the traces show** (2026-12-29, macOS 27.2.1, code `61c511c`).
-
-| Flight | Gap | Clock time at its end |
-|---|---|---|
-| 1 | 83.4 ms, 59.7 s in | 21:56:31.024 |
-| 5 | 100.0 ms, 47.2 s in | 22:01:20.998 |
-| 9 | 83.3 ms, 43.0 s in | 22:06:15.009 |
-
-- Not the game, garbage collection or the GPU process: in each gap the main thread and the GPU
-  process's main thread did 3–4 ms of ordinary work each, then went idle.
-- Timers in four Chrome threads (the frame clock, the GPU process, the gamepad poller, the audio
-  service) all went silent and resumed within 0.6 ms of each other. The gamepad poller does not
-  depend on the game, and in these flights it waited over 20 ms only in the three gaps. Work not
-  started by those timers went on. One 50 ms timer in the page also fired on time in all three
-  gaps, perhaps because audio messages kept waking that thread.
-- So the likely cause is macOS holding back timers. That is not proved: nothing outside Chrome has
-  been shown to stall. In flight 1 the system log also went nearly quiet, but in flight 9 other
-  programs kept logging.
-- The gaps came 4 min 50 s and 4 min 54 s apart, which hints at something regular on the Mac.
-- The Mac was not fully quiet: `systemstats` used a whole core in flight 1, and Python and a
-  compiler ran around flight 9.
-
-Raw data, not in git: `tools/dev/scratch/q16/` in the `q16-frame-gap-trace` worktree (recordings and
-`top.log` in `flights/`, system log in `log/`, and the scripts).
-
-**State.** In progress on branch `tools/q16-frame-gap-trace` (not pushed). The owner approved setting
-up step 5 on 2026-12-30. It needs the owner away from the Mac for about 13 minutes.
-
 ## Closed items
 
 Delivered, dropped or superseded. History is in [BACKLOG-ARCHIVE](BACKLOG-ARCHIVE.md#closed-items).
@@ -340,3 +255,4 @@ Delivered, dropped or superseded. History is in [BACKLOG-ARCHIVE](BACKLOG-ARCHIV
 | Q-11 | LICENSE chosen: MIT | D-122 | [Q-11](BACKLOG-ARCHIVE.md#q-11--license) |
 | Q-14 | Airfield Defense released | D-110, D-113, [PR #13](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/13), [PR #14](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/14) | [Q-14](BACKLOG-ARCHIVE.md#q-14--production-airfield-defense), [release review](BACKLOG-ARCHIVE.md#airfield-defense-release-review--2026-10-04) |
 | Q-15 | Claude worker routing superseded | D-119 | [Q-15](BACKLOG-ARCHIVE.md#q-15--deferred-claude-worker-routing) |
+| Q-16 | Rare 100 ms gap between frames: not the game, and not seen in a visible window | No game change | [Q-16](BACKLOG-ARCHIVE.md#q-16--rare-100-ms-gap-between-frames) |
