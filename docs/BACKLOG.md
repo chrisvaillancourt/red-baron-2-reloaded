@@ -286,12 +286,39 @@ a GPU process or GPU queue stall; a major garbage collection; another program on
    processor time) and a slow shader (main thread and GPU process both waiting on the compiler).
 2. Done: a traced 60 s flight had no pause over 8 ms and no gap, and the same frame work (p50 3.2,
    p95 4.1 ms) as an untraced 30 s one (3.3, 4.4).
-3. Next: fly about ten with nothing else running: the owner leaves the Mac alone for about 15
-   minutes and no agent works on it. Start each flight as a new process (`--runs 1`). At one
-   flight in seven, ten flights have about a 3 in 4 chance of catching a gap.
-4. In the trace, read all threads and processes across the gap, not only the main thread.
+3. Done: ten traced flights, each its own process (`--runs 1`), with the owner away. Three had a gap.
+4. Next: run `timer-watch.mjs` (a plain 4 ms timer that prints any stall of 50 ms or more) as two
+   processes for 15 minutes, with no Chrome and no game. Stalls in both at the same moment mean the
+   Mac is the cause, and this item can close. It was started once and stopped after two minutes,
+   which proves nothing: the gaps came about five minutes apart.
 
-**State.** Ready. The owner approved the work on 2026-12-29. It needs an exclusive GPU slot.
+**What the traces show** (2026-12-29, macOS 27.2.1, code `61c511c`).
+
+| Flight | Gap | Clock time at its end |
+|---|---|---|
+| 1 | 83.4 ms, 59.7 s in | 21:56:31.024 |
+| 5 | 100.0 ms, 47.2 s in | 22:01:20.998 |
+| 9 | 83.3 ms, 43.0 s in | 22:06:15.009 |
+
+- Not the game, garbage collection or the GPU process: in each gap the main thread and the GPU
+  process's main thread did 3–4 ms of ordinary work each, then went idle.
+- Timers in four Chrome threads (the frame clock, the GPU process, the gamepad poller, the audio
+  service) all went silent and resumed within 0.6 ms of each other. The gamepad poller does not
+  depend on the game, and in these flights it waited over 20 ms only in the three gaps. Work not
+  started by those timers went on. One 50 ms timer in the page also fired on time in all three
+  gaps, perhaps because audio messages kept waking that thread.
+- So the likely cause is macOS holding back timers. That is not proved: nothing outside Chrome has
+  been shown to stall. In flight 1 the system log also went nearly quiet, but in flight 9 other
+  programs kept logging.
+- The gaps came 4 min 50 s and 4 min 54 s apart, which hints at something regular on the Mac.
+- The Mac was not fully quiet: `systemstats` used a whole core in flight 1, and Python and a
+  compiler ran around flight 9.
+
+Raw data, not in git: `tools/dev/scratch/q16/` in the `q16-frame-gap-trace` worktree (recordings and
+`top.log` in `flights/`, system log in `log/`, and the scripts).
+
+**State.** Paused by the owner on 2026-12-29, on branch `tools/q16-frame-gap-trace` (not pushed).
+Step 4 needs no GPU slot and no quiet machine, only the Mac awake for 15 minutes.
 
 ## Closed items
 
