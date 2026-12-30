@@ -190,6 +190,11 @@ its own dev server. Limits are in `tools/playtest/perf-limits.json`; exit 0 is w
     Chrome idle ([Q-16](BACKLOG-ARCHIVE.md#q-16--rare-100-ms-gap-between-frames)), so confirm such a
     gap this way before looking for it in the game. Keep the window uncovered, and arrange it first:
     AGENTS.md "Headless by default".
+  - **`--size 1512x860 --pixel-ratio 1.5`** draws as many pixels as a real window. The default,
+    1280x720 at 1, is about a third of that, so it says little about the GPU. The graphics preset caps
+    the pixel ratio (High 1.5, Ultra 2); the first line printed gives the pixels really drawn, and fps
+    p50 and p95 as a flight report defines them. Headless Chrome never goes above 60 fps: use
+    `--headed` to see what a faster screen gets.
 - **`pnpm perf:counts`** (seconds with a GPU, minutes without): the same fight held still from
   its first frame, counted from five fixed cameras, then every effect set off at once to catch a
   shader that `prewarm` missed. Repeat runs and software rendering give identical counts, so the

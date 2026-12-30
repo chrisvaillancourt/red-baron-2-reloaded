@@ -264,26 +264,45 @@ visitors to the public site.
 | next 4, 2026-09-29 | Ultra | 52–58 |
 | last 6, 2026-09-29 (5) and 2026-11-07 (1) | High | 30 |
 
-- The last six are steady (95% of frames at 27–29 fps or better), which looks more like a limit (a
-  screen, low-power mode, every second or third refresh missed) than random load. The reports hold
-  nothing that would tell which.
+- The last six are steady (95% of frames at 27–29 fps or better), which looks more like a limit than
+  random load. **Main suspect: Chrome's Energy Saver,** which draws every page at 30 fps, below 20%
+  charge or always when unplugged, as set in `chrome://settings/performance` (D-XXX). Those reports
+  don't record the battery, so they can't confirm it; new ones do.
 - All 19 predate the stutter fixes (D-127), so current play may differ.
 - At 1512×860 and pixel ratio 1.5 a High frame takes about 9–10 ms of GPU time on the M3 Max; a
-  120 Hz screen allows 8.3 ms. `perf:flight` has only ever flown 1280×720 at pixel ratio 1, about a
-  third of those pixels, and keeps up with 120 Hz there (Q-16).
+  120 Hz screen allows 8.3 ms. At 1280×720 and pixel ratio 1, about a third of those pixels,
+  `perf:flight` keeps up with 120 Hz (Q-16).
+- **At a real window size the GPU sometimes can't hold 60 fps** (2026-12-30, headless, mains power,
+  60 s flights of the same fight, the three rows alternating):
+
+  | Preset | Pixels drawn | Late frames (over 25 ms) in each flight |
+  |---|---|---|
+  | High | 1280×720 | 1, 0 |
+  | High | 2268×1290 (1512×860 at 1.5) | 41, 159 |
+  | Ultra | 3024×1720 (1512×860 at 2) | 233, 145 |
+
+  - Typical fps was 59.9 in all six, the most headless Chrome gives, so this does not explain a steady 30.
+  - On High the game's own work per frame was the same at both sizes (3.2–3.3 ms), so the extra
+    pixels, not the game's code, make frames late. By the script's timing, 179 of the 200 came in the
+    fly-by view and the rest in the cockpit view after it.
+  - The one late frame at 1280×720 was an 83.4 ms gap, like headless Chrome's own (Q-16).
+  - Ultra also had main-thread frames of up to 60 ms. Not looked into; the game may have been waiting
+    for the GPU.
 
 **Options weighed** (2026-12-30).
 
 | Option | Disposition |
 |---|---|
-| Richer flight reports | Do first: they measure real play |
-| `perf:flight` at real window sizes | Do second |
-| Lower the pixel ratio automatically when frames are late | Defer until the two above show the GPU is the limit; it changes how the game looks |
+| Richer flight reports | Built |
+| `perf:flight` at real window sizes | Built |
+| Lower the pixel ratio automatically when frames are late | Defer until a human flight shows the GPU is the limit in real play; it changes how the game looks |
+| Find what makes the fly-by view slow | Defer until then too, but before lowering the pixel ratio: it may be cheaper and changes nothing people see |
 | `perf:counts` on pull requests | Defer: about 5 minutes in a cloud session, not tried on a GitHub runner |
 | Monitoring visitors' performance online | Skip: privacy, and a new service |
 | A benchmark of the simulation alone | Skip: all of the game's own work is about 3 ms a frame |
 
-**State.** Ready. The owner asked for the first two on 2026-12-30, on a new branch.
+**State.** The first two options are built. Waiting on the owner: a normal quick mission flown on this
+code, and the Energy Saver setting of the Chrome that flew the 30 fps flights.
 
 **Evidence.** `src/game/flightRecorder.ts`, `src/core/flightReport.ts`, `src/render/quality.ts`,
 [performance checks](ARCHITECTURE.md#performance-checks),
