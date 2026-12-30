@@ -1,22 +1,17 @@
 
 /**
- * AIPilot: the per-aircraft AI controller.
+ * AIPilot: the per-aircraft AI controller (docs/ai.md "Inside a pilot").
  *
  *   mission layer  (waypoints, patrol, formation, escort, balloon/ground attack, RTB, landing)
  *        |  may be pre-empted by
  *   tactical layer (target selection, pursuit/gunnery, boom-and-zoom extend, defence)
  *        |  both emit a SteerCommand
  *   safety         (collision avoidance) -> Autopilot (stick/rudder/throttle, stall & ground protection)
- *   weapons        (burst discipline, jam clearing, rear-gunner target via injected hook)
+ *   weapons        (burst discipline, jam clearing, gunners' targets, bomb release)
  */
 import { Vector3 } from 'three';
 import type { AIController, WingmanCommand, WorldQuery } from '../core/interfaces';
-import type {
-  AircraftEntity,
-  BalloonEntity,
-  GroundTargetEntity,
-  Waypoint,
-} from '../core/types';
+import type { AircraftEntity, BalloonEntity, GroundTargetEntity, Waypoint } from '../core/types';
 import { Landing, Takeoff } from './airfield';
 import { Autopilot, type SteerCommand } from './autopilot';
 import { Formation } from './formation';
@@ -54,6 +49,7 @@ type BoomZoomStage = 'position' | 'attack' | 'zoom';
 const BREAK_S = 0.8;
 /** A bomber formation's leader flies at this fraction of his top speed (a lone machine cruises at 0.8). */
 const BOMBER_FORMATION_SPEED = 0.72;
+
 /** The escalation TACTICS_FLAGS selects (maneuvers.ts). */
 function defenceMode(): DefenceMode {
   return TACTICS_FLAGS.defenceLadder ? 'ladder' : 'brake';
@@ -77,23 +73,24 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
   readonly tactics: TacticsProfile;
 
   readonly opts: AIControllerOptions;
-  readonly perception: Perception;
   readonly rng: () => number;
-  readonly human: HumanAim | null;
-  order: WingmanCommand | 'default' = 'default';
-  private orderTargetId: number | null = null;
-
   now = 0;
   dt = 0;
   hitAt = -100;
+  targetId: number | null = null;
+
+  private readonly perception: Perception;
+  /** Human-like aim (opts.human), else null. */
+  private readonly human: HumanAim | null;
+  private order: WingmanCommand | 'default' = 'default';
+  private orderTargetId: number | null = null;
+
   private readonly formation = new Formation(this);
   /** Set if he started parked on a field. */
   private takeoff: Takeoff | null = null;
   private readonly landing = new Landing(this, this.formation);
   private wpIndex = 0;
   private patrolUntil = -1;
-  private wpStarted = -1;
-  targetId: number | null = null;
   private maneuver: Maneuver | null = null;
   private threatSince = -1;
   private threatId: number | null = null;
@@ -612,7 +609,6 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       return;
     }
     const wp = wps[this.wpIndex];
-    if (this.wpStarted < 0) this.wpStarted = this.now;
     // Reset before waypoint dispatch: bombRun.overTarget, not phase, identifies a just-ended bomb run.
     this.phase = 'mission';
     if (this.bombRun.hold(self, world, steer)) return;
@@ -620,24 +616,10 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     const dist = Math.hypot(wp.x - p.x, wp.z - p.z);
     switch (wp.action) {
       case 'patrol':
-        if (dist < 1800 || this.patrolUntil > 0) {
-          if (this.patrolUntil < 0) this.patrolUntil = this.now + (wp.duration ?? 240);
-          if (this.now >= this.patrolUntil) return this.nextWaypoint();
-          steer.dir.copy(orbitSteer(self, wp.x, wp.z, wp.altitude, 1500));
-          steer.speed = this.traits.cruiseSpeed;
-          this.phase = 'patrol';
-          return;
-        }
+        if (this.orbitWaypoint(self, wp, dist, 1800, 240, 1500, steer)) return;
         break;
       case 'rendezvous':
-        if (dist < 1500 || this.patrolUntil > 0) {
-          if (this.patrolUntil < 0) this.patrolUntil = this.now + (wp.duration ?? 60);
-          if (this.now >= this.patrolUntil) return this.nextWaypoint();
-          steer.dir.copy(orbitSteer(self, wp.x, wp.z, wp.altitude, 1200));
-          steer.speed = this.traits.cruiseSpeed;
-          this.phase = 'patrol';
-          return;
-        }
+        if (this.orbitWaypoint(self, wp, dist, 1500, 60, 1200, steer)) return;
         break;
       case 'attack-balloon':
       case 'attack-ground':
@@ -671,11 +653,27 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     steer.speed = this.traits.cruiseSpeed;
   }
 
+  /**
+   * Circle `wp` for its duration (or `seconds`) once within `reachM` of it, then go on to the
+   * next. Returns false while still on the way there.
+   */
+  private orbitWaypoint(self: AircraftEntity, wp: Waypoint, dist: number, reachM: number, seconds: number, radiusM: number, steer: SteerCommand): boolean {
+    if (dist >= reachM && this.patrolUntil <= 0) return false;
+    if (this.patrolUntil < 0) this.patrolUntil = this.now + (wp.duration ?? seconds);
+    if (this.now >= this.patrolUntil) {
+      this.nextWaypoint();
+      return true;
+    }
+    steer.dir.copy(orbitSteer(self, wp.x, wp.z, wp.altitude, radiusM));
+    steer.speed = this.traits.cruiseSpeed;
+    this.phase = 'patrol';
+    return true;
+  }
+
   private nextWaypoint(): void {
     this.wpIndex++;
     this.bombRun.leave();
     this.patrolUntil = -1;
-    this.wpStarted = -1;
     this.attackPhaseStarted = -1;
     this.attackObjId = null;
     this.attackStage = 'approach';

@@ -54,7 +54,7 @@ export const TACTICS_FLAGS = {
   defenceReversal: true,
   /**
    * Bombers in formation hold it under attack (no defensive breaks; hurt but flying, they keep
-   * their place) and leave the fighting to their gunners (controller.ts holdsFormation). Off:
+   * their place) and leave the fighting to their gunners (formation.ts `holds`). Off:
    * they break and go home hurt like any two-seater.
    */
   bomberFormation: true,

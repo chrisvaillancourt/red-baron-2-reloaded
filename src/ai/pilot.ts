@@ -3,12 +3,11 @@
  * behaviour works for, the `PilotStatus` other pilots can see, and the register that finds
  * an aircraft's pilot.
  */
-import type { WingmanCommand } from '../core/interfaces';
 import type { AircraftEntity, CrewStationId, FlightRole, MissionFlight, RealismSettings, SkillLevel } from '../core/types';
 import type { AceTactics } from '../data/aces';
 import type { AIPilot } from './controller';
-import type { HumanAim, HumanPilotParams } from './humanAim';
-import { forgetPerception, type Perception } from './perception';
+import type { HumanPilotParams } from './humanAim';
+import { forgetPerception } from './perception';
 import type { SkillProfile } from './skill';
 import type { TacticsProfile } from './tactics';
 import type { AircraftTraits } from './traits';
@@ -112,28 +111,21 @@ export interface PilotStatus {
   readonly waypoint: number;
 }
 
-/** The pilot a behaviour works for: who he is, what he knows and what he is doing. */
+/** The pilot a behaviour works for: who he is, the time, and what he is doing. */
 export interface Pilot {
   readonly opts: AIControllerOptions;
   readonly traits: AircraftTraits;
   readonly profile: SkillProfile;
   readonly tactics: TacticsProfile;
-  readonly perception: Perception;
   /** His decisions' random numbers. The order of draws is part of how he flies. */
   readonly rng: () => number;
-  /** Human-like aim (opts.human), else null. */
-  readonly human: HumanAim | null;
-  readonly stats: AIStats;
   /** World time and time step of the current update, s. */
   readonly now: number;
   readonly dt: number;
   /** When he was last hit, s. */
   readonly hitAt: number;
-  readonly order: WingmanCommand | 'default';
   /** What he is doing. A behaviour that has the controls sets it; other pilots read it. */
   phase: AIPhase;
-  /** The aircraft he is fighting. */
-  targetId: number | null;
 }
 
 /** Pilots by aircraft, so wingmen can see what their leader is doing. */
