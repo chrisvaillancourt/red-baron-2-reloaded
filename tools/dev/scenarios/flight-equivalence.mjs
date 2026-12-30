@@ -65,7 +65,7 @@ export default async function flightEquivalence({ load, input }) {
   const { generateCareerMission } = await load('src/campaign/missionGen.ts');
   const { DEFAULT_SETTINGS } = await load('src/core/settings.ts');
   const { HUMAN_PILOT } = await load('src/ai/humanAim.ts');
-  const { getAIPilot } = await load('src/ai/controller.ts');
+  const { getAIPilot } = await load('src/ai/index.ts');
   const { getStationAim, SIM_DT } = await load('src/sim/index.ts');
 
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Input must select suite or cases');
