@@ -411,12 +411,11 @@ export class WorldRendererImpl implements WorldRenderer {
     return createGroundTargetVisual(type, side);
   }
 
-  /** Resolves when terrain around the camera has streamed in (for loading screens). */
   setGroundTargetDestroyed(obj: Object3D): void {
     setGroundTargetDestroyed(obj);
   }
 
-  /** Resolves once terrain, near trees and town tiles around the camera have streamed in (loading screens keep calling update()). */
+  /** Resolves once terrain, near trees and town tiles around the camera have streamed in, or when disposed (loading screens keep calling update()). */
   async whenReady(): Promise<void> {
     await this.terrain.whenReady();
     await this.craterGrids.whenReady();
