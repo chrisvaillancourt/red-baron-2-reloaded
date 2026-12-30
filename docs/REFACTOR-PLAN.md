@@ -58,14 +58,13 @@ on the scenery builders.
 | 12 | game | `flightSession.ts` split: orders, time compression, sound, messages and scene handling leave the main loop | session tests, browser run |
 | 13 | campaign | One planner per mission type from a typed table; shared builders | mission probe |
 | 14 | ui | Map renderer: work out the parts that never change once; split by layer | recorded canvas calls |
-| 15 | audio | No per-bullet and per-frame garbage; one handler per event | audio tests |
-| 16 | all | Remove dead code and duplicated setup | typecheck, tests, probes |
+| 15 | all | Remove dead code and duplicated setup | typecheck, tests, probes |
 
 ## What stays as it is
 
 These were considered and left alone, because they were already decided or measured:
 the height cache, the order of a simulation step and of spawning, a spatial index for aircraft
 (too few of them), the two values of g and the two Gaussian draws (results depend on them),
-tactics behind flags, the teardown order of a flight ([D-055](../DECISIONS.md)), lazy chunk
+tactics behind flags, the sound engine (well divided already, and only an ear can check it), the teardown order of a flight ([D-055](../DECISIONS.md)), lazy chunk
 boundaries, streaming budgets, shader prewarming, the terrain shader and splitting
 `core/types.ts`.
