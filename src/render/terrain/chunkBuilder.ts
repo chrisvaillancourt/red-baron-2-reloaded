@@ -107,7 +107,6 @@ export function buildChunk(req: ChunkRequest, n = CHUNK_SEGMENTS): ChunkData {
   const frontDay = frontOn(req.date);
   let minY = Infinity;
   let maxY = -Infinity;
-  const detailed = req.size <= 16_384;
   for (let j = 0; j <= n; j++)
     for (let i = 0; i <= n; i++) {
       const k = j * v + i;
@@ -139,7 +138,7 @@ export function buildChunk(req: ChunkRequest, n = CHUNK_SEGMENTS): ChunkData {
       front[k * 2] = fd;
       front[k * 2 + 1] = crater > 0 ? frontDay.battleFreshness(wx, wz) : 0;
       land[k * 4] = forestDensityAt(wx, wz);
-      land[k * 4 + 1] = detailed || req.size <= 65_536 ? townDensityAt(wx, wz) : 0;
+      land[k * 4 + 1] = req.size <= 65_536 ? townDensityAt(wx, wz) : 0;
       land[k * 4 + 2] = crater;
       land[k * 4 + 3] = 1 - smoothstep(60, 260, coast[s]);
     }
