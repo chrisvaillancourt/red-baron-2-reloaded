@@ -132,7 +132,8 @@ export interface LandWeights {
 export function landWeights(x: number, z: number, date: string, out?: LandWeights): LandWeights {
   const w = out ?? { forest: 0, town: 0, crater: 0, water: 0, front: 0, height: 0 };
   const front = frontOn(date);
-  w.height = terrainHeightAt(x, z);
+  const coast = coastDistance(x, z);
+  w.height = terrainHeightAt(x, z, coast);
   w.front = front.signedDistance(x, z);
   w.crater = Math.abs(w.front) < 40_000 ? front.craterIntensity(x, z) : 0;
   w.town = townDensityAt(x, z);
@@ -140,7 +141,7 @@ export function landWeights(x: number, z: number, date: string, out?: LandWeight
   const rq = riverQuery(x, z, 200);
   let water = 0;
   if (rq.river) water = 1 - smoothstep(rq.river.width * 0.45, rq.river.width * 0.55, rq.distance);
-  if (coastDistance(x, z) < 0) water = 1;
+  if (coast < 0) water = 1;
   w.water = water;
   return w;
 }

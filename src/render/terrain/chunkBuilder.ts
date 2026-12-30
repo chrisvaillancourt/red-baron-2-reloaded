@@ -86,11 +86,18 @@ export function buildChunk(req: ChunkRequest, n = CHUNK_SEGMENTS): ChunkData {
   const step = req.size / n;
   const x0 = req.cx - req.size / 2;
   const z0 = req.cz - req.size / 2;
-  // Heights with a 1-sample border for normals.
+  // Heights with a 1-sample border for normals. They depend on the distance to the coast, which the beach needs too.
   const hw = v + 2;
   const heights = new Float32Array(hw * hw);
+  const coast = new Float64Array(hw * hw);
   for (let j = -1; j <= n + 1; j++)
-    for (let i = -1; i <= n + 1; i++) heights[(j + 1) * hw + (i + 1)] = terrainHeightAt(x0 + i * step, z0 + j * step);
+    for (let i = -1; i <= n + 1; i++) {
+      const x = x0 + i * step;
+      const z = z0 + j * step;
+      const s = (j + 1) * hw + (i + 1);
+      coast[s] = coastDistance(x, z);
+      heights[s] = terrainHeightAt(x, z, coast[s]);
+    }
 
   const count = vertexCount(n);
   const positions = new Float32Array(count * 3);
@@ -104,18 +111,19 @@ export function buildChunk(req: ChunkRequest, n = CHUNK_SEGMENTS): ChunkData {
   for (let j = 0; j <= n; j++)
     for (let i = 0; i <= n; i++) {
       const k = j * v + i;
+      const s = (j + 1) * hw + (i + 1);
       const wx = x0 + i * step;
       const wz = z0 + j * step;
-      const h = heights[(j + 1) * hw + (i + 1)];
+      const h = heights[s];
       positions[k * 3] = wx - req.cx;
       positions[k * 3 + 1] = h;
       positions[k * 3 + 2] = wz - req.cz;
       minY = Math.min(minY, h);
       maxY = Math.max(maxY, h);
-      const hl = heights[(j + 1) * hw + i];
-      const hr = heights[(j + 1) * hw + i + 2];
-      const hu = heights[j * hw + i + 1];
-      const hd = heights[(j + 2) * hw + i + 1];
+      const hl = heights[s - 1];
+      const hr = heights[s + 1];
+      const hu = heights[s - hw];
+      const hd = heights[s + hw];
       let nx = hl - hr;
       let ny = 2 * step;
       let nz = hu - hd;
@@ -133,8 +141,7 @@ export function buildChunk(req: ChunkRequest, n = CHUNK_SEGMENTS): ChunkData {
       land[k * 4] = forestDensityAt(wx, wz);
       land[k * 4 + 1] = detailed || req.size <= 65_536 ? townDensityAt(wx, wz) : 0;
       land[k * 4 + 2] = crater;
-      const cd = coastDistance(wx, wz);
-      land[k * 4 + 3] = 1 - smoothstep(60, 260, cd);
+      land[k * 4 + 3] = 1 - smoothstep(60, 260, coast[s]);
     }
   // Skirt vertices copy edge vertices, dropped down.
   const drop = Math.min(250, Math.max(8, step * 1.5));
