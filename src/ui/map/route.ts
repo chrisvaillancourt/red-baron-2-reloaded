@@ -1,14 +1,13 @@
 /** The flight's route: legs, numbered waypoints and their tags. */
 import type { Waypoint } from '../../core/types';
 import { placeLabel, type Rect } from './labels';
-import type { Sheet } from './sheet';
+import { roundPen, type Sheet } from './sheet';
 
 export function drawRoute({ ctx, view, W, H, u, sx, sy }: Sheet): void {
   const route = view.route;
   if (!route) return;
   const pts = [...(view.routeStart ? [view.routeStart] : []), ...route];
-  ctx.save();
-  ctx.lineCap = 'round';
+  roundPen(ctx);
   ctx.strokeStyle = view.style === 'overlay' ? 'rgba(20,16,12,0.8)' : '#1d1813';
   ctx.lineWidth = 2.2 * u;
   ctx.setLineDash([9 * u, 6 * u]);
@@ -99,7 +98,6 @@ export function drawRoute({ ctx, view, W, H, u, sx, sy }: Sheet): void {
     ctx.fillStyle = '#1d1813';
     ctx.fillText(text, box.x + 3 * u, box.y + box.h / 2);
   });
-  ctx.restore();
 }
 
 /** Cluster screen points closer than `minDist` to a group's first point; groups keep route order. */

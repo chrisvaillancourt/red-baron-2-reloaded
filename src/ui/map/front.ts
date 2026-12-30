@@ -1,7 +1,7 @@
 /** The front line on the day: a hatched no-man's-land band with a trench line along each edge. */
 import type { Side } from '../../core/types';
 import { frontLineAt } from '../../world/frontline';
-import { ALLIED, CENTRAL, type Sheet } from './sheet';
+import { ALLIED, CENTRAL, roundPen, type Sheet } from './sheet';
 
 function hatch(ctx: CanvasRenderingContext2D, color: string, spacing: number, width: number): CanvasPattern {
   const c = document.createElement('canvas');
@@ -50,9 +50,7 @@ export function drawFront({ ctx, view, u, scale, sx, sy }: Sheet): void {
   if (line.length < 2) return;
   const bandW = Math.max(10 * u, 1600 * scale);
   // No man's land band
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+  roundPen(ctx);
   ctx.beginPath();
   line.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
   ctx.strokeStyle = 'rgba(120,90,55,0.25)';
@@ -91,6 +89,7 @@ export function drawFront({ ctx, view, u, scale, sx, sy }: Sheet): void {
   };
   ctx.font = `bold ${11 * u}px Georgia, serif`;
   ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
   const west = offsetPolyline([mid, pMid], bandW / 2 + 16 * u)[0];
   const east = offsetPolyline([mid, pMid], -bandW / 2 - 16 * u)[0];
   for (const [p, side] of [
@@ -104,5 +103,4 @@ export function drawFront({ ctx, view, u, scale, sx, sy }: Sheet): void {
     ctx.fillText(labelFor(side).split('').join(String.fromCharCode(8202)), 0, 4 * u);
     ctx.restore();
   }
-  ctx.restore();
 }

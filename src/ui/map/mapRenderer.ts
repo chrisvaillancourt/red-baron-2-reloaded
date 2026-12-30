@@ -14,7 +14,7 @@ import { drawCartouche, drawCompass, drawFrame, drawGrid, drawPaper, drawScale }
 import { drawAerodromes, drawForests, drawRivers, drawSea, drawTowns } from './ground';
 import { drawMarkers } from './markers';
 import { drawRoute } from './route';
-import type { MapMarker, MapView, Sheet } from './sheet';
+import type { Layer, MapMarker, MapView, Sheet } from './sheet';
 
 export type { MapMarker, MapView } from './sheet';
 
@@ -67,6 +67,26 @@ export function missionMapView(m: MissionDefinition, units: UnitSystem, aspect =
   };
 }
 
+/** Bottom to top: later layers cover earlier ones. */
+const LAYERS: readonly Layer[] = [
+  drawPaper,
+  drawGrid,
+  drawSea,
+  drawForests,
+  drawRivers,
+  drawFront,
+  drawTowns,
+  drawAerodromes,
+  // Markers first, route on top, so waypoint numbers are never hidden under the
+  // player's aircraft icon.
+  drawMarkers,
+  drawRoute,
+  drawCompass,
+  drawScale,
+  drawCartouche,
+  drawFrame,
+];
+
 /** Draw the map into `canvas` (sized to its CSS box × devicePixelRatio). */
 export function drawMap(canvas: HTMLCanvasElement, view: MapView): void {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -96,24 +116,11 @@ export function drawMap(canvas: HTMLCanvasElement, view: MapView): void {
     sy: (z) => (z - center.z) * scale + H / 2,
   };
 
-  ctx.save();
-  drawPaper(sheet);
-  drawGrid(sheet);
-  drawSea(sheet);
-  drawForests(sheet);
-  drawRivers(sheet);
-  drawFront(sheet);
-  drawTowns(sheet);
-  drawAerodromes(sheet);
-  // Markers first, route on top, so waypoint numbers are never hidden under the
-  // player's aircraft icon.
-  drawMarkers(sheet);
-  drawRoute(sheet);
-  drawCompass(sheet);
-  drawScale(sheet);
-  drawCartouche(sheet);
-  drawFrame(sheet);
-  ctx.restore();
+  for (const draw of LAYERS) {
+    ctx.save();
+    draw(sheet);
+    ctx.restore();
+  }
 }
 
 /** Mount a self-resizing map canvas. */

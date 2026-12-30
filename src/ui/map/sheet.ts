@@ -51,6 +51,15 @@ export interface Sheet {
   sy(z: number): number;
 }
 
+/** Draws one layer. It starts from the context's default state and may leave any state behind. */
+export type Layer = (sheet: Sheet) => void;
+
+/** Rounded line ends and corners, for everything drawn on top of the woods. */
+export function roundPen(ctx: CanvasRenderingContext2D): void {
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+}
+
 export const PAPER = '#e9dcbc';
 export const INK = '#2d241a';
 export const INK_SOFT = 'rgba(45,36,26,0.55)';

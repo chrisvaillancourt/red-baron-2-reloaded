@@ -2,7 +2,7 @@
 import { latLonToWorld } from '../../core/geo';
 import { aerodromesActiveOn } from '../../data/aerodromes';
 import { COASTLINE, FORESTS, RIVERS, TOWNS } from '../../data/geography';
-import { ALLIED, CENTRAL, INK, PAPER, WATER, WATER_INK, WOOD, type Sheet } from './sheet';
+import { ALLIED, CENTRAL, INK, PAPER, WATER, WATER_INK, WOOD, roundPen, type Sheet } from './sheet';
 
 export function drawSea({ ctx, u, sx, sy }: Sheet): void {
   const pts = COASTLINE.map(([la, lo]) => latLonToWorld(la, lo));
@@ -42,6 +42,7 @@ export function drawSea({ ctx, u, sx, sy }: Sheet): void {
 }
 
 export function drawForests({ ctx, u, scale, sx, sy }: Sheet): void {
+  ctx.textBaseline = 'middle';
   for (const f of FORESTS) {
     ctx.beginPath();
     f.points.forEach(([la, lo], i) => {
@@ -78,8 +79,8 @@ export function drawForests({ ctx, u, scale, sx, sy }: Sheet): void {
 }
 
 export function drawRivers({ ctx, u, scale, sx, sy }: Sheet): void {
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+  roundPen(ctx);
+  ctx.textBaseline = 'middle';
   for (const r of RIVERS) {
     const pts = r.points.map(([la, lo]) => latLonToWorld(la, lo));
     const w = Math.max(1.4 * u, r.width * scale * 6);
@@ -147,6 +148,8 @@ function townNamesAerodrome(name: string, x: number, z: number): boolean {
 }
 
 export function drawAerodromes({ ctx, view, W, u, span, sx, sy }: Sheet): void {
+  roundPen(ctx);
+  ctx.textBaseline = 'middle';
   for (const a of aerodromesActiveOn(view.date)) {
     const home = a.id === view.homeAerodromeId;
     if (!home && span > 100_000) continue;

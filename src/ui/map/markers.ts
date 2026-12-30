@@ -1,7 +1,8 @@
 /** Aircraft, balloons and ground targets. */
-import { ALLIED, CENTRAL, type MapMarker, type Sheet } from './sheet';
+import { ALLIED, CENTRAL, roundPen, type MapMarker, type Sheet } from './sheet';
 
 export function drawMarkers(sheet: Sheet): void {
+  roundPen(sheet.ctx);
   for (const m of sheet.view.markers ?? []) drawMarker(sheet, clearOfRoute(m, sheet));
 }
 

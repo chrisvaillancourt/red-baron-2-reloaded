@@ -1,5 +1,5 @@
 /** What is printed on every sheet whatever it shows: paper, squared grid, compass rose, scale bar, title and frame. */
-import { INK, INK_SOFT, PAPER, type Sheet } from './sheet';
+import { INK, INK_SOFT, PAPER, roundPen, type Sheet } from './sheet';
 
 let noiseCanvas: HTMLCanvasElement | null = null;
 function noise(): HTMLCanvasElement {
@@ -33,15 +33,12 @@ export function drawPaper({ ctx, W, H }: Sheet): void {
   ctx.globalAlpha = 0.9;
   ctx.fillStyle = ctx.createPattern(noise(), 'repeat')!;
   ctx.fillRect(0, 0, W, H);
-  ctx.globalAlpha = 1;
 }
 
 export function drawGrid({ ctx, W, H, u, center, span, sx, sy }: Sheet): void {
   const step = span > 90_000 ? 20_000 : 10_000;
   ctx.strokeStyle = 'rgba(45,36,26,0.13)';
   ctx.lineWidth = u;
-  ctx.fillStyle = 'rgba(45,36,26,0.4)';
-  ctx.font = `${10 * u}px "Courier New", monospace`;
   const x0 = Math.floor((center.x - span) / step) * step;
   for (let x = x0; x < center.x + span; x += step) {
     const px = sx(x);
@@ -52,8 +49,7 @@ export function drawGrid({ ctx, W, H, u, center, span, sx, sy }: Sheet): void {
     ctx.stroke();
   }
   const z0 = Math.floor((center.z - span) / step) * step;
-  let row = 0;
-  for (let z = z0; z < center.z + span; z += step, row++) {
+  for (let z = z0; z < center.z + span; z += step) {
     const py = sy(z);
     if (py < 0 || py > H) continue;
     ctx.beginPath();
@@ -79,7 +75,7 @@ export function drawGrid({ ctx, W, H, u, center, span, sx, sy }: Sheet): void {
 
 export function drawCompass({ ctx, W, u }: Sheet): void {
   const r = 40 * u;
-  ctx.save();
+  roundPen(ctx);
   ctx.translate(W - 58 * u, 62 * u);
   ctx.strokeStyle = INK;
   ctx.fillStyle = 'rgba(255,250,235,0.7)';
@@ -118,7 +114,6 @@ export function drawCompass({ ctx, W, u }: Sheet): void {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
   ctx.fillText('N', 0, -r - 2 * u);
-  ctx.restore();
 }
 
 export function drawScale({ ctx, view, W, H, u, scale }: Sheet): void {
@@ -130,7 +125,7 @@ export function drawScale({ ctx, view, W, H, u, scale }: Sheet): void {
   const len = n * unitM * scale;
   const x = W - 30 * u - len;
   const y = H - 34 * u;
-  ctx.save();
+  roundPen(ctx);
   ctx.fillStyle = PAPER;
   ctx.fillRect(x - 10 * u, y - 18 * u, len + 20 * u, 32 * u);
   ctx.strokeStyle = INK;
@@ -148,13 +143,12 @@ export function drawScale({ ctx, view, W, H, u, scale }: Sheet): void {
   ctx.textBaseline = 'bottom';
   ctx.fillText('0', x, y - 2 * u);
   ctx.fillText(`${n} ${view.units === 'metric' ? 'km' : 'miles'}`, x + len, y - 2 * u);
-  ctx.restore();
 }
 
 export function drawCartouche({ ctx, view, u }: Sheet): void {
   const text = view.title;
   if (!text) return;
-  ctx.save();
+  roundPen(ctx);
   ctx.font = `bold ${14 * u}px Georgia, serif`;
   const w = Math.max(ctx.measureText(text).width, 140 * u) + 30 * u;
   const x = 22 * u;
@@ -173,10 +167,10 @@ export function drawCartouche({ ctx, view, u }: Sheet): void {
   ctx.fillStyle = INK_SOFT;
   const [yy, mm, dd] = view.date.split('-');
   ctx.fillText(`Sheet 51b/57c · Corrected to ${dd}.${mm}.${yy}`, x + 15 * u, y + 28 * u);
-  ctx.restore();
 }
 
 export function drawFrame({ ctx, W, H, u }: Sheet): void {
+  roundPen(ctx);
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3 * u;
   ctx.strokeRect(6 * u, 6 * u, W - 12 * u, H - 12 * u);
