@@ -57,7 +57,9 @@ export function judgeFlight(s, limits, wantedSeconds) {
   const dropped = perMinute(s.late.length);
   if (dropped > limits.droppedPerMinute) failures.push(`${dropped} gaps over ${LATE_MS} ms a minute, limit ${limits.droppedPerMinute}`);
   if (s.shaders.length > limits.shaderCompiles) failures.push(`${s.shaders.length} shaders compiled in flight, limit ${limits.shaderCompiles}: ${s.shaders.map((x) => x.name).join(', ')}`);
-  if (s.allocMBPerSecond > limits.allocMBPerSecond) failures.push(`${s.allocMBPerSecond} MB/s allocated, limit ${limits.allocMBPerSecond}`);
+  // The limit is for 60 Hz. Most garbage is made drawing a frame, so a 120 Hz screen makes more of it.
+  const alloc = Math.round(limits.allocMBPerSecond * Math.max(1, s.frames / s.seconds / 60));
+  if (s.allocMBPerSecond > alloc) failures.push(`${s.allocMBPerSecond} MB/s allocated, limit ${alloc}`);
   return failures;
 }
 
