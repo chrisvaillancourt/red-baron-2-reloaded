@@ -389,7 +389,7 @@ report's `difference.path` (object keys are compared in sorted order, so a scena
 its time-ordered `samples` under a key that sorts before summaries), such as
 `$["cases"][3]["samples"][697]["aircraft"][1]["angularVelocity"][0]` (case, 10 Hz
 sample, aircraft, field). `{"suite":"long"}` adds 150 s furballs and a quick bombing
-raid (about 30 s). For `src/sim/combat.ts` and `src/sim/combat/`, also run
+raid (about 30 s). For `src/sim/combat.ts`, also run
 `tools/dev/scenarios/combat-equivalence.mjs` (`--input '{"seeds":[3,7,11]}'`): strafers
 over flak and ground fire, and dense four-rank gun lines, with aircraft forced
 `impacted` mid-run, traced at 10 Hz. Equal output covers only the paths these cases exercise: a change in

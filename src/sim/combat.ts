@@ -53,7 +53,8 @@ export function createCombatSystem(bus: EventBus, getRealism: () => RealismSetti
   const collisions = createCollisions(ctx, damage, targets);
   const flak = createFlak(ctx, damage, { flakEnabled: opts.flak ?? true, groundFireEnabled: opts.groundFire ?? true });
 
-  // The aircraft of the current step, in world order.
+  // The aircraft of the current step, in world order. They join and leave between steps, never
+  // from an event handler during one.
   const present: Combatant[] = [];
   /** Those a round, a splinter or another aircraft can strike: all but the wrecks on the ground. */
   const airframes: Combatant[] = [];

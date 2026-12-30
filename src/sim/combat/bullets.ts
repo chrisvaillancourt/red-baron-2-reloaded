@@ -150,7 +150,10 @@ export function createBullets(ctx: CombatContext, damage: Damage, targets: Targe
   }
 
   let impactCounter = 0;
-  /** Fly every round one step and strike what it meets: the first of `airframes` on its path, a balloon, the ground. */
+  /**
+   * Fly every round one step and strike what it meets: an aircraft (of several on its path, the
+   * first in `airframes`, not the nearest), a balloon or the ground.
+   */
   function update(airframes: readonly Combatant[], world: WorldQuery, dt: number) {
     if (inFlight.length === 0) return;
     buildSweeps(airframes, dt);
