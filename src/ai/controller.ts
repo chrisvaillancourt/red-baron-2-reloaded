@@ -19,6 +19,7 @@ import type {
 } from '../core/types';
 import { getAerodrome } from '../data/aerodromes';
 import { Autopilot, type SteerCommand } from './autopilot';
+import { Formation, hasMateInFormation } from './formation';
 import { GunnerTargets } from './gunnerTargets';
 import { angularRadius, leadSolution, type LeadSolution } from './gunnery';
 import { avoidCollisions, breakDirection, BREAK_LEAD_S } from './collisionAvoidance';
@@ -38,7 +39,7 @@ import {
   type LandingStage,
 } from './navigation';
 import { cloudHides, isAlive, isAttacking, likelySpottedBy, Perception, sunAngle, threatLevel } from './perception';
-import { isVoluntaryRtb, pilotOf, registerPilot, type AIControllerOptions, type AIPhase, type AIStats, type PilotStatus, type RtbReason } from './pilot';
+import { isVoluntaryRtb, pilotOf, registerPilot, type AIControllerOptions, type AIPhase, type AIStats, type Pilot, type PilotStatus, type RtbReason } from './pilot';
 import { makeSkillProfile, skillValue, type SkillProfile } from './skill';
 import { traitsFor, type AircraftTraits } from './traits';
 import { aceTactics, attackSetupPoint, outTurnedBy, TACTICS_FLAGS, tacticsProfile, type TacticsProfile } from './tactics';
@@ -72,7 +73,7 @@ const _tmp3 = new Vector3();
 const _rel = new Vector3();
 const _up = new Vector3(0, 1, 0);
 
-export class AIPilot implements AIController, PilotStatus {
+export class AIPilot implements AIController, Pilot, PilotStatus {
   readonly entityId: number;
   debugState = 'init';
   phase: AIPhase = 'mission';
@@ -82,13 +83,17 @@ export class AIPilot implements AIController, PilotStatus {
   readonly autopilot: Autopilot;
   readonly tactics: TacticsProfile;
 
-  private readonly opts: AIControllerOptions;
-  private readonly perception: Perception;
-  private readonly rng: () => number;
-  private order: WingmanCommand | 'default' = 'default';
+  readonly opts: AIControllerOptions;
+  readonly perception: Perception;
+  readonly rng: () => number;
+  readonly human: HumanAim | null;
+  order: WingmanCommand | 'default' = 'default';
   private orderTargetId: number | null = null;
 
-  private now = 0;
+  now = 0;
+  dt = 0;
+  hitAt = -100;
+  private readonly formation = new Formation(this);
   /** Take-off state: runway heading and when this aircraft may start its roll (wingmen wait). */
   private takeoffHeading = 0;
   private takeoffStart = -1;
@@ -104,7 +109,6 @@ export class AIPilot implements AIController, PilotStatus {
   private burstNext = 0;
   private nextJamPress = 0;
   private lastDamage = 0;
-  private hitAt = -100;
   private extendUntil = 0;
   private rtbReason: RtbReason | null = null;
   /** RTB reason to resume after fighting off an attacker on the way home. */
@@ -151,10 +155,6 @@ export class AIPilot implements AIController, PilotStatus {
   private readonly steer: SteerCommand = { dir: new Vector3(0, 0, -1), speed: Infinity };
   private readonly lead: LeadSolution = { dir: new Vector3(), tof: 0, point: new Vector3() };
   private readonly trueLead: LeadSolution = { dir: new Vector3(), tof: 0, point: new Vector3() };
-  /** Human-like aim (opts.human), else null. */
-  private readonly human: HumanAim | null;
-  /** The last update's time step, s. */
-  private dt = 0;
 
   constructor(ac: AircraftEntity, opts: AIControllerOptions) {
     this.entityId = ac.id;
@@ -240,7 +240,7 @@ export class AIPilot implements AIController, PilotStatus {
     steer.speed = Infinity;
     this.computeSteer(self, world, dt, steer);
     // A bomber leading a formation flies slower than a lone machine, so his formation can keep station.
-    if (this.opts.task === 'bomb' && this.phase !== 'landing' && this.phase !== 'defend' && this.leadsFormation(self, world)) steer.speed = Math.min(steer.speed, this.traits.maxSpeed * BOMBER_FORMATION_SPEED);
+    if (this.opts.task === 'bomb' && this.phase !== 'landing' && this.phase !== 'defend' && this.formation.leads(self, world)) steer.speed = Math.min(steer.speed, this.traits.maxSpeed * BOMBER_FORMATION_SPEED);
     if (this.opts.avoidCollisions !== false) avoidCollisions(this, self, world, steer);
     this.autopilot.fly(self, steer, world, dt);
 
@@ -271,8 +271,8 @@ export class AIPilot implements AIController, PilotStatus {
     c.clearJam = false;
     c.blip = false;
     if (this.takeoffStart < 0) {
-      const leader = this.resolveLeader(self, world);
-      const slot = leader ? this.formationSlot(self, world, leader) : 0;
+      const leader = this.formation.leader(self, world);
+      const slot = leader ? this.formation.slot(self, world, leader) : 0;
       this.takeoffStart = this.now + slot * 6;
     }
     if (this.now < this.takeoffStart) {
@@ -346,7 +346,7 @@ export class AIPilot implements AIController, PilotStatus {
     else if (this.traits.hasFixedGuns && this.opts.task !== 'recon' && this.opts.task !== 'bomb' && fixedAmmo(self) === 0) reason = 'out of ammunition';
     // A bomber hurt but still flying keeps his place in the formation, which is his best
     // protection and goes home when the job is done; only a failing engine, fire or fuel sends him off alone.
-    if ((reason === 'wounded' || reason === 'airframe damaged') && this.holdsFormation(self, world)) reason = null;
+    if ((reason === 'wounded' || reason === 'airframe damaged') && this.formation.holds(self, world)) reason = null;
     if (reason) this.startRtb(reason);
   }
 
@@ -355,67 +355,6 @@ export class AIPilot implements AIController, PilotStatus {
     this.rtbReason = reason;
     this.phase = 'rtb';
     this.targetId = null;
-  }
-
-  private resolveLeader(self: AircraftEntity, world: WorldQuery): AircraftEntity | null {
-    const lid = this.opts.leaderId;
-    if (lid != null && lid !== self.id) {
-      const l = world.getEntity(lid);
-      if (l && l.kind === 'aircraft' && isAlive(l) && this.canLead(self, l)) return l;
-    }
-    let lowest: AircraftEntity | null = null;
-    for (const a of world.aircraft) {
-      if (a.flightId !== self.flightId || !isAlive(a)) continue;
-      if (a !== self && !this.canLead(self, a)) continue;
-      if (!lowest || a.id < lowest.id) lowest = a;
-    }
-    if (!lowest || lowest.id === self.id) return null;
-    // A leader that has gone home/landed no longer leads.
-    const lc = pilotOf(lowest);
-    if (lc && (lc.phase === 'landed' || lc.phase === 'landing') && this.phase !== 'rtb') return null;
-    return lowest;
-  }
-
-  /**
-   * A bomber doesn't follow a leader who has turned for home hurt before bombing (his bombs
-   * still aboard): the next man leads the formation on to the target and home by its route,
-   * and it doesn't take him back once it has bombed. A leader going home with the job done
-   * still leads. Everyone else follows as before.
-   */
-  private canLead(_self: AircraftEntity, a: AircraftEntity): boolean {
-    if (this.opts.task !== 'bomb') return true;
-    const c = pilotOf(a);
-    return !(c && c.phase === 'rtb' && !isVoluntaryRtb(c.homeReason) && bombsAboard(a) > 0);
-  }
-
-  /**
-   * A bomber in formation holds it under attack instead of breaking (its gunners and its
-   * formation-mates' cover it), and nobody jinks on the bomb run. Only a bomber alone, 600 m
-   * or more from any of his flight, defends himself like a two-seater.
-   */
-  private holdsFormation(self: AircraftEntity, world: WorldQuery): boolean {
-    if (this.opts.task !== 'bomb' || !TACTICS_FLAGS.bomberFormation) return false;
-    if (this.phase === 'bomb-run') return true;
-    const near = (a: AircraftEntity) => a.state.position.distanceToSquared(self.state.position) < 600 * 600;
-    const leader = this.resolveLeader(self, world);
-    if (leader) return near(leader) && this.phase !== 'rtb';
-    return world.aircraft.some((a) => a !== self && a.flightId === self.flightId && isAlive(a) && near(a) && pilotOf(a)?.phase !== 'rtb');
-  }
-
-  /** Leading: no leader of our own, and a flight-mate within 800 m keeping station on us. */
-  private leadsFormation(self: AircraftEntity, world: WorldQuery): boolean {
-    if (this.resolveLeader(self, world)) return false;
-    return world.aircraft.some((a) => a !== self && a.flightId === self.flightId && isAlive(a) && pilotOf(a)?.phase === 'formation' && a.state.position.distanceToSquared(self.state.position) < 800 * 800);
-  }
-
-  private formationSlot(self: AircraftEntity, world: WorldQuery, leader: AircraftEntity): number {
-    if (this.opts.formationSlot != null && this.opts.leaderId === leader.id) return this.opts.formationSlot;
-    // Infer: my rank among surviving flight members other than the leader.
-    let slot = 1;
-    for (const a of world.aircraft) {
-      if (a.flightId === self.flightId && a.id !== leader.id && a.id < self.id && isAlive(a)) slot++;
-    }
-    return slot;
   }
 
   private decide(self: AircraftEntity, world: WorldQuery): void {
@@ -453,7 +392,7 @@ export class AIPilot implements AIController, PilotStatus {
       }
     }
 
-    const steady = this.holdsFormation(self, world);
+    const steady = this.formation.holds(self, world);
     if (steady && this.phase === 'defend') {
       this.maneuver = null;
       this.phase = 'mission';
@@ -508,7 +447,7 @@ export class AIPilot implements AIController, PilotStatus {
       // back: a healthy fighter with ammunition turns on a scout that is attacking it or
       // its flight, instead of being shot in the back all the way to the lines.
       if (!isVoluntaryRtb(this.rtbReason) || !this.canFightBack(self)) return;
-      const leader = this.resolveLeader(self, world);
+      const leader = this.formation.leader(self, world);
       const threat = known.find(
         (e) =>
           e.spec.role === 'fighter' &&
@@ -566,7 +505,7 @@ export class AIPilot implements AIController, PilotStatus {
   private chooseTarget(self: AircraftEntity, world: WorldQuery, known: AircraftEntity[]): AircraftEntity | null {
     if (!this.canEngage()) return null;
     const task = this.opts.task;
-    const leader = this.resolveLeader(self, world);
+    const leader = this.formation.leader(self, world);
     // Ordered target.
     if (this.order === 'attack-my-target' && this.orderTargetId != null) {
       const e = world.getEntity(this.orderTargetId);
@@ -697,12 +636,12 @@ export class AIPilot implements AIController, PilotStatus {
   }
 
   private steerMission(self: AircraftEntity, world: WorldQuery, steer: SteerCommand): void {
-    const leader = this.resolveLeader(self, world);
+    const leader = this.formation.leader(self, world);
     const maxSpd = this.traits.maxSpeed * 1.05;
     steer.maxG = Math.min(this.profile.maxG, 2.5);
     if (leader) {
       // Follow the leader, whatever he is doing (unless he's gone home without us).
-      const slot = this.formationSlot(self, world, leader);
+      const slot = this.formation.slot(self, world, leader);
       const fs = formationSteer(self, leader, formationOffset(slot), maxSpd);
       steer.dir.copy(fs.dir);
       steer.speed = fs.speed;
@@ -816,7 +755,7 @@ export class AIPilot implements AIController, PilotStatus {
       case 'land': {
         const a = nearestFriendlyAerodrome(self.side, wp.x, wp.z, world.date);
         if (a && dist < 5000) {
-          this.landing = planLanding(a, (x, z) => world.groundHeightAt(x, z), this.landingLane(self, world));
+          this.landing = planLanding(a, (x, z) => world.groundHeightAt(x, z), this.formation.landingLane(self, world));
           this.landingStage = 'approach';
           this.phase = 'landing';
           this.steerLanding(self, world, steer);
@@ -1432,9 +1371,7 @@ export class AIPilot implements AIController, PilotStatus {
     const h = this.runHold;
     if (!h || this.now >= h.until) return false;
     // His own stick still going (the targets gone under it), or bombers releasing on him.
-    const following = !!this.stick || world.aircraft.some(
-      (a) => a !== self && a.flightId === self.flightId && isAlive(a) && canBomb(a) && pilotOf(a)?.phase === 'formation' && a.state.position.distanceToSquared(self.state.position) < 600 * 600,
-    );
+    const following = !!this.stick || hasMateInFormation(self, world, 600, canBomb);
     if (!following) {
       this.runHold = null;
       return false;
@@ -1493,7 +1430,7 @@ export class AIPilot implements AIController, PilotStatus {
       this.onLeader = null;
       return;
     }
-    const leader = this.phase === 'formation' ? this.resolveLeader(self, world) : null;
+    const leader = this.phase === 'formation' ? this.formation.leader(self, world) : null;
     if (leader) {
       const d = getBombStats(leader).dropped;
       const seen = this.leaderDrops;
@@ -1553,7 +1490,7 @@ export class AIPilot implements AIController, PilotStatus {
     if (home) {
       const d = Math.hypot(home.x - s.position.x, home.z - s.position.z);
       if (d < 4500 && !threatened) {
-        this.landing = planLanding(home, (x, z) => world.groundHeightAt(x, z), this.landingLane(self, world));
+        this.landing = planLanding(home, (x, z) => world.groundHeightAt(x, z), this.formation.landingLane(self, world));
         this.landingStage = 'approach';
         this.phase = 'landing';
         this.steerLanding(self, world, steer);
@@ -1622,16 +1559,6 @@ export class AIPilot implements AIController, PilotStatus {
     steer.maxG = 3;
     steer.minAgl = this.profile.groundMargin;
     return true;
-  }
-
-  /** Landing lane by formation slot: grass fields are wide, so a flight lands abreast (40 m apart). */
-  private landingLane(self: AircraftEntity, world: WorldQuery): number {
-    // Rank within the flight by id (independent of who currently leads: a leader that is
-    // already landing no longer "leads", but still occupies lane 0).
-    let slot = this.opts.formationSlot ?? 0;
-    if (!slot) for (const a of world.aircraft) if (a.flightId === self.flightId && a.id < self.id) slot++;
-    if (!slot) return 0;
-    return (slot % 2 === 1 ? 1 : -1) * 40 * Math.ceil(slot / 2);
   }
 
   private steerLanding(self: AircraftEntity, world: WorldQuery, steer: SteerCommand): void {
