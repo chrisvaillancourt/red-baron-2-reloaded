@@ -184,6 +184,8 @@ its own dev server. Limits are in `tools/playtest/perf-limits.json`; exit 0 is w
     task with far less processor time than length was waiting, not working. If no thread was busy,
     the cause is outside Chrome's own code (the GPU itself, macOS or another program); the printed
     clock time is for looking in `log show`.
+  - **`--headed`** flies in a visible window, muted, so frames follow the real screen's refresh. Keep
+    the window uncovered, and arrange it first: AGENTS.md "Headless by default".
 - **`pnpm perf:counts`** (seconds with a GPU, minutes without): the same fight held still from
   its first frame, counted from five fixed cameras, then every effect set off at once to catch a
   shader that `prewarm` missed. Repeat runs and software rendering give identical counts, so the

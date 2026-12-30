@@ -6,6 +6,7 @@
 //     repeated (up to --runs), and the check fails only if every run fails.
 //     With --trace <dir>, also record all of Chrome's threads. If the flight has a gap between
 //     frames, print which threads were busy in it and keep the recording, for ui.perfetto.dev.
+//     With --headed, fly in a visible window, whose frames follow the real screen. Leave it uncovered.
 //
 //   pnpm perf:counts
 //     Hold the same fight still and count draw calls and triangles from fixed cameras, then set
@@ -245,12 +246,12 @@ function explainGaps(s, began, recording) {
 
 const { values: o, positionals: [mode] } = parseArgs({
   allowPositionals: true,
-  options: { seconds: { type: 'string', default: '60' }, runs: { type: 'string', default: '2' }, graphics: { type: 'string', default: 'high' }, json: { type: 'string' }, shots: { type: 'string' }, trace: { type: 'string' }, update: { type: 'boolean', default: false } },
+  options: { seconds: { type: 'string', default: '60' }, runs: { type: 'string', default: '2' }, graphics: { type: 'string', default: 'high' }, json: { type: 'string' }, shots: { type: 'string' }, trace: { type: 'string' }, headed: { type: 'boolean', default: false }, update: { type: 'boolean', default: false } },
 });
 const seconds = Number(o.seconds);
 const runs = Number(o.runs);
-if (!['flight', 'counts'].includes(mode) || (o.update && mode !== 'counts') || (o.trace && mode !== 'flight') || !(seconds >= 5) || !(runs >= 1) || !['low', 'medium', 'high', 'ultra'].includes(o.graphics)) {
-  console.error('Usage: perf-check.mjs flight|counts [--seconds 60] [--runs 2] [--graphics low|medium|high|ultra] [--json <file>] [--shots <dir>] [--trace <dir>] [--update]');
+if (!['flight', 'counts'].includes(mode) || (o.update && mode !== 'counts') || ((o.trace || o.headed) && mode !== 'flight') || !(seconds >= 5) || !(runs >= 1) || !['low', 'medium', 'high', 'ultra'].includes(o.graphics)) {
+  console.error('Usage: perf-check.mjs flight|counts [--seconds 60] [--runs 2] [--graphics low|medium|high|ultra] [--json <file>] [--shots <dir>] [--trace <dir>] [--headed] [--update]');
   process.exit(2);
 }
 
@@ -266,14 +267,15 @@ try {
   server = await createServer({ root: ROOT, logLevel: 'error', server: { port: 0, strictPort: false, host: '127.0.0.1', hmr: false } });
   await server.listen();
   const url = `http://127.0.0.1:${server.httpServer.address().port}/`;
-  browser = await chromium.launch(automationLaunchOptions(['--enable-precise-memory-info']));
+  // Playwright mutes only a headless browser.
+  browser = await chromium.launch({ ...automationLaunchOptions(['--enable-precise-memory-info', '--mute-audio']), headless: !o.headed });
   let failures = [];
   const report = { mode, graphics: o.graphics, seed: SEED, runs: [] };
   if (mode === 'flight') {
     if (o.trace) mkdirSync(o.trace, { recursive: true });
     for (let run = 1; run <= runs; run++) {
       const { summary: s, began, recording } = await measureFlight(browser, url, { seconds, graphics: o.graphics, shoot, traced: !!o.trace });
-      console.log(`Run ${run} (${o.graphics})`);
+      console.log(`Run ${run} (${o.graphics}${o.headed ? ', visible window' : ''})`);
       printFlight(s);
       if (recording) explainGaps(s, began, recording);
       failures = judgeFlight(s, LIMITS.flight, seconds);

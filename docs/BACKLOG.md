@@ -287,10 +287,14 @@ a GPU process or GPU queue stall; a major garbage collection; another program on
 2. Done: a traced 60 s flight had no pause over 8 ms and no gap, and the same frame work (p50 3.2,
    p95 4.1 ms) as an untraced 30 s one (3.3, 4.4).
 3. Done: ten traced flights, each its own process (`--runs 1`), with the owner away. Three had a gap.
-4. Next: run `timer-watch.mjs` (a plain 4 ms timer that prints any stall of 50 ms or more) as two
-   processes for 15 minutes, with no Chrome and no game. Stalls in both at the same moment mean the
-   Mac is the cause, and this item can close. It was started once and stopped after two minutes,
-   which proves nothing: the gaps came about five minutes apart.
+4. Done: `timer-watch.mjs` (a plain 4 ms timer that prints any stall of 50 ms or more) as two
+   processes for 15 minutes on 2026-12-30, on mains power, with no test Chrome and no game. Neither
+   stalled, though about three stalls were expected if the gaps' five-minute spacing were regular.
+   So either the delay reaches only Chrome, or it did not happen in those 15 minutes.
+5. Next: ten traced flights in a visible window (`--headed`) with the two timers running beside
+   them (`fly-visible.sh visible 10 --headed`). Every gap so far was in headless Chrome, whose
+   frames come from an ordinary timer, the one that went silent. A visible window should follow the
+   screen instead, so players may never see this gap. The recording will show which it uses.
 
 **What the traces show** (2026-12-29, macOS 27.2.1, code `61c511c`).
 
@@ -317,8 +321,8 @@ a GPU process or GPU queue stall; a major garbage collection; another program on
 Raw data, not in git: `tools/dev/scratch/q16/` in the `q16-frame-gap-trace` worktree (recordings and
 `top.log` in `flights/`, system log in `log/`, and the scripts).
 
-**State.** Paused by the owner on 2026-12-29, on branch `tools/q16-frame-gap-trace` (not pushed).
-Step 4 needs no GPU slot and no quiet machine, only the Mac awake for 15 minutes.
+**State.** In progress on branch `tools/q16-frame-gap-trace` (not pushed). The owner approved setting
+up step 5 on 2026-12-30. It needs the owner away from the Mac for about 13 minutes.
 
 ## Closed items
 

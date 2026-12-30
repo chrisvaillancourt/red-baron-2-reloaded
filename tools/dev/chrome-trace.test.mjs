@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { busyThreads, START_MARK } from '../playtest/chrome-trace.mjs';
+import { gzipSync } from 'node:zlib';
+import { busyThreads, readTrace, START_MARK } from '../playtest/chrome-trace.mjs';
 
 const MS = 1000; // trace times are in microseconds
 const START = 5_000_000;
@@ -15,6 +16,8 @@ const trace = (...events) => [
   ...named(GAME, 'Renderer', 'CrRendererMain'), ...named(GPU, 'GPU Process', 'CrGpuMain'), ...named(WORKER, 'Renderer', 'DedicatedWorker thread'),
   { ph: 'I', name: START_MARK, cat: 'blink.user_timing', ...GAME, ts: START }, ...events,
 ];
+/** Chrome's own layout: one event a line, then its metadata on the last. */
+const written = (events) => gzipSync(`{"traceEvents":[\n${events.map((e) => JSON.stringify(e)).join(',\n')}],\n"metadata":{"os-name":"Mac"}}`);
 const GAP = { t: 300, ms: 100 }; // no frame from 200 to 300 ms
 
 test('names the work that filled the gap, down to the game function', () => {
@@ -55,4 +58,11 @@ test('an idle browser gives no threads, and a trace that does not cover the gap 
   assert.deepEqual(busyThreads(trace(task(GAME, 'RunTask', 10, 3), task(GAME, 'RunTask', 400, 3)), GAP), []);
   assert.throws(() => busyThreads(trace(task(GAME, 'RunTask', 10, 3)), GAP), /ends before the gap/);
   assert.throws(() => busyThreads([task(GAME, 'RunTask', 400, 3)], GAP), /perf-check-start/);
+});
+
+test('reads what Chrome writes, keeping only what the analysis uses', () => {
+  const events = trace(task(GPU, 'RunTask', 200, 100));
+  const flow = { ph: 's', name: 'CommandBuffer::Flush', cat: 'gpu', ...GPU, ts: START, id: 1 };
+  assert.deepEqual(readTrace(written([flow, ...events, flow])), events);
+  assert.throws(() => readTrace(gzipSync('{"traceEvents":[]}')), /no events/);
 });

@@ -40,7 +40,23 @@ export async function startTrace(browser) {
   };
 }
 
-export const readTrace = (gz) => JSON.parse(gunzipSync(gz).toString('utf8')).traceEvents;
+/**
+ * The events of a recording that busyThreads uses. Read a line at a time (Chrome writes one event a
+ * line), because a minute at 120 Hz is longer than the longest string JavaScript allows.
+ */
+export function readTrace(gz) {
+  const json = gunzipSync(gz);
+  const events = [];
+  for (let at = 0, end; at < json.length; at = end + 1) {
+    end = json.indexOf(10, at);
+    if (end < 0) end = json.length;
+    const line = json.toString('utf8', at, end);
+    if (!line.includes('"ph":"X"') && !line.includes('"ph":"M"') && !line.includes(START_MARK)) continue;
+    events.push(JSON.parse(line.replace(/(,|\],?)$/, '')));
+  }
+  if (!events.length) throw new Error('The recording has no events.');
+  return events;
+}
 
 /**
  * What each thread did in the gap that ended `t` ms into the measurement and lasted `ms`, busiest
