@@ -20,8 +20,8 @@ function drawMarker({ ctx, view, u, sx, sy }: Sheet, m: MapMarker): void {
   const x = sx(m.x);
   const y = sy(m.z);
   const friendly = view.playerSide ? m.side === view.playerSide : m.side === 'allied';
-  const col = m.isPlayer ? '#1d1813' : friendly ? ALLIED : CENTRAL;
-  const fCol = view.playerSide ? (friendly ? '#2f4a86' : '#9a2a22') : m.side === 'allied' ? ALLIED : CENTRAL;
+  const sideCol = friendly ? ALLIED : CENTRAL;
+  const col = m.isPlayer ? '#1d1813' : sideCol;
   ctx.save();
   ctx.translate(x, y);
   ctx.globalAlpha = m.destroyed ? 0.45 : 1;
@@ -29,7 +29,7 @@ function drawMarker({ ctx, view, u, sx, sy }: Sheet, m: MapMarker): void {
     case 'aircraft': {
       ctx.rotate(m.heading ?? 0);
       const s = (m.isPlayer ? 1.3 : 1) * u;
-      ctx.fillStyle = m.isPlayer ? '#1d1813' : fCol;
+      ctx.fillStyle = col;
       ctx.strokeStyle = 'rgba(255,250,235,0.9)';
       ctx.lineWidth = 1.5 * u;
       ctx.beginPath();
@@ -55,7 +55,7 @@ function drawMarker({ ctx, view, u, sx, sy }: Sheet, m: MapMarker): void {
       break;
     }
     case 'balloon': {
-      ctx.fillStyle = m.destroyed ? '#555' : fCol;
+      ctx.fillStyle = m.destroyed ? '#555' : sideCol;
       ctx.strokeStyle = '#1d1813';
       ctx.lineWidth = 1.2 * u;
       ctx.beginPath();
@@ -71,7 +71,7 @@ function drawMarker({ ctx, view, u, sx, sy }: Sheet, m: MapMarker): void {
       break;
     }
     case 'ground': {
-      ctx.strokeStyle = m.destroyed ? '#555' : fCol;
+      ctx.strokeStyle = m.destroyed ? '#555' : sideCol;
       ctx.lineWidth = 2.6 * u;
       ctx.beginPath();
       ctx.moveTo(-6 * u, -6 * u);

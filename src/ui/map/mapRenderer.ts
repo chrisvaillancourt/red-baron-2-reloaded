@@ -119,23 +119,13 @@ export function drawMap(canvas: HTMLCanvasElement, view: MapView): void {
 }
 
 /** Mount a self-resizing map canvas. */
-export function createMapCanvas(view: MapView): { canvas: HTMLCanvasElement; update(v: MapView): void; dispose(): void } {
+export function createMapCanvas(view: MapView): { canvas: HTMLCanvasElement; dispose(): void } {
   const canvas = document.createElement('canvas');
-  let current = view;
   const redraw = () => {
-    if (canvas.isConnected) drawMap(canvas, current);
+    if (canvas.isConnected) drawMap(canvas, view);
   };
   const ro = new ResizeObserver(redraw);
   ro.observe(canvas);
   requestAnimationFrame(redraw);
-  return {
-    canvas,
-    update(v) {
-      current = v;
-      redraw();
-    },
-    dispose() {
-      ro.disconnect();
-    },
-  };
+  return { canvas, dispose: () => ro.disconnect() };
 }
