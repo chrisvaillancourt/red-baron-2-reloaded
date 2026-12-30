@@ -9,7 +9,8 @@ into a menu half (bound at boot) and a flight half (a lazily loaded chunk).
 | File | Role |
 |---|---|
 | `modules.ts` | **Composition point, menu half.** `menuModules` (audio, campaign, UI); lazy flight and defense launchers, `loadFlightChunk`, `prefetchFlightChunk`. |
-| `flightModules.ts` | **Composition point, flight half.** `flightModules` (sim, combat, AI, world renderer, aircraft visuals, HUD, terrain) — its own build chunk. |
+| `flightModules.ts` | **Composition point, flight half.** `flightModules` (`simModules` plus the world renderer, aircraft visuals and HUD) — its own build chunk. |
+| `simModules.ts` | **Composition point, simulation half.** `simModules`: what `SimCore` flies with. Part of `flightModules`, and what the autoplayer and the tools use alone, so they fly the same game. |
 | `moduleTypes.ts` | `GameModules` factory signatures (= `MenuModules` + `FlightOnlyModules`), `AIControllerOptions`, `UiHandle`. The HUD type is `Hud` from `src/ui/hud/types.ts`. |
 | `app.ts` | `startApp(root, menuModules)`: settings, `GameServices`, display catalog (`setUiCatalog(catalogFromCampaignData())`), UI mount, error recovery (`restart()`), `installGlobalErrorHandlers`. |
 | `errorOverlay.ts` | `showFatalError` (recoverable: "Return to menu" / "Reload") and `showFlightInterrupted`. |
@@ -370,7 +371,8 @@ handle exposes `rig`, `visuals` and `freeze()` for QA.
 ## Binding subsystems
 
 Every entry is real. To swap an implementation, edit `modules.ts` (audio,
-campaign, UI) or `flightModules.ts` (everything a flight needs). Keep
+campaign, UI), `simModules.ts` (simulation and AI) or `flightModules.ts` (the rest of
+what a flight needs). Keep
 flight-only code out of `modules.ts` and `app.ts`: anything they import
 statically lands in the boot bundle (see Robustness → Bundles).
 
