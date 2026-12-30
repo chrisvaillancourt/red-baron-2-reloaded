@@ -62,6 +62,9 @@ interface Building {
   roofH: number;
   wall: Color;
   roof: Color;
+  /** These lighten or darken the colours, so that neighbours differ. */
+  wallShade: number;
+  roofShade: number;
   ruined: boolean;
 }
 
@@ -101,8 +104,10 @@ function makeHouse(front: FrontDay, x: number, z: number, rot: number, r: () => 
     d,
     h,
     roofH: 2.5 + r() * 2.5,
-    wall: WALLS[Math.floor(r() * WALLS.length)].clone().multiplyScalar(0.88 + r() * 0.2),
-    roof: ROOFS[Math.floor(r() * ROOFS.length)].clone().multiplyScalar(0.85 + r() * 0.25),
+    wall: WALLS[Math.floor(r() * WALLS.length)],
+    wallShade: 0.88 + r() * 0.2,
+    roof: ROOFS[Math.floor(r() * ROOFS.length)],
+    roofShade: 0.85 + r() * 0.25,
     ruined,
   };
 }
@@ -222,6 +227,12 @@ export function buildTownTile(cx: number, cz: number, date: string, buildingDist
   return pack(houses, churches);
 }
 
+function paint(set: InstanceSet, i: number, color: Color, shade: number): void {
+  set.c![i * 3] = color.r * shade;
+  set.c![i * 3 + 1] = color.g * shade;
+  set.c![i * 3 + 2] = color.b * shade;
+}
+
 /** Instance matrices and colours for everything placed, standing apart from ruined. */
 function pack(houses: Building[], churches: Church[]): TownTileData {
   const m = new Matrix4();
@@ -238,14 +249,14 @@ function pack(houses: Building[], churches: Church[]): TownTileData {
     q.setFromAxisAngle(up, b.rot);
     m.compose(pos.set(b.x, b.y - 0.5, b.z), q, scl.set(b.w, b.h + 0.5, b.d)).toArray(walls.m, i * 16);
     m.compose(pos.set(b.x, b.y + b.h, b.z), q, scl.set(b.w, b.roofH, b.d)).toArray(roofs.m, i * 16);
-    b.wall.toArray(walls.c!, i * 3);
-    b.roof.toArray(roofs.c!, i * 3);
+    paint(walls, i, b.wall, b.wallShade);
+    paint(roofs, i, b.roof, b.roofShade);
   });
   const ruins = set(ruined.length, true);
   ruined.forEach((b, i) => {
     q.setFromAxisAngle(up, b.rot);
     m.compose(pos.set(b.x, b.y - 0.3, b.z), q, scl.set(b.w, b.h * 0.9, b.d)).toArray(ruins.m, i * 16);
-    RUIN.clone().multiplyScalar(0.8 + ((i * 37) % 10) * 0.04).toArray(ruins.c!, i * 3);
+    paint(ruins, i, RUIN, 0.8 + ((i * 37) % 10) * 0.04);
   });
   const o = new Object3D();
   const intactChurches = churches.filter((c) => !c.ruined);
@@ -269,8 +280,8 @@ function pack(houses: Building[], churches: Church[]): TownTileData {
     o.scale.set(6.5 * c.s, 14 * c.s, 6.5 * c.s);
     o.updateMatrix();
     o.matrix.toArray(rch.m, (i * 2 + 1) * 16);
-    RUIN.toArray(rch.c!, i * 2 * 3);
-    RUIN.toArray(rch.c!, (i * 2 + 1) * 3);
+    paint(rch, i * 2, RUIN, 1);
+    paint(rch, i * 2 + 1, RUIN, 1);
   });
   return { walls, roofs, ruins, churches: ch, ruinedChurches: rch };
 }
