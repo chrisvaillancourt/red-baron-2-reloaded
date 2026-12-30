@@ -19,7 +19,7 @@ import type {
 } from '../core/types';
 import { getAerodrome } from '../data/aerodromes';
 import { Autopilot, type SteerCommand } from './autopilot';
-import { Formation, hasMateInFormation } from './formation';
+import { Formation } from './formation';
 import { GunnerTargets } from './gunnerTargets';
 import { angularRadius, leadSolution, type LeadSolution } from './gunnery';
 import { avoidCollisions, breakDirection, BREAK_LEAD_S } from './collisionAvoidance';
@@ -31,6 +31,7 @@ import {
   formationOffset,
   formationSteer,
   homeDirection,
+  limitTurnDemand,
   nearestFriendlyAerodrome,
   orbitSteer,
   planLanding,
@@ -44,9 +45,8 @@ import { makeSkillProfile, skillValue, type SkillProfile } from './skill';
 import { traitsFor, type AircraftTraits } from './traits';
 import { aceTactics, attackSetupPoint, outTurnedBy, TACTICS_FLAGS, tacticsProfile, type TacticsProfile } from './tactics';
 import { getCoefficients } from '../sim/coefficients';
-import { getBombStats, predictBombImpact } from '../sim/bombs';
-import { crewStations } from '../data/crew';
-import { blindSpot, bombsAboard, canBomb, isBomber, chooseAimTarget, MAX_RUNS, RELEASE_CROSS_M, REVERSE_OUT_M, RUN_FACING, RUN_HOLD_S, RUN_MIN_TURN_IN_M, RUN_START_M, STICK_INTERVAL_S, TARGET_AREA_M } from './bombing';
+import { blindSpot, canBomb, isBomber } from './bombing';
+import { BombRun } from './bombRun';
 
 /** Boom-and-zoom cycle against one target: set up above, dive through, zoom away. */
 type BoomZoomStage = 'position' | 'attack' | 'zoom';
@@ -140,16 +140,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
   /** Defensive manoeuvres flown in a row against one attacker (escalation). */
   private readonly defenceStreak = new DefenceStreak();
   private loiter: Vector3 | null = null;
-  /** The bomb run at the current 'bomb' waypoint (a formation leader, or a bomber alone). */
-  private bombRun: { stage: 'approach' | 'run' | 'reverse'; targetId: number | null; runs: number; dir: Vector3; alt: number } | null = null;
-  /** A stick being released: bombs still to go in it, and when the next goes. */
-  private stick: { left: number; next: number } | null = null;
-  /** The formation leader's bombs dropped when last seen: a bomber releases on his leader's. */
-  private leaderDrops: { id: number; dropped: number } | null = null;
-  /** Released on the leader: where his first bomb will fall, his track, and until when to wait. */
-  private onLeader: { x: number; z: number; dir: Vector3; until: number } | null = null;
-  /** After his stick, the leader holds the run for the bombers releasing on him (holdRun). */
-  private runHold: { dir: Vector3; alt: number; until: number } | null = null;
+  private readonly bombRun = new BombRun(this, this.formation);
   /** Picks the gunners' targets; null without a flexible gun, or a sim to pass them to. */
   private readonly gunners: GunnerTargets | null;
   private readonly steer: SteerCommand = { dir: new Vector3(0, 0, -1), speed: Infinity };
@@ -246,7 +237,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
 
     this.weapons(self, world, dt);
     this.gunners?.update(self, world);
-    this.releaseBombs(self, world);
+    this.bombRun.release(self, world);
     if (this.phase === 'defend') this.stats.defendTime += dt;
     if (this.phase === 'engage' || this.phase === 'extend') {
       this.stats.engageTime += dt;
@@ -647,17 +638,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       steer.speed = fs.speed;
       steer.maxG = fs.distance > 400 ? Math.min(this.profile.maxG, 3.5) : 3;
       this.phase = 'formation';
-      // Releasing on the leader: straight and level on his heading, no sideways correction
-      // into the slot. A bomb keeps the aircraft's drift through a 20-odd second fall, so
-      // 10 m/s sideways at release puts it 200 m off.
-      if (this.opts.task === 'bomb' && (this.stick || this.onLeader)) {
-        const lv = leader.state.velocity;
-        steer.dir.set(lv.x, 0, lv.z);
-        if (steer.dir.lengthSq() < 1) forwardOf(leader.state.orientation, steer.dir).setY(0);
-        steer.dir.normalize();
-        steer.dir.y = clamp((leader.state.position.y - self.state.position.y) / 800, -0.04, 0.04);
-        steer.maxG = 1.4;
-      }
+      if (this.opts.task === 'bomb') this.bombRun.steadyBehind(self, leader, steer);
       // A bomber keeps his place on the route, so if he has to lead he goes on from there.
       const lc = this.opts.task === 'bomb' ? pilotOf(leader) : undefined;
       if (lc && lc.waypoint > this.wpIndex) {
@@ -709,9 +690,9 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     }
     const wp = wps[this.wpIndex];
     if (this.wpStarted < 0) this.wpStarted = this.now;
-    // Reset before waypoint dispatch: bombRun.stage, not phase, identifies a just-ended bomb run.
+    // Reset before waypoint dispatch: bombRun.overTarget, not phase, identifies a just-ended bomb run.
     this.phase = 'mission';
-    if (this.holdRun(self, world, steer)) return;
+    if (this.bombRun.hold(self, world, steer)) return;
     const p = self.state.position;
     const dist = Math.hypot(wp.x - p.x, wp.z - p.z);
     switch (wp.action) {
@@ -747,10 +728,10 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
         // Nothing (more) to drop, or nobody left to drop it: fly over it like a 'fly' waypoint.
         if (!canBomb(self)) {
           // His stick has just gone (or his bomb aimer with it): the run is over.
-          if (dist < 700 || this.bombRun?.stage === 'run') return this.nextWaypoint();
+          if (dist < 700 || this.bombRun.overTarget) return this.nextWaypoint();
           break;
         }
-        if (this.steerBombRun(self, world, wp, steer)) return;
+        if (this.bombRun.steerRun(self, world, wp, steer)) return;
         return this.nextWaypoint();
       case 'land': {
         const a = nearestFriendlyAerodrome(self.side, wp.x, wp.z, world.date);
@@ -772,10 +753,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
 
   private nextWaypoint(): void {
     this.wpIndex++;
-    // Off a bomb run: hold it a little for the formation (holdRun).
-    const br = this.bombRun;
-    this.runHold = br?.stage === 'run' ? { dir: br.dir.clone(), alt: br.alt, until: this.now + RUN_HOLD_S } : null;
-    this.bombRun = null;
+    this.bombRun.leave();
     this.patrolUntil = -1;
     this.wpStarted = -1;
     this.attackPhaseStarted = -1;
@@ -1280,194 +1258,6 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     return true;
   }
 
-  /**
-   * The bomb run at a 'bomb' waypoint, for a formation's leader or a bomber alone (docs/ai.md
-   * "Bombers"). He approaches at the waypoint's height and picks the target whose stick
-   * puts the most of his formation's tracks over a target. From RUN_START_M out he flies
-   * straight and level, steering only small heading corrections to lay the predicted impact
-   * (`predictBombImpact`) onto it, and starts his stick when the impact reaches it (so the
-   * stick straddles it). Too far off to one side, he goes round for another run; on the last
-   * he releases anyway. Returns false when there is nothing left to bomb.
-   */
-  private steerBombRun(self: AircraftEntity, world: WorldQuery, wp: Waypoint, steer: SteerCommand): boolean {
-    let targets = world.groundTargets.filter((g) => !g.destroyed && g.side !== self.side && Math.hypot(g.position.x - wp.x, g.position.z - wp.z) < TARGET_AREA_M);
-    // Flak is there to defend the target, not to be it (as for strafers).
-    const real = targets.filter((g) => g.type !== 'aa-gun');
-    if (real.length) targets = real;
-    if (!targets.length) return false;
-    const s = self.state;
-    const hv = _tmp3.set(s.velocity.x, 0, s.velocity.z);
-    if (hv.lengthSq() < 1) forwardOf(s.orientation, hv).setY(0);
-    hv.normalize();
-    if (!this.bombRun) this.bombRun = { stage: 'approach', targetId: null, runs: 0, dir: hv.clone(), alt: wp.altitude };
-    const br = this.bombRun;
-    let aim = br.targetId != null ? targets.find((t) => t.id === br.targetId) : undefined;
-    const alt = wp.altitude;
-    steer.speed = this.traits.cruiseSpeed;
-    steer.maxG = 2;
-    if (br.stage === 'reverse') {
-      // Round for another run: out beyond the run's start, back along the last run (or the
-      // way he came, if he never had one), in banked turns. The approach then turns him in.
-      const px = wp.x - br.dir.x * REVERSE_OUT_M;
-      const pz = wp.z - br.dir.z * REVERSE_OUT_M;
-      steer.dir.copy(toPointSteer(self, px, alt, pz));
-      limitTurnDemand(self, steer.dir, 40 * DEG);
-      if (Math.hypot(px - s.position.x, pz - s.position.z) < 1200) br.stage = 'approach';
-      return true;
-    }
-    if (br.stage === 'approach' || !aim) {
-      const to = _tmp2.set(wp.x - s.position.x, 0, wp.z - s.position.z);
-      if (to.lengthSq() < 1) to.copy(hv);
-      to.normalize();
-      aim = chooseAimTarget(targets, this.formationLateral(self, world, to), s.position, to, this.bombCharge(self)) ?? targets[0];
-      br.targetId = aim.id;
-      const d = Math.hypot(aim.position.x - s.position.x, aim.position.z - s.position.z);
-      const facing = Math.acos(clamp(hv.dot(to), -1, 1));
-      if (d > RUN_START_M || facing > RUN_FACING) {
-        // Too close to turn in and still settle on the run: go out and come round.
-        if (d < RUN_MIN_TURN_IN_M && facing > RUN_FACING) {
-          br.stage = 'reverse';
-          br.dir.copy(to);
-          return true;
-        }
-        steer.dir.copy(toPointSteer(self, aim.position.x, alt, aim.position.z));
-        return true;
-      }
-      br.stage = 'run';
-      br.dir.copy(to);
-    }
-    this.phase = 'bomb-run';
-    const pred = predictBombImpact(self, world.env);
-    if (!pred) return false;
-    const ex = aim.position.x - pred.point.x;
-    const ez = aim.position.z - pred.point.z;
-    const along = ex * hv.x + ez * hv.z;
-    const cross = -ex * hv.z + ez * hv.x;
-    // Straight and level: small heading corrections only (about 11° at most), gentle g.
-    const corr = clamp(cross / Math.max(along, 400), -0.2, 0.2);
-    steer.dir.set(hv.x - hv.z * corr, 0, hv.z + hv.x * corr).normalize();
-    steer.dir.y = clamp((alt - s.position.y) / 800, -0.04, 0.04);
-    steer.maxG = 1.4;
-    if (!this.stick) {
-      const gs = Math.hypot(s.velocity.x, s.velocity.z);
-      const half = ((bombsAboard(self) - 1) / 2) * this.stickInterval() * gs;
-      if (along <= half && along > -60 && (Math.abs(cross) < RELEASE_CROSS_M || br.runs >= MAX_RUNS - 1)) {
-        this.stick = { left: bombsAboard(self), next: this.now };
-      } else if (along < -60) {
-        br.runs++;
-        br.stage = 'reverse';
-        br.dir.copy(hv);
-      }
-    }
-    return true;
-  }
-
-  /**
-   * After his own stick, the leader holds the run's heading and height while the bombers
-   * releasing on him still have bombs to drop (at most RUN_HOLD_S): turning off at once would
-   * swing their sticks across the target.
-   */
-  private holdRun(self: AircraftEntity, world: WorldQuery, steer: SteerCommand): boolean {
-    const h = this.runHold;
-    if (!h || this.now >= h.until) return false;
-    // His own stick still going (the targets gone under it), or bombers releasing on him.
-    const following = !!this.stick || hasMateInFormation(self, world, 600, canBomb);
-    if (!following) {
-      this.runHold = null;
-      return false;
-    }
-    steer.dir.copy(h.dir);
-    steer.dir.y = clamp((h.alt - self.state.position.y) / 800, -0.04, 0.04);
-    steer.speed = this.traits.cruiseSpeed;
-    steer.maxG = 1.4;
-    return true;
-  }
-
-  /** Each formation member's offset (m) to our right across `dir`, ours (0) first: bombers with bombs, following us, within 400 m. */
-  private formationLateral(self: AircraftEntity, world: WorldQuery, dir: Vector3): number[] {
-    const out = [0];
-    for (const a of world.aircraft) {
-      if (a === self || a.flightId !== self.flightId || !isAlive(a) || !canBomb(a)) continue;
-      const rel = _tmp.copy(a.state.position).sub(self.state.position);
-      if (rel.lengthSq() > 400 * 400) continue;
-      out.push(-rel.x * dir.z + rel.z * dir.x);
-    }
-    return out;
-  }
-
-  /** The stick's real interval: STICK_INTERVAL_S rounded up to whole AI ticks. */
-  private stickInterval(): number {
-    const dt = this.dt > 0 ? this.dt : 1 / 30;
-    return Math.max(1, Math.ceil((STICK_INTERVAL_S - 1e-3) / dt)) * dt;
-  }
-
-  /** The charge (kg) of the next bomb, for aiming. */
-  private bombCharge(self: AircraftEntity): number {
-    const st = self.spec.bombs ?? [];
-    let best = 0;
-    for (let i = 0; i < st.length; i++) if ((self.bombs?.[i] ?? 0) > 0) best = Math.max(best, st[i].explosiveKg);
-    return best || 10;
-  }
-
-  /**
-   * Bomb release (the sim's held input: one bomb per false-to-true change). A leader's stick
-   * is started by his bomb run. A bomber in formation releases on his leader's first bomb, as
-   * crews did: he starts his stick when his own predicted impact comes abreast of where the
-   * leader's first bomb falls (at most 4 s later), so the formation's bombs fall abreast
-   * rather than short or long.
-   */
-  private releaseBombs(self: AircraftEntity, world: WorldQuery): void {
-    const c = self.controls;
-    const was = !!c.releaseBomb;
-    c.releaseBomb = false;
-    if (this.opts.task !== 'bomb' || !self.bombs) return;
-    // The player at the bombsight releases for himself (StationInputs.releaseBomb): the AI
-    // flying his aircraft meanwhile only flies him the run.
-    const si = self.stationInputs;
-    const playerAims = !!si && !!crewStations(self.spec).find((st) => st.id === si.station)?.bombAimer;
-    if (!canBomb(self) || playerAims) {
-      this.stick = null;
-      this.onLeader = null;
-      return;
-    }
-    const leader = this.phase === 'formation' ? this.formation.leader(self, world) : null;
-    if (leader) {
-      const d = getBombStats(leader).dropped;
-      const seen = this.leaderDrops;
-      if (!seen || seen.id !== leader.id) this.leaderDrops = { id: leader.id, dropped: d };
-      else if (d > seen.dropped) {
-        seen.dropped = d;
-        if (!this.stick && !this.onLeader && leader.state.position.distanceToSquared(self.state.position) < 400 * 400) {
-          // His first bomb falls about where his next would now (one AI tick later, ~1.5 m on).
-          const p = predictBombImpact(leader, world.env)?.point ?? leader.state.position;
-          const dir = new Vector3(leader.state.velocity.x, 0, leader.state.velocity.z);
-          if (dir.lengthSq() < 1) forwardOf(leader.state.orientation, dir).setY(0);
-          dir.normalize();
-          this.onLeader = { x: p.x, z: p.z, dir, until: this.now + 4 };
-        }
-      }
-    }
-    // Let go when our own bombs would fall abreast of his: our speed and place in the
-    // formation change how far ours are thrown, so time it on our own sight.
-    const ol = this.onLeader;
-    if (ol && !this.stick) {
-      const mine = predictBombImpact(self, world.env)?.point;
-      const along = mine ? (ol.x - mine.x) * ol.dir.x + (ol.z - mine.z) * ol.dir.z : 0;
-      if (along <= 0 || this.now >= ol.until) {
-        this.stick = { left: bombsAboard(self), next: this.now };
-        this.onLeader = null;
-      }
-    }
-    const st = this.stick;
-    if (!st) return;
-    if (this.now >= st.next && !was) {
-      c.releaseBomb = true;
-      st.left--;
-      st.next = this.now + this.stickInterval() - 1e-3;
-    }
-    if (st.left <= 0) this.stick = null;
-  }
-
   private steerRtb(self: AircraftEntity, world: WorldQuery, steer: SteerCommand): void {
     this.phase = 'rtb';
     const s = self.state;
@@ -1760,23 +1550,6 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
 }
 
 const ZERO = new Vector3();
-
-/**
- * Cap how far off the current horizontal heading `dir` may point (keeping its climb gradient),
- * so a big reversal is flown as a banked turn toward the target side instead of a pull-through.
- */
-function limitTurnDemand(self: AircraftEntity, dir: Vector3, maxAngle: number): void {
-  const f = forwardOf(self.state.orientation, _tmp2);
-  const fh = Math.atan2(f.x, -f.z);
-  const h = Math.hypot(dir.x, dir.z);
-  if (h < 1e-6) return;
-  const dh = Math.atan2(dir.x, -dir.z);
-  const d = wrapPi(dh - fh);
-  if (Math.abs(d) <= maxAngle) return;
-  const nh = fh + Math.sign(d) * maxAngle;
-  const grad = dir.y / h;
-  dir.set(Math.sin(nh), grad, -Math.cos(nh));
-}
 
 function lerpN(a: number, b: number, t: number): number {
   return a + (b - a) * t;
