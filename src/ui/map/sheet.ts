@@ -2,6 +2,11 @@
 import type { Side, Waypoint } from '../../core/types';
 import type { UnitSystem } from '../format';
 
+export interface WorldPoint {
+  x: number;
+  z: number;
+}
+
 export interface MapMarker {
   kind: 'aircraft' | 'balloon' | 'ground';
   x: number;
@@ -20,11 +25,11 @@ export interface MapView {
   /** Side the viewer fights for (labels "our lines"/"enemy lines"). */
   playerSide?: Side;
   /** Visible region; defaults to fitting the overlays. */
-  center?: { x: number; z: number };
+  center?: WorldPoint;
   /** Visible width in metres. */
   spanM?: number;
   route?: Waypoint[];
-  routeStart?: { x: number; z: number };
+  routeStart?: WorldPoint;
   /** Index of the next waypoint (drawn highlighted). */
   activeWaypoint?: number;
   markers?: MapMarker[];
@@ -42,13 +47,15 @@ export interface Sheet {
   H: number;
   /** Size unit for lettering and line widths: 1 px on a 700 px map. */
   u: number;
-  center: { x: number; z: number };
+  center: WorldPoint;
   /** Visible width in metres. */
   span: number;
   /** Pixels per metre. */
   scale: number;
   sx(x: number): number;
   sy(z: number): number;
+  /** Start a path through world points. */
+  trace(points: readonly WorldPoint[]): void;
 }
 
 /** Draws one layer. It starts from the context's default state and may leave any state behind. */

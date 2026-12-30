@@ -14,7 +14,7 @@ import { drawCartouche, drawCompass, drawFrame, drawGrid, drawPaper, drawScale }
 import { drawAerodromes, drawForests, drawRivers, drawSea, drawTowns } from './ground';
 import { drawMarkers } from './markers';
 import { drawRoute } from './route';
-import type { Layer, MapMarker, MapView, Sheet } from './sheet';
+import type { Layer, MapMarker, MapView, Sheet, WorldPoint } from './sheet';
 
 export type { MapMarker, MapView } from './sheet';
 
@@ -103,18 +103,13 @@ export function drawMap(canvas: HTMLCanvasElement, view: MapView): void {
   const center = view.center ?? { x: 0, z: 0 };
   const span = view.spanM ?? 60_000;
   const scale = W / span;
-  const sheet: Sheet = {
-    ctx,
-    view,
-    W,
-    H,
-    u,
-    center,
-    span,
-    scale,
-    sx: (x) => (x - center.x) * scale + W / 2,
-    sy: (z) => (z - center.z) * scale + H / 2,
+  const sx = (x: number) => (x - center.x) * scale + W / 2;
+  const sy = (z: number) => (z - center.z) * scale + H / 2;
+  const trace = (points: readonly WorldPoint[]) => {
+    ctx.beginPath();
+    points.forEach((p, i) => (i === 0 ? ctx.moveTo(sx(p.x), sy(p.z)) : ctx.lineTo(sx(p.x), sy(p.z))));
   };
+  const sheet: Sheet = { ctx, view, W, H, u, center, span, scale, sx, sy, trace };
 
   for (const draw of LAYERS) {
     ctx.save();

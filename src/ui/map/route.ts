@@ -3,7 +3,7 @@ import type { Waypoint } from '../../core/types';
 import { placeLabel, type Rect } from './labels';
 import { roundPen, type Sheet } from './sheet';
 
-export function drawRoute({ ctx, view, W, H, u, sx, sy }: Sheet): void {
+export function drawRoute({ ctx, view, W, H, u, sx, sy, trace }: Sheet): void {
   const route = view.route;
   if (!route) return;
   const pts = [...(view.routeStart ? [view.routeStart] : []), ...route];
@@ -11,8 +11,7 @@ export function drawRoute({ ctx, view, W, H, u, sx, sy }: Sheet): void {
   ctx.strokeStyle = view.style === 'overlay' ? 'rgba(20,16,12,0.8)' : '#1d1813';
   ctx.lineWidth = 2.2 * u;
   ctx.setLineDash([9 * u, 6 * u]);
-  ctx.beginPath();
-  pts.forEach((p, i) => (i === 0 ? ctx.moveTo(sx(p.x), sy(p.z)) : ctx.lineTo(sx(p.x), sy(p.z))));
+  trace(pts);
   ctx.stroke();
   ctx.setLineDash([]);
   // arrowheads on each leg
