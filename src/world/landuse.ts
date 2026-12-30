@@ -39,7 +39,6 @@ function smoothstep(e0: number, e1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** 0..1 built-up density (1 in a town centre). */
 const TOWN_CELL = 4000;
 const TOWN_BUCKETS = new Map<number, TownWorld[]>();
 for (const t of TOWNS_WORLD) {
@@ -53,6 +52,7 @@ for (const t of TOWNS_WORLD) {
     }
 }
 
+/** 0..1 built-up density (1 in a town centre). */
 export function townDensityAt(x: number, z: number): number {
   let best = 0;
   const bucket = TOWN_BUCKETS.get((Math.floor(x / TOWN_CELL) + 1000) * 4096 + (Math.floor(z / TOWN_CELL) + 1000));
@@ -86,7 +86,6 @@ export function nearestTown(x: number, z: number, filter?: (t: TownWorld) => boo
   return { town: best, distance: bd };
 }
 
-/** 0..1 woodland density (date-independent; see craterIntensityAt for war damage). */
 /** 0 on and around any historical aerodrome (open ground), 1 elsewhere. */
 export function aerodromeClearance(x: number, z: number): number {
   let open = 1;
@@ -98,6 +97,7 @@ export function aerodromeClearance(x: number, z: number): number {
   return open;
 }
 
+/** 0..1 woodland density (date-independent; see FrontDay.craterIntensity for war damage). */
 export function forestDensityAt(x: number, z: number): number {
   let poly = 0;
   for (const f of FOREST_POLYS) {
@@ -111,10 +111,10 @@ export function forestDensityAt(x: number, z: number): number {
   }
   // Scattered copses and woods: ~8% coverage, blobby at 1–3 km scale.
   const n = fbm(x / 2600, z / 2600, 4, 501) + 0.25 * valueNoise(x / 420, z / 420, 503);
-  const woods = smoothstep(0.23, 0.3, n);
+  const wood = Math.max(poly, smoothstep(0.23, 0.3, n));
+  if (wood === 0) return 0; // Most of the country: towns and aerodromes can only thin woods.
   // Fewer woods in the flat, intensively farmed Flanders plain and near towns.
-  const town = townDensityAt(x, z);
-  return Math.max(poly, woods) * (1 - town) * aerodromeClearance(x, z);
+  return wood * (1 - townDensityAt(x, z)) * aerodromeClearance(x, z);
 }
 
 export interface LandWeights {
