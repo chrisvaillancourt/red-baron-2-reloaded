@@ -219,7 +219,8 @@ External modals block the overlay, but a silent simulation freeze is not an inpu
 capture. Crew changes discard stale held/queued actions without erasing AI-to-player
 throttle/direct-stick handback. Pointer cancellation, rotation, blur, backgrounding
 and context loss release transient intent; touch-device focus loss pauses for an
-explicit resume. Resume gestures unlock audio synchronously.
+explicit resume. Resume gestures unlock audio synchronously. `update` runs every frame and
+writes only what changed (see [Per-frame writes](#per-frame-writes)).
 
 Menus/cards scroll on narrow or short screens, interactive targets are at least
 44px in coarse-pointer layouts, and `viewport-fit=cover` pairs with safe-area padding.
@@ -266,7 +267,8 @@ values and any write; `liveList` keeps one row per item.
 * Make live values next to the element they write, inside the function that builds it: they
   remember what is on the page, so a rebuilt element needs new ones.
 * A live value must be the only writer of its property. Where something else writes it too,
-  compare with the element instead.
+  compare with the element instead, as the touch controls do for the throttle slider (the
+  pilot drags it) and for the classes on their container (the flight owns it).
 * `hud.dom.test.ts` checks that a view looks the same whatever was shown before it, and that
   an unchanged view writes nothing. Add new kinds of view to its `STATES`.
 

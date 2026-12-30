@@ -130,6 +130,16 @@ describe('touch controls', () => {
     expect(page(m)).toEqual(expect.arrayContaining(['throttle-value: 100%', 'throttle: 100']));
   });
 
+  it('leave the page alone while nothing changes', () => {
+    const m = mountOn();
+    const observer = new MutationObserver(() => {});
+    observer.observe(m.host, { subtree: true, childList: true, attributes: true, characterData: true });
+    m.update();
+    expect(observer.takeRecords().map((r) => r.target)).toEqual([]);
+    m.update({ throttle: 0.31 });
+    expect(new Set(observer.takeRecords().map((r) => r.target))).toEqual(new Set([part(m, 'throttle-value')]));
+  });
+
   it('hold a button down for as long as its key', async () => {
     const m = mountOn();
     part(m, 'fire').focus();

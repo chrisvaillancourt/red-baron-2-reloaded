@@ -1,11 +1,11 @@
 import type { TouchControls, TouchControlSink, TouchControlView, TouchInputState } from '../game/touchInput';
 import { h } from './dom';
 import { ACTION_GROUPS } from './flightActions';
+import { live, liveClass, liveStyle, liveText } from './live';
 import './touchControls.css';
 
 type Gesture = 'stick' | 'look' | 'rudderLeft' | 'rudderRight' | 'fire' | 'blip';
 interface Owner { element: HTMLElement; gesture: Gesture; x: number; y: number }
-
 
 /** Gesture ownership lives here; normalized rates and commands cross the game seam. */
 export function createTouchControls(container: HTMLElement, sink: TouchControlSink): TouchControls {
@@ -22,7 +22,7 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
   const keyHolds = new Set<Gesture>();
   const throttlePointers = new Set<number>();
   let throttleKeyboard = false;
-  const heldButtons = new Map<Gesture, HTMLButtonElement>();
+  const heldButtons = new Map<Gesture, { button: HTMLButtonElement; setPressed(held: boolean): void }>();
   const pendingClicks = new Map<HTMLButtonElement, { pointer: number; epoch: number; ready: boolean }>();
   const root = h('div', { class: 'rb-touch-controls', dataset: { touch: 'controls' }, 'aria-label': 'Touch flight controls' });
   const menu = h('button', { type: 'button', dataset: { touch: 'menu' }, 'aria-expanded': 'false' }, 'Menu');
@@ -35,7 +35,12 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
   const look = h('div', { class: 'touch-pad touch-look', dataset: { touch: 'look' }, role: 'group', 'aria-label': 'Look around' }, h('span', { class: 'touch-pad-label' }, 'Look'), lookDot);
   const holdButton = (gesture: Gesture, label: string) => {
     const button = h('button', { type: 'button', class: 'touch-hold', dataset: { touch: gesture }, 'aria-pressed': 'false' }, label);
-    heldButtons.set(gesture, button);
+    heldButtons.set(gesture, {
+      button,
+      setPressed: live((held: boolean) => {
+        button.setAttribute('aria-pressed', String(held));
+      }),
+    });
     return button;
   };
   const rudders = h('div', { class: 'touch-rudders' }, holdButton('rudderLeft', 'Rudder left'), holdButton('rudderRight', 'Rudder right'));
@@ -57,6 +62,45 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
   root.append(toolbar, flight, backdrop);
   container.append(root);
 
+  const setStation = liveText(station);
+  const setThrottleText = live((percent: number) => {
+    throttleValue.value = `${percent}%`;
+  });
+  const setCarried = live((hasCrew: boolean, hasBombs: boolean) => {
+    for (const button of sheetBody.querySelectorAll<HTMLButtonElement>('[data-touch-action]')) {
+      const action = button.dataset.touchAction;
+      button.disabled = (action?.startsWith('station') && !hasCrew) || ((action === 'viewBombsight' || action === 'releaseBomb') && !hasBombs);
+    }
+  });
+  const moveStickDot = liveStyle(stickDot, 'transform');
+  const moveLookDot = liveStyle(lookDot, 'transform');
+  const setShown = live((shown: boolean) => {
+    root.hidden = !shown;
+  });
+  const setMenu = live((available: boolean, label: string) => {
+    menu.hidden = !available;
+    menu.textContent = label;
+  });
+  const setFlying = live((flying: boolean) => {
+    flight.hidden = !flying;
+    flight.inert = !flying;
+    throttle.disabled = !flying;
+  });
+  const setEnabled = live((on: boolean) => {
+    station.hidden = !on;
+    toggle.setAttribute('aria-pressed', String(on));
+    toggle.textContent = on ? 'Hide touch controls' : 'Touch controls';
+    root.classList.toggle('touch-enabled', on);
+  });
+  const hideToggle = live((hidden: boolean) => {
+    toggle.hidden = hidden;
+  });
+  const setCapable = liveClass(root, 'touch-capable');
+  /** The container is the host's, and anyone may write its classes: compare with the page, not the last write. */
+  function setHostClass(name: string, on: boolean): void {
+    if (container.classList.contains(name) !== on) container.classList.toggle(name, on);
+  }
+
   function listen(target: EventTarget, type: string, handler: EventListener): void {
     target.addEventListener(type, handler, { signal: abort.signal });
   }
@@ -75,11 +119,10 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
     }
     const state: TouchInputState = { stickX, stickY, lookX, lookY, rudder: Number(right) - Number(left), fire: fireHeld, blip: blipHeld };
     sink.state(state);
-    stickDot.style.transform = `translate(${stickX * 36}px, ${stickY * 36}px)`;
-    lookDot.style.transform = `translate(${lookX * 28}px, ${lookY * 28}px)`;
-    for (const [gesture, button] of heldButtons) {
-      const held = gesture === 'fire' ? fireHeld : gesture === 'blip' ? blipHeld : gesture === 'rudderLeft' ? left : right;
-      button.setAttribute('aria-pressed', String(held));
+    moveStickDot(`translate(${stickX * 36}px, ${stickY * 36}px)`);
+    moveLookDot(`translate(${lookX * 28}px, ${lookY * 28}px)`);
+    for (const [gesture, { setPressed }] of heldButtons) {
+      setPressed(gesture === 'fire' ? fireHeld : gesture === 'blip' ? blipHeld : gesture === 'rudderLeft' ? left : right);
     }
   }
   function clearGestures(): void {
@@ -110,20 +153,14 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
     closeSheet();
   }
   function render(): void {
-    root.hidden = !view.active;
-    menu.hidden = !enabled && !touchCapable;
-    station.hidden = !enabled;
-    menu.textContent = sheetOpen ? 'Return to flight' : view.blocked ? 'Return to flight' : 'Menu';
-    flight.hidden = !canFly();
-    flight.inert = !canFly();
-    throttle.disabled = !canFly();
-    toggle.hidden = sheetOpen;
-    toggle.setAttribute('aria-pressed', String(enabled));
-    toggle.textContent = enabled ? 'Hide touch controls' : 'Touch controls';
-    container.classList.toggle('rb-touch-active', enabled && !view.blocked && !sheetOpen);
-    container.classList.toggle('rb-touch-menu-available', view.active && (enabled || touchCapable));
-    root.classList.toggle('touch-capable', touchCapable);
-    root.classList.toggle('touch-enabled', enabled);
+    setShown(view.active);
+    setEnabled(enabled);
+    setCapable(touchCapable);
+    setMenu(enabled || touchCapable, sheetOpen || view.blocked ? 'Return to flight' : 'Menu');
+    setFlying(canFly());
+    hideToggle(sheetOpen);
+    setHostClass('rb-touch-active', enabled && !view.blocked && !sheetOpen);
+    setHostClass('rb-touch-menu-available', view.active && (enabled || touchCapable));
   }
   function syncActive(): void {
     const next = view.active && (preference ?? touchCapable);
@@ -232,7 +269,7 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
   }
   bindGesture(stick, 'stick');
   bindGesture(look, 'look');
-  for (const [gesture, button] of heldButtons) bindGesture(button, gesture);
+  for (const [gesture, { button }] of heldButtons) bindGesture(button, gesture);
   bindAction(toggle, () => { preference = !enabled; syncActive(); });
   bindAction(menu, () => {
     if (!enabled && !touchCapable) return;
@@ -308,14 +345,12 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
       if (disposed) return;
       if ((!view.blocked && next.blocked) || (view.active && !next.active) || next.stationLabel !== view.stationLabel) cancel();
       view = next;
-      station.textContent = next.stationLabel;
+      setStation(next.stationLabel);
       const percent = Math.round(Math.max(0, Math.min(1, next.throttle)) * 100);
-      throttle.value = String(percent);
-      throttleValue.value = `${percent}%`;
-      for (const button of sheetBody.querySelectorAll<HTMLButtonElement>('[data-touch-action]')) {
-        const action = button.dataset.touchAction;
-        button.disabled = (action?.startsWith('station') && !next.hasCrew) || ((action === 'viewBombsight' || action === 'releaseBomb') && !next.hasBombs);
-      }
+      setThrottleText(percent);
+      // The pilot moves the slider too: compare with where it is, not with where it was last put.
+      if (throttle.valueAsNumber !== percent) throttle.value = String(percent);
+      setCarried(next.hasCrew, next.hasBombs);
       syncActive();
     },
     cancel,
