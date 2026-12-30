@@ -83,6 +83,34 @@ describe('flight recorder', () => {
     core.dispose();
   });
 
+  it('counts late frames, the longest wait for one, and the game\'s own work in each', () => {
+    const core = new SimCore(headlessModules, buildQuickMission({ ...QUICK_DEFAULTS }, 1), () => DEFAULT_SETTINGS.realism);
+    const rec = new FlightRecorder(core);
+    const frame = (ms: number, work: number) => {
+      rec.frame(ms / 1000, ms / 1000, 1);
+      rec.frameWork(work);
+    };
+    for (let i = 0; i < 90; i++) frame(1000 / 60, 3);
+    for (let i = 0; i < 9; i++) frame(1000 / 30, 6);
+    frame(412.34, 6); // past the histogram's last bucket, so kept apart from it
+    const fps = rec.telemetry().fps!;
+    expect(fps.late).toBe(10);
+    expect(fps.longestMs).toBe(412.3);
+    expect(Math.abs(fps.workMs!.p50 - 3)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(fps.workMs!.p95 - 6)).toBeLessThanOrEqual(0.5);
+    rec.dispose();
+    core.dispose();
+  });
+
+  it('calls no frame late on a steady 60 Hz screen', () => {
+    const core = new SimCore(headlessModules, buildQuickMission({ ...QUICK_DEFAULTS }, 1), () => DEFAULT_SETTINGS.realism);
+    const rec = new FlightRecorder(core);
+    for (let i = 0; i < 60; i++) rec.frame(1 / 60, 1 / 60, 1);
+    expect(rec.telemetry().fps).toMatchObject({ late: 0, longestMs: 16.7 });
+    rec.dispose();
+    core.dispose();
+  });
+
   it('counts compression by the time the sim advanced, not a background-tab hitch', () => {
     const mission = buildQuickMission({ ...QUICK_DEFAULTS }, 1);
     const core = new SimCore(headlessModules, mission, () => DEFAULT_SETTINGS.realism);

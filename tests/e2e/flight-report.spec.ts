@@ -31,7 +31,8 @@ interface Report {
   outcome: { aborted: boolean; flightTimeS: number; hitsTaken: number | null };
   enemies: { aircraftId: string }[];
   timeCompression: { realS: number } | null;
-  performance: { p50: number; p95: number; frames: number } | null;
+  performance: { p50: number; p95: number; frames: number; late: number; longestMs: number; workMs: { p50: number; p95: number } } | null;
+  display: { width: number; height: number; pixelRatio: number; browser: string };
 }
 
 function checkReport(r: Report): void {
@@ -54,6 +55,12 @@ function checkReport(r: Report): void {
   expect(r.timeCompression).not.toBeNull();
   expect(r.performance!.frames).toBeGreaterThan(30);
   expect(r.performance!.p50).toBeGreaterThan(0);
+  expect(r.performance!.late).toBeLessThanOrEqual(r.performance!.frames);
+  expect(r.performance!.longestMs).toBeGreaterThan(0);
+  expect(r.performance!.workMs.p95).toBeGreaterThanOrEqual(r.performance!.workMs.p50);
+  // The window and screen playwright.config.ts asks for.
+  expect(r.display).toMatchObject({ width: 1280, height: 720, pixelRatio: 1 });
+  expect(r.display.browser).toMatch(/^(Headless )?Chrome \d+$/);
 }
 
 test('debrief: rate the flight and copy the flight report', async ({ page, context }) => {

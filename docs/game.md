@@ -22,6 +22,7 @@ into a menu half (bound at boot) and a flight half (a lazily loaded chunk).
 | `heightCache.ts` | Tiled bilinear cache (32 m cells, 1024 m tiles, 600-tile LRU) over `terrainHeightAt`; every ground query in a flight goes through it. |
 | `autoplay.ts` | Autoplayer: `runAutoplay(mission)` flies a mission headlessly with the player's aircraft on an AI controller; `headlessModules`. |
 | `flightRecorder.ts` | `FlightRecorder`: the flight report's statistics (`MissionResult.telemetry`): hits taken, loss cause, combat time, each enemy's first pass, gunnery (`aimStats.ts`), time at each crew station, time compression, fps. See "Flight report". |
+| `flightDisplay.ts` | What a flight was drawn on, for its report: view size, pixel ratio, browser name, battery. |
 | `aimStats.ts` | `AimTracker`: the player's gunnery by mount, aim error with the trigger held, firing range and time to the first shot (flight recorder and autoplayer). |
 | `lossCause.ts` | `LossCauseTracker`: what took the player out. Shared by the autoplayer and the recorder. |
 | `world.ts` | `buildWorld`: entities from a `MissionDefinition` (formation offsets, ground starts, spawn delays), `WorldQuery`. |
@@ -478,7 +479,7 @@ with analytic terrain calls around 20 µs. These are not current-main/hardware g
 `MissionResult.telemetry` (`FlightTelemetry` in `src/core/types.ts`) when the
 flight ends. The debrief turns it into the flight report (see docs/PLAYTEST.md
 "Human playtests"). It is headless: `FlightSession` feeds it `afterStep()` after
-every sim step and `frame(dtReal, timeScale)` every rendered frame, and a test
+every sim step, and `frame()` and `frameWork()` every rendered frame, and a test
 can wrap any `SimCore` (`src/game/testing/recordedFlight.ts`).
 
 - **Hits taken:** `bullet-hit` events on the player.
@@ -495,6 +496,17 @@ can wrap any `SimCore` (`src/game/testing/recordedFlight.ts`).
   factor.
 - **Frame rate:** a 0.5 ms histogram of unclamped frame times. `p50` is the
   median, and `p95` is the rate at the 95th-percentile frame time (the slow end).
+  `late` counts frames over 25 ms after the one before, `longestMs` is the longest such
+  wait, and `workMs` is the game's own main-thread time per frame. Time in a hidden tab
+  is left out, because nothing is drawn there.
+- **Display** (`display`, added by `FlightSession`): the view's size in CSS pixels, the
+  pixel ratio drawn at, the browser and its version, and in Chrome the battery.
+  Reading them together says what limits a slow flight:
+  - `workMs` near the frame time: the game's own code.
+  - Little work, and a large view or pixel ratio: probably the GPU.
+  - Little work and a steady 30 fps on battery: probably Chrome's Energy Saver, which
+    draws every page at 30 fps, below 20% charge or always when unplugged
+    (`chrome://settings/performance`).
 - **Gunnery** (`aim`, `aimStats.ts`; the autoplayer records the same): rounds and
   hits split into the player's and the AI crew's, since `outcome.hits` also counts a
   two-seater's AI-aimed rear gun. A gun is the player's when it belongs to the

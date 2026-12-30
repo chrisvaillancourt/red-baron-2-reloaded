@@ -38,6 +38,7 @@ import { getGunnerTarget, pilotGTolerance } from '../sim';
 import { stepGEffect } from './gEffect';
 import { COMPRESSION_BLOCK_MESSAGES, COMPRESSION_SAFE_RANGE, compressionBlock, ThreatWatch, type CompressionBlock } from './timeCompression';
 import { FlightRecorder } from './flightRecorder';
+import { findBattery, flightDisplay, type Battery } from './flightDisplay';
 import { PlayerAwareness } from './playerAwareness';
 import { SimCore, SIM_HZ } from './simCore';
 import type { SessionWorld } from './world';
@@ -116,6 +117,7 @@ export class FlightSession {
   private core!: SimCore;
   /** Statistics for the debrief's flight report (MissionResult.telemetry). */
   private recorder: FlightRecorder | null = null;
+  private battery: Battery | null = null;
   private world!: SessionWorld;
   private renderer!: WorldRenderer;
   private combat!: CombatSystem;
@@ -161,6 +163,7 @@ export class FlightSession {
   private onResize = () => this.resize();
   private onVisibility = () => {
     if (document.hidden) this.interruptTouch();
+    else this.lastT = performance.now(); // nothing is drawn in a hidden tab: that is not a late frame
   };
   private onBlur = () => this.interruptTouch();
   private onMapKey = (event: KeyboardEvent) => {
@@ -240,6 +243,7 @@ export class FlightSession {
     this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
 
     this.core = new SimCore(modules, mission, () => settings.realism, { bus: this.bus });
+    void findBattery().then((battery) => (this.battery = battery));
     this.recorder = new FlightRecorder(this.core, { playerKnows: (id) => this.awareness.knows(id, this.world.time) });
     this.world = this.core.world;
     this.combat = this.core.combat;
@@ -410,12 +414,15 @@ export class FlightSession {
     };
   }
 
+  private viewSize(): { width: number; height: number } {
+    return { width: this.root.clientWidth || window.innerWidth, height: this.root.clientHeight || window.innerHeight };
+  }
+
   private resize(): void {
     this.cancelInputs();
-    const w = this.root.clientWidth || window.innerWidth;
-    const h = this.root.clientHeight || window.innerHeight;
-    this.renderer.resize(w, h);
-    this.rig.setAspect(w / Math.max(1, h));
+    const { width, height } = this.viewSize();
+    this.renderer.resize(width, height);
+    this.rig.setAspect(width / Math.max(1, height));
   }
 
   private get flightHeld(): boolean {
@@ -777,7 +784,9 @@ export class FlightSession {
         this.throwOnNextFrame = null;
         throw new Error(msg);
       }
+      const began = performance.now();
       this.tick(now);
+      this.recorder?.frameWork(performance.now() - began);
     } catch (e) {
       this.fail(e);
       return;
@@ -967,7 +976,10 @@ export class FlightSession {
     }
     // The report is a convenience: a recorder failure must never cost the player the debrief.
     try {
-      if (this.recorder) result.telemetry = this.recorder.telemetry();
+      if (this.recorder) {
+        const view = { ...this.viewSize(), pixelRatio: this.renderer.renderer.getPixelRatio() };
+        result.telemetry = { ...this.recorder.telemetry(), display: flightDisplay(view, this.battery) };
+      }
     } catch (e) {
       console.error('[flight] flight recorder failed', e);
     }

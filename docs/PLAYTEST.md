@@ -43,13 +43,18 @@ What a report holds:
   combat time
 - each enemy's first pass: from above, up-sun, and whether you had seen him (the HUD's
   awareness model)
-- time compression, and fps p50/p95
+- time compression, fps p50/p95, how many frames came late and the longest wait for one, and
+  the game's own work per frame
+- what it was drawn on: window size, pixel ratio, browser and version, and in Chrome whether
+  the machine was on battery and its charge. What these say about a slow flight:
+  [game.md](game.md#flight-report)
 - your gunnery (`aim`): rounds and hits for your own guns apart from an observer's rear
   gun, how far off the lead you were while firing, from how far out, and how quickly you
   fired once a target was in your sights
 - your rating and note
 
-The only personal field is a career pilot's name.
+The only personal field is a career pilot's name. The browser is recorded by name and version, not
+its full user agent.
 
 ## Hardware checklist: iPhone and Xbox controller
 

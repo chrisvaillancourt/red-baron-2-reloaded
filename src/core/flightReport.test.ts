@@ -75,6 +75,24 @@ describe('flight report', () => {
     expect('stationTimeS' in solo.outcome).toBe(false);
   });
 
+  it('carries what the flight was drawn on, and reads a report from before that was recorded', () => {
+    const mission = { objectives: [], flights: [], date: '1918-08-06' } as never;
+    const telemetry = {
+      hitsTaken: 0, lossCause: null, combatTimeS: 0, timeCompression: { realS: 0, simS: 0, maxScale: 1 }, enemies: [],
+      fps: { p50: 30.1, p95: 29.2, frames: 900, late: 900, longestMs: 41.7, workMs: { p50: 3.3, p95: 4.8 } },
+      display: { width: 1512, height: 860, pixelRatio: 1.5, browser: 'Chrome 143', battery: { charging: false, percent: 18 } },
+    };
+    const report = buildFlightReport({ mission, result: { ...minimalResult(), telemetry }, settings: DEFAULT_SETTINGS, build: BUILD });
+    const parsed = parseFlightReport(serializeFlightReport(report));
+    expect(parsed.performance).toEqual(telemetry.fps);
+    expect(parsed.display).toEqual(telemetry.display);
+
+    const { display: _, ...before } = telemetry;
+    const old = buildFlightReport({ mission, result: { ...minimalResult(), telemetry: { ...before, fps: { p50: 58, p95: 41.2, frames: 900 } } }, settings: DEFAULT_SETTINGS, build: BUILD });
+    expect('display' in old).toBe(false);
+    expect(parseFlightReport(serializeFlightReport(old)).performance).toEqual({ p50: 58, p95: 41.2, frames: 900 });
+  });
+
   it('refuses things that are not a report, with a reason', () => {
     expect(() => parseFlightReport('nope')).toThrow(/Not JSON/);
     expect(() => parseFlightReport('{"kind":"other"}')).toThrow(/Not a flight report/);
