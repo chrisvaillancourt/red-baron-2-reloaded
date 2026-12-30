@@ -42,24 +42,53 @@ on the scenery builders.
 
 ## Pull requests
 
-| # | Area | Change | Proof |
-|---|---|---|---|
-| 1 | tools | This plan; whole-flight and scenery probes, a wider mission grid, a CPU benchmark | the probes catch deliberate one-digit changes |
-| 2 | sim | Split `combat.ts`; explicit firing solution instead of shared scratch; one aircraft table per step for bullet tests | combat, AI and flight probes, benchmark |
-| 3 | ai | Take collision avoidance, gunners' targets, formation keeping, bomb runs, take-off and landing, and going home out of the AI pilot; choosing and fighting a target stays there | AI and flight probes |
-| 4 | sim | Flight-model costs: skip ground contact far above the ground, one height lookup where there are two, cheaper calibration of a type at first use | flight probe, benchmark |
-| 5 | game | Mission objectives and outcomes as one rule per kind instead of one long `switch` | flight probe |
-| 6 | world | Cheaper terrain, front-line and forest queries; faster chunk, town and tree builders | scenery and world probes, benchmark |
-| 7 | render | One worker client instead of four. Fixes Airfield Defense hanging on its loading screen when a terrain worker fails | new failing test, browser run |
-| 8 | render | Terrain streaming on a real quadtree instead of string keys | recorded streaming path |
-| 9 | render | Merge the parts of aerodromes and ground targets that never move | `perf:counts`, pixel comparison |
-| 10 | ui | HUD and touch controls write to the page only when a value changes; `hud.ts` split by instrument | new HUD tests |
-| 11 | game | `input.ts` split into actions, shaping, mouse-aim and gamepad ownership, with key bindings looked up rather than searched | input tests |
-| 12 | game | `flightSession.ts` split: orders, time compression, sound, messages and scene handling leave the main loop | session tests, browser run |
-| 13 | campaign | One planner per mission type from a typed table; shared builders | mission probe |
-| 14 | ui | Map renderer: work out the parts that never change once; split by layer | recorded canvas calls |
-| 15 | render | Merge the fixed parts of each aircraft, on top of 9 | `perf:counts`, pixel comparison of every type |
-| 16 | all | Remove dead code and duplicated setup | typecheck, tests, probes |
+| # | Pull request | Area | Change | Proof |
+|---|---|---|---|---|
+| 1 | [#27](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/27) | tools | This plan; whole-flight and scenery probes, a wider mission grid, a CPU benchmark | the probes catch deliberate one-digit changes |
+| 2 | [#29](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/29) | sim | Split `combat.ts`; explicit firing solution instead of shared scratch; one aircraft table per step for bullet tests | combat, AI and flight probes, benchmark |
+| 3 | [#35](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/35) | ai | Take collision avoidance, gunners' targets, formation keeping, bomb runs, take-off and landing, and going home out of the AI pilot; choosing and fighting a target stays there | AI and flight probes |
+| 4 | [#30](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/30) | sim | Flight-model costs: skip ground contact far above the ground, one height lookup where there are two, cheaper calibration of a type at first use | flight probe, benchmark |
+| 5 | [#31](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/31) | game | Mission objectives and outcomes as one rule per kind instead of one long `switch` | flight probe |
+| 6 | [#32](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/32) | world | Cheaper terrain, front-line and forest queries; faster chunk, town and tree builders | scenery and world probes, benchmark |
+| 7 | [#33](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/33) | render | One worker client instead of four. Fixes Airfield Defense hanging on its loading screen when a terrain worker fails | new failing test, browser run |
+| 8 | [#34](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/34) | render | Terrain streaming on a real quadtree instead of string keys | recorded streaming path |
+| 9 | [#22](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/22) | render | Merge the parts of aerodromes and ground targets that never move | `perf:counts`, pixel comparison |
+| 10 | [#36](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/36) | ui | HUD and touch controls write to the page only when a value changes; `hud.ts` split by instrument | new HUD tests |
+| 11 | [#25](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/25) | game | `input.ts` split into actions, shaping, mouse-aim and gamepad ownership, with key bindings looked up rather than searched | input tests |
+| 12 | [#37](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/37) | game | `flightSession.ts` split: orders, time compression, sound, messages and scene handling leave the main loop | session tests, browser run |
+| 13 | [#21](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/21) | campaign | One planner per mission type from a typed table; shared builders | mission probe |
+| 14 | [#26](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/26) | ui | Map renderer: work out the parts that never change once; split by layer | recorded canvas calls |
+| 15 | [#28](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/28) | render | Merge the fixed parts of each aircraft, on top of 9 | `perf:counts`, pixel comparison of every type |
+| 16 | [#23](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/23) | all | Remove dead code and duplicated setup | typecheck, tests, probes |
+
+## Merging
+
+They can go in any order, one by one, except for two pairs: #22 before #28, and #33 before #34.
+The second of each pair is based on the first one's branch, so once the first is merged, delete
+its branch (GitHub then points the second at `main`) or change the base by hand. Otherwise the
+second is merged into the old branch and never reaches `main`. Merge the first of a pair with a
+merge commit, as this repository usually does: after a squash, the second can conflict with it.
+
+## To check on the Mac
+
+The cloud has no GPU, controllers or speakers. Everything below was either only counted or
+emulated there.
+
+| Check | For |
+|---|---|
+| `pnpm perf:flight` and `pnpm perf:counts`, before and after | #22, #28, #34, #36 |
+| The full browser suite, `pnpm e2e`, and `pnpm e2e:soak` | #33, #37, then everything together |
+| `pnpm test`, because the map test reads pixels | #26 |
+| Loading time, and the scenery near the front and over a town | #32, #33 |
+| Low over an aerodrome, and a raid on a ground target | #22 |
+| A dogfight from the cockpit: gauges, bullet holes, a wing coming off | #28 |
+| Xbox controller, Extreme 3D stick (centring, lever, handing over to the mouse), mouse-aim | #25, #36 |
+| iPhone or iPad: slider, pads, held buttons, rotation | #36 |
+| Alerts, damage flash and messages at full frame rate; bombsight and gunner's sight | #36 |
+| Gun rings following their gunners in a two-seater and a Gotha | #29 |
+| Pause, map, orders, x2 and back, end of flight | #26, #37 |
+| One Airfield Defense | #25, #33 |
+| Sound, by ear | #37 |
 
 ## What stays as it is
 
