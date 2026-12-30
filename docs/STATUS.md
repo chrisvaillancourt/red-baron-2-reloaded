@@ -16,12 +16,16 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 | Track | Branch | Next action |
 |---|---|---|
 | Joystick | live | Owner checks the Logitech Extreme 3D on the real stick ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)); so far only a simulated stick has flown. |
-| Stutter | live | Does any stutter remain on a 120 Hz screen? `pnpm perf:flight` (2026-12-29) found no pause over 8 ms in seven flights, but one of them, and two of three before the fix, had a single 80–100 ms gap between frames with no matching work in the game; cause unknown. Not covered: at 1512×860 and pixel ratio 1.5 a High frame takes about 9–10 ms of GPU time on the M3 Max, too long for a 120 Hz screen. |
+| Stutter | live | The pauses fixed in D-127 are gone: `pnpm perf:flight` found none over 8 ms in seven flights. A rare 100 ms gap between frames remains, cause unknown: see Next. Not covered: a 120 Hz screen. At 1512×860 and pixel ratio 1.5 a High frame takes about 9–10 ms of GPU time on the M3 Max, too long for one. |
+| Title menu | `fix/title-menu-overflow` | The Airfield Defense subtitle runs outside its button. Fix in progress (2026-12-29); review the branch, then merge. |
 | — | — | Waiting on the owner's iPhone and Xbox playtest, which now includes a graphics check of the visuals pass ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)) and the Q-07 and Q-09 decisions. |
 
 ## Next
 
-Nothing ready; see Blocked on the owner. Open contracts: [BACKLOG](BACKLOG.md). Visual
+1. [Q-16](BACKLOG.md#q-16--rare-100-ms-gap-between-frames): find the cause of the rare 100 ms gap
+   between frames by tracing about ten flights on a quiet Mac.
+
+Other open contracts: [BACKLOG](BACKLOG.md). Visual
 follow-ups from the visuals pass are parked as H-32 to H-34 in
 [DEFERRED-TODOS](DEFERRED-TODOS.md#historical-conditional-ideas-preserve-individually-do-not-redispatch).
 
