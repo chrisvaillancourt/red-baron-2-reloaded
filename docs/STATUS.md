@@ -21,8 +21,11 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 
 ## Next
 
-Nothing queued: the open contracts in [BACKLOG](BACKLOG.md) wait on the owner, a date or a trigger. Visual
-follow-ups from the visuals pass are parked as H-32 to H-34 in
+1. [Q-17](BACKLOG.md#q-17--frame-rate-in-real-play): record more about frame rate in flight reports,
+   then let `perf:flight` fly at real window sizes. The last six saved human flights ran at about
+   30 fps, cause unknown.
+
+Other open contracts: [BACKLOG](BACKLOG.md). Visual follow-ups from the visuals pass are parked as H-32 to H-34 in
 [DEFERRED-TODOS](DEFERRED-TODOS.md#historical-conditional-ideas-preserve-individually-do-not-redispatch).
 
 ## Blocked on the owner
