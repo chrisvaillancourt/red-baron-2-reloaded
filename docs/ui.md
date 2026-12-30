@@ -251,6 +251,14 @@ impact mark (green on release), the target diamond (pinned to the edge while far
 track) and the cue line ("RUN-IN · 12 s · STEER LEFT 60 m", "RELEASE — R"). `bombs`
 (left/total, next store) is the count under the guns. All in `src/ui/hud/crewOverlay.ts`.
 
+`createHud` (`hud.ts`) puts the page together and keeps the messages, alerts, clock, flight list
+and full-screen effects. The rest is one module per instrument, each an `Instrument`
+(`instrument.ts`: its elements and an `update(view, frame)`) that doesn't know the others:
+`headingTape.ts`, `flightReadout.ts` (readout strip and round gauges), `guns.ts`, `damage.ts`,
+`markers.ts` (target box, waypoint, reticle, mouse aim, threats) and `crewOverlay.ts`. `cards.ts`
+owns what opens over the flight (pause, actions, end flight, orders, map) and its keyboard and
+controller navigation.
+
 HUD methods: `showMessage`, `showWingmanMenu`, `showPauseMenu` /
 `showEndFlightPrompt` (cards capture the keyboard while open), `showMap(MapView|null)`,
 `setGEffect(-1..1)`, `setDamageFlash(0..1)`, `setVisible`, `dispose`.

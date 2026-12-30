@@ -5,7 +5,8 @@
  */
 import { h } from '../dom';
 import { live, liveAttr, liveClass, liveText } from '../live';
-import type { HudBombs, HudBombsight, HudGunnerSight, HudReleaseCue, HudScreenPoint, HudSeat, HudView } from './types';
+import type { Instrument } from './instrument';
+import type { HudBombs, HudBombsight, HudGunnerSight, HudReleaseCue, HudScreenPoint, HudSeat } from './types';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -67,12 +68,7 @@ function mark(drawing: SVGElement) {
   };
 }
 
-export interface CrewOverlay {
-  readonly elements: Element[];
-  update(v: HudView, W: number, H: number, system: 'metric' | 'imperial'): void;
-}
-
-export function createCrewOverlay(): CrewOverlay {
+export function createCrewOverlay(): Instrument {
   const seat = h('div', { class: 'hud-seat hidden' });
   const setSeat = live((text: string, aiFlying: boolean) => {
     seat.textContent = text;
@@ -164,12 +160,12 @@ export function createCrewOverlay(): CrewOverlay {
 
   return {
     elements: [overlay, seat, bombs, cue],
-    update(v, W, H, system) {
+    update(v, { W, H, units }) {
       setSize(Math.round(W), Math.round(H));
       setSeat(v.seat ? seatText(v.seat) : '', !!v.seat?.aiFlying);
       setBombs(v.bombs ? bombsText(v.bombs) : '');
       gunner(v.view === 'gunner' ? v.gunnerSight : null, W, H);
-      bombsight(v.view === 'bombsight' ? v.bombsight : null, W, H, system);
+      bombsight(v.view === 'bombsight' ? v.bombsight : null, W, H, units.system);
     },
   };
 }
