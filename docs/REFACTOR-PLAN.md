@@ -2,7 +2,7 @@
 
 Written 2026-12-30 against `f394e60`. The goal is a codebase that is easier to change, with
 better data structures and algorithms where they pay, and no loss of speed or change in how
-the game plays. Each numbered item is one pull request against `main`. Delete this file when
+the game plays. Each numbered item is one pull request against `main`, or against the item it builds on. Delete this file when
 the last one is merged or dropped.
 
 ## What the survey found
@@ -21,7 +21,7 @@ behaviours write.
 |---|---|
 | Simulation, 12-aircraft dogfight | 5.7 ms per simulated second, about 0.1 ms per frame at 60 Hz |
 | Main-thread JavaScript per frame, High | about 9 ms here, nearly all of it three.js submitting draw calls |
-| Draw calls, cockpit view on High | 1,001, of which 272 are the buildings, tents and parked aircraft of nine aerodromes |
+| Draw calls, cockpit view on High | 1,001, of which 272 are the buildings, tents and parked aircraft of nine aerodromes and over half are aircraft |
 | Terrain chunk / town tile / tree cell, in a worker | 9.6 ms / 49 ms / 1.4 ms each; a flight loads about 265 chunks before it starts |
 | Sound synthesis while a flight loads | about 460 ms on the main thread |
 
@@ -52,13 +52,14 @@ on the scenery builders.
 | 6 | world | Cheaper terrain, front-line and forest queries; faster chunk, town and tree builders | scenery and world probes, benchmark |
 | 7 | render | One worker client instead of four. Fixes Airfield Defense hanging on its loading screen when a terrain worker fails | new failing test, browser run |
 | 8 | render | Terrain streaming on a real quadtree instead of string keys | recorded streaming path |
-| 9 | render | Merge the parts of aerodromes and ground targets that never move, and stop recomputing their positions | `perf:counts`, screenshots |
+| 9 | render | Merge the parts of aerodromes and ground targets that never move | `perf:counts`, pixel comparison |
 | 10 | ui | HUD and touch controls write to the page only when a value changes; `hud.ts` split by instrument | new HUD tests |
 | 11 | game | `input.ts` split into actions, shaping, mouse-aim and gamepad ownership, with key bindings looked up rather than searched | input tests |
 | 12 | game | `flightSession.ts` split: orders, time compression, sound, messages and scene handling leave the main loop | session tests, browser run |
 | 13 | campaign | One planner per mission type from a typed table; shared builders | mission probe |
 | 14 | ui | Map renderer: work out the parts that never change once; split by layer | recorded canvas calls |
-| 15 | all | Remove dead code and duplicated setup | typecheck, tests, probes |
+| 15 | render | Merge the fixed parts of each aircraft, on top of 9 | `perf:counts`, pixel comparison of every type |
+| 16 | all | Remove dead code and duplicated setup | typecheck, tests, probes |
 
 ## What stays as it is
 
