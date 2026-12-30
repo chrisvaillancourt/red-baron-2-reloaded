@@ -6,7 +6,7 @@
  * instance matrices and colours, ready for InstancedMesh.
  */
 import { Color, Matrix4, Object3D, Quaternion, Vector3 } from 'three';
-import { craterIntensityAt, signedDistanceToFront } from '../world/frontline';
+import { frontOn, type FrontDay } from '../world/frontline';
 import { forestDensityAt, TOWNS_WORLD, townDensityAt } from '../world/landuse';
 import { coastDistance, riverQuery, terrainHeightAt } from '../world/terrain';
 
@@ -70,18 +70,18 @@ const ROOFS = ['#823a2b', '#733426', '#4a4c52', '#56585e', '#663a2f', '#86492f']
 const RUIN = new Color('#5f5850');
 
 /** Probability a building here lies in ruins: shelled within artillery range of the line, or fought over before. */
-function ruinChance(date: string, x: number, z: number): number {
-  const cr = craterIntensityAt(x, z, date);
-  const d = Math.abs(signedDistanceToFront(x, z, date));
+function ruinChance(front: FrontDay, x: number, z: number): number {
+  const cr = front.craterIntensity(x, z);
+  const d = Math.abs(front.signedDistance(x, z));
   const shelled = (1 - Math.min(1, Math.max(0, (d - 1500) / 7500))) ** 1.5 * 0.85;
   return Math.min(0.97, Math.max(cr * 1.4 - 0.15, shelled));
 }
 
-function makeHouse(date: string, x: number, z: number, rot: number, r: () => number, scale: number, farm = false): Building {
+function makeHouse(front: FrontDay, x: number, z: number, rot: number, r: () => number, scale: number, farm = false): Building {
   const w = (6 + r() * 5) * scale * (farm ? 1.3 : 1);
   const d = (8 + r() * 7) * scale * (farm ? 1.6 : 1);
   const h = (farm ? 4 + r() * 2 : 5 + r() * 4.5) * (scale > 1.2 ? 1.25 : 1);
-  const ruined = r() < ruinChance(date, x, z);
+  const ruined = r() < ruinChance(front, x, z);
   return {
     x,
     z,
@@ -98,6 +98,7 @@ function makeHouse(date: string, x: number, z: number, rot: number, r: () => num
 }
 
 export function buildTownTile(cx: number, cz: number, date: string, buildingDistance: number): TownTileData {
+    const front = frontOn(date);
     const x0 = cx - TILE / 2;
     const z0 = cz - TILE / 2;
     const houses: Building[] = [];
@@ -111,7 +112,7 @@ export function buildTownTile(cx: number, cz: number, date: string, buildingDist
       const scale = big ? 1.25 : 1;
       const density = buildingDistance < 12_000 ? 0.45 : 1;
       const baseAng = r() * Math.PI;
-      const cr = ruinChance(date, town.x, town.z);
+      const cr = ruinChance(front, town.x, town.z);
       churches.push({ x: town.x, z: town.z, y: terrainHeightAt(town.x, town.z), rot: baseAng, s: big ? 1.8 : town.size === 'town' ? 1.25 : 0.9, ruined: cr > 0.55 });
       const R = town.radius;
       // Houses line both sides of each street, closely spaced near the centre.
@@ -127,7 +128,7 @@ export function buildTownTile(cx: number, cz: number, date: string, buildingDist
           for (const side of [-1, 1]) {
             if (r() > keep) continue;
             const off = side * (8 + r() * 3);
-            houses.push(makeHouse(date, cx - dz * off, cz + dx * off, rot, r, scale));
+            houses.push(makeHouse(front, cx - dz * off, cz + dx * off, rot, r, scale));
           }
         }
       };
@@ -172,7 +173,7 @@ export function buildTownTile(cx: number, cz: number, date: string, buildingDist
             if (r() > 0.8 * density) continue;
             for (const side of [-6.5, 6.5]) {
               const lx = gx, lz = gz + side;
-              houses.push(makeHouse(date, town.x + lx * c - lz * s, town.z + lx * s + lz * c, baseAng, r, 1.3));
+              houses.push(makeHouse(front, town.x + lx * c - lz * s, town.z + lx * s + lz * c, baseAng, r, 1.3));
             }
           }
       }
@@ -198,7 +199,7 @@ export function buildTownTile(cx: number, cz: number, date: string, buildingDist
         const spots: [number, number, number][] = [[0, -14, 0], [-13, 2, Math.PI / 2], [13, 2, Math.PI / 2], [0, 16, 0]];
         for (let k = 0; k < n; k++) {
           const [lx, lz, lr] = spots[k];
-          houses.push(makeHouse(date, x + lx * c - lz * s, z + lx * s + lz * c, rot + lr, r, k === 0 ? 1.15 : 0.95, true));
+          houses.push(makeHouse(front, x + lx * c - lz * s, z + lx * s + lz * c, rot + lr, r, k === 0 ? 1.15 : 0.95, true));
         }
       }
 

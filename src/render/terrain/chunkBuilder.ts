@@ -3,7 +3,7 @@
  * worker or on the main thread. Produces a regular (N+1)^2 grid plus a skirt
  * ring, with per-vertex land-use attributes for the terrain shader.
  */
-import { battleFreshnessAt, craterIntensityAt, signedDistanceToFront } from '../../world/frontline';
+import { frontOn } from '../../world/frontline';
 import { forestDensityAt, townDensityAt } from '../../world/landuse';
 import { coastDistance, terrainHeightAt } from '../../world/terrain';
 
@@ -97,6 +97,7 @@ export function buildChunk(req: ChunkRequest, n = CHUNK_SEGMENTS): ChunkData {
   const normals = new Float32Array(count * 3);
   const land = new Float32Array(count * 4);
   const front = new Float32Array(count * 2);
+  const frontDay = frontOn(req.date);
   let minY = Infinity;
   let maxY = -Infinity;
   const detailed = req.size <= 16_384;
@@ -125,10 +126,10 @@ export function buildChunk(req: ChunkRequest, n = CHUNK_SEGMENTS): ChunkData {
       normals[k * 3] = nx;
       normals[k * 3 + 1] = ny;
       normals[k * 3 + 2] = nz;
-      const fd = signedDistanceToFront(wx, wz, req.date);
-      const crater = Math.abs(fd) < 40_000 ? craterIntensityAt(wx, wz, req.date) : 0;
+      const fd = frontDay.signedDistance(wx, wz);
+      const crater = Math.abs(fd) < 40_000 ? frontDay.craterIntensity(wx, wz) : 0;
       front[k * 2] = fd;
-      front[k * 2 + 1] = crater > 0 ? battleFreshnessAt(wx, wz, req.date) : 0;
+      front[k * 2 + 1] = crater > 0 ? frontDay.battleFreshness(wx, wz) : 0;
       land[k * 4] = forestDensityAt(wx, wz);
       land[k * 4 + 1] = detailed || req.size <= 65_536 ? townDensityAt(wx, wz) : 0;
       land[k * 4 + 2] = crater;

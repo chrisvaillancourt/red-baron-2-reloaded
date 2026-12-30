@@ -5,7 +5,7 @@
  * forested cell costs tens of milliseconds, far too much for the main thread.
  */
 import { Color, Matrix4, Quaternion, Vector3 } from 'three';
-import { craterIntensityAt } from '../world/frontline';
+import { frontOn } from '../world/frontline';
 import { aerodromeClearance, forestDensityAt, townDensityAt } from '../world/landuse';
 import { roadNetwork } from '../world/roads';
 import { coastDistance, riverQuery, terrainHeightAt, valueNoise } from '../world/terrain';
@@ -80,6 +80,7 @@ function roadsIn(key: string): Seg[] {
 
 export function buildTreeCell(ix: number, iz: number, date: string, season: Season, density: number): CellData {
   const key = `${ix},${iz}`;
+  const front = frontOn(date);
   const x0 = ix * CELL;
   const z0 = iz * CELL;
   const lists: number[][] = [[], [], []];
@@ -115,7 +116,7 @@ export function buildTreeCell(ix: number, iz: number, date: string, season: Seas
       if (!hasForest && !lone && !stumpy) continue;
       const f = hasForest ? forestDensityAt(x, z) : 0;
       const noise = valueNoise(x / 40, z / 40, 5) * 0.06;
-      const crater = craterIntensityAt(x, z, date);
+      const crater = front.craterIntensity(x, z);
       if (f + noise > 0.5) {
         if (crater > 0.55) {
           if (hash(x, z, 4) < 0.22) push(KIND_STUMP, x, z, 1.2 + 2.5 * hash(x, z, 5), hash(x, z, 6) * 6.28, STUMP_TINT);
@@ -142,7 +143,7 @@ export function buildTreeCell(ix: number, iz: number, date: string, season: Seas
       const cx = seg.ax + dx * d, cz = seg.az + dz * d;
       if (cx < x0 || cx >= x0 + CELL || cz < z0 || cz >= z0 + CELL) continue;
       if (townDensityAt(cx, cz) > 0.3) continue;
-      const crater = craterIntensityAt(cx, cz, date);
+      const crater = front.craterIntensity(cx, cz);
       for (const sd of [-1, 1]) {
         const x = cx - dz * 9 * sd, z = cz + dx * 9 * sd;
         if (hash(x, z, 13) < 0.15) continue;
@@ -163,7 +164,7 @@ export function buildTreeCell(ix: number, iz: number, date: string, season: Seas
       const z = z0 + hash(ix, iz, 60 + k) * CELL;
       const r2 = riverQuery(x, z, 80);
       if (!r2.river || r2.distance < r2.river.width * 0.6 + 3 || r2.distance > r2.river.width * 0.6 + 25) continue;
-      if (craterIntensityAt(x, z, date) > 0.5) continue;
+      if (front.craterIntensity(x, z) > 0.5) continue;
       const c = leaf[Math.floor(hash(x, z, 7) * leaf.length)].clone().multiplyScalar(1.05);
       push(KIND_BROAD, x, z, 0.8 + 0.4 * hash(x, z, 3), hash(x, z, 6) * 6.28, c);
     }

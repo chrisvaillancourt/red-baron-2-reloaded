@@ -6,7 +6,7 @@
 import { latLonToWorld } from '../core/geo';
 import { AERODROMES } from '../data/aerodromes';
 import { FORESTS, TOWNS, type Town } from '../data/geography';
-import { craterIntensityAt, signedDistanceToFront } from './frontline';
+import { frontOn } from './frontline';
 import { pointInPolygon, type Pt } from './segmentIndex';
 import { coastDistance, fbm, riverQuery, terrainHeightAt, valueNoise } from './terrain';
 
@@ -131,9 +131,10 @@ export interface LandWeights {
 /** All land-use weights at a point for the given date (used per terrain vertex). */
 export function landWeights(x: number, z: number, date: string, out?: LandWeights): LandWeights {
   const w = out ?? { forest: 0, town: 0, crater: 0, water: 0, front: 0, height: 0 };
+  const front = frontOn(date);
   w.height = terrainHeightAt(x, z);
-  w.front = signedDistanceToFront(x, z, date);
-  w.crater = Math.abs(w.front) < 40_000 ? craterIntensityAt(x, z, date) : 0;
+  w.front = front.signedDistance(x, z);
+  w.crater = Math.abs(w.front) < 40_000 ? front.craterIntensity(x, z) : 0;
   w.town = townDensityAt(x, z);
   w.forest = forestDensityAt(x, z);
   const rq = riverQuery(x, z, 200);
@@ -151,10 +152,9 @@ export function landUseAt(x: number, z: number, date: string): LandUse {
   if (cd < 180) return 'beach';
   const rq = riverQuery(x, z, 200);
   if (rq.river && rq.distance < rq.river.width * 0.5) return 'water';
-  const front = Math.abs(signedDistanceToFront(x, z, date));
-  if (front < 700) return 'trench-zone';
-  const crater = craterIntensityAt(x, z, date);
-  if (crater > 0.45) return 'shell-cratered';
+  const front = frontOn(date);
+  if (Math.abs(front.signedDistance(x, z)) < 700) return 'trench-zone';
+  if (front.craterIntensity(x, z) > 0.45) return 'shell-cratered';
   if (townDensityAt(x, z) > 0.5) return 'town';
   if (forestDensityAt(x, z) > 0.5) return 'forest';
   // Pasture vs arable by noise (more pasture in the wetter Flanders north).

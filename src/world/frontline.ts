@@ -154,13 +154,6 @@ export function dayNumber(date: string): number {
 
 const KEY_DAYS = KEYFRAMES.map((k) => dayNumber(k.date));
 
-interface BuiltLine {
-  line: FrontLine;
-  index: SegmentIndex;
-}
-
-const lineCache = new Map<string, BuiltLine>();
-
 function extendEnds(pts: Pt[]): Pt[] {
   // Extend both ends far outward so signed distance is well-defined beyond the sector.
   const a = pts[0], b = pts[1];
@@ -189,34 +182,87 @@ function sectionsOn(d: number): Pt[][] {
   });
 }
 
-function buildLine(date: string): BuiltLine {
-  const points = sectionsOn(dayNumber(date)).flatMap((pts, s) => (s === 0 ? pts : pts.slice(1)));
-  return { line: { points }, index: new SegmentIndex([extendEnds(points)], 3000) };
+/**
+ * The front as it stood on one date, and the ground fought over up to then. `frontOn` gives
+ * one out; code that asks about many points on a date keeps it, so the date is looked up once.
+ */
+export class FrontDay {
+  readonly line: FrontLine;
+  private readonly index: SegmentIndex;
+  /** The day whose crater grids apply, or null before the war. */
+  private readonly craterDay: number | null;
+
+  constructor(date: string) {
+    const points = sectionsOn(dayNumber(date)).flatMap((pts, s) => (s === 0 ? pts : pts.slice(1)));
+    this.line = { points };
+    this.index = new SegmentIndex([extendEnds(points)], 3000);
+    this.craterDay = gridDay(date);
+  }
+
+  /** Signed distance (m) from the front: negative on the allied (west) side, positive on the central side. */
+  signedDistance(x: number, z: number): number {
+    // Polyline runs north→south, so right-of-travel is west (allied): flip sign.
+    return -this.index.signedDistance(x, z);
+  }
+
+  side(x: number, z: number): Side {
+    return this.signedDistance(x, z) > 0 ? 'central' : 'allied';
+  }
+
+  /**
+   * 0..1 shell-cratering intensity at (x, z): the ground remembers every line fought over up
+   * to this date, including ground swept by offensives. Broad band (~3.5 km) with a heavily
+   * cratered core around the trench lines themselves. First call per date rasterises the
+   * history (~0.1 s); subsequent calls are a bilinear lookup.
+   */
+  craterIntensity(x: number, z: number): number {
+    return this.craterDay === null ? 0 : sampleGrid(craterGrids(this.craterDay)[0], x, z);
+  }
+
+  /**
+   * 0..1 how recently the ground at (x, z) was fought over, weighted like craterIntensity:
+   * 1 = the current line's churned mud, decaying with a ~200-day time constant as weeds and
+   * grass reclaim abandoned battlefields (the 1916 Somme is a green-brown cratered wasteland
+   * by late 1917).
+   */
+  battleFreshness(x: number, z: number): number {
+    return this.craterDay === null ? 0 : sampleGrid(craterGrids(this.craterDay)[1], x, z);
+  }
 }
 
-function getLine(date: string): BuiltLine {
+const frontCache = new Map<string, FrontDay>();
+
+export function frontOn(date: string): FrontDay {
   const key = date.slice(0, 10);
-  let b = lineCache.get(key);
-  if (!b) {
-    b = buildLine(key);
-    if (lineCache.size > 24) lineCache.delete(lineCache.keys().next().value!);
-    lineCache.set(key, b);
+  let front = frontCache.get(key);
+  if (!front) {
+    front = new FrontDay(key);
+    if (frontCache.size > 24) frontCache.delete(frontCache.keys().next().value!);
+    frontCache.set(key, front);
   }
-  return b;
+  return front;
 }
+
+// One-off queries by date: see FrontDay for what they return.
 
 export function frontLineAt(date: string): FrontLine {
-  return getLine(date).line;
+  return frontOn(date).line;
 }
 
-/** Signed distance (m) from the front: negative on the allied (west) side, positive on the central side. */
 export function signedDistanceToFront(x: number, z: number, date: string): number {
-  // Polyline runs north→south, so right-of-travel is west (allied): flip sign.
-  return -getLine(date).index.signedDistance(x, z);
+  return frontOn(date).signedDistance(x, z);
 }
 
 export function sideOfFrontAt(x: number, z: number, date: string): Side {
-  return signedDistanceToFront(x, z, date) > 0 ? 'central' : 'allied';
+  return frontOn(date).side(x, z);
+}
+
+export function craterIntensityAt(x: number, z: number, date: string): number {
+  return frontOn(date).craterIntensity(x, z);
+}
+
+export function battleFreshnessAt(x: number, z: number, date: string): number {
+  return frontOn(date).battleFreshness(x, z);
 }
 
 // ---------------------------------------------------------------------------
@@ -374,31 +420,6 @@ function sampleGrid(g: Float32Array, x: number, z: number): number {
   const a = g[k] + (g[k + 1] - g[k]) * tx;
   const b = g[k + CR_W] + (g[k + CR_W + 1] - g[k + CR_W]) * tx;
   return Math.min(1, a + (b - a) * tz);
-}
-
-/**
- * 0..1 shell-cratering intensity at (x, z) on `date`: the ground remembers
- * every line fought over up to that date, including ground swept by
- * offensives. Broad band (~3.5 km) with a heavily cratered core around the
- * trench lines themselves. First call per date rasterises the history
- * (~0.1 s); subsequent calls are a bilinear lookup.
- */
-export function craterIntensityAt(x: number, z: number, date: string): number {
-  const day = dayNumber(date);
-  if (day < KEY_DAYS[0]) return 0;
-  return sampleGrid(craterGrids(Math.min(day, KEY_DAYS[KEY_DAYS.length - 1]))[0], x, z);
-}
-
-/**
- * 0..1 how recently the ground at (x, z) was fought over, weighted like
- * craterIntensityAt: 1 = the current line's churned mud, decaying with a
- * ~200-day time constant as weeds and grass reclaim abandoned battlefields
- * (the 1916 Somme is a green-brown cratered wasteland by late 1917).
- */
-export function battleFreshnessAt(x: number, z: number, date: string): number {
-  const day = dayNumber(date);
-  if (day < KEY_DAYS[0]) return 0;
-  return sampleGrid(craterGrids(Math.min(day, KEY_DAYS[KEY_DAYS.length - 1]))[1], x, z);
 }
 
 function bandProfile(dist: number): number {
