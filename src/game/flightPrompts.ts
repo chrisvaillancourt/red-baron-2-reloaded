@@ -3,9 +3,9 @@
  * and the Flying School's pad lines are all built from `PAD_PROMPTS` (standard controllers)
  * and `stickPrompts` (the Logitech Extreme 3D, with the player's own button layout). Each row also records the effect it claims,
  * which flightPrompts.test.ts checks against `readGamepad` and `readFlightStick`
- * (src/game/input.ts), so the text cannot drift from the mapping.
+ * (src/game/padMapping.ts), so the text cannot drift from the mapping.
  */
-import type { EdgeAction } from './input';
+import type { EdgeAction } from './actions';
 import { stickAction, stickActionLabel, stickButtonFor, stickButtonName, type StickAction } from './stickButtons';
 
 /** What a control claims to do; checked against the mapping's output. */

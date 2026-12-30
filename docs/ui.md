@@ -290,5 +290,5 @@ traces, active aerodromes, route, markers, compass and scale bar.
 * `serviceName(nation, date, squadronId)` (`catalog.ts`) gives the period name of the
   service. RFC and RNAS both become the Royal Air Force from 1918-04-01. The German
   service is "Die Fliegertruppe" before 1916-10-08.
-* The Flying Manual's mouse and gamepad tables mirror `src/game/input.ts`; keep the two
-  in step.
+* The Flying Manual's mouse table mirrors `src/game/input.ts` and its gamepad table
+  `src/game/padMapping.ts`; keep them in step.

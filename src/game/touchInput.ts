@@ -1,4 +1,4 @@
-import type { EdgeAction } from './input';
+import type { EdgeAction } from './actions';
 
 /** Normalized touch rates, independent of DOM pointer ownership. */
 export interface TouchInputState {

@@ -12,7 +12,7 @@ import { Vector3 } from 'three';
 import type { AircraftEntity, AircraftId, FlightModelLevel } from '../core/types';
 import { GUNS } from '../data/aircraft';
 import { SimWorld, runSim, STANDARD_REALISM } from '../ai/testing/realSimHarness';
-import { createMouseAimState, mouseAimAssist, mouseAimControls } from './input';
+import { createMouseAimState, mouseAimAssist, mouseAimControls } from './mouseAim';
 
 interface Result {
   onTarget3: number; // fraction of in-range time with nose within 3° of the aim

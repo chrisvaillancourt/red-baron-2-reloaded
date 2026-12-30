@@ -1,7 +1,7 @@
 /**
  * USB flight sticks the browser reports without the standard gamepad mapping: which ones we
  * know, where each browser puts their axes, the learned stick centre and the throttle lever.
- * What the controls do is `readFlightStick` in input.ts. Nothing here imports the flight
+ * What the controls do is `readFlightStick` in padMapping.ts. Nothing here imports the flight
  * code, so the menus can ask whether a stick is connected.
  */
 

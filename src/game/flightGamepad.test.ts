@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../core/settings';
-import { InputManager, readGamepad } from './input';
+import { InputManager } from './input';
+import { readGamepad } from './padMapping';
 
 interface TestPad {
   index: number;

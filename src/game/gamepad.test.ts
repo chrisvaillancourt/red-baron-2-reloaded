@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../core/settings';
-import { readGamepad, type PadLike } from './input';
+import { readGamepad, type PadLike } from './padMapping';
 
 /** A virtual standard-mapping pad: 4 axes, 17 buttons, all at rest. */
 function pad(axes: number[] = [0, 0, 0, 0], pressed: number[] = [], values: Record<number, number> = {}): PadLike {

@@ -5,7 +5,7 @@
  */
 import type { ControlSettings } from '../core/types';
 import { ACTIONS, type ActionGroup, actionLabel } from '../ui/bindings';
-import type { EdgeAction } from './input';
+import type { EdgeAction } from './actions';
 
 /** An edge command, a held control, or nothing. */
 export type StickAction = EdgeAction | 'fire' | 'blip' | 'none';

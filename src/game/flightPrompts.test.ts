@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../core/settings';
 import { controllerFlightHint, PAD_PROMPTS, padPromptEffect, padPromptText, stickPrompts, type PadEffect } from './flightPrompts';
 import { DEFAULT_STICK_BUTTONS, type StickAction } from './stickButtons';
-import { InputManager, readFlightStick, readGamepad, type PadFrame, type PadLike } from './input';
+import { InputManager } from './input';
+import { readFlightStick, readGamepad, type PadFrame, type PadLike } from './padMapping';
 
 afterEach(() => vi.unstubAllGlobals());
 

@@ -16,7 +16,8 @@ import { bombsLeft, driftAngle, releaseRadiusM, releaseSolution } from './bombsi
 import type { CameraRig } from './cameras';
 import { arcBoundary, aimBodyVector, bombAimerStation, cycleStation, stationInputsFor, StationAim, stationOf } from './crewSeat';
 import { pinToEdge, toScreen } from './hudView';
-import type { EdgeAction, InputFrame } from './input';
+import type { EdgeAction } from './actions';
+import type { InputFrame } from './input';
 import type { SimCore } from './simCore';
 
 const DEFAULT_EYE = new Vector3(0, 1, 0);

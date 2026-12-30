@@ -29,6 +29,11 @@ into a menu half (bound at boot) and a flight half (a lazily loaded chunk).
 | `input.ts` | Keyboard (rebindable actions), mouse (direct stick / mouse-aim instructor), gamepad, flight stick. |
 | `flightStick.ts` | Which non-standard sticks fly, their axes per browser, the learned centre, the throttle lever. No flight imports, so the menus use it too. See "Flight stick". |
 | `stickButtons.ts` | What a flight stick's buttons do: default layout, the player's own, gun and bombsight meanings. Also free of flight imports. |
+| `actions.ts` | The commands (`EDGE_ACTIONS`) and which held or pressed keys mean what. |
+| `flightPad.ts` | `FlightPad`: which gamepad or stick flies, and that nothing held counts until it has been released. |
+| `padMapping.ts` | What each button and axis does: `readGamepad` and `readFlightStick`. |
+| `mouseAim.ts` | The mouse-aim instructor. |
+| `axis.ts` | Dead zone, response curve and easing of an axis. |
 | `cameras.ts` | Cockpit (head look, snap views), chase, padlock, fly-by, target, orbit, and the crew views: gunner and bombsight. |
 | `hudView.ts` | `buildHudView` → the UI's `HudView` each frame; `toScreen`, `advanceWaypoint`. |
 | `crewSeat.ts` | Crew-seat logic (pure): seat cycling, the starting seat, the AI pilot's route pickup, a flexible gun's aim clamped to its station's fire arcs, the arcs' outer edge, `StationInputs` from aim and buttons. See "Crew stations". |
@@ -296,7 +301,7 @@ scaled by the same ratio.
 
 ## Mouse-aim
 
-In flight the instructor is `mouseAimAssist` (`input.ts`): it drives the
+In flight the instructor is `mouseAimAssist` (`mouseAim.ts`): it drives the
 AI's model-inverse `Autopilot` (src/ai) in gun-aim mode, so it respects each
 type's stall AoA, g limit, Vne, torque and the terrain. Limits per realism
 level live in `INSTRUCTOR` (relaxed 5 g / wide margins … authentic 6.2 g).
@@ -324,9 +329,9 @@ Regression tests on the real sim: `mouseAim.realsim.test.ts` (duels; full
 ## Flight stick
 
 The Logitech Extreme 3D (USB 046d:c215) has no standard gamepad mapping, so `isFlightStick`
-recognizes it by id and `readFlightStick` (`input.ts`) gives it its own mapping. Hints and
+recognizes it by id and `readFlightStick` (`padMapping.ts`) gives it its own mapping. Hints and
 manual pages come from `stickPrompts` (`flightPrompts.ts`), checked against it by test.
-Ownership, arming and loss work as for a standard pad (`InputManager`).
+Ownership, arming and loss work as for a standard pad (`FlightPad`).
 
 - **Axes.** Chromium on macOS indexes them by HID usage: X 0, Y 1, twist 5, lever 6 (-1 is
   forward), hat 9 (eighths over -1..1, centred at 9/7). Firefox on macOS packs X, Y, hat,

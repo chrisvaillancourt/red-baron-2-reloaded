@@ -3,7 +3,7 @@ import type { GameSettings } from './types';
 /**
  * Default key bindings: action -> KeyboardEvent.code list.
  * Modelled on Red Baron II's layout, modernised (WASD-friendly alternates).
- * The input layer (src/game/input.ts) is the only consumer of action names.
+ * The input layer (src/game/actions.ts) gives the action names their meaning.
  */
 export const DEFAULT_KEY_BINDINGS: Record<string, string[]> = {
   pitchUp: ['ArrowDown', 'KeyS'],

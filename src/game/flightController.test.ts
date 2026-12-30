@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { HudControllerOptions } from '../ui/hud/types';
 import { bindFlightController, ControllerHint } from './flightController';
 import { controllerFlightHint } from './flightPrompts';
-import type { EdgeAction } from './input';
+import type { EdgeAction } from './actions';
 
 function fakeHud() {
   const calls: (HudControllerOptions | null)[] = [];
