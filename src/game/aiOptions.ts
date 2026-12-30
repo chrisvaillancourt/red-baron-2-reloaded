@@ -3,7 +3,7 @@
  * Both the real game (flightModules.ts, lazy chunk) and the headless autoplayer
  * (autoplay.ts) use it, so the soaks measure the same AI players meet.
  */
-import type { AIControllerOptions as AIOptions } from '../ai/controller';
+import type { AIControllerOptions as AIOptions } from '../ai/pilot';
 import type { AircraftEntity } from '../core/types';
 import type { AIControllerOptions } from './moduleTypes';
 

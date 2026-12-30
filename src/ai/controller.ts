@@ -1,10 +1,4 @@
 
-/** Fixed-gun rounds left as a fraction of a full load (1 = full). */
-export function fixedAmmoFraction(ac: AircraftEntity): number {
-  let full = 0;
-  for (const m of ac.spec.guns) if (m.mount !== 'flexible') full += m.rounds * (1 + m.spareDrums);
-  return full > 0 ? fixedAmmo(ac) / full : 0;
-}
 /**
  * AIPilot: the per-aircraft AI controller.
  *
@@ -22,18 +16,16 @@ import type {
   BalloonEntity,
   CrewStation,
   CrewStationId,
-  FlightRole,
   GroundTargetEntity,
-  MissionFlight,
-  RealismSettings,
-  SkillLevel,
   Waypoint,
 } from '../core/types';
 import { getAerodrome } from '../data/aerodromes';
 import { Autopilot, type SteerCommand } from './autopilot';
 import { angularRadius, leadSolution, type LeadSolution } from './gunnery';
+import { avoidCollisions, breakDirection, BREAK_LEAD_S } from './collisionAvoidance';
+import { damageSum, fixedAmmo, fixedAmmoFraction } from './condition';
 import { angleBetween, clamp, DEG, forwardOf, headingOf, makeRng, upOf, rightOf, wrapPi } from './math';
-import { HumanAim, type HumanPilotParams } from './humanAim';
+import { HumanAim } from './humanAim';
 import { chooseDefensive, DefenceStreak, LOW_AGL, maneuverSteer, type DefenceMode, type Maneuver } from './maneuvers';
 import {
   formationOffset,
@@ -46,120 +38,20 @@ import {
   type LandingPlan,
   type LandingStage,
 } from './navigation';
-import { cloudHides, forgetPerception, isAlive, isAttacking, likelySpottedBy, Perception, sunAngle, threatLevel } from './perception';
+import { cloudHides, isAlive, isAttacking, likelySpottedBy, Perception, sunAngle, threatLevel } from './perception';
+import { isVoluntaryRtb, pilotOf, registerPilot, type AIControllerOptions, type AIPhase, type AIStats, type PilotStatus, type RtbReason } from './pilot';
 import { makeSkillProfile, skillValue, type SkillProfile } from './skill';
 import { traitsFor, type AircraftTraits } from './traits';
 import { aceTactics, attackSetupPoint, outTurnedBy, TACTICS_FLAGS, tacticsProfile, type TacticsProfile } from './tactics';
-import type { AceTactics } from '../data/aces';
 import { getCoefficients } from '../sim/coefficients';
-import { getSimInternal } from '../sim/flightModel';
 import { gunnerFacesForward } from '../sim/hitboxes';
 import { getBombStats, predictBombImpact } from '../sim/bombs';
 import { crewStations } from '../data/crew';
 import { blindSpot, bodyDirection, bombsAboard, canBomb, isBomber, chooseAimTarget, crewAlive, gunnersOf, MAX_RUNS, RELEASE_CROSS_M, REVERSE_OUT_M, RUN_FACING, RUN_HOLD_S, RUN_MIN_TURN_IN_M, RUN_START_M, stationBearing, STICK_INTERVAL_S, TARGET_AREA_M } from './bombing';
 
-export interface AIControllerOptions {
-  role: FlightRole;
-  task: MissionFlight['task'];
-  skill: SkillLevel;
-  /** Entity id of the flight leader (omit for the leader; inferred from flightId if absent). */
-  leaderId?: number;
-  /** 1-based slot in the leader's vic (odd = right, even = left). */
-  formationSlot?: number;
-  realism: RealismSettings;
-  /**
-   * Hook into src/sim combat: point this aircraft's flexible gun(s) at a target (src/sim
-   * `setGunnerTarget`). With a station, only the man at that station (several gunners aboard).
-   */
-  setGunnerTarget?: (ac: AircraftEntity, targetId: number | null, station?: CrewStationId) => void;
-  /** Where to land when the mission is done (defaults to nearest friendly field). */
-  homeAerodromeId?: string;
-  /** RNG seed (defaults to the entity id) for reproducible behaviour. */
-  seed?: number;
-  /**
-   * Control law: `sim` (default) inverts src/sim's stick laws using its coefficients;
-   * `generic` is a model-agnostic PID law (used with the point-mass test model).
-   */
-  controlLaw?: 'sim' | 'generic';
-  /** Steer clear of other aircraft (default true). False stands in for a human pilot in tests. */
-  avoidCollisions?: boolean;
-  /** Named ace flying this aircraft (src/data/aces.ts): sets his tactical signature. */
-  aceId?: string;
-  /** Tactical signature override (tests); defaults to the ace's own, else generic for the skill. */
-  tactics?: AceTactics;
-  /**
-   * Aim and fire like a human mouse-aim player (humanAim.ts) instead of the skill's computed
-   * lead. The autoplayer's human-like pursuer; tactics are still the AI's own.
-   */
-  human?: HumanPilotParams;
-}
-
 /** Boom-and-zoom cycle against one target: set up above, dive through, zoom away. */
 type BoomZoomStage = 'position' | 'attack' | 'zoom';
 
-export type AIPhase =
-  | 'takeoff'
-  | 'mission'
-  | 'formation'
-  | 'escort'
-  | 'patrol'
-  | 'engage'
-  | 'extend'
-  | 'defend'
-  | 'attack-balloon'
-  | 'attack-ground'
-  /** A bomber's straight and level run over its 'bomb' waypoint (bombing.ts). */
-  | 'bomb-run'
-  | 'rtb'
-  | 'landing'
-  | 'landed'
-  | 'out';
-
-export interface AIStats {
-  /** Seconds with a true (noise-free) guns solution on the current target. */
-  gunsSolutionTime: number;
-  firingTime: number;
-  defendTime: number;
-  /** Seconds in engage/extend (fighting), and of those, seconds in stall recovery. */
-  engageTime: number;
-  engageRecoverTime: number;
-  /** Seconds actually stalled (state.stalled), any phase. */
-  stalledTime: number;
-}
-
-/** Controllers by entity, so wingmen can see what their leader is doing. */
-const REGISTRY = new WeakMap<AircraftEntity, AIPilot>();
-
-/**
- * Every reason a pilot heads home, and whether it is a choice (true) or a necessity
- * (false). A voluntary RTB lets a fit fighter fight back, a bomber still lead, and skips
- * the cloud escape. A new reason must be added here, which forces that decision.
- */
-const RTB_VOLUNTARY = {
-  'ordered home': true,
-  'mission complete': true,
-  'escort complete': true,
-  'engine dead': false,
-  'on fire': false,
-  'engine damaged': false,
-  'airframe damaged': false,
-  wounded: false,
-  'low fuel': false,
-  'out of ammunition': false,
-} as const satisfies Record<string, boolean>;
-
-/** Why a pilot is heading home. */
-export type RtbReason = keyof typeof RTB_VOLUNTARY;
-
-const isVoluntaryRtb = (r: RtbReason | null): boolean => r !== null && RTB_VOLUNTARY[r];
-
-/** Seconds of closure at which an attacker breaks off a head-on or overtaking pass. */
-const BREAK_LEAD_S = 1.8;
-/**
- * Lift-axis acceleration (m/s^2) an extending pilot counts on when pulling across a
- * conflict, roll-in lag included. Fitted on head-on Camel-class grids (AI_SOAK=extendgrid).
- */
-const CROSS_PULL_ACCEL = 12;
 /** Seconds of full-g break away from the merge before the extension. */
 const BREAK_S = 0.8;
 /** A bomber formation's leader flies at this fraction of his top speed (a lone machine cruises at 0.8). */
@@ -174,31 +66,6 @@ function defenceMode(): DefenceMode {
   return TACTICS_FLAGS.defenceLadder ? 'ladder' : 'brake';
 }
 
-export function getAIPilot(ac: AircraftEntity): AIPilot | undefined {
-  return REGISTRY.get(ac);
-}
-
-/**
- * Forget the controller that flew `ac`, when the player takes the controls back from the AI
- * that flew while he worked a gun (src/game). Other AIs then stop reading its frozen phase and
- * target, and nothing reads its contacts as the player's.
- */
-export function releaseAIPilot(ac: AircraftEntity): void {
-  REGISTRY.delete(ac);
-  forgetPerception(ac);
-}
-
-/**
- * Which way `self` splits from `other` when they close dead ahead: +1 up its lift line, -1
- * down. The two always split opposite ways. Every AI takes the up side against the player's
- * aircraft, assuming the human won't dodge; when an AI flies the player's aircraft (the
- * autoplayer, or the player at a gun) it takes the down side, so they don't both climb.
- */
-export function splitSide(self: AircraftEntity, other: AircraftEntity): 1 | -1 {
-  if (self.controller === 'player' && other.controller !== 'player') return -1;
-  return other.controller === 'player' || self.id < other.id ? 1 : -1;
-}
-
 type AttackStage = 'approach' | 'run' | 'pullout';
 
 const _tmp = new Vector3();
@@ -206,10 +73,8 @@ const _tmp2 = new Vector3();
 const _tmp3 = new Vector3();
 const _rel = new Vector3();
 const _up = new Vector3(0, 1, 0);
-const _collisionLift = new Vector3();
-const _collisionOtherLift = new Vector3();
 
-export class AIPilot implements AIController {
+export class AIPilot implements AIController, PilotStatus {
   readonly entityId: number;
   debugState = 'init';
   phase: AIPhase = 'mission';
@@ -319,7 +184,7 @@ export class AIPilot implements AIController {
       this.phase = 'takeoff';
       this.takeoffHeading = headingOf(forwardOf(ac.state.orientation, _tmp));
     }
-    REGISTRY.set(ac, this);
+    registerPilot(ac, this);
   }
 
   command(cmd: WingmanCommand, targetId?: number): void {
@@ -378,7 +243,7 @@ export class AIPilot implements AIController {
     this.computeSteer(self, world, dt, steer);
     // A bomber leading a formation flies slower than a lone machine, so his formation can keep station.
     if (this.opts.task === 'bomb' && this.phase !== 'landing' && this.phase !== 'defend' && this.leadsFormation(self, world)) steer.speed = Math.min(steer.speed, this.traits.maxSpeed * BOMBER_FORMATION_SPEED);
-    if (this.opts.avoidCollisions !== false) this.avoidCollisions(self, world, steer);
+    if (this.opts.avoidCollisions !== false) avoidCollisions(this, self, world, steer);
     this.autopilot.fly(self, steer, world, dt);
 
     this.weapons(self, world, dt);
@@ -508,7 +373,7 @@ export class AIPilot implements AIController {
     }
     if (!lowest || lowest.id === self.id) return null;
     // A leader that has gone home/landed no longer leads.
-    const lc = REGISTRY.get(lowest);
+    const lc = pilotOf(lowest);
     if (lc && (lc.phase === 'landed' || lc.phase === 'landing') && this.phase !== 'rtb') return null;
     return lowest;
   }
@@ -521,8 +386,8 @@ export class AIPilot implements AIController {
    */
   private canLead(_self: AircraftEntity, a: AircraftEntity): boolean {
     if (this.opts.task !== 'bomb') return true;
-    const c = REGISTRY.get(a);
-    return !(c && c.phase === 'rtb' && !isVoluntaryRtb(c.rtbReason) && bombsAboard(a) > 0);
+    const c = pilotOf(a);
+    return !(c && c.phase === 'rtb' && !isVoluntaryRtb(c.homeReason) && bombsAboard(a) > 0);
   }
 
   /**
@@ -536,13 +401,13 @@ export class AIPilot implements AIController {
     const near = (a: AircraftEntity) => a.state.position.distanceToSquared(self.state.position) < 600 * 600;
     const leader = this.resolveLeader(self, world);
     if (leader) return near(leader) && this.phase !== 'rtb';
-    return world.aircraft.some((a) => a !== self && a.flightId === self.flightId && isAlive(a) && near(a) && REGISTRY.get(a)?.phase !== 'rtb');
+    return world.aircraft.some((a) => a !== self && a.flightId === self.flightId && isAlive(a) && near(a) && pilotOf(a)?.phase !== 'rtb');
   }
 
   /** Leading: no leader of our own, and a flight-mate within 800 m keeping station on us. */
   private leadsFormation(self: AircraftEntity, world: WorldQuery): boolean {
     if (this.resolveLeader(self, world)) return false;
-    return world.aircraft.some((a) => a !== self && a.flightId === self.flightId && isAlive(a) && REGISTRY.get(a)?.phase === 'formation' && a.state.position.distanceToSquared(self.state.position) < 800 * 800);
+    return world.aircraft.some((a) => a !== self && a.flightId === self.flightId && isAlive(a) && pilotOf(a)?.phase === 'formation' && a.state.position.distanceToSquared(self.state.position) < 800 * 800);
   }
 
   private formationSlot(self: AircraftEntity, world: WorldQuery, leader: AircraftEntity): number {
@@ -730,7 +595,7 @@ export class AIPilot implements AIController {
     // Engagement radius depends on role and orders.
     let radius = this.profile.spotRange;
     let anchor: Vector3 = self.state.position;
-    const leaderCtl = leader ? REGISTRY.get(leader) : undefined;
+    const leaderCtl = leader ? pilotOf(leader) : undefined;
     if (leader && this.order === 'default') {
       // Wingmen join in when the leader engages or enemies close on the flight.
       if (leaderCtl && leaderCtl.phase === 'engage') radius = this.profile.spotRange;
@@ -773,7 +638,7 @@ export class AIPilot implements AIController {
       // Spread targets across the flight.
       for (const a of world.aircraft) {
         if (a === self || a.side !== self.side) continue;
-        const ctl = REGISTRY.get(a);
+        const ctl = pilotOf(a);
         // Strongly prefer an unengaged enemy: a whole flight piling onto the leader
         // is how a patrol leader dies in the first minute.
         if (ctl && ctl.targetId === e.id) s -= 0.35;
@@ -857,9 +722,9 @@ export class AIPilot implements AIController {
         steer.maxG = 1.4;
       }
       // A bomber keeps his place on the route, so if he has to lead he goes on from there.
-      const lc = this.opts.task === 'bomb' ? REGISTRY.get(leader) : undefined;
-      if (lc && lc.wpIndex > this.wpIndex) {
-        this.wpIndex = lc.wpIndex - 1;
+      const lc = this.opts.task === 'bomb' ? pilotOf(leader) : undefined;
+      if (lc && lc.waypoint > this.wpIndex) {
+        this.wpIndex = lc.waypoint - 1;
         this.nextWaypoint();
       }
       return;
@@ -873,7 +738,7 @@ export class AIPilot implements AIController {
         es.length > 0 &&
         es.every((e) => world.sideOfFrontAt(e.state.position.x, e.state.position.z) === self.side) &&
         es.some((e) => {
-          const ph = REGISTRY.get(e)?.phase;
+          const ph = pilotOf(e)?.phase;
           return ph === 'rtb' || ph === 'landing' || ph === 'landed';
         });
       if (chargesHome) {
@@ -1300,23 +1165,9 @@ export class AIPilot implements AIController {
     this.extendUntil = this.now + seconds;
   }
 
-  /**
-   * Commit to a break away from `other`: away from where it will be at closest approach,
-   * or straight up the lift line (no roll needed) when it is coming right at us. A pair
-   * both flying straight at each other split by id, one up and one down.
-   */
+  /** Commit to a break away from `other` (collisionAvoidance.ts). */
   private startBreak(self: AircraftEntity, other: AircraftEntity, seconds: number): void {
-    const s = self.state;
-    const rel = other.state.position.clone().sub(s.position);
-    const relV = other.state.velocity.clone().sub(s.velocity);
-    const vv = relV.lengthSq();
-    const t = vv > 1e-3 ? clamp(-rel.dot(relV) / vv, 0, 4) : 0;
-    const cpa = rel.addScaledVector(relV, t);
-    const up = upOf(s.orientation, new Vector3());
-    const fwd = forwardOf(s.orientation, new Vector3());
-    cpa.addScaledVector(fwd, -cpa.dot(fwd));
-    if (cpa.length() > 4) this.breakDir.copy(cpa).normalize().negate().addScaledVector(up, 0.5).normalize();
-    else this.breakDir.copy(up).multiplyScalar(splitSide(self, other));
+    breakDirection(self, other, this.breakDir);
     this.breakUntil = this.now + seconds;
   }
 
@@ -1584,7 +1435,7 @@ export class AIPilot implements AIController {
     if (!h || this.now >= h.until) return false;
     // His own stick still going (the targets gone under it), or bombers releasing on him.
     const following = !!this.stick || world.aircraft.some(
-      (a) => a !== self && a.flightId === self.flightId && isAlive(a) && canBomb(a) && REGISTRY.get(a)?.phase === 'formation' && a.state.position.distanceToSquared(self.state.position) < 600 * 600,
+      (a) => a !== self && a.flightId === self.flightId && isAlive(a) && canBomb(a) && pilotOf(a)?.phase === 'formation' && a.state.position.distanceToSquared(self.state.position) < 600 * 600,
     );
     if (!following) {
       this.runHold = null;
@@ -1870,88 +1721,6 @@ export class AIPilot implements AIController {
   }
 
   // =====================================================================
-  // Safety: collision avoidance
-  // =====================================================================
-
-  private avoidCollisions(self: AircraftEntity, world: WorldQuery, steer: SteerCommand): void {
-    const s = self.state;
-    let wsum = 0;
-    const avoid = _tmp.set(0, 0, 0);
-    for (const o of world.aircraft) {
-      // Falling wrecks still collide in the sim: an attacker following its victim down
-      // flies into the tumbling wreck unless it dodges those too.
-      if (o === self || o.state.onGround || getSimInternal(o).impacted) continue;
-      const rel = _tmp2.copy(o.state.position).sub(s.position);
-      const r = rel.length();
-      // Head-on closures run at 100+ m/s: look ~4 s ahead.
-      if (r > 450) continue;
-      const relV = o.state.velocity.clone().sub(s.velocity);
-      const vv = relV.lengthSq();
-      const tcpa = vv > 1e-3 ? clamp(-rel.dot(relV) / vv, 0, 4) : 0;
-      const cpa = rel.clone().addScaledVector(relV, tcpa);
-      const dcpa = cpa.length();
-      // Wider berth for wrecks, for the human player (who won't dodge for us) and for a
-      // flight-mate chasing the same target: two pursuit curves converge on one tail.
-      const sameTarget = o.side === self.side && this.targetId != null && REGISTRY.get(o)?.targetId === this.targetId;
-      const radius = !isAlive(o) ? 40 : o.controller === 'player' || sameTarget ? 45 : 32;
-      if (dcpa >= radius) continue;
-      const w = (1 - dcpa / radius) * (1 - tcpa / 4.2);
-      const lift = upOf(s.orientation, _collisionLift);
-      // Dead ahead: retain the coordinated up/down split (splitSide).
-      if (dcpa < 1) cpa.copy(lift).multiplyScalar(-splitSide(self, o));
-      // During a late extension escape, avoid a roll through the opposite lift
-      // direction. Reflect only that component, retaining lateral separation.
-      // Two extending AIs that each see the other on their lift side choose together.
-      // Both pulling across must cover both lift-side offsets with two pulls; both escaping
-      // away keeps them. One pulling and one escaping is never better than both of those,
-      // so both pull only when the summed offset is under two pulls (2 * 0.5*a*t^2). The
-      // other computes exactly the same sum from its side (its cpa is exactly -cpa, and
-      // x - y equals -y + x in IEEE arithmetic), so the pair can't split on the threshold.
-      else if (this.phase === 'extend' && tcpa > 0 && tcpa < BREAK_LEAD_S) {
-        const towardLift = cpa.dot(lift);
-        const pairEscapesAway = this.otherCrossesToo(o, cpa) && towardLift - cpa.dot(_collisionOtherLift) > CROSS_PULL_ACCEL * tcpa * tcpa;
-        if (towardLift > 0 && !pairEscapesAway) cpa.addScaledVector(lift, -2 * towardLift);
-      }
-      avoid.addScaledVector(cpa.normalize(), -w);
-      wsum += w;
-    }
-    // Balloon envelopes (static): look further ahead, they are big and don't dodge.
-    for (const b of world.balloons) {
-      if (b.destroyed) continue;
-      const rel = _tmp2.copy(b.position).sub(s.position);
-      const r = rel.length();
-      if (r > 300) continue;
-      const vv = s.velocity.lengthSq();
-      const tcpa = vv > 1e-3 ? clamp(rel.dot(s.velocity) / vv, 0, 4) : 0;
-      const cpa = rel.clone().addScaledVector(s.velocity, -tcpa);
-      const dcpa = cpa.length();
-      const radius = 45;
-      if (dcpa >= radius) continue;
-      const w = 1.5 * (1 - dcpa / radius) * (1 - tcpa / 4.2);
-      if (dcpa < 1) cpa.copy(upOf(s.orientation, new Vector3())).negate();
-      avoid.addScaledVector(cpa.normalize(), -w);
-      wsum += w;
-    }
-    if (wsum > 0.05) {
-      steer.dir.normalize().addScaledVector(avoid.normalize(), clamp(wsum * 3, 0, 3)).normalize();
-      steer.aim = false;
-      // A real conflict overrides the manoeuvre's g cap (formation, extension: 3 g).
-      if (wsum > 0.25) steer.maxG = undefined;
-    }
-  }
-
-  /**
-   * Is `o` in the same choice as us? True when it is an AI in `extend` and our closest
-   * approach, seen from its side (`-cpa`), lies on its lift side. Leaves o's lift in
-   * `_collisionOtherLift`. It reads o's current phase, so a pair whose phases change on
-   * the same AI tick can disagree for one tick.
-   */
-  private otherCrossesToo(o: AircraftEntity, cpa: Vector3): boolean {
-    if (REGISTRY.get(o)?.phase !== 'extend') return false;
-    return cpa.dot(upOf(o.state.orientation, _collisionOtherLift)) < 0;
-  }
-
-  // =====================================================================
   // Weapons
   // =====================================================================
 
@@ -2131,9 +1900,12 @@ export class AIPilot implements AIController {
     }
   }
 
-  /** Why the pilot is heading home, if he is. */
   get homeReason(): RtbReason | null {
     return this.rtbReason;
+  }
+
+  get waypoint(): number {
+    return this.wpIndex;
   }
 }
 
@@ -2164,23 +1936,6 @@ function gauss(rng: () => number): number {
   const u = Math.max(rng(), 1e-9);
   const v = rng();
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
-}
-
-function damageSum(ac: AircraftEntity): number {
-  let s = 0;
-  for (const k in ac.damage.zones) s += ac.damage.zones[k as keyof typeof ac.damage.zones];
-  return s;
-}
-
-/** Rounds remaining across fixed (forward) guns, counting spare drums. */
-export function fixedAmmo(ac: AircraftEntity): number {
-  let n = 0;
-  for (const gs of ac.guns) {
-    const m = ac.spec.guns[gs.mountIndex];
-    if (!m || m.mount === 'flexible') continue;
-    n += gs.roundsLeft + gs.sparesLeft * m.rounds;
-  }
-  return n;
 }
 
 export function createAIController(ac: AircraftEntity, opts: AIControllerOptions): AIPilot {

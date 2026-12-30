@@ -40,7 +40,8 @@ import {
 } from '../../sim';
 import { CloudField } from '../../world/clouds';
 import { sideOfFrontAt } from '../../world/frontline';
-import { createAIController, type AIControllerOptions, type AIPilot } from '../controller';
+import { createAIController, type AIPilot } from '../controller';
+import type { AIControllerOptions } from '../pilot';
 
 export const STANDARD_REALISM: RealismSettings = { ...DEFAULT_SETTINGS.realism, flightModel: 'standard', engineTorque: true };
 
