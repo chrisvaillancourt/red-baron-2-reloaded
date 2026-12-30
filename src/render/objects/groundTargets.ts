@@ -15,6 +15,7 @@ import {
   type Material,
 } from 'three';
 import type { GroundTargetType, Side } from '../../core/types';
+import { bakeStatic } from './bakeStatic';
 
 const mats = {
   greyGerman: new MeshStandardMaterial({ color: 0x5f6352, roughness: 0.8, metalness: 0.2 }),
@@ -213,18 +214,26 @@ function train(side: Side): Group {
   return g;
 }
 
+const MODELS: Record<GroundTargetType, (side: Side) => Group> = {
+  'aa-gun': aaGun,
+  truck,
+  artillery,
+  hangar,
+  'tent-hangar': tentHangar,
+  'supply-dump': supplyDump,
+  'trench-mg': trenchMg,
+  train,
+};
+
+/** Each model is made once and its geometry shared by every target of that type and side. */
+const baked = new Map<string, Mesh[]>();
+
 export function createGroundTargetVisual(type: GroundTargetType, side: Side): Object3D {
-  let g: Group;
-  switch (type) {
-    case 'aa-gun': g = aaGun(side); break;
-    case 'truck': g = truck(side); break;
-    case 'artillery': g = artillery(side); break;
-    case 'hangar': g = hangar(side); break;
-    case 'tent-hangar': g = tentHangar(); break;
-    case 'supply-dump': g = supplyDump(); break;
-    case 'trench-mg': g = trenchMg(side); break;
-    case 'train': g = train(side); break;
-  }
+  const key = `${type}:${side}`;
+  let meshes = baked.get(key);
+  if (!meshes) baked.set(key, (meshes = bakeStatic(MODELS[type](side))));
+  const g = new Group();
+  g.add(...meshes.map((m) => m.clone()));
   g.name = `ground:${type}`;
   g.userData.targetType = type;
   return g;

@@ -9,15 +9,15 @@
   "counts": {
     "low": {
       "cockpit": {
-        "drawCalls": 812,
+        "drawCalls": 602,
         "triangles": 467614
       },
       "chase": {
-        "drawCalls": 831,
+        "drawCalls": 621,
         "triangles": 473947
       },
       "fight": {
-        "drawCalls": 978,
+        "drawCalls": 768,
         "triangles": 490506
       },
       "down": {
@@ -25,21 +25,21 @@
         "triangles": 311888
       },
       "low": {
-        "drawCalls": 792,
+        "drawCalls": 582,
         "triangles": 513171
       }
     },
     "medium": {
       "cockpit": {
-        "drawCalls": 1028,
+        "drawCalls": 818,
         "triangles": 883325
       },
       "chase": {
-        "drawCalls": 1052,
+        "drawCalls": 842,
         "triangles": 890040
       },
       "fight": {
-        "drawCalls": 1197,
+        "drawCalls": 987,
         "triangles": 889614
       },
       "down": {
@@ -47,21 +47,21 @@
         "triangles": 690725
       },
       "low": {
-        "drawCalls": 824,
+        "drawCalls": 614,
         "triangles": 912170
       }
     },
     "high": {
       "cockpit": {
-        "drawCalls": 1060,
+        "drawCalls": 850,
         "triangles": 1130281
       },
       "chase": {
-        "drawCalls": 1083,
+        "drawCalls": 873,
         "triangles": 1136695
       },
       "fight": {
-        "drawCalls": 1226,
+        "drawCalls": 1016,
         "triangles": 1139358
       },
       "down": {
@@ -69,21 +69,21 @@
         "triangles": 892620
       },
       "low": {
-        "drawCalls": 855,
+        "drawCalls": 645,
         "triangles": 1279104
       }
     },
     "ultra": {
       "cockpit": {
-        "drawCalls": 1088,
+        "drawCalls": 878,
         "triangles": 2138672
       },
       "chase": {
-        "drawCalls": 1111,
+        "drawCalls": 901,
         "triangles": 2145623
       },
       "fight": {
-        "drawCalls": 1262,
+        "drawCalls": 1052,
         "triangles": 2178555
       },
       "down": {
@@ -91,7 +91,7 @@
         "triangles": 1710975
       },
       "low": {
-        "drawCalls": 905,
+        "drawCalls": 695,
         "triangles": 2270132
       }
     }
