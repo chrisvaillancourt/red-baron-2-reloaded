@@ -1,7 +1,8 @@
-/** Balloons and ground targets: whether a round strikes them, and what damage does to them. */
+/** Balloons and ground targets: what strikes them, and what damage does to them. */
 import type { Vector3 } from 'three';
 import type { WorldQuery } from '../../core/interfaces';
 import type { BalloonEntity, GroundTargetEntity, GroundTargetType } from '../../core/types';
+import { blastDamage } from '../bombs';
 import { BALLOON_RADIUS, GROUND_TARGET_BOXES, pointSegmentDistanceSq, segmentBox, type Box } from '../hitboxes';
 import type { Bullet } from './bullets';
 import type { CombatContext } from './context';
@@ -112,6 +113,19 @@ export function createTargets(ctx: CombatContext) {
     }
   }
 
+  /** A charge goes off at a point: damage every ground target in reach (docs/sim.md "Bombs") and return them. */
+  function blast(at: Vector3, explosiveKg: number, killerId: number, world: WorldQuery): GroundTargetEntity[] {
+    const reached: GroundTargetEntity[] = [];
+    for (const gt of world.groundTargets) {
+      if (gt.destroyed) continue;
+      const amount = blastDamage(gt.type, distanceToTarget(gt, at), explosiveKg);
+      if (amount <= 0) continue;
+      reached.push(gt);
+      damageGround(gt, amount, killerId);
+    }
+    return reached;
+  }
+
   /** Distance from a point to a ground target's box (its nearest face; 0 inside). */
   function distanceToTarget(gt: GroundTargetEntity, p: Vector3): number {
     const spec = GROUND_TARGET_BOXES[gt.type];
@@ -128,5 +142,5 @@ export function createTargets(ctx: CombatContext) {
     return Math.hypot(ex, ey, ez);
   }
 
-  return { hitBalloon, igniteBalloon, groundTopY, hitGround, damageGround, distanceToTarget };
+  return { hitBalloon, igniteBalloon, groundTopY, hitGround, blast };
 }

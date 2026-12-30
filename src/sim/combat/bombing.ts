@@ -2,7 +2,7 @@
 import type { Vector3 } from 'three';
 import type { BombView, WorldQuery } from '../../core/interfaces';
 import type { Side } from '../../core/types';
-import { blastDamage, blastSize, groundCrossing, nextBombStore, recordBomb, stepBomb } from '../bombs';
+import { blastSize, groundCrossing, nextBombStore, recordBomb, stepBomb } from '../bombs';
 import { gunnerFit, type CombatContext, type Combatant } from './context';
 import type { Targets } from './targets';
 
@@ -22,7 +22,7 @@ interface Bomb extends BombView {
 const MIN_RELEASE_AGL = 5;
 const BOMB_LIFE = 120;
 
-export function createBombing({ bus }: CombatContext, { damageGround, distanceToTarget }: Targets) {
+export function createBombing({ bus }: CombatContext, targets: Targets) {
   const falling: Bomb[] = [];
 
   /**
@@ -98,21 +98,11 @@ export function createBombing({ bus }: CombatContext, { damageGround, distanceTo
     }
   }
 
-  /** A bomb bursts on the ground: blast every ground target in reach (docs/sim.md "Bombs"). */
   function burst(b: Bomb, at: Vector3, world: WorldQuery) {
-    const damaged: number[] = [];
-    let hitEnemy = false;
-    for (const gt of world.groundTargets) {
-      if (gt.destroyed) continue;
-      const amount = blastDamage(gt.type, distanceToTarget(gt, at), b.explosiveKg);
-      if (amount <= 0) continue;
-      damaged.push(gt.id);
-      if (gt.side !== b.side) hitEnemy = true;
-      damageGround(gt, amount, b.shooterId);
-    }
+    const reached = targets.blast(at, b.explosiveKg, b.shooterId, world);
     const shooter = world.getEntity(b.shooterId);
-    if (hitEnemy && shooter?.kind === 'aircraft') recordBomb(shooter, 'hits');
-    bus.emit({ type: 'bomb-exploded', shooterId: b.shooterId, position: at.clone(), explosiveKg: b.explosiveKg, damagedTargetIds: damaged });
+    if (shooter?.kind === 'aircraft' && reached.some((gt) => gt.side !== b.side)) recordBomb(shooter, 'hits');
+    bus.emit({ type: 'bomb-exploded', shooterId: b.shooterId, position: at.clone(), explosiveKg: b.explosiveKg, damagedTargetIds: reached.map((gt) => gt.id) });
     bus.emit({ type: 'explosion', position: at, size: blastSize(b.explosiveKg) });
   }
 
