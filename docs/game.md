@@ -500,13 +500,15 @@ can wrap any `SimCore` (`src/game/testing/recordedFlight.ts`).
   wait, and `workMs` is the game's own main-thread time per frame. Time in a hidden tab
   is left out, because nothing is drawn there.
 - **Display** (`display`, added by `FlightSession`): the view's size in CSS pixels, the
-  pixel ratio drawn at, the browser and its version, and in Chrome the battery.
-  Reading them together says what limits a slow flight:
-  - `workMs` near the frame time: the game's own code.
+  pixel ratio drawn at, the browser and its version, and in Chromium browsers the battery.
+  Reading them together helps say what limits a slow flight:
+  - `workMs` near the frame time: the game's own code, or a WebGL call waiting for a GPU
+    that has fallen behind.
   - Little work, and a large view or pixel ratio: probably the GPU.
-  - Little work and a steady 30 fps on battery: probably Chrome's Energy Saver, which
-    draws every page at 30 fps, below 20% charge or always when unplugged
-    (`chrome://settings/performance`).
+  - Little work and a steady 30 fps, on a computer running on battery: probably the browser's
+    Energy Saver, which draws every page at 30 fps, below 20% charge or whenever unplugged,
+    as the player set it (`chrome://settings/performance`; in Vivaldi,
+    `vivaldi://settings/performance/`).
 - **Gunnery** (`aim`, `aimStats.ts`; the autoplayer records the same): rounds and
   hits split into the player's and the AI crew's, since `outcome.hits` also counts a
   two-seater's AI-aimed rear gun. A gun is the player's when it belongs to the

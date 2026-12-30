@@ -731,11 +731,11 @@ export interface FlightDisplay {
   height: number;
   /** Pixels drawn per CSS pixel: the screen's own ratio, up to the graphics preset's cap. */
   pixelRatio: number;
-  /** Name and version, such as "Chrome 143". */
+  /** Name and version, such as "Chrome 143". A browser built on Chrome may pass for it. */
   browser: string;
   /**
-   * Where the browser tells (Chrome). On battery, Chrome's Energy Saver draws every page at
-   * 30 fps: below 20% charge, or always when unplugged, as its settings say.
+   * Where the browser tells (Chrome and those built on it). On a computer their Energy Saver
+   * draws every page at 30 fps: below 20% charge or whenever unplugged, as the player set it.
    */
   battery?: { charging: boolean; percent: number };
 }

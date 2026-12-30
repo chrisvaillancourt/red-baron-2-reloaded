@@ -102,6 +102,15 @@ describe('flight recorder', () => {
     core.dispose();
   });
 
+  it('puts the median of an even split in the faster half', () => {
+    const core = new SimCore(headlessModules, buildQuickMission({ ...QUICK_DEFAULTS }, 1), () => DEFAULT_SETTINGS.realism);
+    const rec = new FlightRecorder(core);
+    for (let i = 0; i < 20; i++) rec.frame(i % 2 ? 1 / 60 : 1 / 30, 1 / 60, 1);
+    expect(rec.telemetry().fps).toMatchObject({ p50: 59.7, p95: 30.1 });
+    rec.dispose();
+    core.dispose();
+  });
+
   it('calls no frame late on a steady 60 Hz screen', () => {
     const core = new SimCore(headlessModules, buildQuickMission({ ...QUICK_DEFAULTS }, 1), () => DEFAULT_SETTINGS.realism);
     const rec = new FlightRecorder(core);

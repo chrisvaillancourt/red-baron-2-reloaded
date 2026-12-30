@@ -20,6 +20,15 @@ describe('browser name', () => {
     ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:146.0) Gecko/20100101 Firefox/146.0', 'Firefox 146'],
     ['something else entirely', 'unknown'],
   ])('%s', (ua, name) => expect(browserName(ua)).toBe(name));
+
+  // Brave's and Chrome's own lists, read from the installed browsers on 2026-12-30.
+  it.each([
+    [[{ brand: 'Not:A-Brand', version: '8' }, { brand: 'Chromium', version: '156' }, { brand: 'Brave', version: '156' }], 'Brave 156'],
+    [[{ brand: 'Google Chrome', version: '159' }, { brand: 'Not/A)Brand', version: '8' }, { brand: 'Chromium', version: '159' }], 'Chrome 143'],
+    [[{ brand: 'Chromium', version: '143' }, { brand: 'Not_A Brand', version: '24' }], 'Chrome 143'],
+  ])('tells a browser built on Chrome from Chrome by its brands: %j', (brands, name) => {
+    expect(browserName(`${MAC} Chrome/143.0.0.0 Safari/537.36`, brands)).toBe(name);
+  });
 });
 
 describe('frame times around a hidden tab', () => {

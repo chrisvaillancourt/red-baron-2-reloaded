@@ -265,9 +265,13 @@ visitors to the public site.
 | last 6, 2026-09-29 (5) and 2026-11-07 (1) | High | 30 |
 
 - The last six are steady (95% of frames at 27–29 fps or better), which looks more like a limit than
-  random load. **Main suspect: Chrome's Energy Saver,** which draws every page at 30 fps, below 20%
-  charge or always when unplugged, as set in `chrome://settings/performance` (D-XXX). Those reports
-  don't record the battery, so they can't confirm it; new ones do.
+  random load. **Main suspect: the browser's Energy Saver** (D-XXX), which holds every page to 30 fps:
+  - Measured on 2026-12-30 in headless Chrome 159 with an empty page, twice each: 60 fps with it off,
+    30.0 with it on.
+  - The owner's default browser, Vivaldi, has the same setting. It was "Turn On When Running on
+    Battery" until the owner changed it to "Turn On at 20% Battery or Lower" on 2026-12-30.
+  - Not known: whether those six flights were flown in Vivaldi and on battery. Their reports don't
+    say; new ones do. Vivaldi would not run headless, so its own limit was not measured.
 - All 19 predate the stutter fixes (D-127), so current play may differ.
 - At 1512×860 and pixel ratio 1.5 a High frame takes about 9–10 ms of GPU time on the M3 Max; a
   120 Hz screen allows 8.3 ms. At 1280×720 and pixel ratio 1, about a third of those pixels,
@@ -302,7 +306,7 @@ visitors to the public site.
 | A benchmark of the simulation alone | Skip: all of the game's own work is about 3 ms a frame |
 
 **State.** The first two options are built. Waiting on the owner: a normal quick mission flown on this
-code, and the Energy Saver setting of the Chrome that flew the 30 fps flights.
+code, on battery with more than 20% charge. If Energy Saver was the cause, it is no longer at 30 fps.
 
 **Evidence.** `src/game/flightRecorder.ts`, `src/core/flightReport.ts`, `src/render/quality.ts`,
 [performance checks](ARCHITECTURE.md#performance-checks),

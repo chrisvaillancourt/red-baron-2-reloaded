@@ -45,8 +45,8 @@ What a report holds:
   awareness model)
 - time compression, fps p50/p95, how many frames came late and the longest wait for one, and
   the game's own work per frame
-- what it was drawn on: window size, pixel ratio, browser and version, and in Chrome whether
-  the machine was on battery and its charge. What these say about a slow flight:
+- what it was drawn on: window size, pixel ratio, browser and version, and in Chromium browsers
+  whether the machine was on battery and its charge. What these say about a slow flight:
   [game.md](game.md#flight-report)
 - your gunnery (`aim`): rounds and hits for your own guns apart from an observer's rear
   gun, how far off the lead you were while firing, from how far out, and how quickly you

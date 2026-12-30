@@ -193,7 +193,8 @@ its own dev server. Limits are in `tools/playtest/perf-limits.json`; exit 0 is w
   - **`--size 1512x860 --pixel-ratio 1.5`** draws as many pixels as a real window. The default,
     1280x720 at 1, is about a third of that, so it says little about the GPU. The graphics preset caps
     the pixel ratio (High 1.5, Ultra 2); the first line printed gives the pixels really drawn, and fps
-    p50 and p95 as a flight report defines them. Headless Chrome never goes above 60 fps: use
+    p50 and p95. A flight report's are the same but rounded to 0.5 ms of frame time (59.7 for a
+    steady 60). Headless Chrome never goes above 60 fps: use
     `--headed` to see what a faster screen gets.
 - **`pnpm perf:counts`** (seconds with a GPU, minutes without): the same fight held still from
   its first frame, counted from five fixed cameras, then every effect set off at once to catch a

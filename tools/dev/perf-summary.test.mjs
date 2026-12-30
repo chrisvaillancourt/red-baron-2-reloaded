@@ -28,9 +28,12 @@ test('finds a gap whose cause is outside the frame callback', () => {
 
 test('gives the frame rate as a flight report does: typical, and at the slow end', () => {
   const frames = steady(626);
-  frames[0].gap = 0; // the first frame follows nothing
   for (let i = 0; i < 60; i++) frames[10 * i + 5].gap = 32;
   assert.deepEqual(summarizeFlight(frames).fps, { p50: 62.5, p95: 31.3 });
+  const start = steady(3);
+  start[0].gap = 0; // the first frame follows nothing, so its gap says nothing
+  start[2].gap = 32;
+  assert.equal(summarizeFlight(start).fps.p50, 31.3);
 });
 
 test('reads a window size and pixel ratio, and refuses what is not one', () => {

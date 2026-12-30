@@ -22,8 +22,8 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 ## Next
 
 1. [Q-17](BACKLOG.md#q-17--frame-rate-in-real-play): the last six saved human flights ran at a steady
-   30 fps, probably because of Chrome's Energy Saver. Flight reports now record what would tell. Needs
-   one human flight on this code.
+   30 fps. Main suspect: the browser's Energy Saver, set until 2026-12-30 to draw every page at 30 fps on
+   battery. Flight reports now record what would tell. Needs one human flight on this code.
 
 Other open contracts: [BACKLOG](BACKLOG.md). Visual follow-ups from the visuals pass are parked as H-32 to H-34 in
 [DEFERRED-TODOS](DEFERRED-TODOS.md#historical-conditional-ideas-preserve-individually-do-not-redispatch).

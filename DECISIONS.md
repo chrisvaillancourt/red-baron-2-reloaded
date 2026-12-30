@@ -1735,10 +1735,11 @@ The last six saved human flights ran at a steady 30 fps and their reports could 
 
 - **Added, optional under schema 1** (D-083's rule): late frames, the longest wait and the game's own
   work per frame in `performance`; and `display`: view size, pixel ratio, browser, battery.
-- **Battery, because of Chrome's Energy Saver.** While it is on, Chrome draws every page at 30 fps
-  (`StartThrottlingAllFrameSinks(base::Hertz(30))` in Chromium's `battery_saver_mode_manager.cc`). It
-  comes on below 20% charge or whenever unplugged, depending on the setting, and a page can't ask
-  whether it is on. The report records what a page can see: charging or not, and the charge.
+- **Battery, because of Energy Saver** in Chrome and browsers built on it. On a computer it draws every
+  page at 30 fps (`StartThrottlingAllFrameSinks(base::Hertz(30))` in Chromium's
+  `battery_saver_mode_manager.cc`; measured in Chrome 159). It comes on below 20% charge or whenever
+  unplugged, depending on the setting, and a page can't ask whether it is on. The report records what
+  a page can see: charging or not, and the charge.
 - **Privacy:** the browser's name and version, not the full user agent. A career pilot's name is still
   the only field that names anyone.
 - Time in a hidden tab no longer counts as one very long frame.
