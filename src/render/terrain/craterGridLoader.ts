@@ -1,7 +1,7 @@
 /**
  * Keeps the main thread's crater-history grids (src/world/frontline) built
  * off-thread. Main-thread consumers (effects' landUseAt on bullet impacts)
- * would otherwise build a date's grid synchronously (~0.5 s) the first time
+ * would otherwise build a date's grid synchronously the first time
  * they query it, mid-combat. The renderer requests the grid for every date it
  * is given and `whenReady()` waits for it behind the loading screen.
  */

@@ -159,7 +159,7 @@ export class TownLayer {
     return [this.wallMat, this.roofMat, this.churchMat, this.ruinMat];
   }
   private date: string;
-  /** Tile placement runs in a worker (a city tile is ~100-200 ms). */
+  /** Tile placement runs in a worker: a city tile takes longer than a frame has to spare. */
   private readonly pool: WorkerPool<Tile, TownTileRequest, TownTileData>;
 
   /** Tiles in range still waiting to be built (for loading screens). */
