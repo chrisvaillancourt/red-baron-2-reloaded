@@ -398,6 +398,102 @@ driver. Nothing below was implemented; it is kept as history.
 - No Claude CLI/bridge/model/auth/permission settings change is made before the
   owner resumes this deferred item. Native Playwright remains the gameplay QA path.
 
+### Q-16 — Rare 100 ms gap between frames
+
+**Goal.** Find what causes a rare gap of about 100 ms between frames in flight, and fix it if the
+game does. **Outcome (2026-12-30):** the game does not. In headless Chrome the browser itself sat
+idle through each gap, and ten flights in a visible window had none. No game code changed.
+
+**Before tracing** (2026-12-29, `pnpm perf:flight`: 60 s, High, 1280×720, headless Chrome 159, M3
+Max, macOS 27.2.1). Two of three flights before the stutter fix (D-127) and one of seven after it
+had one gap of 83 or 100 ms. No frame callback in the 100.1 ms case took over 7.5 ms.
+
+**Ten traced headless flights** (2026-12-29, `perf:flight --runs 1 --trace <dir>`, code `61c511c`,
+owner away). Three had a gap:
+
+| Flight | Gap | Clock time at its end (UTC−7) | Rest of the Mac |
+|---|---|---|---|
+| 1 | 83.4 ms, 59.7 s in | 21:56:31.024 | `systemstats` using one core |
+| 5 | 100.0 ms, 47.2 s in | 22:01:20.998 | quiet, 82–91% idle |
+| 9 | 83.3 ms, 43.0 s in | 22:06:15.009 | busy: eleven Python processes, 13–18% idle |
+
+- In each gap the game's main thread and the GPU process's main thread did 3–4 ms of ordinary work
+  each, then went idle. No garbage collection or shader compile was running.
+- Headless Chrome starts each frame from a timer. That timer, and timers in the GPU process, the
+  gamepad poller and the audio service, went silent and resumed within 0.6 ms of each other. The
+  gamepad poller does not depend on the game. A 50 ms timer in the page still fired on time.
+- The recorder was checked first on two gaps made on purpose (a blocking timer, a slow shader) and
+  named both. A traced flight had the same frame times as an untraced one.
+
+**Outside Chrome** (2026-12-30). Two plain 4 ms timers in their own processes ran for 15 minutes
+with no test Chrome and no game. Neither stalled for 50 ms. (Paused on purpose for 100 ms, the same
+program reports it.)
+
+**Ten flights in a visible window** (2026-12-30, `--headed --trace <dir>`, code `96c6e88`, owner
+away, the same two timers alongside). Frames came at the screen's 120 Hz: 72,609 frames, the longest
+gap 9.5 ms, the longest frame callback 6.3 ms. Neither timer reported a stall of 25 ms. If a visible
+window had gaps as often as those headless flights, ten clean flights would be about a 3% chance.
+
+**Not established.** What held headless Chrome's timers back: Chrome or macOS. Headless flights were
+not repeated beside the visible ones, and the Mac was busier during two of the three gaps than
+during the visible flights, so the stall may simply not have happened that night. Flight 5 shows
+that a busy Mac is not needed for it.
+
+**Reopen** if a player reports a hitch, or a `--headed` flight shows a gap. Record it with `--trace`.
+
+### Q-17 — Frame rate in real play
+
+**Goal.** Know what frame rate people really get and what limits it. **Outcome (2026-12-30):** the
+steady 30 fps in the last six saved human flights was almost certainly the browser's Energy Saver.
+With it off, High in a large window runs at about 120 fps on the owner's M3 Max. No graphics changed.
+
+**The question.** The 19 human reports in `playtests/inbox/`, by date (`performance`):
+
+| Flights | Preset | fps p50 | fps p95 |
+|---|---|---|---|
+| first 3, 2026-09-29 | High | 121.2 | 58–108.1 |
+| next 6, 2026-09-29 | High | 58 | 36.7–44.9 |
+| next 4, 2026-09-29 | Ultra | 51.9–58 | 26.8–38.1 |
+| last 6, 2026-09-29 (5) and 2026-11-07 (1) | High | 30.1 | 26.8–29.2 |
+
+**The answer.** Energy Saver (D-129) was set to "Turn On When Running on Battery" in Vivaldi, the
+owner's default browser, until the owner changed it to "Turn On at 20% Battery or Lower" on
+2026-12-30. Measured that day in a visible Vivaldi 8.3 window with a throwaway profile (view 1681×961,
+pixel ratio 1.5, High, mains power, 120 Hz screen), as the new flight reports record it:
+
+| Energy Saver | Flights | fps p50 | fps p95 |
+|---|---|---|---|
+| always on | 8 s and 24 s | 30.1, 30.1 | 29.2, 28.8 |
+| off | 24 s, twice | 121.2, 121.2 | 97.6, 97.6 |
+
+- An empty page in headless Chrome 159 did the same: 60 fps with it off, 30.0 with it on.
+- **Not established:** that those six flights were flown in Vivaldi and on battery. Their reports don't
+  say. Scripted flights stood in for a human one, at the owner's request.
+- **Not looked into:** the ten flights at 52–58 fps. They predate the stutter fixes (D-127).
+
+**Window size.** The same one-minute fight in `pnpm perf:flight`, 60 s each, on mains power:
+
+| Window | Preset | Pixels drawn | Late frames (over 25 ms) in each flight |
+|---|---|---|---|
+| headless, 60 fps at most | High | 1280×720 | 1, 0 |
+| headless, 60 fps at most | High | 2268×1290 (1512×860 at 1.5) | 41, 159 |
+| headless, 60 fps at most | Ultra | 3024×1720 (1512×860 at 2) | 233, 145 |
+| visible, 120 Hz | High | 2268×1290 | 0 |
+
+- The visible flight ran at 120.5 fps typical, 99 at p95, longest gap 18.7 ms. So the late frames at
+  that size belong to headless Chrome, and say nothing about play. Why is not known. Ultra was not
+  flown in a visible window.
+- Judge large windows with `--headed`.
+
+**Options weighed.** Built: richer flight reports; `perf:flight --size` and `--pixel-ratio`. Dropped,
+because High keeps up: lowering the pixel ratio when frames are late, and a faster fly-by view.
+Skipped: monitoring visitors (privacy, a new service) and a benchmark of the simulation alone (all of
+the game's own work is about 3 ms a frame). Not taken up: `perf:counts` on pull requests (about 5
+minutes in a cloud session, not tried on a GitHub runner).
+
+**Reopen** if a flight report shows a low frame rate with the machine plugged in, or on battery above
+the charge where Energy Saver starts.
+
 ## Open-item history
 
 The original contract text and receipts for items still open. The current contracts

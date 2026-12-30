@@ -707,8 +707,13 @@ export interface FlightTelemetry {
   /**
    * Frame rate from rendered frame times (null headless): the median, and the rate at the
    * 95th-percentile frame time (the slow end: 95% of frames were at least this fast).
+   * Absent from older builds: `late`, frames that came over 25 ms after the one before;
+   * `longestMs`, the longest such wait; and `workMs`, the game's own main-thread time per
+   * frame. Late frames with little work are the GPU's, the screen's or the browser's doing.
    */
-  fps: { p50: number; p95: number; frames: number } | null;
+  fps: { p50: number; p95: number; frames: number; late?: number; longestMs?: number; workMs?: { p50: number; p95: number } } | null;
+  /** What the flight was drawn on; absent headless and from older builds. */
+  display?: FlightDisplay;
   enemies: EnemyEntryTelemetry[];
   /** The player's gunnery (src/game/aimStats.ts); absent from older builds. */
   aim?: AimTelemetry;
@@ -717,6 +722,22 @@ export interface FlightTelemetry {
    * with more than one (docs/bombers.md); absent for a single-seater and from older builds.
    */
   stationTimeS?: Partial<Record<CrewStationId, number>>;
+}
+
+/** The view a flight was drawn in, as it ended (src/game/flightDisplay.ts). */
+export interface FlightDisplay {
+  /** Size of the flight view, CSS pixels. */
+  width: number;
+  height: number;
+  /** Pixels drawn per CSS pixel: the screen's own ratio, up to the graphics preset's cap. */
+  pixelRatio: number;
+  /** Name and version, such as "Chrome 143". A browser built on Chrome may pass for it. */
+  browser: string;
+  /**
+   * Where the browser tells (Chrome and those built on it). On a computer their Energy Saver
+   * draws every page at 30 fps: below 20% charge or whenever unplugged, as the player set it.
+   */
+  battery?: { charging: boolean; percent: number };
 }
 
 /**

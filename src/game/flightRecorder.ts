@@ -4,8 +4,8 @@
  * enemy's first firing pass (from above, out of the sun, seen or unseen), the player's gunnery
  * (aimStats.ts), time at each crew station, time compression and frame rate. Headless (no DOM), so the autoplayer and tests can record a flight too.
  *
- * Feed it: `afterStep()` after every SimCore step, `frame()` once per rendered frame (browser
- * only), and `telemetry()` when the flight ends. It subscribes to the core's event bus itself.
+ * Feed it: `afterStep()` after every SimCore step, `frame()` and `frameWork()` once per rendered
+ * frame (browser only), and `telemetry()` when the flight ends. It subscribes to the core's event bus itself.
  */
 import type { AIController } from '../core/interfaces';
 import type { AircraftEntity, CrewStationId, EnemyEntryTelemetry, FlightTelemetry } from '../core/types';
@@ -20,6 +20,8 @@ const SAMPLE_S = 0.1;
 /** Frame-time histogram: 0.5 ms buckets up to 250 ms (4 fps). */
 const BUCKET_MS = 0.5;
 const BUCKETS = 500;
+/** A wait this long between frames is visible at 60 Hz: one was dropped (as in tools/playtest/perf-summary.mjs). */
+const LATE_MS = 25;
 
 export interface FlightRecorderOptions {
   /** Did the human player know about this enemy (the HUD's PlayerAwareness)? */
@@ -36,8 +38,10 @@ export class FlightRecorder {
   private compressedRealS = 0;
   private compressedSimS = 0;
   private maxScale = 1;
-  private readonly frameHist = new Uint32Array(BUCKETS + 1);
-  private frames = 0;
+  private readonly frameTimes = new TimeHistogram();
+  private readonly workTimes = new TimeHistogram();
+  private lateFrames = 0;
+  private longestFrameMs = 0;
   /** Seconds at each crew station; null on a single-seater. */
   private readonly stationTime: Partial<Record<CrewStationId, number>> | null;
   private lastStepT: number;
@@ -98,13 +102,20 @@ export class FlightRecorder {
    */
   frame(dtRaw: number, dtStep: number, timeScale: number): void {
     if (dtRaw <= 0) return;
-    this.frames++;
-    this.frameHist[Math.min(BUCKETS, Math.floor((dtRaw * 1000) / BUCKET_MS))]++;
+    const ms = dtRaw * 1000;
+    this.frameTimes.add(ms);
+    if (ms > LATE_MS) this.lateFrames++;
+    this.longestFrameMs = Math.max(this.longestFrameMs, ms);
     if (timeScale > 1) {
       this.compressedRealS += dtStep;
       this.compressedSimS += dtStep * timeScale;
       this.maxScale = Math.max(this.maxScale, timeScale);
     }
+  }
+
+  /** After each rendered frame: the milliseconds the game itself took on the main thread. */
+  frameWork(ms: number): void {
+    this.workTimes.add(ms);
   }
 
   telemetry(): FlightTelemetry {
@@ -122,7 +133,7 @@ export class FlightRecorder {
       lossCause: this.loss.cause,
       combatTimeS: round1(player ? this.entries.get(String(player.id)).combat : 0),
       timeCompression: { realS: round1(this.compressedRealS), simS: round1(this.compressedSimS), maxScale: this.maxScale },
-      fps: this.frames ? { p50: this.fpsAt(0.5), p95: this.fpsAt(0.95), frames: this.frames } : null,
+      fps: this.frameRate(),
       enemies,
       aim: this.aim.telemetry(),
       ...(this.stationTime ? { stationTimeS: Object.fromEntries(Object.entries(this.stationTime).map(([k, v]) => [k, round1(v)])) } : {}),
@@ -133,15 +144,37 @@ export class FlightRecorder {
     this.unsub();
   }
 
-  /** Frame rate at the q-th quantile of frame time (bucket midpoint). */
-  private fpsAt(q: number): number {
-    const want = q * this.frames;
+  private frameRate(): FlightTelemetry['fps'] {
+    const { frameTimes, workTimes } = this;
+    if (!frameTimes.count) return null;
+    return {
+      p50: round1(1000 / frameTimes.quantile(0.5)),
+      p95: round1(1000 / frameTimes.quantile(0.95)),
+      frames: frameTimes.count,
+      late: this.lateFrames,
+      longestMs: round1(this.longestFrameMs),
+      ...(workTimes.count ? { workMs: { p50: round1(workTimes.quantile(0.5)), p95: round1(workTimes.quantile(0.95)) } } : {}),
+    };
+  }
+}
+
+/** Counts of times in milliseconds, so a long flight costs no more memory than a short one. */
+class TimeHistogram {
+  private readonly buckets = new Uint32Array(BUCKETS + 1);
+  count = 0;
+
+  add(ms: number): void {
+    this.count++;
+    this.buckets[Math.min(BUCKETS, Math.floor(ms / BUCKET_MS))]++;
+  }
+
+  /** The q-th quantile, as the midpoint of its bucket. */
+  quantile(q: number): number {
+    const want = q * this.count;
     let seen = 0;
-    for (let i = 0; i <= BUCKETS; i++) {
-      seen += this.frameHist[i];
-      if (seen >= want) return round1(1000 / ((i + 0.5) * BUCKET_MS));
-    }
-    return 0;
+    let i = 0;
+    while (i < BUCKETS && (seen += this.buckets[i]) < want) i++;
+    return (i + 0.5) * BUCKET_MS;
   }
 }
 

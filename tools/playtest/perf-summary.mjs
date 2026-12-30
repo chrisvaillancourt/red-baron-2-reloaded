@@ -7,6 +7,13 @@ export const LATE_MS = 25;
 const MB = 1024 * 1024;
 const round = (v) => Math.round(v * 10) / 10;
 
+/** A window to fly in, from "1512x860" and "1.5"; null when either makes no sense. */
+export function parseView(size, ratio) {
+  const [, width, height] = (/^([1-9]\d*)x([1-9]\d*)$/.exec(size) ?? []).map(Number);
+  const pixelRatio = Number(ratio);
+  return width && pixelRatio > 0 && pixelRatio <= 4 ? { width, height, pixelRatio } : null;
+}
+
 /**
  * `frames`: one entry per animation frame, in order.
  *   t       ms since the measurement began
@@ -17,8 +24,11 @@ const round = (v) => Math.round(v * 10) / 10;
  */
 export function summarizeFlight(frames) {
   if (!frames.length) throw new Error('The flight recorded no frames.');
+  const at = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
   const work = frames.map((f) => f.work).sort((a, b) => a - b);
-  const pct = (q) => round(work[Math.min(work.length - 1, Math.floor(q * work.length))]);
+  const pct = (q) => round(at(work, q));
+  const gaps = frames.slice(1).map((f) => f.gap).sort((a, b) => a - b); // the first frame follows nothing
+  const fps = (q) => (gaps.length ? round(1000 / at(gaps, q)) : 0);
   const seconds = (frames.at(-1).t - frames[0].t) / 1000;
   let grown = 0;
   let collections = 0;
@@ -30,6 +40,7 @@ export function summarizeFlight(frames) {
   return {
     seconds: round(seconds),
     frames: frames.length,
+    fps: { p50: fps(0.5), p95: fps(0.95) }, // as in a flight report's `performance`
     frameMs: { p50: pct(0.5), p95: pct(0.95), p99: pct(0.99) },
     longestFrameMs: round(work.at(-1)),
     // Gaps catch what `work` can't see: the GPU process compiling, or a garbage collection between frames.
@@ -57,7 +68,9 @@ export function judgeFlight(s, limits, wantedSeconds) {
   const dropped = perMinute(s.late.length);
   if (dropped > limits.droppedPerMinute) failures.push(`${dropped} gaps over ${LATE_MS} ms a minute, limit ${limits.droppedPerMinute}`);
   if (s.shaders.length > limits.shaderCompiles) failures.push(`${s.shaders.length} shaders compiled in flight, limit ${limits.shaderCompiles}: ${s.shaders.map((x) => x.name).join(', ')}`);
-  if (s.allocMBPerSecond > limits.allocMBPerSecond) failures.push(`${s.allocMBPerSecond} MB/s allocated, limit ${limits.allocMBPerSecond}`);
+  // The limit is for 60 Hz. Drawing 60 more frames a second made 15 MB/s more garbage (24 to 39, Q-16).
+  const alloc = Math.round(limits.allocMBPerSecond + 15 * Math.max(0, s.frames / s.seconds / 60 - 1));
+  if (s.allocMBPerSecond > alloc) failures.push(`${s.allocMBPerSecond} MB/s allocated, limit ${alloc}`);
   return failures;
 }
 

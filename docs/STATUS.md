@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-29 by the Claude Code integration session. STATUS is a plan, not proof:
+Updated 2026-12-30 by the Claude Code integration session. STATUS is a plan, not proof:
 confirm a claim in git or CI before relying on it. Update it in the same commit as the work
 that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 
@@ -16,17 +16,15 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 | Track | Branch | Next action |
 |---|---|---|
 | Joystick | live | Owner checks the Logitech Extreme 3D on the real stick ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)); so far only a simulated stick has flown. |
-| Stutter | live | The pauses fixed in D-127 are gone: `pnpm perf:flight` found none over 8 ms in seven flights. A rare 100 ms gap between frames remains, cause unknown: see Next. Not covered: a 120 Hz screen. At 1512×860 and pixel ratio 1.5 a High frame takes about 9–10 ms of GPU time on the M3 Max, too long for one. |
+| Stutter | live | The pauses fixed in D-127 are gone, and the rare 100 ms gap between frames is not the game's: headless Chrome sat idle through it ([Q-16](BACKLOG-ARCHIVE.md#q-16--rare-100-ms-gap-between-frames)). Ten flights in a visible window at 1280×720 kept up with the 120 Hz screen without a late frame. At a real window size High ran at about 120 fps with no late frame, and the steady 30 fps in older human flights was almost certainly the browser's Energy Saver ([Q-17](BACKLOG-ARCHIVE.md#q-17--frame-rate-in-real-play)). |
 | Refactors | `claude/nifty-meitner-wgh7ne*` | Review and merge the pull requests listed in [REFACTOR-PLAN](REFACTOR-PLAN.md), with the Mac checks each one names. |
 | — | — | Waiting on the owner's iPhone and Xbox playtest, which now includes a graphics check of the visuals pass ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)) and the Q-07 and Q-09 decisions. |
 
 ## Next
 
-1. [Q-16](BACKLOG.md#q-16--rare-100-ms-gap-between-frames): find the cause of the rare 100 ms gap
-   between frames by tracing about ten flights on a quiet Mac.
+Nothing queued that isn't waiting on the owner.
 
-Other open contracts: [BACKLOG](BACKLOG.md). Visual
-follow-ups from the visuals pass are parked as H-32 to H-34 in
+Other open contracts: [BACKLOG](BACKLOG.md). Visual follow-ups from the visuals pass are parked as H-32 to H-34 in
 [DEFERRED-TODOS](DEFERRED-TODOS.md#historical-conditional-ideas-preserve-individually-do-not-redispatch).
 
 ## Blocked on the owner

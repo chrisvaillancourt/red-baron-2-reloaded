@@ -4,6 +4,11 @@
 //     Fly a fixed twelve-aircraft dogfight and report main-thread pauses, shaders compiled in
 //     flight and memory allocated. Needs a real GPU and a quiet machine. A run over a limit is
 //     repeated (up to --runs), and the check fails only if every run fails.
+//     With --trace <dir>, also record all of Chrome's threads. If the flight has a gap between
+//     frames, print which threads were busy in it and keep the recording, for ui.perfetto.dev.
+//     With --headed, fly in a visible window, whose frames follow the real screen. Leave it uncovered.
+//     With --size 1512x860 --pixel-ratio 1.5, draw as many pixels as a real window does
+//     (default 1280x720 at 1). The graphics preset still caps the pixel ratio: high at 1.5.
 //
 //   pnpm perf:counts
 //     Hold the same fight still and count draw calls and triangles from fixed cameras, then set
@@ -20,7 +25,8 @@ import { parseArgs } from 'node:util';
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 import { automationLaunchOptions, disableGamepads, waitForFlightReady } from './browser-automation.mjs';
-import { judgeCounts, judgeFlight, PAUSE_MS, summarizeFlight } from './perf-summary.mjs';
+import { busyThreads, readTrace, START_MARK, startTrace } from './chrome-trace.mjs';
+import { judgeCounts, judgeFlight, parseView, PAUSE_MS, summarizeFlight } from './perf-summary.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const LIMITS_FILE = new URL('./perf-limits.json', import.meta.url);
@@ -35,7 +41,7 @@ const FIGHT = {
  * Runs in the page before the app: times every animation frame and names every shader linked.
  * With `hold`, the flight is frozen before its first frame, so a slow machine sees the same scene.
  */
-function probe(hold) {
+function probe({ hold, startMark }) {
   const p = (window.__perf = { on: false, start: 0, last: 0, frames: [], linked: [] });
   let current = null;
   if (hold) {
@@ -56,7 +62,10 @@ function probe(hold) {
   window.requestAnimationFrame = (callback) => raf((ts) => {
     if (!p.on) { p.linked.length = 0; return callback(ts); }
     if (current?.ts !== ts) {
-      p.start ||= ts;
+      if (!p.start) {
+        p.start = ts;
+        performance.mark(startMark, { startTime: ts }); // lines a trace up with the times reported here
+      }
       current = { ts, t: ts - p.start, gap: p.last ? ts - p.last : 0, work: 0, heap: 0, shaders: [] };
       p.last = ts;
       p.frames.push(current);
@@ -78,10 +87,10 @@ function probe(hold) {
   };
 }
 
-async function startFight(browser, url, graphics, hold = false) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+async function startFight(browser, url, { graphics, view: { width, height, pixelRatio } }, hold = false) {
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: pixelRatio });
   await disableGamepads(context);
-  await context.addInitScript(probe, hold);
+  await context.addInitScript(probe, { hold, startMark: START_MARK });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -110,9 +119,10 @@ async function assertStillFlying(page, errors) {
   if (!state.alive) throw new Error('The flight ended early.');
 }
 
-async function measureFlight(browser, url, { seconds, graphics, shoot }) {
-  const { context, page, errors } = await startFight(browser, url, graphics);
+async function measureFlight(browser, url, { seconds, graphics, view, shoot, traced }) {
+  const { context, page, errors } = await startFight(browser, url, { graphics, view });
   try {
+    const trace = traced ? await startTrace(browser) : null;
     await page.evaluate(() => { window.__perf.on = true; });
     // The player flies straight on, fires in bursts and looks about, so guns, tracers and every view are used.
     const views = ['viewChase', 'viewPadlock', 'viewFlyby', 'viewCockpit'];
@@ -124,20 +134,23 @@ async function measureFlight(browser, url, { seconds, graphics, shoot }) {
       await page.waitForTimeout(Math.min(2500, Math.max(0, end - Date.now())));
       if (i % 2) await page.evaluate((v) => window.__rb2.session?.command(v), views[(i >> 1) % views.length]);
     }
-    const frames = await page.evaluate(() => {
-      window.__perf.on = false;
-      return window.__perf.frames;
+    const { frames, began, drawn } = await page.evaluate(() => {
+      const p = window.__perf;
+      p.on = false;
+      const canvas = window.__rb2render?.renderer.domElement;
+      return { frames: p.frames, began: performance.timeOrigin + p.start, drawn: canvas && `${canvas.width}x${canvas.height}` };
     });
+    const recording = await trace?.stop();
     await assertStillFlying(page, errors);
     await shoot?.(page, 'end');
-    return summarizeFlight(frames);
+    return { summary: { drawn, ...summarizeFlight(frames) }, began, recording };
   } finally {
     await context.close();
   }
 }
 
-async function measureCounts(browser, url, { graphics, shoot }) {
-  const { context, page, errors } = await startFight(browser, url, graphics, true);
+async function measureCounts(browser, url, { graphics, view, shoot }) {
+  const { context, page, errors } = await startFight(browser, url, { graphics, view }, true);
   try {
     if (shoot) await page.exposeFunction('__shoot', (name) => shoot(page, name));
     const views = await page.evaluate(async () => {
@@ -211,20 +224,39 @@ async function measureCounts(browser, url, { graphics, shoot }) {
 }
 
 function printFlight(s) {
-  console.log(`${s.seconds} s, ${s.frames} frames; frame work p50 ${s.frameMs.p50}, p95 ${s.frameMs.p95}, p99 ${s.frameMs.p99}, longest ${s.longestFrameMs} ms`);
+  console.log(`${s.seconds} s, ${s.frames} frames of ${s.drawn} pixels; fps p50 ${s.fps.p50}, p95 ${s.fps.p95}; frame work p50 ${s.frameMs.p50}, p95 ${s.frameMs.p95}, p99 ${s.frameMs.p99}, longest ${s.longestFrameMs} ms`);
   console.log(`pauses over ${PAUSE_MS} ms: ${s.pauses.length}; late frames: ${s.late.length} (longest gap ${s.longestGapMs} ms); allocated ${s.allocMBPerSecond} MB/s, ${s.collections} collections`);
   for (const p of s.pauses.slice(0, 8)) console.log(`  ${(p.t / 1000).toFixed(1)} s: ${p.ms} ms${p.shaders.length ? `, compiled ${p.shaders.join(', ')}` : ''}`);
   for (const g of s.late.slice(0, 8)) console.log(`  ${(g.t / 1000).toFixed(1)} s: ${g.ms} ms between frames`);
 }
 
+/** Keep the recording of a flight with gaps and say what Chrome was doing in each. */
+function explainGaps(s, began, recording) {
+  if (!s.late.length) return;
+  const file = resolve(o.trace, `flight-${new Date(began).toISOString().replace(/[:.]/g, '-')}.json.gz`);
+  writeFileSync(file, recording); // before reading it: a trace too big to read here still opens elsewhere
+  console.log(`  trace: ${file}`);
+  const events = readTrace(recording);
+  for (const gap of s.late) {
+    gap.clock = new Date(began + gap.t).toISOString(); // to look up in the system log
+    gap.threads = busyThreads(events, gap);
+    console.log(`  the ${gap.ms} ms before ${(gap.t / 1000).toFixed(1)} s (${gap.clock}):`);
+    for (const { thread, busyMs, usualMs, longest } of gap.threads.slice(0, 6)) {
+      console.log(`    ${thread}: busy ${busyMs} ms (usually ${usualMs}); longest ${longest.ms} ms, ${longest.cpuMs} on the processor: ${longest.what}`);
+    }
+  }
+}
+
 const { values: o, positionals: [mode] } = parseArgs({
   allowPositionals: true,
-  options: { seconds: { type: 'string', default: '60' }, runs: { type: 'string', default: '2' }, graphics: { type: 'string', default: 'high' }, json: { type: 'string' }, shots: { type: 'string' }, update: { type: 'boolean', default: false } },
+  options: { seconds: { type: 'string', default: '60' }, runs: { type: 'string', default: '2' }, graphics: { type: 'string', default: 'high' }, json: { type: 'string' }, shots: { type: 'string' }, trace: { type: 'string' }, headed: { type: 'boolean', default: false }, size: { type: 'string', default: '1280x720' }, 'pixel-ratio': { type: 'string', default: '1' }, update: { type: 'boolean', default: false } },
 });
 const seconds = Number(o.seconds);
 const runs = Number(o.runs);
-if (!['flight', 'counts'].includes(mode) || (o.update && mode !== 'counts') || !(seconds >= 5) || !(runs >= 1) || !['low', 'medium', 'high', 'ultra'].includes(o.graphics)) {
-  console.error('Usage: perf-check.mjs flight|counts [--seconds 60] [--runs 2] [--graphics low|medium|high|ultra] [--json <file>] [--shots <dir>] [--update]');
+const view = parseView(o.size, o['pixel-ratio']);
+const sized = o.size !== '1280x720' || o['pixel-ratio'] !== '1';
+if (!view || (sized && mode !== 'flight') || !['flight', 'counts'].includes(mode) || (o.update && mode !== 'counts') || ((o.trace || o.headed) && mode !== 'flight') || !(seconds >= 5) || !(runs >= 1) || !['low', 'medium', 'high', 'ultra'].includes(o.graphics)) {
+  console.error('Usage: perf-check.mjs flight|counts [--seconds 60] [--runs 2] [--graphics low|medium|high|ultra] [--json <file>] [--shots <dir>] [--trace <dir>] [--headed] [--size 1512x860] [--pixel-ratio 1.5] [--update]');
   process.exit(2);
 }
 
@@ -240,21 +272,24 @@ try {
   server = await createServer({ root: ROOT, logLevel: 'error', server: { port: 0, strictPort: false, host: '127.0.0.1', hmr: false } });
   await server.listen();
   const url = `http://127.0.0.1:${server.httpServer.address().port}/`;
-  browser = await chromium.launch(automationLaunchOptions(['--enable-precise-memory-info']));
+  // Playwright mutes only a headless browser.
+  browser = await chromium.launch({ ...automationLaunchOptions(['--enable-precise-memory-info', '--mute-audio']), headless: !o.headed });
   let failures = [];
-  const report = { mode, graphics: o.graphics, seed: SEED, runs: [] };
+  const report = { mode, graphics: o.graphics, view, seed: SEED, runs: [] };
   if (mode === 'flight') {
+    if (o.trace) mkdirSync(o.trace, { recursive: true });
     for (let run = 1; run <= runs; run++) {
-      const s = await measureFlight(browser, url, { seconds, graphics: o.graphics, shoot });
+      const { summary: s, began, recording } = await measureFlight(browser, url, { seconds, graphics: o.graphics, view, shoot, traced: !!o.trace });
+      console.log(`Run ${run} (${o.graphics}${o.headed ? ', visible window' : ''})`);
+      printFlight(s);
+      if (recording) explainGaps(s, began, recording);
       failures = judgeFlight(s, LIMITS.flight, seconds);
       report.runs.push({ ...s, failures });
-      console.log(`Run ${run} (${o.graphics})`);
-      printFlight(s);
       if (!failures.length) break;
       console.log(`  over: ${failures.join('; ')}`);
     }
   } else {
-    const c = await measureCounts(browser, url, { graphics: o.graphics, shoot });
+    const c = await measureCounts(browser, url, { graphics: o.graphics, view, shoot });
     report.runs.push(c);
     for (const [name, v] of Object.entries(c.views)) console.log(`${name.padEnd(8)} ${String(v.drawCalls).padStart(5)} draw calls  ${String(v.triangles).padStart(9)} triangles`);
     console.log(`shaders compiled after loading: ${c.shaders.length ? c.shaders.join(', ') : 'none'}`);
