@@ -20,14 +20,13 @@ Artois scarp fades out behind its edge and towards its ends; each river cuts its
 into the same ground and the lowest wins (`nearestPerLine`); a tributary's water comes down
 with the main river's valley side, so the two meet at one level.
 
-`SegmentIndex` serves nearest-segment and signed-distance queries for front lines,
-rivers, coast and ridges. Buckets live in a dense grid over the occupied cell bounding
-box. Queries visit bucket-ring perimeters in stable column/row order, clipped to that box
-(cells outside it are empty), and start at the first ring that reaches it. They reuse
-per-segment generation stamps instead of allocating a visited set.
-Passing a `NearestHit` output object also avoids result allocation. The distance cap
-is exclusive; equal-distance ties keep the first segment visited. Generation wrap
-clears the stamps before reuse, and each index owns its visitation storage.
+`SegmentIndex` serves nearest-segment and signed-distance queries for front lines, rivers,
+coast and ridges. It halves each line again and again into a tree of bounding boxes, and skips
+every box farther away than the best segment so far. The last query's segment is the first
+bound, because the next query is usually close by; it changes the cost, never the answer.
+A corner is equally near to both its segments, so a fixed rule decides ties (`winsTie`), and
+`segmentIndex.test.ts` checks the index against a search of every segment. Passing a
+`NearestHit` output object avoids result allocation. The distance cap is exclusive.
 
 ### Query cost
 
