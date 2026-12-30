@@ -178,6 +178,18 @@ its own dev server. Limits are in `tools/playtest/perf-limits.json`; exit 0 is w
   frame, because headless Chrome's 60 Hz interval hides any pause under 16 ms, and the gaps
   between frames, because a shader the GPU process compiles shows up only there. A run over a
   limit is repeated once and the check fails only if both do. It is GPU work: one job at a time.
+  - **`--trace <dir>`** finds what a gap was. It records every thread of every Chrome process
+    (`tools/playtest/chrome-trace.mjs`), and if the flight has a gap over 25 ms it prints the
+    threads that were busy in it and keeps the recording, which ui.perfetto.dev opens. A longest
+    task with far less processor time than length was waiting, not working. If every thread was busy
+    far less than usual, Chrome sat idle: the game is not the cause, but Chrome's own scheduling,
+    the GPU, macOS or another program could be. The printed clock time, in UTC, is for looking in
+    `log show`, which uses the Mac's time zone.
+  - **`--headed`** flies in a visible window, muted, so frames follow the real screen's refresh.
+    Headless Chrome starts frames from a timer that now and then stalls for about 100 ms with all of
+    Chrome idle ([Q-16](BACKLOG-ARCHIVE.md#q-16--rare-100-ms-gap-between-frames)), so confirm such a
+    gap this way before looking for it in the game. Keep the window uncovered, and arrange it first:
+    AGENTS.md "Headless by default".
 - **`pnpm perf:counts`** (seconds with a GPU, minutes without): the same fight held still from
   its first frame, counted from five fixed cameras, then every effect set off at once to catch a
   shader that `prewarm` missed. Repeat runs and software rendering give identical counts, so the

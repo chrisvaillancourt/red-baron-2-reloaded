@@ -34,6 +34,9 @@ permissions. Historical workarounds are observations, not permission to bypass a
   write scratch files with the Write tool, and run each command alone with output
   redirected to a relative path, reading it in a separate call. Cross-worktree `git -C` was refused (F-39); request committed
   interface details from the owner rather than reaching into a sibling's working files.
+- **Never `cd` out of the worktree,** not even to read files in the main checkout: the shell stays
+  there, and every later command is refused, including the `cd` back (F-134). Name the other path
+  in the command instead.
 - The session scratchpad may be shared across tracks (F-68); use a per-track subdirectory.
   Scripts importing project packages still belong in the repo's `tools/dev/scratch/<task>/`.
 

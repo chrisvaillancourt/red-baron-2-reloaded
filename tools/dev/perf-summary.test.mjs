@@ -34,6 +34,13 @@ test('counts allocation from heap growth only, and collections from the drops', 
   assert.ok(Math.abs(s.allocMBPerSecond - 31.2) < 0.3, `${s.allocMBPerSecond}`);
 });
 
+test('allows for the garbage of extra frames on a faster screen, but not on a slower one', () => {
+  const flight = (hz, mbPerFrame) => summarizeFlight(Array.from({ length: hz * 10 + 1 }, (_, i) => ({ t: (i * 1000) / hz, gap: 1000 / hz, work: 2, heap: (100 + i * mbPerFrame) * MB, shaders: [] })));
+  assert.deepEqual(judgeFlight(flight(120, 0.6), LIMITS, 10), []); // 72 MB/s
+  assert.match(judgeFlight(flight(120, 0.75), LIMITS, 10).join(), /90 MB\/s allocated, limit 75/);
+  assert.match(judgeFlight(flight(30, 2.5), LIMITS, 10).join(), /75 MB\/s allocated, limit 60/);
+});
+
 test('names a shader compiled in flight and the pause it caused', () => {
   const frames = steady(626);
   frames[100].shaders = ['SmokeMaterial'];

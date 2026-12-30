@@ -57,7 +57,9 @@ export function judgeFlight(s, limits, wantedSeconds) {
   const dropped = perMinute(s.late.length);
   if (dropped > limits.droppedPerMinute) failures.push(`${dropped} gaps over ${LATE_MS} ms a minute, limit ${limits.droppedPerMinute}`);
   if (s.shaders.length > limits.shaderCompiles) failures.push(`${s.shaders.length} shaders compiled in flight, limit ${limits.shaderCompiles}: ${s.shaders.map((x) => x.name).join(', ')}`);
-  if (s.allocMBPerSecond > limits.allocMBPerSecond) failures.push(`${s.allocMBPerSecond} MB/s allocated, limit ${limits.allocMBPerSecond}`);
+  // The limit is for 60 Hz. Drawing 60 more frames a second made 15 MB/s more garbage (24 to 39, Q-16).
+  const alloc = Math.round(limits.allocMBPerSecond + 15 * Math.max(0, s.frames / s.seconds / 60 - 1));
+  if (s.allocMBPerSecond > alloc) failures.push(`${s.allocMBPerSecond} MB/s allocated, limit ${alloc}`);
   return failures;
 }
 
