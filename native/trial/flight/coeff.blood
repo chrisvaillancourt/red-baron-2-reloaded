@@ -1,0 +1,302 @@
+/// Port of src/sim/coefficients.ts.
+namespace rb
+
+pub const DEG: f64 = std.f64.PI / 180.0
+
+@derive(Copy, Eq, std.Json)
+pub enum Layout { Monoplane, Parasol, Biplane, Sesquiplane, Triplane }
+
+@derive(std.Json, Copy)
+pub struct Bomb { pub mass_kg: f64, pub count: f64 }
+
+@derive(std.Json)
+pub struct Gear { pub main: Vec<f64>, pub tail: Vec<f64> }
+
+@derive(std.Json)
+pub struct Spec {
+    pub id: str
+    pub layout: str
+    pub engine_name: str
+    pub rotary: bool
+    pub mass_loaded: f64
+    pub max_speed_kmh: f64
+    pub max_speed_alt_m: f64
+    pub climb_min: f64
+    pub ceiling_m: f64
+    pub engine_hp: f64
+    pub engine_count: u64
+    pub wing_area: f64
+    pub strength: f64
+    pub pitch_rate: f64
+    pub roll_rate: f64
+    pub fuel_l: f64
+    pub endurance_h: f64
+    pub span: f64
+    pub length: f64
+    pub lower_span: f64
+    pub gap: f64
+    pub dihedral: f64
+    pub crew: u64
+    pub wheel_track: f64
+    pub nacelle_x: f64
+    pub gear: Vec<Gear>
+    pub bombs: Vec<Bomb>
+}
+
+@derive(Copy)
+pub struct GearGeo {
+    pub main_y: f64, pub main_z: f64, pub half_track: f64, pub tail_y: f64, pub tail_z: f64
+    pub ground_pitch: f64, pub cg_height: f64
+}
+
+@derive(Copy)
+pub struct Coeff {
+    pub layout: Layout
+    pub mass: f64, pub weight: f64, pub wing_area: f64, pub span: f64, pub length: f64
+    pub lower_span: f64, pub gap: f64
+    pub k_induced: f64, pub cd0: f64, pub cl_alpha: f64, pub alpha0: f64, pub cl_max: f64
+    pub alpha_stall: f64, pub sharp: f64, pub post_stall: f64
+    pub power_w: f64, pub lapse_n: f64, pub eta_max: f64, pub prop_v: f64, pub prop_disc: f64
+    pub rotary: bool, pub rpm_max: f64, pub rpm_idle: f64, pub engine_lag: f64, pub engine_inertia: f64
+    pub i_pitch: f64, pub i_yaw: f64, pub i_roll: f64
+    pub pitch_stiff: f64, pub pitch_damp: f64, pub roll_auth: f64, pub roll_damp: f64
+    pub yaw_auth: f64, pub weathercock: f64, pub yaw_damp: f64, pub dihedral: f64
+    pub side_force: f64, pub adverse_yaw: f64
+    pub alpha_trim: f64, pub alpha_max: f64, pub alpha_min: f64
+    pub g_limit: f64, pub vne: f64, pub v_max: f64, pub v_stall: f64, pub v_climb: f64
+    pub fuel_burn: f64
+    pub gear: GearGeo
+    pub engines: u64, pub nacelle_x: f64
+    pub time_to_3000: f64, pub ceiling: f64
+}
+
+fn layout_of(s: str) -> Layout {
+    match s { "monoplane" => .Monoplane, "parasol" => .Parasol, "biplane" => .Biplane, "sesquiplane" => .Sesquiplane, _ => .Triplane }
+}
+
+pub fn Coeff.lift(co: Coeff, a: f64) -> f64 {
+    let stall = co.alpha_stall
+    let neg = co.alpha0 - (co.alpha_stall - co.alpha0) * 0.8
+    if a <= stall && a >= neg { return co.cl_alpha * (a - co.alpha0) }
+    if a > stall {
+        let width = (3.0 + 6.0 * (1.0 - co.sharp)) * DEG
+        let over = a - stall
+        let post = co.cl_max * co.post_stall
+        if over < width {
+            let t = over / width
+            return co.cl_max + (post - co.cl_max) * (t * t * (3.0 - 2.0 * t))
+        }
+        let plate = 1.05 * (2.0 * a).sin()
+        let blend = fmin(1.0, (over - width) / (25.0 * DEG))
+        return post * (1.0 - blend) + fmin(post, plate) * blend
+    }
+    let cl_min = co.cl_alpha * (neg - co.alpha0)
+    let over = neg - a
+    let width = 5.0 * DEG
+    if over < width { return cl_min * (1.0 - 0.3 * (over / width)) }
+    let plate = 1.05 * (2.0 * a).sin()
+    let blend = fmin(1.0, (over - width) / (25.0 * DEG))
+    cl_min * 0.7 * (1.0 - blend) + fmax(cl_min * 0.7, plate) * blend
+}
+
+pub fn Coeff.drag(co: Coeff, cl: f64, alpha: f64) -> f64 {
+    let cd = co.cd0 + co.k_induced * cl * cl
+    let over = alpha.abs() - co.alpha_stall
+    if over > 0.0 {
+        let s = fmin(alpha.abs(), std.f64.PI / 2.0).sin()
+        let s0 = co.alpha_stall.sin()
+        cd += 1.25 * (s * s - s0 * s0)
+    }
+    cd
+}
+
+fn prop_efficiency(co: Coeff, v: f64) -> f64 {
+    let x = fmax(0.0, v) / co.prop_v
+    if x <= 1.0 { return co.eta_max * (2.0 * x - x * x) }
+    co.eta_max * fmax(0.2, 1.0 - 0.35 * (x - 1.0) * (x - 1.0))
+}
+
+pub fn Coeff.thrust(co: Coeff, power_w: f64, v: f64) -> f64 {
+    let vv = fmax(v, 0.5)
+    let x = vv / co.prop_v
+    if x <= 1.0 { return (co.eta_max * power_w * (2.0 - x)) / co.prop_v }
+    (prop_efficiency(co, vv) * power_w) / vv
+}
+
+pub fn Coeff.power_at(co: Coeff, alt: f64) -> f64 { co.power_w * (air_density(alt) / RHO0).pow(co.lapse_n) }
+
+fn level_drag(co: Coeff, v: f64, rho: f64) -> f64 {
+    let qs = 0.5 * rho * v * v * co.wing_area
+    let cl = co.weight / qs
+    qs * co.drag(cl, cl / co.cl_alpha + co.alpha0)
+}
+
+@derive(Copy) pub struct Climb { pub roc: f64, pub v: f64 }
+
+pub fn Coeff.best_climb(co: Coeff, h: f64) -> Climb {
+    let rho = air_density(h)
+    let p = co.power_at(h)
+    let vs = ((2.0 * co.weight) / (rho * co.wing_area * co.cl_max)).sqrt()
+    let best = Climb { roc: std.f64.NEG_INFINITY, v: vs * 1.3 }
+    let v0 = vs * 1.15
+    let v1 = fmax(v0 + 1.0, co.v_max * 1.05)
+    for i in 0..=40u64 {
+        let v = v0 + ((v1 - v0) * i.to_f64()) / 40.0
+        let roc = ((co.thrust(p, v) - level_drag(co, v, rho)) * v) / co.weight
+        if roc > best.roc { best = Climb { roc, v } }
+    }
+    best
+}
+
+fn time_to_climb(co: Coeff, to_m: f64) -> f64 {
+    let t = 0.0
+    let h = 0.0
+    while h < to_m {
+        let roc = co.best_climb(h + 100.0 / 2.0).roc
+        if roc <= 0.05 { return std.f64.INFINITY }
+        t += 100.0 / roc
+        h += 100.0
+    }
+    t
+}
+
+fn service_ceiling(co: Coeff) -> f64 {
+    let lo = 0.0
+    let hi = 12000.0
+    if co.best_climb(lo).roc < 0.5 { return 0.0 }
+    for _ in 0..30u64 {
+        let mid = (lo + hi) / 2.0
+        if co.best_climb(mid).roc > 0.5 { lo = mid } else { hi = mid }
+    }
+    lo
+}
+
+fn rpm_for(s: Spec) -> (f64, f64) {
+    let n = s.engine_name
+    if s.rotary { return (if n.contains("Gnome 9N") || n.contains("Monosoupape") { 1300.0 } else { 1250.0 }, 400.0) }
+    if n.contains("Hispano") || n.contains("Viper") { return (2000.0, 600.0) }
+    if n.contains("Rolls") || n.contains("Eagle") || n.contains("Falcon") || n.contains("RAF") { return (1800.0, 500.0) }
+    (1450.0, 450.0)
+}
+
+fn apply_calibration(mut co: Coeff, s: Spec, vd: f64, n: f64) {
+    co.prop_v = vd
+    co.lapse_n = n
+    let v = s.max_speed_kmh / 3.6
+    let h = s.max_speed_alt_m
+    let rho = air_density(h)
+    let t = co.thrust(co.power_at(h), v)
+    let qs = 0.5 * rho * v * v * co.wing_area
+    let cl = co.weight / qs
+    co.cd0 = fmax(0.018, t / qs - co.k_induced * cl * cl)
+}
+
+fn calibrate(mut co: Coeff, s: Spec) {
+    let v_max = co.v_max
+    let target_climb = s.climb_min * 60.0
+    let vd = v_max * 0.9
+    let n = 1.0
+    for _ in 0..8u64 {
+        let lo = v_max * 0.6
+        let hi = v_max * 1.8
+        for _ in 0..28u64 {
+            let mid = (lo + hi) / 2.0
+            apply_calibration(mut co, s, mid, n)
+            if time_to_climb(co, 3000.0) < target_climb { lo = mid } else { hi = mid }
+        }
+        vd = (lo + hi) / 2.0
+        let nlo = 0.55
+        let nhi = 2.6
+        for _ in 0..28u64 {
+            let mid = (nlo + nhi) / 2.0
+            apply_calibration(mut co, s, vd, mid)
+            if service_ceiling(co) > s.ceiling_m { nlo = mid } else { nhi = mid }
+        }
+        n = (nlo + nhi) / 2.0
+    }
+    apply_calibration(mut co, s, vd, n)
+}
+
+pub fn Coeff.derive(s: Spec) -> Coeff {
+    let layout = layout_of(s.layout)
+    let mass = s.mass_loaded
+    let weight = mass * G
+    let v_max = s.max_speed_kmh / 3.6
+    let layout_factor = match layout { .Monoplane => 1.0, .Parasol => 1.0, .Biplane => 1.3, .Sesquiplane => 1.2, .Triplane => 1.4 }
+    let ar = ((s.span * s.span) / s.wing_area) * layout_factor
+    let k_induced = 1.0 / (std.f64.PI * 0.75 * ar)
+    let cl_alpha = (2.0 * std.f64.PI * ar) / (ar + 2.4) * 0.92
+    let cl_max: f64 = match layout { .Monoplane => 1.05, .Parasol => 1.2, .Biplane => 1.2, .Sesquiplane => 1.15, .Triplane => 1.35 }
+    let sharp: f64 = match layout { .Monoplane => 0.8, .Parasol => 0.5, .Biplane => 0.7, .Sesquiplane => 0.75, .Triplane => 0.25 }
+    if s.id == "fokker_dvii" || s.id == "fokker_dviii" || s.id == "fokker_dri" {
+        cl_max += 0.12
+        sharp = fmin(sharp, 0.3)
+    }
+    let alpha0 = -4.5 * DEG
+    let alpha_stall = alpha0 + cl_max / cl_alpha
+    let (rpm_max, rpm_idle) = rpm_for(s)
+    let engines = fmax(1.0, s.engine_count.to_f64())
+    let dia = fmin(2.8, 1.9 + s.engine_hp / engines / 400.0)
+    let prop_disc = (engines * std.f64.PI * dia * dia) / 4.0
+    let i_pitch = mass * (0.24 * s.length).pow(2.0)
+    let i_roll = mass * (0.19 * s.span).pow(2.0)
+    let i_yaw = i_pitch + i_roll * 0.6
+    let engine_inertia = if s.rotary { 20.0 + s.engine_hp * 0.08 } else { 4.0 + s.engine_hp * 0.01 }
+    let v_ref = 45.0
+    let q_ref = 0.5 * RHO0 * v_ref * v_ref
+    let wn_pitch = 2.4 + 1.6 * s.pitch_rate
+    let roll_steady = 2.5 * s.roll_rate
+    let roll_damp = 4.0 / (RHO0 * v_ref)
+    let roll_auth = (2.0 * roll_steady * roll_damp) / v_ref
+    let wn_yaw = 2.2 + 0.6 * s.roll_rate
+    let weathercock = (wn_yaw * wn_yaw) / q_ref
+    let v_stall = ((2.0 * weight) / (RHO0 * s.wing_area * cl_max)).sqrt()
+
+    let has = s.gear.len() > 0
+    let main_y = if has { s.gear[0].main[1] } else { match layout { .Monoplane => -1.1, .Parasol => -1.0, _ => -1.2 } }
+    let main_z = if has { s.gear[0].main[2] } else { -fmax(0.25, 0.05 * s.length) }
+    let half_track = if has { s.gear[0].main[0] } else { s.wheel_track / 2.0 }
+    let tail_z = if has { s.gear[0].tail[2] } else { 0.62 * s.length }
+    let legacy = (if s.crew >= 2 { 9.0 } else { 11.0 }) * DEG
+    let tail_y = if has { s.gear[0].tail[1] } else { main_y + legacy.tan() * (tail_z - main_z) }
+    let ground_pitch = if has { (tail_y - main_y).atan2(tail_z - main_z) } else { legacy }
+    let cg_height = -main_y * ground_pitch.cos() + main_z * ground_pitch.sin()
+
+    let co = Coeff {
+        layout, mass, weight, wing_area: s.wing_area, span: s.span, length: s.length
+        lower_span: s.lower_span, gap: s.gap
+        k_induced, cd0: 0.035, cl_alpha, alpha0, cl_max, alpha_stall, sharp
+        post_stall: 0.72 + 0.2 * (1.0 - sharp)
+        power_w: s.engine_hp * 745.7, lapse_n: 1.0, eta_max: 0.78, prop_v: v_max * 0.9, prop_disc
+        rotary: s.rotary, rpm_max, rpm_idle
+        engine_lag: if s.rotary { 0.8 } else { 0.5 }
+        engine_inertia, i_pitch, i_yaw, i_roll
+        pitch_stiff: (wn_pitch * wn_pitch) / q_ref
+        pitch_damp: (2.0 * 0.55 * wn_pitch) / (RHO0 * v_ref)
+        roll_auth, roll_damp
+        yaw_auth: 0.21 * weathercock * (0.8 + 0.3 * s.roll_rate)
+        weathercock
+        yaw_damp: (2.0 * 0.45 * wn_yaw) / (RHO0 * v_ref)
+        dihedral: (0.0012 + 0.0004 * s.dihedral) * (if layout is .Parasol { 1.4 } else { 1.0 })
+        side_force: 0.35 + (if s.crew >= 2 { 0.1 } else { 0.0 })
+        adverse_yaw: 0.12 * roll_auth
+        alpha_trim: 0.0
+        alpha_max: alpha_stall + 5.0 * DEG
+        alpha_min: -12.0 * DEG
+        g_limit: 4.0 + 5.0 * s.strength
+        vne: v_max * (1.2 + 0.65 * s.strength)
+        v_max, v_stall, v_climb: 30.0
+        fuel_burn: s.fuel_l / (s.endurance_h * 3600.0 * 0.8)
+        gear: GearGeo { main_y, main_z, half_track, tail_y, tail_z, ground_pitch, cg_height }
+        engines: s.engine_count, nacelle_x: s.nacelle_x
+        time_to_3000: 0.0, ceiling: 0.0
+    }
+    calibrate(mut co, s)
+    let vt = 0.75 * v_max
+    let cl_trim = weight / (0.5 * air_density(1000.0) * vt * vt * s.wing_area)
+    co.alpha_trim = cl_trim / cl_alpha + alpha0
+    co.v_climb = co.best_climb(0.0).v
+    co.time_to_3000 = time_to_climb(co, 3000.0) / 60.0
+    co.ceiling = service_ceiling(co)
+    co
+}

@@ -1,7 +1,7 @@
 # Blood rewrite plan
 
-Proposed 2026-12-30. Nothing here has started, and no decision is recorded until the owner
-approves Phase 0. The goal is a desktop version of the game written in
+Proposed 2026-12-30. Only a trial exists so far, in [`native/`](../native/README.md); start there to
+run it or continue it. No decision is recorded until the owner approves Phase 0. The goal is a desktop version of the game written in
 [Blood](https://github.com/anomalyco/blood) that behaves like the TypeScript one, with the
 match checked by machine.
 
@@ -36,8 +36,8 @@ Run in a Linux cloud container with Blood 0.0.26, then again with 0.0.27.
 | Can Blood draw our models? | Yes. It read four of the game's GLB files and drew them through `wgpu-native`, off screen, on a software GPU. |
 | Does an upgrade break things? | Both trials compiled unchanged on 0.0.27. That release rewrote `tanh`, which moved some last bits; rebuilding the WebAssembly module on 0.0.27 made all 198 flights exact again. |
 
-The trial's code isn't in the repository; the owner has it as an archive. Its trace hash, which
-Phase 0 compares on the Mac, is `e6c801f802d2245c` on 0.0.26 and `4e3dc445cf9a2a8f` on 0.0.27.
+To repeat the comparison, run `pnpm exec node native/trial/compare.mjs --builds`. It also prints a
+hash of the whole trace, which Phase 0 compares with the one recorded on Linux.
 
 Not shown yet: anything on a real GPU, a window, a joystick, sound, a Mac build, or any logic
 beyond the flight model.
@@ -71,6 +71,7 @@ one CI run can compare them. The website build ignores it.
 ```
 native/
   workspace.blood   pinned Blood version
+  trial/            what exists today; removed once the packages below replace it
   core/ world/ sim/ ai/ campaign/ game/   logic: no files, clock, window or GPU
   trace/            command that reads cases and writes traces
   platform/         C shim over SDL3 and wgpu-native; the only unsafe code
@@ -219,7 +220,7 @@ decides what happens to the web game.
 | A compiler bug gives wrong results | Exact comparison catches it in logic; report it upstream with the smallest case |
 | The renderer takes far longer than the logic | Phase 0 tests the riskiest parts first; Phase 3 gives a playable result without it |
 | The web game keeps moving during the port | The freeze rule, and no new gameplay in Phases 2 and 3 |
-| Two C libraries to build and ship | Exact versions pinned by hash; both need a `DECISIONS.md` entry in Phase 0 |
+| Two C libraries to build and ship | Exact versions pinned by hash, as the trial does for `wgpu-native`; both need a `DECISIONS.md` entry in Phase 0 |
 
 ## Decisions for the owner
 

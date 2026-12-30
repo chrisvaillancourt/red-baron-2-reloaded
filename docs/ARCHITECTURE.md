@@ -22,6 +22,7 @@ src/
                padlock, fly-by, target), mission director (objectives, end conditions).
 tools/blender/ Headless Blender pipeline generating public/models/*.glb and public/art/*.jpg.
 tests/e2e/     Playwright smoke tests.
+native/        Trial of a desktop port in Blood (docs/BLOOD-REWRITE.md). Not part of the web game.
 ```
 
 ## Flight session loop (src/game)

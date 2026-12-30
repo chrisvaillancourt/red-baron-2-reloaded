@@ -1,0 +1,5 @@
+/// Red Baron II in Blood. Start with README.md in this folder.
+Workspace {
+    members: ["trial/*"]
+    toolchain: "0.0.27"
+}

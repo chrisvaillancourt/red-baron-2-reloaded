@@ -1,0 +1,89 @@
+/// Reads flight cases as JSON on stdin; writes every sampled state as raw little-endian f64 on stdout.
+namespace rb
+
+@derive(std.Json) pub struct Seg { pub steps: u64, pub pitch: f64, pub roll: f64, pub yaw: f64, pub throttle: f64, pub blip: bool }
+@derive(std.Json) pub struct Case {
+    pub spec: u64, pub id: u64, pub alt: f64, pub heading: f64, pub airspeed: f64, pub on_ground: bool
+    pub level: str, pub torque: bool, pub auto_rudder: bool, pub limited_fuel: bool
+    pub wind: Vec<f64>, pub turbulence: f64, pub ground: f64, pub bombs: Vec<f64>
+    pub zones: Vec<f64>, pub flags: Vec<bool>, pub segs: Vec<Seg>
+}
+@derive(std.Json) pub struct Input { pub every: u64, pub specs: Vec<Spec>, pub cases: Vec<Case> }
+
+fn put(mut out: std.bytes.Bytes, v: f64) { out.push_u64_le(v.to_bits()) }
+
+fn emit(mut out: std.bytes.Bytes, ac: Aircraft) {
+    let s = ac.s
+    for v in [s.pos.x, s.pos.y, s.pos.z, s.vel.x, s.vel.y, s.vel.z, s.ori.x, s.ori.y, s.ori.z, s.ori.w, s.w.x, s.w.y, s.w.z, s.airspeed, s.hag, s.aoa, s.sideslip, s.g_load, s.rpm, s.fuel, ac.it.power, ac.it.overstress] { put(mut out, v) }
+    let bits: f64 = 0.0
+    if s.on_ground { bits += 1.0 }
+    if s.stalled { bits += 2.0 }
+    if ac.it.spinning { bits += 4.0 }
+    if ac.it.impacted { bits += 8.0 }
+    if ac.dmg.structural { bits += 16.0 }
+    put(mut out, bits)
+}
+
+fn emit_coeff(mut out: std.bytes.Bytes, c: Coeff) {
+    for v in [c.cd0, c.prop_v, c.lapse_n, c.alpha_trim, c.v_climb, c.time_to_3000, c.ceiling, c.alpha_stall, c.i_pitch, c.i_yaw, c.i_roll, c.v_stall, c.yaw_auth, c.gear.cg_height, c.gear.tail_y] { put(mut out, v) }
+}
+
+fn flag(c: Case, i: u64) -> bool { c.flags[i] }
+
+pub fn build(c: Case, spec: Spec, co: Coeff, env: Env) -> Aircraft {
+    let lighter: f64 = 0.0
+    for i in 0..spec.bombs.len() {
+        let have = if i < c.bombs.len() { c.bombs[i] } else { 0.0 }
+        lighter += (spec.bombs[i].count - fmin(spec.bombs[i].count, have)) * spec.bombs[i].mass_kg
+    }
+    let mass = if lighter > 0.0 { co.mass - lighter } else { co.mass }
+    let weight = if lighter > 0.0 { mass * G } else { co.weight }
+    let st = Start { x: 0.0, z: 0.0, alt: c.alt, heading: c.heading, airspeed: c.airspeed }
+    let z = c.zones
+    Aircraft {
+        co, mass, weight
+        s: create_state(co, spec.fuel_l, st, env, c.on_ground, weight)
+        c: Controls { throttle: if c.on_ground { 0.0 } else { 0.8 } }
+        dmg: Damage {
+            z: Zones { engine: z[0], pilot: z[1], left_wing: z[2], right_wing: z[3], tail: z[4], fuselage: z[5], controls: z[6] }
+            fuel_leak: flag(c, 0), engine_dead: flag(c, 1), pilot_wounded: flag(c, 2), pilot_killed: flag(c, 3)
+        }
+        it: Internal { power: if c.on_ground { 0.0 } else { 0.8 }, seed: (c.id * 2654435761).to_u32() }
+    }
+}
+
+pub fn fly(c: Case, spec: Spec, co: Coeff, every: u64, mut out: std.bytes.Bytes) {
+    let env = Env { wx: c.wind[0], wy: c.wind[1], wz: c.wind[2], turbulence: c.turbulence, ground: c.ground }
+    let ac = build(c, spec, co, env)
+    let level: Level = match c.level { "relaxed" => .Relaxed, "authentic" => .Authentic, _ => .Standard }
+    let real = Realism { level, torque: c.torque, limited_fuel: c.limited_fuel, auto_rudder: c.auto_rudder }
+    let n: u64 = 0
+    for seg in c.segs {
+        ac.c = Controls { pitch: seg.pitch, roll: seg.roll, yaw: seg.yaw, throttle: seg.throttle, blip: seg.blip }
+        for _ in 0..seg.steps {
+            step(mut ac, env, real, SIM_DT)
+            env.time += SIM_DT
+            n += 1
+            if n % every == 0 { emit(mut out, ac) }
+        }
+    }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let text = std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?
+    let input: Input = std.json.decode<Input>(text)?
+    let out = std.bytes.Bytes.new()
+    let t0 = std.perf.now_ns()
+    let cos: Vec<Coeff> = []
+    for s in input.specs {
+        let co = Coeff.derive(s)
+        emit_coeff(mut out, co)
+        cos.push(co)
+    }
+    let t1 = std.perf.now_ns()
+    for c in input.cases { fly(c, input.specs[c.spec], cos[c.spec], input.every, mut out) }
+    let t2 = std.perf.now_ns()
+    put(mut out, (t1 - t0).to_f64())
+    put(mut out, (t2 - t1).to_f64())
+    std.sys.Stdio.write_out(out)?
+}

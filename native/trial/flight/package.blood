@@ -1,0 +1,5 @@
+/// The flight model (src/sim atmosphere, coefficients, flightModel) with a trace-writing main.
+Package {
+    name: "rb"
+    entry: "rb.main"
+}

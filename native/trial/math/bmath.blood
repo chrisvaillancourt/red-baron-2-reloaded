@@ -1,0 +1,18 @@
+/// Every function the TypeScript logic calls on `Math`, exported as `b_<name>`. JavaScript's `log` is `ln`.
+namespace bmath
+
+@export("b_sin") pub fn b_sin(x: f64) -> f64 { x.sin() }
+@export("b_cos") pub fn b_cos(x: f64) -> f64 { x.cos() }
+@export("b_tan") pub fn b_tan(x: f64) -> f64 { x.tan() }
+@export("b_asin") pub fn b_asin(x: f64) -> f64 { x.asin() }
+@export("b_acos") pub fn b_acos(x: f64) -> f64 { x.acos() }
+@export("b_exp") pub fn b_exp(x: f64) -> f64 { x.exp() }
+@export("b_expm1") pub fn b_expm1(x: f64) -> f64 { x.expm1() }
+@export("b_log") pub fn b_log(x: f64) -> f64 { x.ln() }
+@export("b_tanh") pub fn b_tanh(x: f64) -> f64 { x.tanh() }
+@export("b_cbrt") pub fn b_cbrt(x: f64) -> f64 { x.cbrt() }
+@export("b_atan2") pub fn b_atan2(y: f64, x: f64) -> f64 { y.atan2(x) }
+@export("b_pow") pub fn b_pow(x: f64, y: f64) -> f64 { x.pow(y) }
+@export("b_hypot") pub fn b_hypot(x: f64, y: f64) -> f64 { x.hypot(y) }
+/// The package entry; a wasm library still needs one.
+@export("b_root") pub fn root() -> u32 { 1 }
