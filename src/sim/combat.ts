@@ -104,8 +104,9 @@ function setStationAim(ac: AircraftEntity, station: CrewStationId, dir: Vector3 
   else m.set(station, dir.clone());
 }
 
-const _aimTmp = new Vector3();
-const _aimQ = new Quaternion();
+const _bodyDir = new Vector3();
+const _toBody = new Quaternion();
+const _muzzle = new Vector3();
 
 const mountArcCache = new WeakMap<AircraftSpec, readonly (readonly FireArc[])[]>();
 
@@ -122,8 +123,8 @@ function mountArcs(spec: AircraftSpec, mountIndex: number): readonly FireArc[] {
 /** Is a world direction inside the arcs, in the aircraft's body frame? */
 function inArcsWorld(ac: AircraftEntity, arcs: readonly FireArc[], dirWorld: Vector3): boolean {
   if (arcs.length === 0) return false;
-  _aimQ.copy(ac.state.orientation).invert();
-  const d = _aimTmp.copy(dirWorld).applyQuaternion(_aimQ);
+  _toBody.copy(ac.state.orientation).invert();
+  const d = _bodyDir.copy(dirWorld).applyQuaternion(_toBody);
   return inFireArcs(arcs, d.x, d.y, d.z);
 }
 
@@ -138,15 +139,19 @@ export function aimFlexibleGun(
   targetWorldPos: Vector3,
   out = new Vector3(),
 ): { inArc: boolean; direction: Vector3 } {
+  return { inArc: layFlexibleGun(ac, mountIndex, targetWorldPos, out), direction: out };
+}
+
+/** `aimFlexibleGun` without the result object: writes the direction to `out`, returns whether it is in the arcs. */
+function layFlexibleGun(ac: AircraftEntity, mountIndex: number, targetWorldPos: Vector3, out: Vector3): boolean {
   const m = ac.spec.guns[mountIndex];
-  const muzzle = mountWorldPosition(ac, m, _aimTmp);
-  out.copy(targetWorldPos).sub(muzzle);
+  out.copy(targetWorldPos).sub(mountWorldPosition(ac, m, _muzzle));
   const dist = out.length();
   // Compensate for drop over the flight time.
   const tFlight = dist / GUNS[m.type].muzzleVelocity;
   out.y += 0.5 * G * tFlight * tFlight;
   out.normalize();
-  return { inArc: inArcsWorld(ac, mountArcs(ac.spec, mountIndex), out), direction: out };
+  return inArcsWorld(ac, mountArcs(ac.spec, mountIndex), out);
 }
 
 function mountWorldPosition(ac: AircraftEntity, m: GunMount, out: Vector3): Vector3 {
@@ -209,6 +214,17 @@ interface GunnerMem {
   retarget: number;
   burst: number;
   pause: number;
+}
+
+/** A gunner's shot at a target from one of his stations, as `solve` worked it out. */
+interface FiringSolution {
+  /** The target's position and velocity relative to the gunner's aircraft. */
+  readonly rel: Vector3;
+  readonly relVel: Vector3;
+  /** Length of `rel`, m. */
+  dist: number;
+  /** Where the gun must point, lead and drop included (world, unit). */
+  readonly dir: Vector3;
 }
 
 interface Bomb extends BombView {
@@ -306,13 +322,6 @@ export function createCombatSystem(bus: EventBus, getRealism: () => RealismSetti
   const memory = new WeakMap<AircraftEntity, CombatMemory>();
   const pending: PendingBurst[] = [];
   let now = 0;
-
-  const tmpA = new Vector3();
-  const tmpB = new Vector3();
-  const tmpDir = new Vector3();
-  const tmpQ = new Quaternion();
-  const tmpV = new Vector3();
-  const tmpDisp = new Vector3();
 
   function mem(ac: AircraftEntity): CombatMemory {
     let m = memory.get(ac);
@@ -496,6 +505,7 @@ export function createCombatSystem(bus: EventBus, getRealism: () => RealismSetti
   }
 
   // -------------------------------------------------------------- guns
+  const roundDir = new Vector3();
   function spawnBullet(ac: AircraftEntity, mountIndex: number, dirWorld: Vector3, dispersion: number) {
     const m = ac.spec.guns[mountIndex];
     const gun = GUNS[m.type];
@@ -503,8 +513,8 @@ export function createCombatSystem(bus: EventBus, getRealism: () => RealismSetti
     mountWorldPosition(ac, m, b.position);
     b.prev.copy(b.position);
     // Dispersion: random small perpendicular offset.
-    tmpDisp.set(gaussian(rng), gaussian(rng), gaussian(rng)).multiplyScalar(dispersion).add(dirWorld).normalize();
-    b.velocity.copy(ac.state.velocity).addScaledVector(tmpDisp, gun.muzzleVelocity);
+    roundDir.set(gaussian(rng), gaussian(rng), gaussian(rng)).multiplyScalar(dispersion).add(dirWorld).normalize();
+    b.velocity.copy(ac.state.velocity).addScaledVector(roundDir, gun.muzzleVelocity);
     const mm = mem(ac);
     mm.roundCount[mountIndex]++;
     b.tracer = mm.roundCount[mountIndex] % 4 === 0;
@@ -569,6 +579,7 @@ export function createCombatSystem(bus: EventBus, getRealism: () => RealismSetti
     }
   }
 
+  const gunLine = new Vector3();
   function updateGuns(ac: AircraftEntity, world: WorldQuery, dt: number) {
     const m = mem(ac);
     const alive = !ac.damage.destroyed && !ac.damage.pilotKilled && ac.outcome === null;
@@ -608,9 +619,9 @@ export function createCombatSystem(bus: EventBus, getRealism: () => RealismSetti
         if (mount.mount === 'fixed-synchronized' && ac.state.engineRpm < 200) continue;
         const spec = GUNS[mount.type];
         const rpm = mount.mount === 'fixed-synchronized' ? spec.rpmSynchronized : spec.rpmFree;
-        fixedGunDirection(ac, mount, tmpDir);
+        fixedGunDirection(ac, mount, gunLine);
         let guard = 0;
-        while (guard++ < 4 && tryFire(ac, i, tmpDir, 0.0025, rpm)) {
+        while (guard++ < 4 && tryFire(ac, i, gunLine, 0.0025, rpm)) {
           if (ac.guns[i].cooldown > 0) break;
         }
       }
@@ -655,13 +666,14 @@ export function createCombatSystem(bus: EventBus, getRealism: () => RealismSetti
     }
   }
 
+  const sight = new Vector3();
+  const muzzle = new Vector3();
   /** Does any of the gunner's stations bear on the aircraft (no lead)? */
   function bearsOn(ac: AircraftEntity, g: GunnerMem, o: AircraftEntity): boolean {
     for (let k = 0; k < g.armed; k++) {
       const st = g.stations[k];
-      const muzzle = mountWorldPosition(ac, ac.spec.guns[st.guns[0]], tmpV);
-      tmpDir.copy(o.state.position).sub(muzzle);
-      if (inArcsWorld(ac, st.station.arcs, tmpDir)) return true;
+      sight.copy(o.state.position).sub(mountWorldPosition(ac, ac.spec.guns[st.guns[0]], muzzle));
+      if (inArcsWorld(ac, st.station.arcs, sight)) return true;
     }
     return false;
   }
@@ -688,47 +700,104 @@ export function createCombatSystem(bus: EventBus, getRealism: () => RealismSetti
     return t;
   }
 
-  /**
-   * Firing solution from station `k` of the gunner at `target`: leaves rel (tmpA), relative
-   * velocity (tmpB) and the drop-compensated direction (tmpDir). -1 out of range, 0 out of
-   * arc, 1 in arc.
-   */
-  function solve(ac: AircraftEntity, g: GunnerMem, k: number, target: AircraftEntity, range: number): number {
-    const rel = tmpA.copy(target.state.position).sub(ac.state.position);
-    const dist = rel.length();
-    if (dist > range) return -1;
+  const aimPoint = new Vector3();
+  /** Work out the shot at `target` from station `k` of the gunner into `out` (`rel` and `dist` alone when out of range). */
+  function solve(ac: AircraftEntity, g: GunnerMem, k: number, target: AircraftEntity, range: number, out: FiringSolution): 'out-of-range' | 'out-of-arc' | 'bears' {
+    const rel = out.rel.copy(target.state.position).sub(ac.state.position);
+    out.dist = rel.length();
+    if (out.dist > range) return 'out-of-range';
     const gi = g.stations[k].guns[0];
     // Lead: bullets inherit our velocity, so aim with relative velocity.
     const mv = GUNS[ac.spec.guns[gi].type].muzzleVelocity;
-    const relVel = tmpB.copy(target.state.velocity).sub(ac.state.velocity);
-    let t = dist / mv;
-    for (let i = 0; i < 2; i++) t = tmpV.copy(rel).addScaledVector(relVel, t).length() / mv;
-    const aimPoint = tmpV.copy(target.state.position).addScaledVector(relVel, t);
-    return aimFlexibleGun(ac, gi, aimPoint, tmpDir).inArc ? 1 : 0;
+    const relVel = out.relVel.copy(target.state.velocity).sub(ac.state.velocity);
+    let t = out.dist / mv;
+    for (let i = 0; i < 2; i++) t = aimPoint.copy(rel).addScaledVector(relVel, t).length() / mv;
+    aimPoint.copy(target.state.position).addScaledVector(relVel, t);
+    return layFlexibleGun(ac, gi, aimPoint, out.dir) ? 'bears' : 'out-of-arc';
   }
 
   /**
-   * Station the gunner can shoot `target` from: his current one if it bears, else the one
-   * with the most guns that does, which he then moves to (GUNNER_SWITCH_S). -1: no shot.
-   * Returns the station index, or -2 when he has just started moving.
+   * Bring a gun to bear on `target`: from the station the gunner is at if it bears, else from
+   * the one with the most guns that does, which he then moves to (GUNNER_SWITCH_S). 'ready'
+   * when he can shoot now from his active station, with the shot in `out`.
    */
-  function stationFor(ac: AircraftEntity, g: GunnerMem, target: AircraftEntity, range: number): number {
+  function bringToBear(ac: AircraftEntity, g: GunnerMem, target: AircraftEntity, range: number, out: FiringSolution): 'no-shot' | 'moving' | 'ready' {
     // Left at a gunless station (the player just gave up the bombsight): he must move to a gun.
     const atGun = g.active < g.armed;
-    const r = atGun ? solve(ac, g, g.active, target, range) : 0;
-    if (r === 1) return g.active;
-    if (r < 0 || (atGun && g.armed === 1)) return -1;
+    const here = atGun ? solve(ac, g, g.active, target, range, out) : 'out-of-arc';
+    if (here === 'bears') return 'ready';
+    if (here === 'out-of-range' || (atGun && g.armed === 1)) return 'no-shot';
     let best = -1;
     for (let k = 0; k < g.armed; k++) {
-      if (k === g.active || solve(ac, g, k, target, range) !== 1) continue;
+      if (k === g.active || solve(ac, g, k, target, range, out) !== 'bears') continue;
       if (best < 0 || g.stations[k].guns.length > g.stations[best].guns.length) best = k;
     }
-    if (best < 0) return -1;
+    if (best < 0) return 'no-shot';
     g.active = best;
     g.switching = GUNNER_SWITCH_S;
-    return -2;
+    return 'moving';
   }
 
+  /** The target assigned to one of the gunner's own stations, or null. */
+  function ownAssignment(asg: GunnerAssignment, g: GunnerMem): number | null {
+    for (const st of g.stations) {
+      const id = asg.stations.get(st.station.id);
+      if (id !== undefined) return id;
+    }
+    return null;
+  }
+
+  /** Choose this step's target and lay the guns on it: true when he has a shot, which is then in `out`. */
+  function engage(ac: AircraftEntity, world: WorldQuery, dt: number, g: GunnerMem, multi: boolean, out: FiringSolution): boolean {
+    const range = GUNNER_RANGE[ac.skill];
+    const asg = gunnerTargets.get(ac);
+    const own = asg ? ownAssignment(asg, g) : null;
+    const assigned = own ?? asg?.all ?? null;
+    // One gunner aboard (every two-seater) looks for the nearest threat only when he has no
+    // assigned target. Several: each keeps his own watch for the nearest his guns bear on.
+    if (multi || assigned === null) {
+      g.retarget -= dt;
+      if (g.retarget <= 0) {
+        g.retarget = 0.5;
+        g.autoTarget = pickTarget(ac, world, range, multi ? g : null);
+      }
+    }
+    let target = liveEnemy(ac, world, assigned ?? g.autoTarget);
+    let shot = target ? bringToBear(ac, g, target, range, out) : 'no-shot';
+    // One of several falls back to his own watch when the aircraft-wide target is out of his arcs.
+    if (shot === 'no-shot' && multi && own === null && assigned !== null && g.autoTarget !== assigned) {
+      target = liveEnemy(ac, world, g.autoTarget);
+      shot = target ? bringToBear(ac, g, target, range, out) : 'no-shot';
+    }
+    return shot === 'ready';
+  }
+
+  /** Bursts with pauses: is he firing this step? */
+  function inBurst(g: GunnerMem, dt: number): boolean {
+    if (g.pause > 0) {
+      g.pause -= dt;
+      return false;
+    }
+    g.burst += dt;
+    if (g.burst > 1.5 + rng() * 1.0) {
+      g.burst = 0;
+      g.pause = 0.8 + rng() * 1.4;
+      return false;
+    }
+    return true;
+  }
+
+  const crossing = new Vector3();
+  /** Aim error, rad: harder to hold on target when our own machine is manoeuvring or the target is crossing fast. */
+  function aimError(ac: AircraftEntity, g: GunnerMem, { rel, relVel, dist }: FiringSolution): number {
+    const ownRate = ac.state.angularVelocity.length();
+    const crossRate = crossing.copy(relVel).addScaledVector(rel, -relVel.dot(rel) / Math.max(1, dist * dist)).length() / Math.max(1, dist);
+    const cw = ac.spec.crewStations ? ac.damage.crewWounds : undefined;
+    const ownWound = cw ? (cw[g.crewIndex] ?? 0) : 0;
+    return GUNNER_ERROR[ac.skill] * (1 + (ac.damage.pilotWounded ? 0.5 : 0)) * (1 + ownWound) * (1 + ownRate + 3 * crossRate);
+  }
+
+  const shot: FiringSolution = { rel: new Vector3(), relVel: new Vector3(), dist: 0, dir: new Vector3() };
   function updateGunner(ac: AircraftEntity, world: WorldQuery, dt: number, g: GunnerMem, multi: boolean) {
     for (const st of g.stations) setStationAim(ac, st.station.id, null);
     if (g.armed === 0) return;
@@ -736,76 +805,12 @@ export function createCombatSystem(bus: EventBus, getRealism: () => RealismSetti
       g.switching -= dt;
       return;
     }
-    const range = GUNNER_RANGE[ac.skill];
-    const asg = gunnerTargets.get(ac);
-    let strict = false;
-    let targetId: number | null = null;
-    if (asg) {
-      for (const st of g.stations) {
-        const t = asg.stations.get(st.station.id);
-        if (t !== undefined) {
-          targetId = t;
-          strict = true;
-          break;
-        }
-      }
-      if (!strict) targetId = asg.all;
-    }
-    let target: AircraftEntity | null;
-    let k: number;
-    if (!multi) {
-      // One gunner aboard (every two-seater): the nearest threat, or the assigned one.
-      if (targetId === null) {
-        g.retarget -= dt;
-        if (g.retarget <= 0) {
-          g.retarget = 0.5;
-          g.autoTarget = pickTarget(ac, world, range, null);
-        }
-        targetId = g.autoTarget;
-      }
-      target = liveEnemy(ac, world, targetId);
-      if (!target) return;
-      k = stationFor(ac, g, target, range);
-    } else {
-      // Several gunners: each keeps his own watch, the nearest enemy his guns bear on, and
-      // falls back to it when the aircraft-wide target is out of his arcs.
-      g.retarget -= dt;
-      if (g.retarget <= 0) {
-        g.retarget = 0.5;
-        g.autoTarget = pickTarget(ac, world, range, g);
-      }
-      target = liveEnemy(ac, world, targetId ?? g.autoTarget);
-      k = target ? stationFor(ac, g, target, range) : -1;
-      if (k === -1 && !strict && targetId !== null && g.autoTarget !== targetId) {
-        target = liveEnemy(ac, world, g.autoTarget);
-        k = target ? stationFor(ac, g, target, range) : -1;
-      }
-      if (!target) return;
-    }
-    if (k < 0) return;
-    const station = g.stations[k];
-    setStationAim(ac, station.station.id, tmpDir);
-    // Bursts with pauses.
-    if (g.pause > 0) {
-      g.pause -= dt;
-      return;
-    }
-    g.burst += dt;
-    if (g.burst > 1.5 + rng() * 1.0) {
-      g.burst = 0;
-      g.pause = 0.8 + rng() * 1.4;
-      return;
-    }
-    // Harder to hold on target when our own machine is manoeuvring or the target is crossing fast.
-    const rel = tmpA;
-    const relVel = tmpB;
-    const dist = rel.length();
-    const ownRate = ac.state.angularVelocity.length();
-    const crossRate = tmpV.copy(relVel).addScaledVector(rel, -relVel.dot(rel) / Math.max(1, dist * dist)).length() / Math.max(1, dist);
-    const cw = ac.spec.crewStations ? ac.damage.crewWounds : undefined;
-    const ownWound = cw ? (cw[g.crewIndex] ?? 0) : 0;
-    const err = GUNNER_ERROR[ac.skill] * (1 + (ac.damage.pilotWounded ? 0.5 : 0)) * (1 + ownWound) * (1 + ownRate + 3 * crossRate);
-    for (const gi of station.guns) tryFire(ac, gi, tmpDir, err, GUNS[ac.spec.guns[gi].type].rpmFree);
+    if (!engage(ac, world, dt, g, multi, shot)) return;
+    const { station, guns } = g.stations[g.active];
+    setStationAim(ac, station.id, shot.dir);
+    if (!inBurst(g, dt)) return;
+    const err = aimError(ac, g, shot);
+    for (const gi of guns) tryFire(ac, gi, shot.dir, err, GUNS[ac.spec.guns[gi].type].rpmFree);
   }
 
   // ------------------------------------------------------------ bullets
@@ -834,6 +839,9 @@ export function createCombatSystem(bus: EventBus, getRealism: () => RealismSetti
     liveAc.length = liveHm.length = liveCount;
   }
 
+  const toBody = new Quaternion();
+  const from = new Vector3();
+  const to = new Vector3();
   function hitAircraft(b: Bullet, world: WorldQuery, dt: number): boolean {
     if (liveCount < 0) buildLiveTable(world);
     for (let n = 0; n < liveCount; n++) {
@@ -850,16 +858,16 @@ export function createCombatSystem(bus: EventBus, getRealism: () => RealismSetti
       const by = b.position.y - p.y;
       const bz = b.position.z - p.z;
       if (pointSegmentDistanceSq(0, 0, 0, ax, ay, az, bx, by, bz) > hm.radius * hm.radius) continue;
-      tmpQ.copy(ac.state.orientation).invert();
-      tmpA.set(ax, ay, az).applyQuaternion(tmpQ);
-      tmpB.set(bx, by, bz).applyQuaternion(tmpQ);
+      toBody.copy(ac.state.orientation).invert();
+      from.set(ax, ay, az).applyQuaternion(toBody);
+      to.set(bx, by, bz).applyQuaternion(toBody);
       // The engine block stops a round. Nacelles: the first engine along the path stops it (a
       // beam shot spares the far one). Single-engined types keep the zone-list cut unless
       // SIM_FLAGS.damagePath (docs/sim.md "Hit boxes").
       const pathOrder = !!hm.multiEngine || SIM_FLAGS.damagePath;
-      const tr = traceRound(hm, tmpA, tmpB, (zb) => !zb.station || atStation(ac, zb), pathOrder);
+      const tr = traceRound(hm, from, to, (zb) => !zb.station || atStation(ac, zb), pathOrder);
       if (!tr) continue;
-      const hitPos = tmpV.copy(b.prev).lerp(b.position, Math.min(1, tr.entry)).clone();
+      const hitPos = b.prev.clone().lerp(b.position, Math.min(1, tr.entry));
       const shooter = b.shooterId;
       // The event names a zone the round crossed; under the flag, one it damaged (not the
       // cockpit behind the engine that stopped it).
@@ -1142,6 +1150,7 @@ export function createCombatSystem(bus: EventBus, getRealism: () => RealismSetti
 
   // --------------------------------------------------------- collisions
   const collidedAt = new Map<number, number>();
+  const apart = new Vector3();
   function updateCollisions(world: WorldQuery) {
     if (!getRealism().midairCollisions) return;
     const list = world.aircraft;
@@ -1160,8 +1169,8 @@ export function createCombatSystem(bus: EventBus, getRealism: () => RealismSetti
         const pairKey = a.id < b.id ? a.id * 100_000 + b.id : b.id * 100_000 + a.id;
         if (now - (collidedAt.get(pairKey) ?? -Infinity) < 1) continue;
         collidedAt.set(pairKey, now);
-        const relSpeed = tmpA.copy(a.state.velocity).sub(b.state.velocity).length();
-        const pos = tmpB.copy(a.state.position).lerp(b.state.position, 0.5).clone();
+        const relSpeed = a.state.velocity.distanceTo(b.state.velocity);
+        const pos = a.state.position.clone().lerp(b.state.position, 0.5);
         bus.emit({ type: 'collision', aId: a.id, bId: b.id, position: pos });
         for (const [x, other] of [
           [a, b],
@@ -1174,8 +1183,8 @@ export function createCombatSystem(bus: EventBus, getRealism: () => RealismSetti
           } else {
             damageAircraft(x, rng() < 0.5 ? 'leftWing' : 'rightWing', 0.35, null, now);
             // Nudge apart so a slow scrape doesn't repeat every frame.
-            tmpA.copy(x.state.position).sub(other.state.position).normalize();
-            x.state.velocity.addScaledVector(tmpA, 2);
+            apart.copy(x.state.position).sub(other.state.position).normalize();
+            x.state.velocity.addScaledVector(apart, 2);
           }
         }
       }
