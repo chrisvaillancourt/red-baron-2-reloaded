@@ -2,7 +2,7 @@
  * Building placement for one 8 km town tile: streets of houses, old-town
  * blocks, churches and farmsteads, ruined near the front. Pure (three math
  * only) so it runs in a web worker (townWorker.ts): a city tile takes
- * ~100-200 ms, far too long for the main thread. The result is packed
+ * 15 ms or more, far too long for the main thread. The result is packed
  * instance matrices and colours, ready for InstancedMesh.
  */
 import { Color, Matrix4, Object3D, Quaternion, Vector3 } from 'three';

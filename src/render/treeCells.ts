@@ -2,7 +2,7 @@
  * Tree placement for one 500 m cell: woodland, lone field trees, poplar rows
  * along roads, willows by rivers, and shattered stumps in the battle zone.
  * Pure (three math only), so it runs in a web worker (treeWorker.ts) — a
- * forested cell costs tens of milliseconds, far too much for the main thread.
+ * forested cell costs a few milliseconds, too much to fit in a frame.
  */
 import { Color, Matrix4, Quaternion, Vector3 } from 'three';
 import { frontOn } from '../world/frontline';

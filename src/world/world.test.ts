@@ -8,8 +8,8 @@ import { coastDistance, riverPolylines, terrainHeightAt } from './terrain';
 const at = (lat: number, lon: number) => latLonToWorld(lat, lon);
 
 /**
- * Per-call cost in ms: median of several timed batches after a warm-up, so one
- * batch stolen by a parallel test worker or agent doesn't fail the suite.
+ * Per-call cost in ms: the fastest of several timed batches after a warm-up. A busy
+ * machine can only slow a batch down, so the fastest says most about the code.
  */
 function perCallMs(batch: (i: number) => number, calls: number, runs = 7): number {
   let sink = 0;
@@ -21,8 +21,7 @@ function perCallMs(batch: (i: number) => number, calls: number, runs = 7): numbe
     times.push((performance.now() - t0) / calls);
   }
   if (Number.isNaN(sink)) throw new Error('timed function returned NaN');
-  times.sort((a, b) => a - b);
-  return times[runs >> 1];
+  return Math.min(...times);
 }
 /**
  * Query points spread over the whole sector (sea, coast, far front, near-origin
@@ -44,21 +43,21 @@ const SECTOR_POINTS = (() => {
   return { n, xs, zs };
 })();
 /**
- * Budgets are ~2x the idle per-call cost on these whole-sector points (Apple M3 Max,
- * Node 24, Vitest: terrain ~14 µs, side ~17 µs) and are the regression bar with
- * PERF_STRICT=1. By default they get 2x headroom (~4x idle: 60/70 µs). That covers a
- * loaded shared machine (simulated load peaked at ~39 µs for terrain), and still fails
- * when a query does 10x the work, even on a cache-hot point that costs only ~6x the
- * wall-clock (~85 µs for terrain), which 3x headroom (90 µs) let through.
+ * Budgets are ~2x the idle per-call cost on these whole-sector points (2.3 GHz Xeon,
+ * Node 26, Vitest: terrain ~0.9 µs, side ~1.1 µs) and are the regression bar with
+ * PERF_STRICT=1. By default they get 5x headroom (~10x idle), because the median batch
+ * has taken ~8x idle on a loaded machine. That still fails a query that rebuilds something
+ * on every call, but not a slower search: checking every segment costs only 2-9x idle.
+ * segmentIndex.test.ts guards the search instead, against a check of every segment.
  * Re-baseline when a query's cost changes on purpose (docs/world.md has the figures).
  */
-const PERF_HEADROOM = 2;
+const PERF_HEADROOM = 5;
 /** 7 × 20k calls take ~5 s on a 2-core CI runner: the budget, not the timeout, is the gate. */
 const PERF_TIMEOUT_MS = 60_000;
 const PERF_STRICT = typeof process !== 'undefined' && !!process.env.PERF_STRICT;
 function expectPerCallUnder(label: string, ms: number, budgetMs: number): void {
   const limit = PERF_STRICT ? budgetMs : budgetMs * PERF_HEADROOM;
-  console.info(`[perf] ${label}: ${(ms * 1000).toFixed(1)} µs/call (budget ${(budgetMs * 1000).toFixed(0)} µs${PERF_STRICT ? ', strict' : `, ${PERF_HEADROOM}x headroom`})`);
+  console.info(`[perf] ${label}: ${(ms * 1000).toFixed(1)} µs/call (budget ${budgetMs * 1000} µs${PERF_STRICT ? ', strict' : `, ${PERF_HEADROOM}x headroom`})`);
   expect(ms).toBeLessThan(limit);
 }
 const h = (lat: number, lon: number) => {
@@ -156,7 +155,7 @@ describe('terrain', () => {
   it('is fast enough for mesh generation', () => {
     const { n, xs, zs } = SECTOR_POINTS;
     const ms = perCallMs((i) => terrainHeightAt(xs[i % n], zs[i % n]), 20000);
-    expectPerCallUnder('terrainHeightAt', ms, 0.03);
+    expectPerCallUnder('terrainHeightAt', ms, 0.002);
     }, PERF_TIMEOUT_MS);
 });
 
@@ -210,7 +209,7 @@ describe('front lines', () => {
   it('is fast per call', () => {
     const { n, xs, zs } = SECTOR_POINTS;
     const ms = perCallMs((i) => (sideOfFrontAt(xs[i % n], zs[i % n], '1917-06-01') === 'allied' ? 1 : 0), 20000);
-    expectPerCallUnder('sideOfFrontAt', ms, 0.035);
+    expectPerCallUnder('sideOfFrontAt', ms, 0.0025);
     }, PERF_TIMEOUT_MS);
 });
 
