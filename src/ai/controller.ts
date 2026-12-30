@@ -17,14 +17,14 @@ import type {
   GroundTargetEntity,
   Waypoint,
 } from '../core/types';
-import { getAerodrome } from '../data/aerodromes';
 import { Landing, Takeoff } from './airfield';
 import { Autopilot, type SteerCommand } from './autopilot';
 import { Formation } from './formation';
+import { GoingHome, reasonToGoHome } from './goingHome';
 import { GunnerTargets } from './gunnerTargets';
 import { angularRadius, leadSolution, type LeadSolution } from './gunnery';
 import { avoidCollisions, breakDirection, BREAK_LEAD_S } from './collisionAvoidance';
-import { damageSum, fixedAmmo, fixedAmmoFraction } from './condition';
+import { damageSum, fixedAmmoFraction } from './condition';
 import { angleBetween, clamp, DEG, forwardOf, makeRng, upOf, rightOf } from './math';
 import { HumanAim } from './humanAim';
 import { chooseDefensive, DefenceStreak, LOW_AGL, maneuverSteer, type DefenceMode, type Maneuver } from './maneuvers';
@@ -54,11 +54,6 @@ type BoomZoomStage = 'position' | 'attack' | 'zoom';
 const BREAK_S = 0.8;
 /** A bomber formation's leader flies at this fraction of his top speed (a lone machine cruises at 0.8). */
 const BOMBER_FORMATION_SPEED = 0.72;
-/** Shortest stay inside a refuge cloud, s (plus up to 15 s). */
-const REFUGE_MIN_S = 25;
-/** Largest circle flown round a refuge cloud's core, m (an overcast deck has no edge). */
-const REFUGE_ORBIT_MAX_M = 250;
-
 /** The escalation TACTICS_FLAGS selects (maneuvers.ts). */
 function defenceMode(): DefenceMode {
   return TACTICS_FLAGS.defenceLadder ? 'ladder' : 'brake';
@@ -70,7 +65,6 @@ const _tmp = new Vector3();
 const _tmp2 = new Vector3();
 const _tmp3 = new Vector3();
 const _rel = new Vector3();
-const _up = new Vector3(0, 1, 0);
 
 export class AIPilot implements AIController, Pilot, PilotStatus {
   readonly entityId: number;
@@ -109,7 +103,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
   private nextJamPress = 0;
   private lastDamage = 0;
   private extendUntil = 0;
-  private rtbReason: RtbReason | null = null;
+  private readonly goingHome = new GoingHome(this, this.landing);
   /** RTB reason to resume after fighting off an attacker on the way home. */
   private resumeRtb: RtbReason | null = null;
   private attackStage: AttackStage = 'approach';
@@ -131,9 +125,6 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
   private bz: { stage: BoomZoomStage; since: number; targetId: number } | null = null;
   /** Setting up an unseen attack on this target since this time. */
   private stalk: { targetId: number; since: number } | null = null;
-  /** A cloud to hide in on the way home (damaged, pursued), and until when to stay in it. */
-  private refuge: { pos: Vector3; radius: number; until: number; turn: number } | null = null;
-  private refugeCheck = 0;
   /** Defensive manoeuvres flown in a row against one attacker (escalation). */
   private readonly defenceStreak = new DefenceStreak();
   private loiter: Vector3 | null = null;
@@ -265,27 +256,17 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
 
   private checkDisengage(self: AircraftEntity, world: WorldQuery): void {
     if (this.phase === 'rtb' || this.phase === 'landing') return;
-    const dm = self.damage;
-    const z = dm.zones;
-    const t = this.profile.t;
-    let reason: RtbReason | null = null;
-    if (dm.engineDead) reason = 'engine dead';
-    else if (dm.onFire) reason = 'on fire';
-    else if (z.engine > 0.5) reason = 'engine damaged';
-    else if (z.leftWing > 0.5 || z.rightWing > 0.5 || z.tail > 0.5 || z.controls > 0.6) reason = 'airframe damaged';
-    else if (dm.pilotWounded && (t < 0.7 || z.pilot > 0.5)) reason = 'wounded';
-    else if (damageSum(self) > this.tactics.disengageDamage) reason = 'airframe damaged';
-    else if (self.state.fuelL < 0.12 * self.spec.performance.fuelCapacityL) reason = 'low fuel';
-    else if (this.traits.hasFixedGuns && this.opts.task !== 'recon' && this.opts.task !== 'bomb' && fixedAmmo(self) === 0) reason = 'out of ammunition';
+    const reason = reasonToGoHome(this, self);
+    if (!reason) return;
     // A bomber hurt but still flying keeps his place in the formation, which is his best
     // protection and goes home when the job is done; only a failing engine, fire or fuel sends him off alone.
-    if ((reason === 'wounded' || reason === 'airframe damaged') && this.formation.holds(self, world)) reason = null;
-    if (reason) this.startRtb(reason);
+    if ((reason === 'wounded' || reason === 'airframe damaged') && this.formation.holds(self, world)) return;
+    this.startRtb(reason);
   }
 
   private startRtb(reason: RtbReason): void {
     if (this.phase === 'landing' || this.phase === 'landed') return;
-    this.rtbReason = reason;
+    this.goingHome.reason = reason;
     this.phase = 'rtb';
     this.targetId = null;
   }
@@ -379,7 +360,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       // Going home because the job is done (or ordered home) is no reason not to fight
       // back: a healthy fighter with ammunition turns on a scout that is attacking it or
       // its flight, instead of being shot in the back all the way to the lines.
-      if (!isVoluntaryRtb(this.rtbReason) || !this.canFightBack(self)) return;
+      if (!isVoluntaryRtb(this.goingHome.reason) || !this.canFightBack(self)) return;
       const leader = this.formation.leader(self, world);
       const threat = known.find(
         (e) =>
@@ -388,8 +369,8 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
           (isAttacking(e, self, 1000) || (leader !== null && isAttacking(e, leader, 1000))),
       );
       if (!threat) return;
-      this.resumeRtb = this.rtbReason;
-      this.rtbReason = null;
+      this.resumeRtb = this.goingHome.reason;
+      this.goingHome.reason = null;
       this.targetId = threat.id;
       this.phase = 'engage';
       return;
@@ -557,7 +538,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
           maneuverSteer(this.maneuver, self, att?.kind === 'aircraft' ? att : undefined, this.now, this.rng, steer);
           return;
         }
-        this.steerRtb(self, world, steer);
+        this.goingHome.steer(self, world, steer);
         return;
       case 'landing':
         this.landing.steer(self, world, steer);
@@ -627,7 +608,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
         return;
       }
       this.startRtb('mission complete');
-      this.steerRtb(self, world, steer);
+      this.goingHome.steer(self, world, steer);
       return;
     }
     const wp = wps[this.wpIndex];
@@ -1197,96 +1178,6 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     return true;
   }
 
-  private steerRtb(self: AircraftEntity, world: WorldQuery, steer: SteerCommand): void {
-    this.phase = 'rtb';
-    const s = self.state;
-    const home = (this.opts.homeAerodromeId ? getAerodrome(this.opts.homeAerodromeId) : undefined) ?? nearestFriendlyAerodrome(self.side, s.position.x, s.position.z, world.date);
-    const gy = world.groundHeightAt(s.position.x, s.position.z);
-    const threatened = this.now - this.hitAt < 10;
-    if (self.damage.engineDead) {
-      // Glide for friendly lines at best glide speed; force-land when low.
-      const dir = home ? toPointSteer(self, home.x, gy, home.z) : homeDirection(self, world);
-      dir.y = -0.13;
-      steer.dir.copy(dir);
-      steer.speed = this.traits.stallSpeed * 1.5;
-      steer.minSpeed = this.traits.stallSpeed * 1.3;
-      steer.lowLevel = true;
-      steer.minAgl = 15;
-      if (s.position.y - gy < 20) steer.dir.y = -0.02;
-      return;
-    }
-    if (this.steerRefuge(self, world, steer)) return;
-    if (home) {
-      const d = Math.hypot(home.x - s.position.x, home.z - s.position.z);
-      if (d < 4500 && !threatened) {
-        this.landing.begin(self, world, home, steer);
-        return;
-      }
-      const cruiseAlt = Math.max(gy + 600, Math.min(s.position.y, gy + 1500));
-      steer.dir.copy(toPointSteer(self, home.x, threatened ? s.position.y - 300 : cruiseAlt, home.z));
-    } else {
-      steer.dir.copy(homeDirection(self, world));
-    }
-    steer.speed = threatened || world.sideOfFrontAt(s.position.x, s.position.z) !== self.side ? Infinity : this.traits.cruiseSpeed;
-    steer.maxG = 3;
-  }
-
-  /**
-   * Cloud refuge (DECISIONS "Stalking and ace signatures"): a pilot heading home hurt, with
-   * an enemy close, makes for a nearby cloud and circles its core for 25-40 s before carrying
-   * on, so a pursuer loses sight of him and gives up (DECISIONS "Cloud blinds at close range").
-   * Only clouds the renderer draws count (world.nearestCloud).
-   */
-  private steerRefuge(self: AircraftEntity, world: WorldQuery, steer: SteerCommand): boolean {
-    if (!TACTICS_FLAGS.cloudEscape || !world.nearestCloud || isVoluntaryRtb(this.rtbReason)) return false;
-    const s = self.state;
-    if (!this.refuge && this.now >= this.refugeCheck) {
-      this.refugeCheck = this.now + 2;
-      const pursuer = world.aircraft.some((e) => e.side !== self.side && isAlive(e) && e.spec.role === 'fighter' && e.state.position.distanceToSquared(s.position) < 1800 * 1800);
-      if (pursuer) {
-        const c = world.nearestCloud(s.position, 3000);
-        // Don't climb into it slowly with a scout on us: only clouds at or below our height, or a short climb.
-        if (c && c.position.y < s.position.y + 250) this.refuge = { pos: c.position.clone(), radius: c.radius, until: Infinity, turn: 0 };
-      }
-    }
-    const rf = this.refuge;
-    if (!rf) return false;
-    const inside = (world.cloudDensityAt?.(s.position.x, s.position.y, s.position.z) ?? 0) > 0.3;
-    // Long enough for a pursuer to lose him and give up (memory is 3-12 s): 25-40 s inside.
-    if (inside && rf.until === Infinity) rf.until = this.now + REFUGE_MIN_S + 15 * this.rng();
-    if (this.now > rf.until || (rf.until === Infinity && s.position.distanceTo(rf.pos) > 5000)) {
-      this.refuge = null;
-      this.refugeCheck = this.now + 30;
-      return false;
-    }
-    // Refresh the drifting cloud's centre, then fly into it (and wander inside it).
-    const c = world.nearestCloud(rf.pos, 600);
-    if (c) {
-      rf.pos.copy(c.position);
-      rf.radius = c.radius;
-    }
-    // Into its flank at our own height (a climb for its core would hand him the shot).
-    steer.dir.copy(rf.pos).sub(s.position);
-    steer.dir.y = Math.min(steer.dir.y, 40);
-    if (rf.until !== Infinity) {
-      // Circle the core at his own height instead of flying out of the far side: a
-      // hideable cumulus is only ~350 m across its core, 8 s at a wounded D.V's speed.
-      const orbitR = Math.min(REFUGE_ORBIT_MAX_M, rf.radius * 0.45);
-      const out = _tmp2.copy(s.position).sub(rf.pos).setY(0);
-      const d = out.length();
-      if (d > 1) out.divideScalar(d);
-      else out.set(1, 0, 0);
-      // Keep turning the way he entered (the side his velocity already carries him round).
-      if (!rf.turn) rf.turn = _up.dot(_tmp3.copy(out).cross(s.velocity)) >= 0 ? 1 : -1;
-      steer.dir.copy(out).cross(_up).multiplyScalar(-rf.turn).addScaledVector(out, clamp((orbitR - d) / orbitR, -1.5, 1));
-      steer.dir.y = 0;
-    }
-    steer.speed = Infinity;
-    steer.maxG = 3;
-    steer.minAgl = this.profile.groundMargin;
-    return true;
-  }
-
   // =====================================================================
   // Weapons
   // =====================================================================
@@ -1393,7 +1284,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
   }
 
   get homeReason(): RtbReason | null {
-    return this.rtbReason;
+    return this.goingHome.reason;
   }
 
   get landingStage(): LandingStage {
