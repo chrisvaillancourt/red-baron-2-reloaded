@@ -11,7 +11,7 @@ import { createAircraftVisual, preloadAircraftModels } from '../render/aircraft'
 import { createWorldRenderer } from '../render/worldRenderer';
 import { createCombatSystem, createFlightEnvironment, setGunnerTarget, sim } from '../sim';
 import { sideOfFrontAt } from '../world/frontline';
-import { terrainHeightAt } from '../world/terrain';
+import { MAX_TERRAIN_HEIGHT, terrainHeightAt } from '../world/terrain';
 import type { FlightOnlyModules } from './moduleTypes';
 
 export { createFlightLauncher } from './flightSession';
@@ -35,5 +35,6 @@ export const flightModules: FlightOnlyModules = {
   createHud,
   // src/world
   terrainHeightAt,
+  maxTerrainHeight: MAX_TERRAIN_HEIGHT,
   sideOfFrontAt,
 };

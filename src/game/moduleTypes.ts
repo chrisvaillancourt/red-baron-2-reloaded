@@ -56,7 +56,7 @@ export interface UiHandle {
 
 export interface GameModules {
   sim: SimModule;
-  createFlightEnvironment(groundHeightAt: (x: number, z: number) => number, weather: Weather): FlightEnvironment;
+  createFlightEnvironment(groundHeightAt: (x: number, z: number) => number, weather: Weather, maxGroundHeight?: number): FlightEnvironment;
   createCombatSystem(bus: EventBus, getRealism: () => RealismSettings): CombatSystem;
   /** Tell combat which entity a flexible (rear) gun should engage; null to hold fire. */
   setGunnerTarget(ac: AircraftEntity, targetId: number | null): void;
@@ -71,6 +71,8 @@ export interface GameModules {
   createUi(root: HTMLElement, services: GameServices): UiHandle;
   createHud(container: HTMLElement, settings: GameSettings): Hud;
   terrainHeightAt(x: number, z: number): number;
+  /** A height no ground reaches, m (FlightEnvironment.maxGroundHeight). */
+  maxTerrainHeight: number;
   sideOfFrontAt(x: number, z: number, date: string): Side;
 }
 

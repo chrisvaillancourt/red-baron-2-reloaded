@@ -55,6 +55,35 @@ describe('autopilot', () => {
     expect(dive.ac.outcome).toBeNull();
   });
 
+  it.each([false, true])('pulls out of a dive the same with and without a known highest ground (low level: %s)', (lowLevel) => {
+    const dive = (maxGroundHeight: number | undefined) => {
+      const world = new TestWorld();
+      let lookups = 0;
+      const ground = world.groundHeightAt.bind(world);
+      world.groundHeightAt = (x, z) => (lookups++, ground(x, z));
+      world.env.maxGroundHeight = maxGroundHeight;
+      const ac = makeAircraft({ aircraftId: 'spad_xiii', side: 'allied', x: 0, z: 0, alt: 2500, heading: 0 });
+      world.aircraft.push(ac);
+      const ap = new Autopilot(traitsFor(ac.spec), 4.5, 100, ac.spec.performance.rollRate, ac.spec.performance.pitchRate);
+      const model = new PointMassModel(ac.spec);
+      const log: string[] = [];
+      let lowest = Infinity;
+      for (let i = 0; i < 40 * 120; i++) {
+        if (i % 4 === 0) ap.fly(ac, { dir: new Vector3(0.1, -2, -1), speed: Infinity, lowLevel }, world, 4 / 120);
+        model.step(ac, world.env, 1 / 120);
+        lowest = Math.min(lowest, ac.state.position.y);
+        log.push(JSON.stringify([ac.controls, ac.state.position, ap.groundEmergency]));
+      }
+      return { log, lookups, lowest, outcome: ac.outcome };
+    };
+    const plain = dive(undefined);
+    const bounded = dive(new TestWorld().groundHeightAt(0, 0) + 1);
+    expect(plain.outcome).toBeNull();
+    expect(plain.lowest).toBeLessThan(400); // he had to pull out for the ground
+    expect(bounded.log).toEqual(plain.log);
+    expect(bounded.lookups).toBeLessThan(plain.lookups);
+  });
+
   it('tracks a commanded airspeed', () => {
     const { trace } = fly('se5a', () => dirFromHeading(0), 60, 45);
     const late = trace.filter((p) => p.t > 45);

@@ -100,9 +100,11 @@ export function predictBombImpact(ac: AircraftEntity, env: FlightEnvironment, st
   if (!store) return null;
   _p.copy(ac.state.position);
   _v.copy(ac.state.velocity);
+  const highest = env.maxGroundHeight ?? Infinity;
   for (let t = 0; t < MAX_FALL_S; t += PREDICT_DT) {
     _prev.copy(_p);
     stepBomb(_p, _v, store.massKg, env, PREDICT_DT);
+    if (_p.y > highest) continue;
     const g = env.groundHeightAt(_p.x, _p.z);
     if (_p.y <= g) {
       const f = groundCrossing(_prev, _p, env.groundHeightAt(_prev.x, _prev.z), g);

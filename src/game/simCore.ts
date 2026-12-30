@@ -26,8 +26,9 @@ export type SimCoreModules = Pick<
   /**
    * When the player takes the controls back from the AI pilot: `setGunnerTarget` resets his
    * gunner to his own targeting, `releaseAIPilot` makes the AI forget the controller.
+   * Without `maxTerrainHeight` every aircraft looks up the ground under it at any height.
    */
-  Partial<Pick<GameModules, 'setGunnerTarget' | 'releaseAIPilot'>>;
+  Partial<Pick<GameModules, 'setGunnerTarget' | 'releaseAIPilot' | 'maxTerrainHeight'>>;
 
 export interface SimCoreOptions {
   bus?: EventBus;
@@ -61,7 +62,7 @@ export class SimCore {
     this.aiPlayer = !!opts.aiPlayer;
     const realism = getRealism();
     // Sim, AI, combat and cameras all sample the ground through this cache (heightCache.ts).
-    const env = modules.createFlightEnvironment(createHeightCache(modules.terrainHeightAt), mission.weather);
+    const env = modules.createFlightEnvironment(createHeightCache(modules.terrainHeightAt), mission.weather, modules.maxTerrainHeight);
     this.world = buildWorld({ mission, modules, env, realism });
     this.combat = modules.createCombatSystem(this.bus, getRealism);
     this.director = new MissionDirector(this.world, this.bus, (from, text) => this.bus.emit({ type: 'radio', from, text }), {

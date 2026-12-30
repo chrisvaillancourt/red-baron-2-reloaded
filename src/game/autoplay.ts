@@ -12,7 +12,7 @@ import type { AimTelemetry, GameEvent, MissionDefinition, MissionResult, Realism
 import { DEFAULT_SETTINGS } from '../core/settings';
 import { bankAngle, createCombatSystem, createFlightEnvironment, createRng, pitchAngle, setGunnerTarget, sim } from '../sim';
 import { sideOfFrontAt } from '../world/frontline';
-import { terrainHeightAt } from '../world/terrain';
+import { MAX_TERRAIN_HEIGHT, terrainHeightAt } from '../world/terrain';
 import { humanPilotFromEnv, type HumanPilotParams } from '../ai/humanAim';
 import { AimTracker } from './aimStats';
 import { LossCauseTracker } from './lossCause';
@@ -28,6 +28,7 @@ export const headlessModules: SimCoreModules = {
   releaseAIPilot,
   setGunnerTarget,
   terrainHeightAt,
+  maxTerrainHeight: MAX_TERRAIN_HEIGHT,
   sideOfFrontAt,
 };
 

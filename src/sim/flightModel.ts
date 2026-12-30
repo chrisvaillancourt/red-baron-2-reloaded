@@ -90,21 +90,29 @@ const _right = new Vector3();
 const _up = new Vector3();
 const _fwd = new Vector3();
 
+const NO_CONTACTS: readonly ContactPoint[] = [];
+
 interface ContactPoint {
   r: Vector3;
   kind: 'wheel' | 'skid' | 'hard';
 }
 
-const contactCache = new WeakMap<FlightCoefficients, ContactPoint[]>();
+interface Contacts {
+  points: ContactPoint[];
+  /** No point is further than this from the aircraft's position, m. */
+  reach: number;
+}
 
-function contactPoints(co: FlightCoefficients, spec: AircraftSpec): ContactPoint[] {
-  let pts = contactCache.get(co);
-  if (pts) return pts;
+const contactCache = new WeakMap<FlightCoefficients, Contacts>();
+
+function contactsOf(co: FlightCoefficients, spec: AircraftSpec): Contacts {
+  const known = contactCache.get(co);
+  if (known) return known;
   const g = co.gear;
   const geo = spec.geometry;
   const lowY = geo.layout === 'monoplane' ? -0.15 : geo.layout === 'parasol' ? 0.7 : -0.4;
   const lowSpan = geo.lowerSpan > 0 ? geo.lowerSpan : geo.span;
-  pts = [
+  const points: ContactPoint[] = [
     { r: new Vector3(-g.halfTrack, g.mainY, g.mainZ), kind: 'wheel' },
     { r: new Vector3(g.halfTrack, g.mainY, g.mainZ), kind: 'wheel' },
     { r: new Vector3(0, g.tailY, g.tailZ), kind: 'skid' },
@@ -116,8 +124,9 @@ function contactPoints(co: FlightCoefficients, spec: AircraftSpec): ContactPoint
     { r: new Vector3(geo.span / 2, lowY + Math.max(geo.gap, 0.3), 0), kind: 'hard' },
     { r: new Vector3(0, 1.1, 0.6 * geo.length), kind: 'hard' },
   ];
-  contactCache.set(co, pts);
-  return pts;
+  const contacts = { points, reach: Math.max(...points.map((p) => p.r.length())) };
+  contactCache.set(co, contacts);
+  return contacts;
 }
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -574,13 +583,14 @@ function stepOnce(ac: AircraftEntity, env: FlightEnvironment, realism: RealismSe
 
   // ------------------------------------------------------- ground contact
   let onGround = false;
-  const pts = contactPoints(co, ac.spec);
+  const contacts = contactsOf(co, ac.spec);
+  const canTouch = s.position.y - contacts.reach <= (env.maxGroundHeight ?? Infinity);
   const k = 60 * mass;
   const cdamp = 8 * mass;
   let crash: 'crashed' | 'ditched' | null = null;
   const destroyedFalling = dmg.destroyed || dmg.structuralFailure;
   _fwd.set(0, 0, -1).applyQuaternion(s.orientation);
-  for (const cp of pts) {
+  for (const cp of canTouch ? contacts.points : NO_CONTACTS) {
     _p.copy(cp.r).applyQuaternion(s.orientation).add(s.position);
     const gh = env.groundHeightAt(_p.x, _p.z);
     const pen = gh - _p.y;
