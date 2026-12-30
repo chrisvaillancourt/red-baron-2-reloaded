@@ -3,12 +3,12 @@
  * them, how good they are and how many come.
  */
 import type { CareerDifficulty, SquadronInfo } from '../core/campaignTypes';
-import type { AircraftId, FlightRole, MissionFlight, MissionFlightMember, Nation, Side, SkillLevel, Waypoint } from '../core/types';
-import { ACES, aceNamesOn, aceServiceOn, type Ace } from '../data/aces';
+import type { AircraftId, MissionFlight, MissionFlightMember, Nation, Side, SkillLevel } from '../core/types';
+import { ACES, aceServiceOn, type Ace } from '../data/aces';
 import { AIRCRAFT, inServiceOn } from '../data/aircraft';
 import { composeLivery } from '../data/liveries';
 import { yearOf } from './dates';
-import { addFlight, markingFor, type GenCtx } from './missionBuilder';
+import { aceMember, addFlight, markingFor, sideOfRole, type AiRole, type FlightRoute, type GenCtx } from './missionBuilder';
 import { dist, type XZ } from './placement';
 import { aircraftPool, fliesType, nationForAircraft, squadronAircraftOn, squadronBaseOn, squadronsOfSide } from './squadronUtil';
 
@@ -34,62 +34,51 @@ function genericMembers(ctx: GenCtx, n: number, aircraftId: AircraftId, nation: 
   }));
 }
 
-/** Enemy (or friendly AI) fighter flight drawn from a nearby squadron, possibly led by a historical ace. */
-export function fighterFlight(
-  ctx: GenCtx,
-  opts: { side: Side; role: FlightRole; near: XZ; count: number; start: XZ; altitude: number; waypoints: Waypoint[]; task: MissionFlight['task']; spawnDelay?: number; escortFlightId?: string; aceChance?: number },
-): MissionFlight {
+/** A squadron of `side` based within 70 km of `near`; close ones and those with aces are likelier. */
+function pickSquadron(ctx: GenCtx, side: Side, near: XZ): SquadronInfo | undefined {
   const { rng, date } = ctx;
-  const cands = squadronsOfSide(opts.side, date)
-    .map((s) => ({ s, d: dist(squadronBaseOn(s, date), opts.near) }))
+  const inRange = squadronsOfSide(side, date)
+    .map((s) => ({ s, d: dist(squadronBaseOn(s, date), near) }))
     .filter((c) => c.d < 70_000);
-  let squadron: SquadronInfo | undefined;
-  if (cands.length) {
-    squadron = rng.weighted(cands.map((c) => [c.s, (1 / (1 + c.d / 15_000)) * (1 + 0.6 * acesWith(ctx, c.s.id).length)] as const));
+  if (!inRange.length) return undefined;
+  return rng.weighted(inRange.map((c) => [c.s, (1 / (1 + c.d / 15_000)) * (1 + 0.6 * acesWith(ctx, c.s.id).length)] as const));
+}
+
+/** The squadron's aces who come along: each by chance, at most one (two in a flight of five or more). */
+function pickAces(ctx: GenCtx, squadron: SquadronInfo, count: number, aceChance?: number): Ace[] {
+  const { rng } = ctx;
+  const diffScale = ctx.difficulty === 'recruit' ? 0.5 : ctx.difficulty === 'ace' ? 1.3 : 1;
+  const chance = (aceChance ?? Math.min(0.4, 0.22 * (ctx.event?.intensity ?? 1))) * diffScale;
+  return rng.shuffle(acesWith(ctx, squadron.id)).filter(() => rng.chance(chance)).slice(0, count > 4 ? 2 : 1);
+}
+
+/** Enemy (or friendly AI) fighter flight drawn from a squadron near `near`, possibly led by a historical ace. */
+export function fighterFlight(ctx: GenCtx, opts: FlightRoute & { role: AiRole; near: XZ; count: number; aceChance?: number }): MissionFlight {
+  const { near, count, aceChance, ...route } = opts;
+  const { rng, date } = ctx;
+  const side = sideOfRole(ctx, opts.role);
+  const squadron = pickSquadron(ctx, side, near);
+  if (!squadron) {
+    const aircraftId = rng.pick(aircraftPool(side, 'fighter', date));
+    const nation = nationForAircraft(aircraftId, side);
+    return addFlight(ctx, { ...route, nation, aircraftId, members: genericMembers(ctx, count, aircraftId, nation) });
   }
-  let aircraftId: AircraftId;
-  let nation: Nation;
-  const members: MissionFlightMember[] = [];
-  if (squadron) {
-    const types = squadronAircraftOn(squadron, date);
-    aircraftId = rng.weighted(types.map((t, i) => [t, i === 0 ? 3 : 1] as const));
-    nation = squadron.nation;
-    const diffScale = ctx.difficulty === 'recruit' ? 0.5 : ctx.difficulty === 'ace' ? 1.3 : 1;
-    const chance = (opts.aceChance ?? Math.min(0.4, 0.22 * (ctx.event?.intensity ?? 1))) * diffScale;
-    const aces = rng.shuffle(acesWith(ctx, squadron.id)).filter(() => rng.chance(chance)).slice(0, opts.count > 4 ? 2 : 1);
-    for (const ace of aces) {
-      const t = aceAircraft(ace, date, types);
-      if (members.length === 0 && t) aircraftId = t;
-      members.push({
-        pilotName: aceNamesOn(ace, date).short,
-        aceId: ace.id,
-        skill: 'ace',
-        livery: composeLivery({ aircraftId, nation, date, squadronId: squadron.id, aceId: ace.id }),
-      });
-      if (opts.role === 'enemy') ctx.intel.aces.push(ace);
-    }
-    if (opts.role === 'enemy' && !ctx.intel.squadrons.includes(squadron)) ctx.intel.squadrons.push(squadron);
-  } else {
-    aircraftId = rng.pick(aircraftPool(opts.side, 'fighter', date));
-    nation = nationForAircraft(aircraftId, opts.side);
+  const { nation, id: squadronId } = squadron;
+  const types = squadronAircraftOn(squadron, date);
+  const issued = rng.weighted(types.map((t, i) => [t, i === 0 ? 3 : 1] as const));
+  const aces = pickAces(ctx, squadron, count, aceChance);
+  // The whole flight flies its leading ace's type, if the squadron has it.
+  const aircraftId = (aces.length && aceAircraft(aces[0], date, types)) || issued;
+  if (opts.role === 'enemy') {
+    ctx.intel.squadron ??= squadron;
+    ctx.intel.ace ??= aces[0];
   }
-  members.push(...genericMembers(ctx, Math.max(0, opts.count - members.length), aircraftId, nation, squadron?.id));
-  // Ace liveries were composed before the final type was known for the leader; recompose.
-  for (const m of members) if (m.aceId) m.livery = composeLivery({ aircraftId, nation, date, squadronId: squadron?.id, aceId: m.aceId });
   return addFlight(ctx, {
-    role: opts.role,
-    side: opts.side,
+    ...route,
     nation,
     aircraftId,
-    squadronId: squadron?.id,
-    members,
-    start: opts.start,
-    altitude: opts.altitude,
-    waypoints: opts.waypoints,
-    task: opts.task,
-    spawnDelay: opts.spawnDelay,
-    escortFlightId: opts.escortFlightId,
-    idPrefix: opts.role === 'enemy' ? 'enemy' : 'friendly',
+    squadronId,
+    members: [...aces.map((a) => aceMember(a, { aircraftId, nation, date, squadronId })), ...genericMembers(ctx, count - aces.length, aircraftId, nation, squadronId)],
   });
 }
 
@@ -106,30 +95,23 @@ export function chargeNames(aircraftId: AircraftId, date: string): { plural: str
   return { plural: kind, long: `observation ${kind}`, inService };
 }
 
-/** Two-seater reconnaissance or bomber flight. */
-export function twoSeaterFlight(
-  ctx: GenCtx,
-  opts: { side: Side; role: FlightRole; count: number; start: XZ; altitude: number; waypoints: Waypoint[]; task: 'recon' | 'bomb'; spawnDelay?: number; preferNation?: Nation },
-): MissionFlight {
-  const all = aircraftPool(opts.side, opts.task === 'bomb' ? 'bomber' : 'recon', ctx.date);
-  // Escort your own nation's machines when it flies any in service (a French pilot escorts Farmans).
-  const own = opts.preferNation ? all.filter((id) => fliesType(id, opts.preferNation!)) : [];
-  const pool = own.length ? own : all;
-  const aircraftId = ctx.rng.pick(pool);
-  const spec = AIRCRAFT[aircraftId];
-  const nation = opts.preferNation && fliesType(aircraftId, opts.preferNation) ? opts.preferNation : nationForAircraft(aircraftId, opts.side);
+/**
+ * Two-seater reconnaissance or bomber flight. A friendly one is of the player's own nation when
+ * it flies any type in service (a French pilot escorts Farmans).
+ */
+export function twoSeaterFlight(ctx: GenCtx, opts: FlightRoute & { role: AiRole; count: number; task: 'recon' | 'bomb' }): MissionFlight {
+  const { count, ...route } = opts;
+  const side = sideOfRole(ctx, opts.role);
+  const pool = aircraftPool(side, opts.task === 'bomb' ? 'bomber' : 'recon', ctx.date);
+  const own = opts.role === 'friendly' ? pool.filter((id) => fliesType(id, ctx.nation)) : [];
+  const aircraftId = ctx.rng.pick(own.length ? own : pool);
+  const nation = own.length ? ctx.nation : nationForAircraft(aircraftId, side);
   return addFlight(ctx, {
-    role: opts.role,
-    side: opts.side,
+    ...route,
     nation,
     aircraftId,
-    members: genericMembers(ctx, opts.count, aircraftId, nation),
-    start: opts.start,
-    altitude: opts.altitude,
-    waypoints: opts.waypoints,
-    task: spec.role === 'bomber' ? 'bomb' : opts.task,
-    spawnDelay: opts.spawnDelay,
-    idPrefix: opts.role === 'enemy' ? 'enemy' : 'friendly',
+    members: genericMembers(ctx, count, aircraftId, nation),
+    task: AIRCRAFT[aircraftId].role === 'bomber' ? 'bomb' : opts.task,
   });
 }
 

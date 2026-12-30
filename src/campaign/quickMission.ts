@@ -11,6 +11,7 @@ import { CloudField, SIGHT_MIN_TRANSMITTANCE } from '../world/clouds';
 import { midDate } from './dates';
 import { twoSeaterFlight } from './aiFlights';
 import {
+  aceMember,
   addBalloon,
   addBombTargets,
   addFlight,
@@ -23,6 +24,8 @@ import {
   meetDelay,
   nearestAerodrome,
   newCtx,
+  PLAYER_FLIGHT_ID,
+  playerFlight,
   type GenCtx,
 } from './missionBuilder';
 import { add, centroid, clampToSector, describeLocation, dist, enemyDirection, frontAnchor, heading, pointOnSide, type FrontPoint, type XZ } from './placement';
@@ -165,8 +168,7 @@ export function buildQuickMission(o: QuickMissionOptions, seed = Math.floor(Math
   const date = o.date ?? quickDate(o.playerAircraft, o.enemyAircraft);
   const nation = nationForAircraft(o.playerAircraft, side);
   const enemyNation = nationForAircraft(o.enemyAircraft, enemySide);
-  const ctx = newCtx(seedFrom(seed, 'quick'), date, side, nation, 'pilot');
-  ctx.playerAircraft = o.playerAircraft; // meetDelay paces enemy arrivals off the player's cruise speed
+  const ctx = newCtx(seedFrom(seed, 'quick'), { date, side, nation, playerAircraft: o.playerAircraft, difficulty: 'pilot' });
   const rng = ctx.rng;
   const alt = Math.max(300, o.altitudeM);
   const enemyCount = Math.max(1, Math.min(8, Math.round(o.enemyCount)));
@@ -210,8 +212,7 @@ export function buildQuickMission(o: QuickMissionOptions, seed = Math.floor(Math
   const aceId = o.enemyAceId && getAce(o.enemyAceId) ? o.enemyAceId : undefined;
   const enemyMembers = members(ctx, enemyCount, o.enemyAircraft, enemyNation, o.enemySkill, false);
   if (aceId) {
-    const ace = getAce(aceId)!;
-    enemyMembers[0] = { pilotName: aceNamesOn(ace, date).short, aceId, skill: 'ace', livery: composeLivery({ aircraftId: o.enemyAircraft, nation: enemyNation, date, aceId }) };
+    enemyMembers[0] = aceMember(getAce(aceId)!, { aircraftId: o.enemyAircraft, nation: enemyNation, date });
   }
   let home = nearestAerodrome(ctx, side, pStart);
   let homeWp = landAt(home);
@@ -260,7 +261,7 @@ export function buildQuickMission(o: QuickMissionOptions, seed = Math.floor(Math
         const from = clampToSector(add(add(c, eDirR, RAID_INTERCEPTOR_RANGE_M + i * 1500), r.fp.tangent, (i ? -1 : 1) * 1500));
         const tBombers = dist(r.start, meet) / vBomber;
         const delay = Math.round(Math.max(0, tBombers + i * RAID_SECOND_EXTRA_S - dist(from, meet) / vEnemy + rng.range(0, 30)));
-        addFlight(ctx, { role: 'enemy', side: enemySide, nation: enemyNation, aircraftId: o.enemyAircraft, members: mem, start: from, altitude: r.altitude + 200, waypoints: [{ x: Math.round(meet.x), z: Math.round(meet.z), altitude: Math.round(r.altitude + 200), action: 'patrol', duration: 600 }], task: 'defend', spawnDelay: delay, idPrefix: 'enemy' });
+        addFlight(ctx, { role: 'enemy', nation: enemyNation, aircraftId: o.enemyAircraft, members: mem, start: from, altitude: r.altitude + 200, waypoints: [{ x: Math.round(meet.x), z: Math.round(meet.z), altitude: Math.round(r.altitude + 200), action: 'patrol', duration: 600 }], task: 'defend', spawnDelay: delay });
       });
 
       const escorts = Math.max(0, Math.min(4, Math.round(o.escortCount ?? 0)));
@@ -269,10 +270,10 @@ export function buildQuickMission(o: QuickMissionOptions, seed = Math.floor(Math
         const escortNation = nationForAircraft(escortType, side);
         const back = { x: -dir.x, z: -dir.z };
         addFlight(ctx, {
-          role: 'friendly', side, nation: escortNation, aircraftId: escortType,
+          role: 'friendly', nation: escortNation, aircraftId: escortType,
           members: members(ctx, escorts, escortType, escortNation, o.wingmanSkill, false),
           start: add(add(r.start, back, 450), right, 150), altitude: r.altitude + 300, startHeading: runHeading,
-          waypoints: homeWp.slice(), task: 'escort', escortFlightId: 'player-1', idPrefix: 'friendly',
+          waypoints: homeWp.slice(), task: 'escort', escortFlightId: PLAYER_FLIGHT_ID,
         });
       }
       const flightSize = 1 + wingmen;
@@ -283,7 +284,7 @@ export function buildQuickMission(o: QuickMissionOptions, seed = Math.floor(Math
       break;
     }
     case 'dogfight': {
-      addFlight(ctx, { role: 'enemy', side: enemySide, nation: enemyNation, aircraftId: o.enemyAircraft, members: enemyMembers, start: eStart, altitude: eAlt, startHeading: eHeading, waypoints: [{ x: Math.round(pStart.x), z: Math.round(pStart.z), altitude: Math.round(alt), action: 'patrol', duration: 900 }], task: 'fighter-sweep', idPrefix: 'enemy' });
+      addFlight(ctx, { role: 'enemy', nation: enemyNation, aircraftId: o.enemyAircraft, members: enemyMembers, start: eStart, altitude: eAlt, startHeading: eHeading, waypoints: [{ x: Math.round(pStart.x), z: Math.round(pStart.z), altitude: Math.round(alt), action: 'patrol', duration: 900 }], task: 'fighter-sweep' });
       playerFlightWps.push({ x: Math.round(eStart.x), z: Math.round(eStart.z), altitude: Math.round(alt), action: 'patrol', duration: 900, label: 'Engagement' });
       addObjective(ctx, { kind: 'destroy-aircraft', description: `Destroy all ${enemyCount} enemy aircraft.`, targetIds: ['enemy-1'], count: enemyCount, primary: true });
       title = `Dogfight: ${playerSpec.shortName} vs ${enemyCount} ${AIRCRAFT[o.enemyAircraft].shortName}`;
@@ -300,7 +301,7 @@ export function buildQuickMission(o: QuickMissionOptions, seed = Math.floor(Math
       // climb in to arrive ~40 s after you, rather than waiting above to bounce you.
       const dStart = add(c, eDir, 4000);
       const gyC = terrainHeightAt(c.x, c.z);
-      addFlight(ctx, { role: 'enemy', side: enemySide, nation: enemyNation, aircraftId: o.enemyAircraft, members: enemyMembers, start: dStart, altitude: terrainHeightAt(dStart.x, dStart.z) + 500, waypoints: [{ x: Math.round(c.x), z: Math.round(c.z), altitude: Math.round(gyC + 1200), action: 'patrol', duration: 900 }], task: 'defend', spawnDelay: meetDelay(ctx, [pStart], c, dStart, 40, [0, 30]), idPrefix: 'enemy' });
+      addFlight(ctx, { role: 'enemy', nation: enemyNation, aircraftId: o.enemyAircraft, members: enemyMembers, start: dStart, altitude: terrainHeightAt(dStart.x, dStart.z) + 500, waypoints: [{ x: Math.round(c.x), z: Math.round(c.z), altitude: Math.round(gyC + 1200), action: 'patrol', duration: 900 }], task: 'defend', spawnDelay: meetDelay(ctx, [pStart], c, dStart, 40, [0, 30]) });
       playerFlightWps.push({ x: Math.round(c.x), z: Math.round(c.z), altitude: Math.round(terrainHeightAt(c.x, c.z) + 1000), action: 'attack-balloon', targetIds: bs.map((b) => b.id), label: 'Balloons' });
       addObjective(ctx, { kind: 'destroy-balloons', description: 'Flame at least one enemy balloon.', targetIds: bs.map((b) => b.id), count: 1, primary: true });
       addObjective(ctx, { kind: 'destroy-balloons', description: 'Destroy all three balloons.', targetIds: bs.map((b) => b.id), count: bs.length, primary: false });
@@ -310,8 +311,8 @@ export function buildQuickMission(o: QuickMissionOptions, seed = Math.floor(Math
     }
     case 'escort': {
       const target = pointOnSide(fp, enemySide, 7000, date);
-      const ts = twoSeaterFlight(ctx, { side, role: 'friendly', count: 3, start: add(pStart, eDir, 300), altitude: alt - 200, preferNation: nation, waypoints: [{ x: Math.round(target.x), z: Math.round(target.z), altitude: Math.round(alt - 200), action: 'patrol', duration: 90 }, ...homeWp], task: 'recon' });
-      addFlight(ctx, { role: 'enemy', side: enemySide, nation: enemyNation, aircraftId: o.enemyAircraft, members: enemyMembers, start: add(target, eDir, 5000), altitude: alt + 300, waypoints: [{ x: Math.round(target.x), z: Math.round(target.z), altitude: Math.round(alt), action: 'patrol', duration: 600 }], task: 'defend', spawnDelay: 60, idPrefix: 'enemy' });
+      const ts = twoSeaterFlight(ctx, { role: 'friendly', count: 3, start: add(pStart, eDir, 300), altitude: alt - 200, waypoints: [{ x: Math.round(target.x), z: Math.round(target.z), altitude: Math.round(alt - 200), action: 'patrol', duration: 90 }, ...homeWp], task: 'recon' });
+      addFlight(ctx, { role: 'enemy', nation: enemyNation, aircraftId: o.enemyAircraft, members: enemyMembers, start: add(target, eDir, 5000), altitude: alt + 300, waypoints: [{ x: Math.round(target.x), z: Math.round(target.z), altitude: Math.round(alt), action: 'patrol', duration: 600 }], task: 'defend', spawnDelay: 60 });
       pStart = add(pStart, back, 800);
       pHeading = heading(pStart, target);
       playerFlightWps.push({ x: Math.round(target.x), z: Math.round(target.z), altitude: Math.round(alt), action: 'fly', label: 'Objective' });
@@ -325,7 +326,7 @@ export function buildQuickMission(o: QuickMissionOptions, seed = Math.floor(Math
       // minute and a half rather than the player orbiting for two minutes first.
       const tgt = pointOnSide(fp, side, 3000, date);
       const two = AIRCRAFT[o.enemyAircraft].role !== 'fighter';
-      addFlight(ctx, { role: 'enemy', side: enemySide, nation: enemyNation, aircraftId: o.enemyAircraft, members: enemyMembers, start: pointOnSide(fp, enemySide, 1500, date), altitude: alt, waypoints: [{ x: Math.round(tgt.x), z: Math.round(tgt.z), altitude: Math.round(alt), action: 'patrol', duration: 300 }], task: two ? 'recon' : 'fighter-sweep', idPrefix: 'enemy' });
+      addFlight(ctx, { role: 'enemy', nation: enemyNation, aircraftId: o.enemyAircraft, members: enemyMembers, start: pointOnSide(fp, enemySide, 1500, date), altitude: alt, waypoints: [{ x: Math.round(tgt.x), z: Math.round(tgt.z), altitude: Math.round(alt), action: 'patrol', duration: 300 }], task: two ? 'recon' : 'fighter-sweep' });
       pStart = pointOnSide(fp, side, 7500, date);
       pAlt = Math.max(300, alt - 300);
       pHeading = heading(pStart, tgt);
@@ -358,7 +359,7 @@ export function buildQuickMission(o: QuickMissionOptions, seed = Math.floor(Math
       const elements = enemyCount >= 2 ? [enemyMembers.slice(0, Math.ceil(enemyCount / 2)), enemyMembers.slice(Math.ceil(enemyCount / 2))] : [enemyMembers];
       elements.forEach((mem, i) => {
         const dStart = add(c, eDir, GA_DEFENDER_RANGE + i * 1500);
-        addFlight(ctx, { role: 'enemy', side: enemySide, nation: enemyNation, aircraftId: o.enemyAircraft, members: mem, start: add(dStart, along, (i ? -1 : 1) * 800), altitude: terrainHeightAt(dStart.x, dStart.z) + GA_DEFENDER_AGL, waypoints: [{ x: Math.round(c.x), z: Math.round(c.z), altitude: Math.round(gyC + GA_DEFENDER_AGL), action: 'patrol', duration: 600 }], task: 'fighter-sweep', spawnDelay: meetDelay(ctx, [pStart], c, dStart, GA_FIRST_ARRIVAL + i * GA_ELEMENT_GAP, [0, 30]), idPrefix: 'enemy' });
+        addFlight(ctx, { role: 'enemy', nation: enemyNation, aircraftId: o.enemyAircraft, members: mem, start: add(dStart, along, (i ? -1 : 1) * 800), altitude: terrainHeightAt(dStart.x, dStart.z) + GA_DEFENDER_AGL, waypoints: [{ x: Math.round(c.x), z: Math.round(c.z), altitude: Math.round(gyC + GA_DEFENDER_AGL), action: 'patrol', duration: 600 }], task: 'fighter-sweep', spawnDelay: meetDelay(ctx, [pStart], c, dStart, GA_FIRST_ARRIVAL + i * GA_ELEMENT_GAP, [0, 30]) });
       });
       playerFlightWps.push({ x: Math.round(c.x), z: Math.round(c.z), altitude: Math.round(terrainHeightAt(c.x, c.z) + 300), action: 'attack-ground', targetIds: ids, label: 'Targets' });
       addObjective(ctx, { kind: 'destroy-ground', description: 'Destroy at least three ground targets.', targetIds: ids, count: 3, primary: true });
@@ -368,18 +369,15 @@ export function buildQuickMission(o: QuickMissionOptions, seed = Math.floor(Math
   }
   playerFlightWps.push(...homeWp);
 
-  const playerFlight = {
-    id: 'player-1',
-    role: 'player-flight' as const,
-    side,
-    nation,
-    aircraftId: o.playerAircraft,
+  const player = playerFlight(ctx, {
     members: playerMembers,
-    start: { x: Math.round(pStart.x), z: Math.round(pStart.z), altitude: Math.round(pAlt), heading: pHeading, airspeed: Math.round(cruiseSpeed(o.playerAircraft)) },
+    start: pStart,
+    altitude: pAlt,
+    startHeading: pHeading,
     waypoints: playerFlightWps,
-    task: (o.type === 'escort' ? 'escort' : o.type === 'balloon-attack' ? 'balloon-attack' : o.type === 'ground-attack' ? 'ground-attack' : o.type === 'bombing' ? 'bomb' : 'fighter-sweep') as MissionDefinition['flights'][number]['task'],
-    ...(o.type === 'escort' ? { escortFlightId: ctx.flights.find((f) => f.role === 'friendly')?.id } : {}),
-  };
+    task: o.type === 'escort' ? 'escort' : o.type === 'balloon-attack' ? 'balloon-attack' : o.type === 'ground-attack' ? 'ground-attack' : o.type === 'bombing' ? 'bomb' : 'fighter-sweep',
+    escortFlightId: o.type === 'escort' ? ctx.flights.find((f) => f.role === 'friendly')?.id : undefined,
+  });
 
   // A raid drew its weather first, to find a clear bomb run; the other types keep their draw order.
   const weather: Weather = raidWeather ?? quickWeather(o, rng);
@@ -399,7 +397,7 @@ export function buildQuickMission(o: QuickMissionOptions, seed = Math.floor(Math
         const p2 = pointOnSide(f2, side, runIn, date);
         const e2 = pointOnSide(f2, enemySide, runIn, date);
         if (!clearLine(p2, e2)) continue;
-        Object.assign(playerFlight.start, { x: Math.round(p2.x), z: Math.round(p2.z), heading: heading(p2, e2) });
+        Object.assign(player.start, { x: Math.round(p2.x), z: Math.round(p2.z), heading: heading(p2, e2) });
         Object.assign(enemyFlight.start, { x: Math.round(e2.x), z: Math.round(e2.z), heading: heading(e2, p2) });
         Object.assign(enemyFlight.waypoints[0], { x: Math.round(p2.x), z: Math.round(p2.z) });
         Object.assign(playerFlightWps[0], { x: Math.round(e2.x), z: Math.round(e2.z) });
@@ -413,7 +411,7 @@ export function buildQuickMission(o: QuickMissionOptions, seed = Math.floor(Math
     orders,
     ace ? `Your opponent: ${aceNamesOn(ace, date).display}${ace.nickname ? ` - "${ace.nickname}"` : ''}. ${ace.bio}` : '',
     `You fly the ${playerSpec.name}${wingmen ? ` with ${wingmen} wingm${wingmen > 1 ? 'en' : 'an'}` : ''} against ${enemyCount} ${AIRCRAFT[o.enemyAircraft].name}${enemyCount > 1 ? 's' : ''}.`,
-    escortLine(ctx.flights.find((f) => f.role === 'friendly' && f.task === 'escort' && f.escortFlightId === 'player-1')),
+    escortLine(ctx.flights.find((f) => f.role === 'friendly' && f.task === 'escort' && f.escortFlightId === PLAYER_FLIGHT_ID)),
     `Weather: ${describeWeather(weather, ctx.imperial)}`,
   ].filter(Boolean);
 
@@ -425,7 +423,7 @@ export function buildQuickMission(o: QuickMissionOptions, seed = Math.floor(Math
     date,
     timeOfDay: o.timeOfDay,
     weather,
-    flights: [playerFlight, ...ctx.flights],
+    flights: [player, ...ctx.flights],
     balloons: ctx.balloons,
     groundTargets: ctx.groundTargets,
     objectives: ctx.objectives,

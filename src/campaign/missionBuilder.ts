@@ -24,67 +24,77 @@ import type {
   Side,
   Waypoint,
 } from '../core/types';
-import type { Ace } from '../data/aces';
+import { aceNamesOn, type Ace } from '../data/aces';
 import { aerodromesActiveOn, type AerodromeWorld } from '../data/aerodromes';
 import { AIRCRAFT } from '../data/aircraft';
 import { eventOn, type HistoricalEvent } from '../data/history';
+import { composeLivery, type LiveryLayers } from '../data/liveries';
 import { imperialNation } from '../data/nations';
 import { sideOfFrontAt } from '../world/frontline';
 import { clampToSector, dist, heading, pointOnSide, type FrontPoint, type XZ } from './placement';
 import { Rng } from './rng';
 
+/** Fixed, so objectives and escorts can refer to the player's flight before it is built. */
+export const PLAYER_FLIGHT_ID = 'player-1';
+
+/** Flights the AI flies whole; the player's own is built by `playerFlight`. */
+export type AiRole = Exclude<FlightRole, 'player-flight'>;
+
 export interface GenCtx {
   rng: Rng;
   date: string;
+  /** The player's side and nation. */
   side: Side;
   enemySide: Side;
   nation: Nation;
+  /** The player's aircraft type, for altitudes and arrival times. */
+  playerAircraft: AircraftId;
   difficulty: CareerDifficulty;
   event?: HistoricalEvent;
   imperial: boolean;
   /** Aces no longer available (killed/captured in this career). */
   unavailableAces: Set<string>;
+  /** Every flight but the player's. */
   flights: MissionFlight[];
   balloons: MissionBalloon[];
   groundTargets: MissionGroundTarget[];
   objectives: MissionObjective[];
-  counters: { flight: number; balloon: number; ground: number; objective: number };
   /** Player flight size (player + wingmen), rolled before planning so enemy numbers can scale to it. */
   playerFlightSize: number;
-  /** Player's aircraft type, for arrival-time planning. */
-  playerAircraft?: AircraftId;
-  /** Enemy units and aces the briefing may mention. */
-  intel: { squadrons: SquadronInfo[]; aces: Ace[] };
+  /** The first enemy unit and ace placed, which the briefing may mention. */
+  intel: { squadron?: SquadronInfo; ace?: Ace };
 }
 
-export function newCtx(seed: number, date: string, side: Side, nation: Nation, difficulty: CareerDifficulty, unavailableAces: Iterable<string> = []): GenCtx {
+export function newCtx(
+  seed: number,
+  o: { date: string; side: Side; nation: Nation; playerAircraft: AircraftId; difficulty: CareerDifficulty; unavailableAces?: Iterable<string> },
+): GenCtx {
   return {
     rng: new Rng(seed),
-    date,
-    side,
-    enemySide: side === 'allied' ? 'central' : 'allied',
-    nation,
-    difficulty,
-    event: eventOn(date),
-    imperial: imperialNation(nation),
-    unavailableAces: new Set(unavailableAces),
+    date: o.date,
+    side: o.side,
+    enemySide: o.side === 'allied' ? 'central' : 'allied',
+    nation: o.nation,
+    playerAircraft: o.playerAircraft,
+    difficulty: o.difficulty,
+    event: eventOn(o.date),
+    imperial: imperialNation(o.nation),
+    unavailableAces: new Set(o.unavailableAces),
     flights: [],
     balloons: [],
     groundTargets: [],
     objectives: [],
-    counters: { flight: 0, balloon: 0, ground: 0, objective: 0 },
     playerFlightSize: 1,
-    intel: { squadrons: [], aces: [] },
+    intel: {},
   };
+}
+
+export function sideOfRole(ctx: GenCtx, role: FlightRole): Side {
+  return role === 'enemy' ? ctx.enemySide : ctx.side;
 }
 
 export function cruiseSpeed(id: AircraftId): number {
   return (AIRCRAFT[id].performance.maxSpeedKmh / 3.6) * 0.8;
-}
-
-function nextId(ctx: GenCtx, kind: 'flight' | 'balloon' | 'ground' | 'objective', prefix: string): string {
-  ctx.counters[kind] += 1;
-  return `${prefix}-${ctx.counters[kind]}`;
 }
 
 export function wp(p: XZ, altitude: number, action: Waypoint['action'], extra: Partial<Waypoint> = {}): Waypoint {
@@ -95,64 +105,85 @@ export function markingFor(nation: Nation, i: number): string {
   return nation === 'britain' || nation === 'usa' ? String.fromCharCode(65 + (i % 26)) : String(i + 1);
 }
 
-export interface FlightSpec {
+/** A historical ace flying one of a flight's aircraft in his own colours. */
+export function aceMember(ace: Ace, l: Omit<LiveryLayers, 'aceId'>): MissionFlightMember {
+  return { pilotName: aceNamesOn(ace, l.date).short, aceId: ace.id, skill: 'ace', livery: composeLivery({ ...l, aceId: ace.id }) };
+}
+
+/** Where a flight starts, where it goes and what for. */
+export interface FlightRoute {
+  start: XZ;
+  altitude: number;
+  /** Radians; absent points the flight at its first waypoint. */
+  startHeading?: number;
+  waypoints: Waypoint[];
+  task: MissionFlight['task'];
+  spawnDelay?: number;
+  /** For escorts: the flight to protect. */
+  escortFlightId?: string;
+}
+
+/** What a planner decides for the player's flight; the rest of the mission is already on the context. */
+export interface MissionPlan extends FlightRoute {
+  title: string;
+  /** The briefing's orders. */
+  orders: string;
+}
+
+export interface FlightSpec extends FlightRoute {
   role: FlightRole;
-  side: Side;
   nation: Nation;
   aircraftId: AircraftId;
   squadronId?: string;
   members: MissionFlightMember[];
-  start: XZ;
-  altitude: number;
-  waypoints: Waypoint[];
-  task: MissionFlight['task'];
-  spawnDelay?: number;
-  escortFlightId?: string;
   startOnGround?: boolean;
-  startHeading?: number;
-  idPrefix: string;
 }
 
-export function addFlight(ctx: GenCtx, f: FlightSpec): MissionFlight {
-  const first = f.waypoints[0] ?? f.start;
+function flightFrom(ctx: GenCtx, id: string, f: FlightSpec): MissionFlight {
   const flight: MissionFlight = {
-    id: nextId(ctx, 'flight', f.idPrefix),
+    id,
     role: f.role,
-    side: f.side,
+    side: sideOfRole(ctx, f.role),
     nation: f.nation,
     aircraftId: f.aircraftId,
-    squadronId: f.squadronId,
     members: f.members,
     start: {
       x: Math.round(f.start.x),
       z: Math.round(f.start.z),
       altitude: Math.round(f.altitude),
-      heading: f.startHeading ?? heading(f.start, first),
+      heading: f.startHeading ?? heading(f.start, f.waypoints[0] ?? f.start),
       airspeed: f.startOnGround ? 0 : Math.round(cruiseSpeed(f.aircraftId)),
     },
-    startOnGround: f.startOnGround || undefined,
     waypoints: f.waypoints,
-    spawnDelay: f.spawnDelay,
     task: f.task,
-    escortFlightId: f.escortFlightId,
   };
-  if (flight.spawnDelay === undefined) delete flight.spawnDelay;
-  if (flight.escortFlightId === undefined) delete flight.escortFlightId;
-  if (flight.squadronId === undefined) delete flight.squadronId;
-  if (flight.startOnGround === undefined) delete flight.startOnGround;
+  if (f.squadronId !== undefined) flight.squadronId = f.squadronId;
+  if (f.startOnGround) flight.startOnGround = true;
+  if (f.spawnDelay !== undefined) flight.spawnDelay = f.spawnDelay;
+  if (f.escortFlightId !== undefined) flight.escortFlightId = f.escortFlightId;
+  return flight;
+}
+
+/** The player's flight. It leads the mission's flight list, so it isn't added to `ctx.flights`. */
+export function playerFlight(ctx: GenCtx, f: Omit<FlightSpec, 'role' | 'nation' | 'aircraftId'>): MissionFlight {
+  return flightFrom(ctx, PLAYER_FLIGHT_ID, { ...f, role: 'player-flight', nation: ctx.nation, aircraftId: ctx.playerAircraft });
+}
+
+export function addFlight(ctx: GenCtx, f: FlightSpec & { role: AiRole }): MissionFlight {
+  const flight = flightFrom(ctx, `${f.role}-${ctx.flights.length + 1}`, f);
   ctx.flights.push(flight);
   return flight;
 }
 
 export function addBalloon(ctx: GenCtx, side: Side, p: XZ): MissionBalloon {
-  const b: MissionBalloon = { id: nextId(ctx, 'balloon', 'balloon'), side, x: Math.round(p.x), z: Math.round(p.z), altitude: Math.round(ctx.rng.range(800, 1200)) };
+  const b: MissionBalloon = { id: `balloon-${ctx.balloons.length + 1}`, side, x: Math.round(p.x), z: Math.round(p.z), altitude: Math.round(ctx.rng.range(800, 1200)) };
   ctx.balloons.push(b);
   return b;
 }
 
 export function addGround(ctx: GenCtx, type: GroundTargetType, side: Side, p: XZ, headingRad?: number): MissionGroundTarget {
   const g: MissionGroundTarget = {
-    id: nextId(ctx, 'ground', 'gt'),
+    id: `gt-${ctx.groundTargets.length + 1}`,
     type,
     side,
     x: Math.round(p.x),
@@ -193,7 +224,7 @@ export function addBombTargets(ctx: GenCtx, set: BombTargetSet, c: XZ, dir: XZ, 
 }
 
 export function addObjective(ctx: GenCtx, o: Omit<MissionObjective, 'id'>): MissionObjective {
-  const obj = { id: nextId(ctx, 'objective', 'obj'), ...o };
+  const obj = { id: `obj-${ctx.objectives.length + 1}`, ...o };
   ctx.objectives.push(obj);
   return obj;
 }
@@ -221,7 +252,7 @@ export function nearestAerodrome(ctx: GenCtx, side: Side, p: XZ, exclude?: strin
  * contact within a few minutes of the start, as in RB2, instead of leaving the player alone for ten.
  */
 export function meetDelay(ctx: GenCtx, playerPath: readonly XZ[], meet: XZ, from: XZ, extra = 0, jitter: readonly [number, number] = [-45, 15]): number {
-  const v = ctx.playerAircraft ? cruiseSpeed(ctx.playerAircraft) : 45;
+  const v = cruiseSpeed(ctx.playerAircraft);
   const pts = [...playerPath, meet];
   let d = 0;
   for (let i = 1; i < pts.length; i++) d += dist(pts[i - 1], pts[i]);

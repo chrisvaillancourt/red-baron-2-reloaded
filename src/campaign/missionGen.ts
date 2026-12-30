@@ -3,7 +3,7 @@
  * is seeded from the pilot's seed, mission count and date.
  */
 import type { CareerPilot, SquadronInfo } from '../core/campaignTypes';
-import type { AircraftId, Livery, MissionDefinition, MissionFlight, MissionFlightMember, MissionType, Nation, Side, Waypoint } from '../core/types';
+import type { AircraftId, Livery, MissionDefinition, MissionFlightMember, MissionType, Nation, Side, Waypoint } from '../core/types';
 import { NATION_SIDE } from '../core/types';
 import { aceNamesOn } from '../data/aces';
 import type { AerodromeWorld } from '../data/aerodromes';
@@ -16,20 +16,23 @@ import { terrainHeightAt } from '../world/terrain';
 import { acesWith, chargeNames, enemyCount, fighterFlight, twoSeaterFlight } from './aiFlights';
 import { formatLongDate, yearOf } from './dates';
 import {
+  aceMember,
   addBalloon,
   addBombTargets,
   addGround,
   addObjective,
   BOMB_TARGET_SETS,
-  cruiseSpeed,
   ensureSide,
   jitter,
   markingFor,
   meetDelay,
   nearestAerodrome,
   newCtx,
+  PLAYER_FLIGHT_ID,
+  playerFlight,
   wp,
   type GenCtx,
+  type MissionPlan,
 } from './missionBuilder';
 import { squadronRoster } from './names';
 import { add, centroid, describeLocation, dist, enemyDirection, frontAnchor, heading, pointOnSide, unit, type FrontPoint, type XZ } from './placement';
@@ -43,23 +46,23 @@ export interface GenerateOptions {
 }
 
 /** Time on station that satisfies a patrol (the flight's two patrol legs orbit 2 x 120 s). */
-export const PATROL_STATION_S = 150;
+const PATROL_STATION_S = 150;
 /** Air-start distance behind the lines for career missions (~1 min of flying). */
-export const START_BEHIND_LINES_M = 3500;
+const START_BEHIND_LINES_M = 3500;
 
 /** Typical patrol altitude (m ASL) by year, capped under the aircraft's ceiling. */
-export function patrolAltitude(ctx: GenCtx, id: AircraftId): number {
+function patrolAltitude(ctx: GenCtx): number {
   const y = yearOf(ctx.date);
   const [lo, hi] = y <= 1915 ? [1500, 2500] : y === 1916 ? [2000, 3200] : y === 1917 ? [2500, 4200] : [3000, 5000];
-  const alt = Math.min(ctx.rng.range(lo, hi), AIRCRAFT[id].performance.ceilingM * 0.8);
+  const alt = Math.min(ctx.rng.range(lo, hi), AIRCRAFT[ctx.playerAircraft].performance.ceilingM * 0.8);
   return Math.round(alt / 100) * 100;
 }
 
-export function fmtAlt(ctx: GenCtx, m: number): string {
+function fmtAlt(ctx: GenCtx, m: number): string {
   return ctx.imperial ? `${fmt(Math.round((m * 3.281) / 500) * 500)} feet` : `${fmt(Math.round(m / 100) * 100)} metres`;
 }
 
-function pickMissionType(ctx: GenCtx, aircraftId: AircraftId): MissionType {
+function pickMissionType(ctx: GenCtx): MissionType {
   const y = yearOf(ctx.date);
   const w: Partial<Record<MissionType, number>> = {
     patrol: 30,
@@ -80,7 +83,7 @@ function pickMissionType(ctx: GenCtx, aircraftId: AircraftId): MissionType {
     w.patrol! += 5;
     w.escort! += 4;
   }
-  if (AIRCRAFT[aircraftId].role === 'two-seater') {
+  if (AIRCRAFT[ctx.playerAircraft].role === 'two-seater') {
     w.escort! -= 6;
     w['ground-attack']! += 8;
     w['balloon-attack'] = 3;
@@ -94,29 +97,21 @@ function pickMissionType(ctx: GenCtx, aircraftId: AircraftId): MissionType {
   return ctx.rng.weighted(Object.entries(w) as [MissionType, number][]);
 }
 
-interface PlayerSetup {
-  pilot: CareerPilot;
-  squadron: SquadronInfo;
-  aircraftId: AircraftId;
-  home: AerodromeWorld;
-  startOnGround: boolean;
-}
-
 /** The parts of a stored personal livery that follow the pilot between aircraft types. */
-export function personalOverrides(l: CareerPilot['personalLivery']): Partial<Livery> | undefined {
+function personalOverrides(l: CareerPilot['personalLivery']): Partial<Livery> | undefined {
   if (!l) return undefined;
   return { fuselage: l.fuselage, tail: l.tail, cowling: l.cowling, accent: l.accent, marking: l.marking };
 }
 
 /** Wingmen for the player's flight on this date/type (the flight size drives enemy numbers). */
-function rollWingmen(ctx: GenCtx, aircraftId: AircraftId): number {
+function rollWingmen(ctx: GenCtx): number {
   const y = yearOf(ctx.date);
-  const [lo, hi] = AIRCRAFT[aircraftId].role === 'two-seater' ? [1, 3] : y <= 1915 ? [0, 1] : y === 1916 ? [1, 3] : y === 1917 ? [2, 4] : [3, 5];
+  const [lo, hi] = AIRCRAFT[ctx.playerAircraft].role === 'two-seater' ? [1, 3] : y <= 1915 ? [0, 1] : y === 1916 ? [1, 3] : y === 1917 ? [2, 4] : [3, 5];
   return ctx.rng.int(lo, hi);
 }
 
-function playerMembers(ctx: GenCtx, s: PlayerSetup): MissionFlightMember[] {
-  const { pilot, squadron, aircraftId } = s;
+function playerMembers(ctx: GenCtx, pilot: CareerPilot, squadron: SquadronInfo): MissionFlightMember[] {
+  const colours = { aircraftId: ctx.playerAircraft, nation: pilot.nation, date: ctx.date, squadronId: squadron.id };
   const rank = getRank(pilot.rankId);
   const mates = ctx.playerFlightSize - 1;
   const members: MissionFlightMember[] = [
@@ -124,13 +119,11 @@ function playerMembers(ctx: GenCtx, s: PlayerSetup): MissionFlightMember[] {
       pilotName: `${rank?.abbrev ?? ''} ${pilot.firstName[0] ?? ''}. ${pilot.lastName}`.trim(),
       skill: 'veteran',
       isPlayer: true,
-      livery: composeLivery({ aircraftId, nation: pilot.nation, date: ctx.date, squadronId: squadron.id, personal: personalOverrides(pilot.personalLivery), marking: markingFor(pilot.nation, 0) }),
+      livery: composeLivery({ ...colours, personal: personalOverrides(pilot.personalLivery), marking: markingFor(pilot.nation, 0) }),
     },
   ];
   const aces = acesWith(ctx, squadron.id).filter(() => ctx.rng.chance(0.7)).slice(0, Math.min(2, mates));
-  for (const ace of aces) {
-    members.push({ pilotName: aceNamesOn(ace, ctx.date).short, aceId: ace.id, skill: 'ace', livery: composeLivery({ aircraftId, nation: pilot.nation, date: ctx.date, squadronId: squadron.id, aceId: ace.id }) });
-  }
+  for (const ace of aces) members.push(aceMember(ace, colours));
   // The fallen and the captured don't come back: draw a bigger roster and leave them out.
   // Match without the rank: next quarter's roster may have promoted him.
   const bare = (name: string) => /(?:^|\s)(\p{Lu}\. .+)$/u.exec(name)?.[1] ?? name;
@@ -139,20 +132,13 @@ function playerMembers(ctx: GenCtx, s: PlayerSetup): MissionFlightMember[] {
   const roster = squadronRoster(pilot.rngSeed, squadron.id, pilot.nation, ctx.date, pilot.difficulty, Math.min(8 + lost.size, 22), pilot.lastName).filter((r) => !lost.has(bare(r.name))).slice(0, 8);
   const picks = ctx.rng.shuffle(roster).slice(0, mates - aces.length);
   for (const r of picks) {
-    members.push({ pilotName: r.name, skill: r.skill, livery: composeLivery({ aircraftId, nation: pilot.nation, date: ctx.date, squadronId: squadron.id, marking: markingFor(pilot.nation, members.length) }) });
+    members.push({ pilotName: r.name, skill: r.skill, livery: composeLivery({ ...colours, marking: markingFor(pilot.nation, members.length) }) });
   }
   return members;
 }
 
-interface Plan {
+interface Plan extends MissionPlan {
   type: MissionType;
-  title: string;
-  orders: string;
-  playerWaypoints: Waypoint[];
-  playerStart: XZ;
-  playerAltitude: number;
-  playerTask: MissionFlight['task'];
-  escortFlightId?: string;
 }
 
 const TITLES: Record<MissionType, Record<Side, string>> = {
@@ -168,16 +154,16 @@ const TITLES: Record<MissionType, Record<Side, string>> = {
   bombing: { allied: 'Bombing Raid', central: 'Bombing Raid' },
 };
 
-function planMission(ctx: GenCtx, type: MissionType, s: PlayerSetup, fp: FrontPoint, playerFlightId: string): Plan {
+function planMission(ctx: GenCtx, type: MissionType, base: AerodromeWorld, fp: FrontPoint): Plan {
   const { rng, date, side, enemySide } = ctx;
-  const alt = patrolAltitude(ctx, s.aircraftId);
+  const alt = patrolAltitude(ctx);
   // Pacing (DECISIONS: contact within ~1.5-3 min): the flight starts in the air a short
   // ferry behind the lines, lined up with where it crosses them, rather than far back and
   // off to one side. The full ferry from the aerodrome is the startOnGround option.
   const ingressLat = rng.range(-2000, 2000);
   const start = pointOnSide(fp, side, START_BEHIND_LINES_M, date, ingressLat);
   const ingress = pointOnSide(fp, side, 1500, date, ingressLat);
-  const home: Waypoint = wp(s.home, terrainHeightAt(s.home.x, s.home.z) + 300, 'land', { label: s.home.name });
+  const home: Waypoint = wp(base, terrainHeightAt(base.x, base.z) + 300, 'land', { label: base.name });
   const eAlt = () => Math.max(800, alt + rng.range(-600, 700));
   const title = (where: XZ) => `${TITLES[type][side]} ${describeLocation(where)}`;
 
@@ -203,7 +189,7 @@ function planMission(ctx: GenCtx, type: MissionType, s: PlayerSetup, fp: FrontPo
           ];
       const enemyStart = pointOnSide(fp, enemySide, 6000, date, ingressLat + rng.range(-4000, 4000));
       const e1 = fighterFlight(ctx, {
-        side: enemySide, role: 'enemy', near: fp, count: enemyCount(ctx, 3), start: enemyStart, altitude: eAlt(),
+        role: 'enemy', near: fp, count: enemyCount(ctx, 3), start: enemyStart, altitude: eAlt(),
         waypoints: [wp(p1, eAlt(), 'patrol', { duration: 400 }), wp(p2, eAlt(), 'patrol', { duration: 200 }), wp(enemyStart, eAlt(), 'fly')],
         task: 'fighter-sweep', spawnDelay: meetDelay(ctx, [start, ingress], p1, enemyStart),
       });
@@ -213,14 +199,14 @@ function planMission(ctx: GenCtx, type: MissionType, s: PlayerSetup, fp: FrontPo
         const s2 = pointOnSide(fp, enemySide, 8000, date, rng.range(-10000, 10000));
         const tgt = pointOnSide(fp, side, rng.range(2000, 5000), date, rng.range(-6000, 6000));
         const f2 = recon
-          ? twoSeaterFlight(ctx, { side: enemySide, role: 'enemy', count: rng.int(1, 2), start: s2, altitude: eAlt(), waypoints: [wp(tgt, eAlt(), 'patrol', { duration: 90 }), wp(s2, eAlt(), 'fly')], task: 'recon', spawnDelay: meetDelay(ctx, [start, ingress, p1], tgt, s2, 60) })
-          : fighterFlight(ctx, { side: enemySide, role: 'enemy', near: fp, count: enemyCount(ctx, 2), start: s2, altitude: eAlt(), waypoints: [wp(p2, eAlt(), 'patrol', { duration: 300 }), wp(s2, eAlt(), 'fly')], task: 'fighter-sweep', spawnDelay: meetDelay(ctx, [start, ingress, p1], p2, s2, 120) });
+          ? twoSeaterFlight(ctx, { role: 'enemy', count: rng.int(1, 2), start: s2, altitude: eAlt(), waypoints: [wp(tgt, eAlt(), 'patrol', { duration: 90 }), wp(s2, eAlt(), 'fly')], task: 'recon', spawnDelay: meetDelay(ctx, [start, ingress, p1], tgt, s2, 60) })
+          : fighterFlight(ctx, { role: 'enemy', near: fp, count: enemyCount(ctx, 2), start: s2, altitude: eAlt(), waypoints: [wp(p2, eAlt(), 'patrol', { duration: 300 }), wp(s2, eAlt(), 'fly')], task: 'fighter-sweep', spawnDelay: meetDelay(ctx, [start, ingress, p1], p2, s2, 120) });
         targets.push(f2.id);
       }
       if (deep) {
         addObjective(ctx, { kind: 'destroy-aircraft', description: 'Bring down at least one enemy machine.', targetIds: targets, count: 1, primary: true });
       } else {
-        addObjective(ctx, { kind: 'patrol-area', description: `Hold the patrol line for ${Math.round(PATROL_STATION_S / 60)} minutes, or engage the enemy there.`, targetIds: [`${playerFlightId}:1`, `${playerFlightId}:2`], count: PATROL_STATION_S, primary: true });
+        addObjective(ctx, { kind: 'patrol-area', description: `Hold the patrol line for ${Math.round(PATROL_STATION_S / 60)} minutes, or engage the enemy there.`, targetIds: [`${PLAYER_FLIGHT_ID}:1`, `${PLAYER_FLIGHT_ID}:2`], count: PATROL_STATION_S, primary: true });
         addObjective(ctx, { kind: 'destroy-aircraft', description: 'Engage any enemy machines encountered.', targetIds: targets, count: 1, primary: false });
       }
       const where = describeLocation(p1);
@@ -229,7 +215,7 @@ function planMission(ctx: GenCtx, type: MissionType, s: PlayerSetup, fp: FrontPo
         : side === 'allied'
           ? `Carry out an offensive patrol ${where}, between ${fmtAlt(ctx, alt - 300)} and ${fmtAlt(ctx, alt + 300)}, keeping well east of the lines. Hold the patrol line for at least ${Math.round(PATROL_STATION_S / 60)} minutes and engage all hostile machines met with.`
           : `Fly a barrier patrol along our side of the lines ${where} at ${fmtAlt(ctx, alt)}. Hold the line for at least ${Math.round(PATROL_STATION_S / 60)} minutes: no enemy machine is to cross into our sector unmolested.`;
-      return { type, title: title(p1), orders, playerWaypoints: wps, playerStart: start, playerAltitude: alt, playerTask: 'fighter-sweep' };
+      return { type, title: title(p1), orders, waypoints: wps, start, altitude: alt, task: 'fighter-sweep' };
     }
 
     case 'escort': {
@@ -237,12 +223,12 @@ function planMission(ctx: GenCtx, type: MissionType, s: PlayerSetup, fp: FrontPo
       const rendezvous = pointOnSide(fp, side, 3000, date, ingressLat);
       const egress = pointOnSide(fp, side, 2500, date, ingressLat + rng.range(-3000, 3000));
       const bomb = yearOf(date) >= 1917 && rng.chance(0.4);
-      const theirBase = nearestAerodrome(ctx, side, rendezvous, s.home.id) ?? s.home;
+      const theirBase = nearestAerodrome(ctx, side, rendezvous, base.id) ?? base;
       // Bombers get a target to bomb: a set picked from the target's position, so no random
       // draw shifts the rest of the mission (docs/campaign.md "Bombing raid").
       const bombIds = bomb ? addBombTargets(ctx, BOMB_TARGET_SETS[Math.abs(Math.round(target.x / 97 + target.z / 89)) % BOMB_TARGET_SETS.length], target, unit(rendezvous, target), enemySide, fp) : [];
       const ts = twoSeaterFlight(ctx, {
-        side, role: 'friendly', count: rng.int(2, 4), start: rendezvous, altitude: alt - 300, preferNation: ctx.nation,
+        role: 'friendly', count: rng.int(2, 4), start: rendezvous, altitude: alt - 300,
         waypoints: [
           bomb ? wp(target, alt - 300, 'bomb', { targetIds: bombIds, label: 'Bomb target' }) : wp(target, alt - 300, 'patrol', { duration: 90, label: 'Photograph target' }),
           wp(egress, alt - 300, 'fly'),
@@ -253,12 +239,12 @@ function planMission(ctx: GenCtx, type: MissionType, s: PlayerSetup, fp: FrontPo
       const start2 = ensureSide(ctx, add(rendezvous, { x: -(target.x - rendezvous.x) / Math.max(1, dist(target, rendezvous)), z: -(target.z - rendezvous.z) / Math.max(1, dist(target, rendezvous)) }, 1500), side, fp);
       const enemyStart = pointOnSide(fp, enemySide, 7000, date, ingressLat + rng.range(-5000, 5000));
       fighterFlight(ctx, {
-        side: enemySide, role: 'enemy', near: target, count: enemyCount(ctx, 3), start: enemyStart, altitude: eAlt(),
+        role: 'enemy', near: target, count: enemyCount(ctx, 3), start: enemyStart, altitude: eAlt(),
         waypoints: [wp(target, eAlt(), 'patrol', { duration: 300 }), wp(enemyStart, eAlt(), 'fly')], task: 'defend', spawnDelay: meetDelay(ctx, [start2, rendezvous], target, enemyStart, 0, [-90, -10]),
       });
       if (yearOf(date) >= 1917 && rng.chance(0.4)) {
         const s2 = pointOnSide(fp, enemySide, 8000, date, rng.range(-8000, 8000));
-        fighterFlight(ctx, { side: enemySide, role: 'enemy', near: target, count: enemyCount(ctx, 2), start: s2, altitude: eAlt(), waypoints: [wp(egress, eAlt(), 'patrol', { duration: 200 }), wp(s2, eAlt(), 'fly')], task: 'fighter-sweep', spawnDelay: meetDelay(ctx, [start2, rendezvous, target], egress, s2) });
+        fighterFlight(ctx, { role: 'enemy', near: target, count: enemyCount(ctx, 2), start: s2, altitude: eAlt(), waypoints: [wp(egress, eAlt(), 'patrol', { duration: 200 }), wp(s2, eAlt(), 'fly')], task: 'fighter-sweep', spawnDelay: meetDelay(ctx, [start2, rendezvous, target], egress, s2) });
       }
       const n = ts.members.length;
       const charge = chargeNames(ts.aircraftId, date);
@@ -267,8 +253,8 @@ function planMission(ctx: GenCtx, type: MissionType, s: PlayerSetup, fp: FrontPo
       const objectiveAt = describeLocation(target) === meetAt ? `${Math.round(dist(rendezvous, target) / 1000)} km beyond the lines` : describeLocation(target);
       const orders = `Rendezvous with ${n} ${charge.long} ${meetAt} at ${fmtAlt(ctx, alt)} and escort them to their objective ${objectiveAt}. ${bomb ? 'They carry bombs for the enemy\'s billets and dumps.' : 'They are to photograph the enemy\'s rear areas.'} Stay with your charges - they are your only concern.`;
       return {
-        type, title: title(target), orders, playerStart: start2, playerAltitude: alt, playerTask: 'escort', escortFlightId: ts.id,
-        playerWaypoints: [wp(rendezvous, alt, 'rendezvous', { label: 'Rendezvous' }), wp(target, alt, 'fly', { label: 'Objective' }), wp(egress, alt, 'fly', { label: 'The lines' }), home],
+        type, title: title(target), orders, start: start2, altitude: alt, task: 'escort', escortFlightId: ts.id,
+        waypoints: [wp(rendezvous, alt, 'rendezvous', { label: 'Rendezvous' }), wp(target, alt, 'fly', { label: 'Objective' }), wp(egress, alt, 'fly', { label: 'The lines' }), home],
       };
     }
 
@@ -281,15 +267,15 @@ function planMission(ctx: GenCtx, type: MissionType, s: PlayerSetup, fp: FrontPo
       // Scrambled to meet them: start between the aerodrome and their objective.
       const iStart = pointOnSide(fp, side, tgtDepth + 3000, date, tgtLat);
       const a = eAlt();
-      const ts = twoSeaterFlight(ctx, { side: enemySide, role: 'enemy', count: rng.int(1, 3), start: eStart, altitude: a, waypoints: [wp(tgt, a, 'patrol', { duration: 150, label: 'Enemy objective' }), wp(eBack, a, 'fly')], task: 'recon', spawnDelay: meetDelay(ctx, [iStart], tgt, eStart, 0, [-100, -30]) });
+      const ts = twoSeaterFlight(ctx, { role: 'enemy', count: rng.int(1, 3), start: eStart, altitude: a, waypoints: [wp(tgt, a, 'patrol', { duration: 150, label: 'Enemy objective' }), wp(eBack, a, 'fly')], task: 'recon', spawnDelay: meetDelay(ctx, [iStart], tgt, eStart, 0, [-100, -30]) });
       const escortChance = yearOf(date) <= 1916 ? 0.3 : yearOf(date) === 1917 ? 0.5 : 0.6;
       if (rng.chance(escortChance)) {
-        fighterFlight(ctx, { side: enemySide, role: 'enemy', near: tgt, count: enemyCount(ctx, 2), start: add(eStart, { x: 0, z: 1 }, 600), altitude: a + 400, waypoints: [wp(tgt, a + 400, 'patrol', { duration: 150 }), wp(eBack, a + 400, 'fly')], task: 'escort', escortFlightId: ts.id, spawnDelay: ts.spawnDelay });
+        fighterFlight(ctx, { role: 'enemy', near: tgt, count: enemyCount(ctx, 2), start: add(eStart, { x: 0, z: 1 }, 600), altitude: a + 400, waypoints: [wp(tgt, a + 400, 'patrol', { duration: 150 }), wp(eBack, a + 400, 'fly')], task: 'escort', escortFlightId: ts.id, spawnDelay: ts.spawnDelay });
       }
       const quarry = chargeNames(ts.aircraftId, date);
       addObjective(ctx, { kind: 'destroy-aircraft', description: `Destroy the enemy ${quarry.inService ? `${AIRCRAFT[ts.aircraftId].shortName} ` : ''}two-seater${ts.members.length > 1 ? 's' : ''}.`, targetIds: [ts.id], count: 1, primary: true });
       const orders = `Our observers report enemy two-seaters ranging for their artillery ${describeLocation(tgt)}. Climb to ${fmtAlt(ctx, a)}, find them, and bring them down before they can take their photographs home.`;
-      return { type, title: title(tgt), orders, playerStart: iStart, playerAltitude: alt, playerTask: 'fighter-sweep', playerWaypoints: [wp(tgt, a, 'patrol', { duration: 240, label: 'Interception area' }), home] };
+      return { type, title: title(tgt), orders, start: iStart, altitude: alt, task: 'fighter-sweep', waypoints: [wp(tgt, a, 'patrol', { duration: 240, label: 'Interception area' }), home] };
     }
 
     case 'balloon-attack': {
@@ -303,15 +289,15 @@ function planMission(ctx: GenCtx, type: MissionType, s: PlayerSetup, fp: FrontPo
       const c = centroid(balloons);
       if (rng.chance(0.6)) {
         const ds = pointOnSide(fp, enemySide, d + 3000, date, lat0);
-        fighterFlight(ctx, { side: enemySide, role: 'enemy', near: c, count: enemyCount(ctx, 2), start: ds, altitude: terrainHeightAt(ds.x, ds.z) + 500, waypoints: [wp(c, terrainHeightAt(c.x, c.z) + 1200, 'patrol', { duration: 600, label: 'Balloon line' })], task: 'defend', spawnDelay: meetDelay(ctx, [start, ingress], c, ds, 40, [0, 40]) }); // scrambled as the attack goes in
+        fighterFlight(ctx, { role: 'enemy', near: c, count: enemyCount(ctx, 2), start: ds, altitude: terrainHeightAt(ds.x, ds.z) + 500, waypoints: [wp(c, terrainHeightAt(c.x, c.z) + 1200, 'patrol', { duration: 600, label: 'Balloon line' })], task: 'defend', spawnDelay: meetDelay(ctx, [start, ingress], c, ds, 40, [0, 40]) }); // scrambled as the attack goes in
       }
       const ids = balloons.map((b) => b.id);
       addObjective(ctx, { kind: 'destroy-balloons', description: 'Flame at least one enemy observation balloon.', targetIds: ids, count: 1, primary: true });
       addObjective(ctx, { kind: 'destroy-balloons', description: `Destroy all ${n} balloons.`, targetIds: ids, count: n, primary: false });
       const orders = `The enemy\'s observation balloons ${describeLocation(c)} are directing his guns onto our trenches. Go in fast and low, flame them, and get out. Expect heavy fire from the ground: the balloon lines are ringed with anti-aircraft guns and machine guns.`;
       return {
-        type, title: title(c), orders, playerStart: start, playerAltitude: alt, playerTask: 'balloon-attack',
-        playerWaypoints: [wp(ingress, alt, 'fly', { label: 'The lines' }), wp(c, terrainHeightAt(c.x, c.z) + 1000, 'attack-balloon', { targetIds: ids, label: 'Balloon line' }), wp(ingress, 800, 'fly', { label: 'Home side' }), home],
+        type, title: title(c), orders, start, altitude: alt, task: 'balloon-attack',
+        waypoints: [wp(ingress, alt, 'fly', { label: 'The lines' }), wp(c, terrainHeightAt(c.x, c.z) + 1000, 'attack-balloon', { targetIds: ids, label: 'Balloon line' }), wp(ingress, 800, 'fly', { label: 'Home side' }), home],
       };
     }
 
@@ -324,21 +310,21 @@ function planMission(ctx: GenCtx, type: MissionType, s: PlayerSetup, fp: FrontPo
       const c = centroid(balloons);
       const ids = balloons.map((b) => b.id);
       const es = pointOnSide(fp, enemySide, 4500, date, lat0 + rng.range(-4000, 4000));
-      const e1 = fighterFlight(ctx, { side: enemySide, role: 'enemy', near: c, count: enemyCount(ctx, 2), start: es, altitude: 2000, waypoints: [wp(c, 1200, 'attack-balloon', { targetIds: ids }), wp(es, 1500, 'fly')], task: 'balloon-attack', spawnDelay: meetDelay(ctx, [start], c, es, 40, [0, 60]), aceChance: 0.25 });
+      const e1 = fighterFlight(ctx, { role: 'enemy', near: c, count: enemyCount(ctx, 2), start: es, altitude: 2000, waypoints: [wp(c, 1200, 'attack-balloon', { targetIds: ids }), wp(es, 1500, 'fly')], task: 'balloon-attack', spawnDelay: meetDelay(ctx, [start], c, es, 40, [0, 60]), aceChance: 0.25 });
       const targets = [e1.id];
       if (rng.chance(0.35)) {
         const es2 = pointOnSide(fp, enemySide, 7000, date, rng.range(-6000, 6000));
-        targets.push(fighterFlight(ctx, { side: enemySide, role: 'enemy', near: c, count: enemyCount(ctx, 2), start: es2, altitude: eAlt(), waypoints: [wp(c, eAlt(), 'patrol', { duration: 300 }), wp(es2, eAlt(), 'fly')], task: 'fighter-sweep', spawnDelay: meetDelay(ctx, [start], c, es2, 150) }).id);
+        targets.push(fighterFlight(ctx, { role: 'enemy', near: c, count: enemyCount(ctx, 2), start: es2, altitude: eAlt(), waypoints: [wp(c, eAlt(), 'patrol', { duration: 300 }), wp(es2, eAlt(), 'fly')], task: 'fighter-sweep', spawnDelay: meetDelay(ctx, [start], c, es2, 150) }).id);
       }
       addObjective(ctx, { kind: 'protect-balloons', description: `Keep at least ${Math.max(1, n - 1)} of our ${n} balloons aloft.`, targetIds: ids, count: Math.max(1, n - 1), primary: true });
       addObjective(ctx, { kind: 'destroy-aircraft', description: 'Destroy the balloon attackers.', targetIds: targets, count: 1, primary: false });
       const orders = `Enemy scouts have been shooting down our balloons ${describeLocation(c)}. Patrol above the balloon line at ${fmtAlt(ctx, 1500)} and drive off any attackers. Mind our own anti-aircraft gunners - they are not particular.`;
-      return { type, title: title(c), orders, playerStart: start, playerAltitude: Math.min(alt, 2500), playerTask: 'defend', playerWaypoints: [wp(c, 1500, 'patrol', { duration: 480, label: 'Balloon line' }), home] };
+      return { type, title: title(c), orders, start, altitude: Math.min(alt, 2500), task: 'defend', waypoints: [wp(c, 1500, 'patrol', { duration: 480, label: 'Balloon line' }), home] };
     }
 
     case 'airfield-attack': {
       const field = nearestAerodrome(ctx, enemySide, fp);
-      if (!field || dist(field, fp) > 45_000) return planMission(ctx, 'ground-attack', s, fp, playerFlightId);
+      if (!field || dist(field, fp) > 45_000) return planMission(ctx, 'ground-attack', base, fp);
       const rwy = (field.runwayHeadingDeg * Math.PI) / 180;
       const perp = { x: Math.cos(rwy), z: Math.sin(rwy) };
       const along = { x: Math.sin(rwy), z: -Math.cos(rwy) };
@@ -349,10 +335,10 @@ function planMission(ctx: GenCtx, type: MissionType, s: PlayerSetup, fp: FrontPo
       }
       addGround(ctx, 'supply-dump', enemySide, add(field, perp, 320), rwy);
       for (let k = 0; k < 2; k++) addGround(ctx, 'aa-gun', enemySide, jitter(ctx, add(field, perp, -250), 200));
-      fighterFlight(ctx, { side: enemySide, role: 'enemy', near: field, count: enemyCount(ctx, 2), start: field, altitude: terrainHeightAt(field.x, field.z) + 600, waypoints: [wp(field, 1200, 'patrol', { duration: 600, label: field.name })], task: 'defend', spawnDelay: meetDelay(ctx, [start, ingress], field, field, -60, [-20, 20]), aceChance: 0.2 });
+      fighterFlight(ctx, { role: 'enemy', near: field, count: enemyCount(ctx, 2), start: field, altitude: terrainHeightAt(field.x, field.z) + 600, waypoints: [wp(field, 1200, 'patrol', { duration: 600, label: field.name })], task: 'defend', spawnDelay: meetDelay(ctx, [start, ingress], field, field, -60, [-20, 20]), aceChance: 0.2 });
       addObjective(ctx, { kind: 'destroy-ground', description: `Destroy at least two hangars at ${field.name}.`, targetIds: hangarIds, count: 2, primary: true });
       const orders = `The enemy\'s aerodrome at ${field.name} is to be attacked. Cross the lines at ${fmtAlt(ctx, alt)}, then dive on the sheds and machines on the ground. His scouts will be taking off to meet you - hit hard and leave fast.`;
-      return { type, title: `${TITLES[type][side]}: ${field.name}`, orders, playerStart: start, playerAltitude: alt, playerTask: 'ground-attack', playerWaypoints: [wp(ingress, alt, 'fly', { label: 'The lines' }), wp(field, terrainHeightAt(field.x, field.z) + 300, 'attack-ground', { targetIds: hangarIds, label: field.name }), wp(ingress, 1200, 'fly', { label: 'Home side' }), home] };
+      return { type, title: `${TITLES[type][side]}: ${field.name}`, orders, start, altitude: alt, task: 'ground-attack', waypoints: [wp(ingress, alt, 'fly', { label: 'The lines' }), wp(field, terrainHeightAt(field.x, field.z) + 300, 'attack-ground', { targetIds: hangarIds, label: field.name }), wp(ingress, 1200, 'fly', { label: 'Home side' }), home] };
     }
 
     case 'ground-attack':
@@ -368,12 +354,12 @@ function planMission(ctx: GenCtx, type: MissionType, s: PlayerSetup, fp: FrontPo
       const c = centroid(ctx.groundTargets.filter((g) => ids.includes(g.id)));
       if (rng.chance(0.5)) {
         const es = pointOnSide(fp, enemySide, 6000, date, lat);
-        fighterFlight(ctx, { side: enemySide, role: 'enemy', near: c, count: enemyCount(ctx, 2), start: es, altitude: terrainHeightAt(es.x, es.z) + 500, waypoints: [wp(c, terrainHeightAt(c.x, c.z) + 500, 'patrol', { duration: 400 }), wp(es, eAlt(), 'fly')], task: 'fighter-sweep', spawnDelay: meetDelay(ctx, [start, ingress], c, es, 120, [0, 60]) });
+        fighterFlight(ctx, { role: 'enemy', near: c, count: enemyCount(ctx, 2), start: es, altitude: terrainHeightAt(es.x, es.z) + 500, waypoints: [wp(c, terrainHeightAt(c.x, c.z) + 500, 'patrol', { duration: 400 }), wp(es, eAlt(), 'fly')], task: 'fighter-sweep', spawnDelay: meetDelay(ctx, [start, ingress], c, es, 120, [0, 60]) });
       }
       addObjective(ctx, { kind: 'destroy-ground', description: `Destroy at least ${Math.ceil(ids.length / 3)} targets: machine-gun posts, batteries and transport.`, targetIds: ids, count: Math.ceil(ids.length / 3), primary: true });
       addObjective(ctx, { kind: 'destroy-ground', description: 'Destroy every target.', targetIds: ids, count: ids.length, primary: false });
       const orders = `Go down and strafe the enemy\'s forward positions ${describeLocation(c)}: machine-gun posts in the front line, a battery behind it, and transport on the roads. Keep moving and do not linger over the trenches - every rifle in the line will be firing at you.`;
-      return { type: 'ground-attack', title: `${TITLES['ground-attack'][side]} ${describeLocation(c)}`, orders, playerStart: start, playerAltitude: Math.min(alt, 2000), playerTask: 'ground-attack', playerWaypoints: [wp(ingress, 1500, 'fly', { label: 'The lines' }), wp(c, terrainHeightAt(c.x, c.z) + 300, 'attack-ground', { targetIds: ids, label: 'Targets' }), wp(ingress, 1000, 'fly', { label: 'Home side' }), home] };
+      return { type: 'ground-attack', title: `${TITLES['ground-attack'][side]} ${describeLocation(c)}`, orders, start, altitude: Math.min(alt, 2000), task: 'ground-attack', waypoints: [wp(ingress, 1500, 'fly', { label: 'The lines' }), wp(c, terrainHeightAt(c.x, c.z) + 300, 'attack-ground', { targetIds: ids, label: 'Targets' }), wp(ingress, 1000, 'fly', { label: 'Home side' }), home] };
     }
   }
 }
@@ -391,9 +377,8 @@ const SIGN_OFF: Record<Nation, string> = {
 
 function intelParagraph(ctx: GenCtx): string {
   const parts: string[] = [];
-  const sq = ctx.intel.squadrons[0];
+  const { squadron: sq, ace } = ctx.intel;
   if (sq) parts.push(`Intelligence reports the machines of ${sq.shortName} active in this sector${sq.motto && ctx.side === 'allied' && sq.nation === 'germany' ? ` - ${sq.motto.toLowerCase()}` : ''}.`);
-  const ace = ctx.intel.aces[0];
   if (ace && ctx.rng.chance(0.7)) parts.push(`Be warned: ${aceNamesOn(ace, ctx.date).display}${ace.nickname ? `, "${ace.nickname}",` : ''} has been seen over this part of the front.`);
   return parts.join(' ');
 }
@@ -406,44 +391,30 @@ export function generateCareerMission(pilot: CareerPilot, aircraftChoice: Aircra
   if (!available.length) throw new Error(`${squadron.shortName} has no aircraft on ${date}`);
   const aircraftId =
     aircraftChoice && available.includes(aircraftChoice) ? aircraftChoice : pilot.preferredAircraft && available.includes(pilot.preferredAircraft) ? pilot.preferredAircraft : available[0];
-  const unavailable = Object.keys(pilot.alteredAces ?? {});
-  const ctx = newCtx(seedFrom(pilot.rngSeed, pilot.missionsFlown, date, 'mission'), date, NATION_SIDE[pilot.nation], pilot.nation, pilot.difficulty, unavailable);
+  const ctx = newCtx(seedFrom(pilot.rngSeed, pilot.missionsFlown, date, 'mission'), {
+    date,
+    side: NATION_SIDE[pilot.nation],
+    nation: pilot.nation,
+    playerAircraft: aircraftId,
+    difficulty: pilot.difficulty,
+    unavailableAces: Object.keys(pilot.alteredAces ?? {}),
+  });
   const home = squadronBaseOn(squadron, date);
-  const setup: PlayerSetup = { pilot, squadron, aircraftId, home, startOnGround: !!options.startOnGround };
 
   const fp = frontAnchor(home, date, ctx.rng.range(-15000, 15000));
-  const type = pickMissionType(ctx, aircraftId);
-  const playerFlightId = 'player-1';
-  // Reserve the player flight id so objective references are stable.
-  ctx.counters.flight = 0;
-  ctx.playerFlightSize = 1 + rollWingmen(ctx, aircraftId);
-  ctx.playerAircraft = aircraftId;
-  const plan = planMission(ctx, type, setup, fp, playerFlightId);
+  const type = pickMissionType(ctx);
+  ctx.playerFlightSize = 1 + rollWingmen(ctx);
+  const plan = planMission(ctx, type, home, fp);
 
-  const members = playerMembers(ctx, setup);
-  const groundAlt = terrainHeightAt(home.x, home.z);
-  const playerFlight: MissionFlight = {
-    id: playerFlightId,
-    role: 'player-flight',
-    side: ctx.side,
-    nation: pilot.nation,
-    aircraftId,
-    squadronId: squadron.id,
-    members,
-    start: setup.startOnGround
-      ? { x: Math.round(home.x), z: Math.round(home.z), altitude: Math.round(groundAlt), heading: (home.runwayHeadingDeg * Math.PI) / 180, airspeed: 0 }
-      : { x: Math.round(plan.playerStart.x), z: Math.round(plan.playerStart.z), altitude: Math.round(plan.playerAltitude), heading: heading(plan.playerStart, plan.playerWaypoints[0]), airspeed: Math.round(cruiseSpeed(aircraftId)) },
-    waypoints: plan.playerWaypoints,
-    task: plan.playerTask,
-  };
-  if (setup.startOnGround) playerFlight.startOnGround = true;
-  if (plan.escortFlightId) playerFlight.escortFlightId = plan.escortFlightId;
+  const members = playerMembers(ctx, pilot, squadron);
+  const parked = { startOnGround: true, start: home, altitude: terrainHeightAt(home.x, home.z), startHeading: (home.runwayHeadingDeg * Math.PI) / 180 };
+  const player = playerFlight(ctx, { ...plan, ...(options.startOnGround ? parked : {}), squadronId: squadron.id, members });
 
   // Occasionally another friendly patrol shares the sky.
   if (yearOf(date) >= 1917 && ctx.rng.chance(0.25)) {
     const fs = pointOnSide(fp, ctx.side, 6000, date, ctx.rng.range(-10000, 10000));
-    const fa = patrolAltitude(ctx, aircraftId);
-    fighterFlight(ctx, { side: ctx.side, role: 'friendly', near: fs, count: ctx.rng.int(2, 4), start: fs, altitude: fa, waypoints: [wp(pointOnSide(fp, ctx.side, 1500, date, ctx.rng.range(-8000, 8000)), fa, 'patrol', { duration: 400 }), wp(fs, fa, 'fly')], task: 'fighter-sweep', spawnDelay: Math.round(ctx.rng.range(0, 200)), aceChance: 0.15 });
+    const fa = patrolAltitude(ctx);
+    fighterFlight(ctx, { role: 'friendly', near: fs, count: ctx.rng.int(2, 4), start: fs, altitude: fa, waypoints: [wp(pointOnSide(fp, ctx.side, 1500, date, ctx.rng.range(-8000, 8000)), fa, 'patrol', { duration: 400 }), wp(fs, fa, 'fly')], task: 'fighter-sweep', spawnDelay: Math.round(ctx.rng.range(0, 200)), aceChance: 0.15 });
   }
 
   const timeOfDay = randomTimeOfDay(ctx.rng);
@@ -468,7 +439,7 @@ export function generateCareerMission(pilot: CareerPilot, aircraftChoice: Aircra
     date,
     timeOfDay,
     weather,
-    flights: [playerFlight, ...ctx.flights],
+    flights: [player, ...ctx.flights],
     balloons: ctx.balloons,
     groundTargets: ctx.groundTargets,
     objectives: ctx.objectives,
