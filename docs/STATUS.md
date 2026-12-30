@@ -35,3 +35,4 @@ follow-ups from the visuals pass are parked as H-32 to H-34 in
 - Q-12 touch: physical iPhone/Safari acceptance.
 - Q-13 controller: physical Xbox acceptance (USB and Bluetooth, Chrome and Safari).
 - Q-10 CI runner migration: target 2027-01-31.
+- Blood rewrite: approve Phase 0 and three other choices ([plan](BLOOD-REWRITE.md#decisions-for-the-owner)).
