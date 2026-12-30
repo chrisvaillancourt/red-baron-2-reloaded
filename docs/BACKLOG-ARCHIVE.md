@@ -456,7 +456,7 @@ With it off, High in a large window runs at about 120 fps on the owner's M3 Max.
 | next 4, 2026-09-29 | Ultra | 51.9–58 | 26.8–38.1 |
 | last 6, 2026-09-29 (5) and 2026-11-07 (1) | High | 30.1 | 26.8–29.2 |
 
-**The answer.** Energy Saver (D-XXX) was set to "Turn On When Running on Battery" in Vivaldi, the
+**The answer.** Energy Saver (D-129) was set to "Turn On When Running on Battery" in Vivaldi, the
 owner's default browser, until the owner changed it to "Turn On at 20% Battery or Lower" on
 2026-12-30. Measured that day in a visible Vivaldi 8.3 window with a throwaway profile (view 1681×961,
 pixel ratio 1.5, High, mains power, 120 Hz screen), as the new flight reports record it:

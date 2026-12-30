@@ -1729,7 +1729,7 @@ The owner wants to use Claude Code cloud sessions without configuring an environ
   pictures. Flights run at 1–2 fps, so frame times, stutter and the full e2e suite stay on the Mac.
 - Rules for those sessions: [docs/CLOUD.md](docs/CLOUD.md).
 
-## D-XXX — Flight reports say what the flight was drawn on
+## D-129 — Flight reports say what the flight was drawn on
 
 The last six saved human flights ran at a steady 30 fps and their reports could not say why (Q-17).
 

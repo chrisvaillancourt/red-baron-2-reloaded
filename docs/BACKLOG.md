@@ -256,4 +256,4 @@ Delivered, dropped or superseded. History is in [BACKLOG-ARCHIVE](BACKLOG-ARCHIV
 | Q-14 | Airfield Defense released | D-110, D-113, [PR #13](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/13), [PR #14](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/14) | [Q-14](BACKLOG-ARCHIVE.md#q-14--production-airfield-defense), [release review](BACKLOG-ARCHIVE.md#airfield-defense-release-review--2026-10-04) |
 | Q-15 | Claude worker routing superseded | D-119 | [Q-15](BACKLOG-ARCHIVE.md#q-15--deferred-claude-worker-routing) |
 | Q-16 | Rare 100 ms gap between frames: not the game, and not seen in a visible window | No game change | [Q-16](BACKLOG-ARCHIVE.md#q-16--rare-100-ms-gap-between-frames) |
-| Q-17 | Steady 30 fps in saved flights: the browser's Energy Saver, almost certainly, not the game | D-XXX; no graphics change | [Q-17](BACKLOG-ARCHIVE.md#q-17--frame-rate-in-real-play) |
+| Q-17 | Steady 30 fps in saved flights: the browser's Energy Saver, almost certainly, not the game | D-129; no graphics change | [Q-17](BACKLOG-ARCHIVE.md#q-17--frame-rate-in-real-play) |
