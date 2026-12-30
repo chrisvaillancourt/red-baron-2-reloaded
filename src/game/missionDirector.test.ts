@@ -215,9 +215,11 @@ describe('MissionDirector', () => {
     t.player.state.position.set(8000, 1500, -15000); // 8 km off the line: not on station
     for (let i = 0; i < 200; i++) t.director.update(1);
     expect(t.director.completedObjectives.has('pat')).toBe(false);
+    expect(t.director.progress()).toEqual({ stationTime: new Map(), engaged: false });
     t.player.state.position.set(2000, 1500, -15000); // within 3 km of the line
     for (let i = 0; i < 149; i++) t.director.update(1);
     expect(t.director.completedObjectives.has('pat')).toBe(false);
+    expect(t.director.progress().stationTime.get('pat')).toBeCloseTo(149);
     t.director.update(1.5);
     expect(t.director.completedObjectives.has('pat')).toBe(true);
     expect(t.director.buildResult().missionSuccess).toBe(true);
@@ -248,6 +250,7 @@ describe('MissionDirector', () => {
     t.bus.emit({ type: 'bullet-hit', targetId: e.id, shooterId: t.player.id, position: e.state.position.clone(), zone: 'fuselage' });
     t.director.update(0.01);
     expect(t.director.completedObjectives.has('pat')).toBe(true);
+    expect(t.director.progress().engaged).toBe(true);
   });
 
   it('fails an escort as soon as too few charges survive, and recalls the flight', () => {

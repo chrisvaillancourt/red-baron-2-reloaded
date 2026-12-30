@@ -25,7 +25,9 @@ into a menu half (bound at boot) and a flight half (a lazily loaded chunk).
 | `aimStats.ts` | `AimTracker`: the player's gunnery by mount, aim error with the trigger held, firing range and time to the first shot (flight recorder and autoplayer). |
 | `lossCause.ts` | `LossCauseTracker`: what took the player out. Shared by the autoplayer and the recorder. |
 | `world.ts` | `buildWorld`: entities from a `MissionDefinition` (formation offsets, ground starts, spawn delays), `WorldQuery`. |
-| `missionDirector.ts` | Objectives, kill credit → `VictoryClaim`, radio chatter, end conditions, `MissionResult`. |
+| `missionDirector.ts` | Kill credit → `VictoryClaim`, radio chatter, when objectives are decided, end conditions, `MissionResult`. |
+| `objectives.ts` | One rule per objective kind: when it is achieved, when it can no longer be. |
+| `outcomes.ts` | What became of an aircraft and its pilot: lost or not, and the pilot's fate. |
 | `input.ts` | Keyboard (rebindable actions), mouse (direct stick / mouse-aim instructor), gamepad, flight stick. |
 | `flightStick.ts` | Which non-standard sticks fly, their axes per browser, the learned centre, the throttle lever. No flight imports, so the menus use it too. See "Flight stick". |
 | `stickButtons.ts` | What a flight stick's buttons do: default layout, the player's own, gun and bombsight meanings. Also free of flight imports. |
@@ -267,7 +269,7 @@ The session builds the UI's `HudView` directly (no adapter layer):
   judged only at the end (`survive`, `protect-balloons` success). An escort
   (`protect-flight`) only counts at the end if its charges have been out over
   the lines, so a player lost on the way out doesn't earn it. The rules
-  for each kind are in docs/campaign.md. When every primary objective is
+  for each kind are in `objectives.ts` and docs/campaign.md. When every primary objective is
   decided, the radio says so. If the job was tied to other aircraft or
   balloons (escort, intercept, balloon defence) and no enemy is within 4 km,
   the director's `onRecall` hook fires. `SimCore` then orders the player's
