@@ -1,15 +1,18 @@
 /** Balloons and ground targets: whether a round strikes them, and what damage does to them. */
 import type { Vector3 } from 'three';
 import type { WorldQuery } from '../../core/interfaces';
-import type { BalloonEntity, GroundTargetEntity } from '../../core/types';
-import { BALLOON_RADIUS, GROUND_TARGET_BOXES, pointSegmentDistanceSq, segmentBox } from '../hitboxes';
+import type { BalloonEntity, GroundTargetEntity, GroundTargetType } from '../../core/types';
+import { BALLOON_RADIUS, GROUND_TARGET_BOXES, pointSegmentDistanceSq, segmentBox, type Box } from '../hitboxes';
 import type { Bullet } from './bullets';
 import type { CombatContext } from './context';
 
-/** Broad-phase sphere radius per ground target type: hypot(hx, hz) + h (>= h). */
-const GROUND_BOUND_R = Object.fromEntries(
-  Object.entries(GROUND_TARGET_BOXES).map(([type, spec]) => [type, Math.hypot(spec.hx, spec.hz) + spec.h]),
-) as Record<keyof typeof GROUND_TARGET_BOXES, number>;
+/** Per ground target type: its box about `position`, and the broad-phase sphere around it, centred `midY` up. */
+const SHAPES = Object.fromEntries(
+  Object.entries(GROUND_TARGET_BOXES).map(([type, { hx, h, hz }]) => [
+    type,
+    { box: { min: [-hx, 0, -hz], max: [hx, h, hz] }, midY: h / 2, radius: Math.hypot(hx, hz) + h },
+  ]),
+) as Record<GroundTargetType, { box: Box; midY: number; radius: number }>;
 
 export type Targets = ReturnType<typeof createTargets>;
 
@@ -51,8 +54,8 @@ export function createTargets(ctx: CombatContext) {
 
   /**
    * Highest broad-phase sphere top over live ground targets (-Infinity when none):
-   * max of position.y + h/2 + GROUND_BOUND_R. A segment wholly above it is more than r
-   * above every sphere center, so the broad phase fails; and since r >= h it is also
+   * max of position.y + midY + radius. A segment wholly above it is more than the radius
+   * above every sphere center, so the broad phase fails; and since the radius is >= h it is also
    * meters above every box top, so segmentBox would miss too, whatever the rounding.
    * Targets only die during the bullet loop, which can only lower the true top, so one
    * value per step stays conservative.
@@ -61,7 +64,8 @@ export function createTargets(ctx: CombatContext) {
     let top = -Infinity;
     for (const gt of world.groundTargets) {
       if (gt.destroyed) continue;
-      const y = gt.position.y + GROUND_TARGET_BOXES[gt.type].h / 2 + GROUND_BOUND_R[gt.type];
+      const { midY, radius } = SHAPES[gt.type];
+      const y = gt.position.y + midY + radius;
       if (y > top) top = y;
     }
     return top;
@@ -69,29 +73,31 @@ export function createTargets(ctx: CombatContext) {
 
   function hitGround(b: Bullet, world: WorldQuery, groundTop: number): boolean {
     if (Math.min(b.prev.y, b.position.y) > groundTop) return false;
+    const { x, z } = b.position;
+    const travel = b.position.distanceTo(b.prev);
     for (const gt of world.groundTargets) {
       if (gt.destroyed) continue;
-      const spec = GROUND_TARGET_BOXES[gt.type];
+      const { box, midY, radius } = SHAPES[gt.type];
       const p = gt.position;
-      const r = GROUND_BOUND_R[gt.type];
+      // Most are too far off across the ground for the round to have come near, whatever the
+      // heights (with a centimetre for rounding).
+      const dx = x - p.x;
+      const dz = z - p.z;
+      const reach = radius + travel + 0.01;
+      if (dx * dx + dz * dz > reach * reach) continue;
       if (
-        pointSegmentDistanceSq(p.x, p.y + spec.h / 2, p.z, b.prev.x, b.prev.y, b.prev.z, b.position.x, b.position.y, b.position.z) >
-        r * r
+        pointSegmentDistanceSq(p.x, p.y + midY, p.z, b.prev.x, b.prev.y, b.prev.z, b.position.x, b.position.y, b.position.z) >
+        radius * radius
       )
         continue;
       // Into the target's local frame (rotate by -heading about Y).
       const c = Math.cos(gt.heading);
       const s = Math.sin(gt.heading);
-      const lx = (x: number, z: number) => x * c + z * s;
-      const lz = (x: number, z: number) => -x * s + z * c;
-      const ax = b.prev.x - p.x, az = b.prev.z - p.z, bx = b.position.x - p.x, bz = b.position.z - p.z;
-      const t = segmentBox(lx(ax, az), b.prev.y - p.y, lz(ax, az), lx(bx, bz), b.position.y - p.y, lz(bx, bz), {
-        min: [-spec.hx, 0, -spec.hz],
-        max: [spec.hx, spec.h, spec.hz],
-      });
+      const ax = b.prev.x - p.x, az = b.prev.z - p.z;
+      const t = segmentBox(ax * c + az * s, b.prev.y - p.y, -ax * s + az * c, dx * c + dz * s, b.position.y - p.y, -dx * s + dz * c, box);
       if (t < 0) continue;
       bus.emit({ type: 'bullet-hit', targetId: gt.id, shooterId: b.shooterId, position: b.position.clone(), zone: 'ground', mountIndex: b.mountIndex });
-      damageGround(gt, spec.damagePerHit, b.shooterId);
+      damageGround(gt, GROUND_TARGET_BOXES[gt.type].damagePerHit, b.shooterId);
       return true;
     }
     return false;
