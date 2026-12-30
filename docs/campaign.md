@@ -23,7 +23,8 @@ const campaign = createCampaignService(); // localStorage, or memoryStorage() in
 
 | Module | Contents |
 |---|---|
-| `missionGen.ts` | Career missions: which type, the player's flight and wingmen, the briefing. |
+| `missionGen.ts` | Career missions: the player's flight and wingmen, the briefing. |
+| `careerPlanners.ts` | Which career mission type comes next, and one planner per type. |
 | `quickMission.ts` | Quick missions, from the Quick Mission screen's options. |
 | `missionBuilder.ts` | What both build on: the context (`GenCtx`: random draws, date, sides, and the flights, balloons, ground targets and objectives so far), the helpers that add to it, and arrival times (`meetDelay`). |
 | `aiFlights.ts` | Who else flies: the squadron, type, aces and skill of an AI fighter or two-seater flight, and how many enemies come (`enemyCount`). |
@@ -37,6 +38,12 @@ flights, balloons, ground targets, objectives) → player flight (player leads;
 historical aces serving in the squadron may fly as wingmen; generic mates from
 a quarterly roster, `names.ts`; the Lafayette's Americans carry French ranks) → weather/time
 of day → period-voice briefing.
+
+A career type is one entry in `CAREER_TYPES` (its name for each side and its planner) and a
+weight in `pickMissionType`; the compiler asks for both. A planner adds the flights, targets
+and objectives to the context and returns a `MissionPlan`: the player's start, route and task,
+the title and the orders. It returns nothing when the front has no target for it (an aerodrome
+raid with no enemy field within 45 km), and the mission becomes a ground attack.
 
 Enemy fighters are drawn from real enemy squadrons based within 70 km, and
 their aces appear with a probability scaled by the historical event's
