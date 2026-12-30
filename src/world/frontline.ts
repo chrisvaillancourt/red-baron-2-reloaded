@@ -17,8 +17,8 @@ import type { Side } from '../core/types';
 import { resamplePolyline, SegmentIndex, type Pt } from './segmentIndex';
 
 export interface FrontLine {
-  /** Polyline from north (coast) to south, world metres. Allied side is west. */
-  points: { x: number; z: number }[];
+  /** Polyline from north (coast) to south, world metres. Allied side is west. Dates share points where the front held still. */
+  readonly points: readonly Readonly<Pt>[];
 }
 
 type LL = [number, number];
@@ -131,20 +131,18 @@ function toPts(ll: LL[]): Pt[] {
   return ll.map(([lat, lon]) => latLonToWorld(lat, lon));
 }
 
-/** Resampled sections per keyframe, each including its start joint. */
-const resampledCache = new Map<Sections, Pt[][]>();
-function resampledSections(s: Sections): Pt[][] {
-  let r = resampledCache.get(s);
-  if (r) return r;
-  r = [];
-  let prevEnd: LL | null = null;
-  for (const sec of s) {
-    const full: LL[] = prevEnd ? [prevEnd, ...sec] : sec;
-    r.push(resamplePolyline(toPts(full), SECTION_SAMPLES));
-    prevEnd = full[full.length - 1];
-  }
-  resampledCache.set(s, r);
-  return r;
+/** Resampled sections, each including its start joint: by the section before it, then by the section. */
+const resampledCache = new Map<LL[] | null, Map<LL[], Pt[]>>();
+/** Keyframes that share a section, and the one before it, get the same array for it. */
+function resampledSections(sections: Sections): Pt[][] {
+  return sections.map((sec, s) => {
+    const before = s > 0 ? sections[s - 1] : null;
+    let after = resampledCache.get(before);
+    if (!after) resampledCache.set(before, (after = new Map()));
+    let pts = after.get(sec);
+    if (!pts) after.set(sec, (pts = resamplePolyline(toPts(before ? [before[before.length - 1], ...sec] : sec), SECTION_SAMPLES)));
+    return pts;
+  });
 }
 
 export function dayNumber(date: string): number {
@@ -175,8 +173,8 @@ function extendEnds(pts: Pt[]): Pt[] {
   return [ext(a, b), ...pts, ext(y, z)];
 }
 
-function buildLine(date: string): BuiltLine {
-  const d = dayNumber(date);
+/** The front on day `d` (see dayNumber), section by section. A section holding still is the same array every day. */
+function sectionsOn(d: number): Pt[][] {
   let i = 0;
   while (i < KEYFRAMES.length - 1 && KEY_DAYS[i + 1] <= d) i++;
   const k0 = KEYFRAMES[i];
@@ -185,13 +183,14 @@ function buildLine(date: string): BuiltLine {
   const f = span > 0 ? Math.min(1, Math.max(0, (d - KEY_DAYS[i]) / span)) : 0;
   const s0 = resampledSections(k0.sections);
   const s1 = resampledSections(k1.sections);
-  const points: Pt[] = [];
-  for (let s = 0; s < 6; s++) {
-    const a = s0[s], b = s1[s];
-    for (let j = s === 0 ? 0 : 1; j < SECTION_SAMPLES; j++) {
-      points.push({ x: a[j].x + (b[j].x - a[j].x) * f, z: a[j].z + (b[j].z - a[j].z) * f });
-    }
-  }
+  return s0.map((from, s) => {
+    const to = s1[s];
+    return from === to ? from : from.map((a, j) => ({ x: a.x + (to[j].x - a.x) * f, z: a.z + (to[j].z - a.z) * f }));
+  });
+}
+
+function buildLine(date: string): BuiltLine {
+  const points = sectionsOn(dayNumber(date)).flatMap((pts, s) => (s === 0 ? pts : pts.slice(1)));
   return { line: { points }, index: new SegmentIndex([extendEnds(points)], 3000) };
 }
 
@@ -227,6 +226,7 @@ export function sideOfFrontAt(x: number, z: number, date: string): Side {
 // The history is rasterised ("splatted") into a grid once per date: every
 // line the front occupied up to that date — keyframes plus lines sampled
 // every 10 days through each offensive — leaves its band of craters.
+// A section that held still for months is rasterised only once.
 
 const CR_CELL = 250;
 const CR_X0 = -80_000;
@@ -263,11 +263,19 @@ function historyDays(upTo: number): number[] {
   return days;
 }
 
-function dayToIso(day: number): string {
-  return new Date(day * 86_400_000).toISOString().slice(0, 10);
+/** The fighting along a section on one day: artillery intensity 0..1, and how fresh its scars still are 0..1. */
+interface Fight {
+  intensity: number;
+  recency: number;
 }
 
-function splatLine(grid: Float32Array, fresh: Float32Array, pts: Pt[], intensity: number, recency: number): void {
+/**
+ * Leave a section's band of craters in the grids, for every day it was fought over. `near` is
+ * scratch: squared distance per grid point, BAND squared before and after. A point is near many
+ * segments but only the nearest counts, so the costly profile is taken once per point.
+ */
+function splatSection(grid: Float32Array, fresh: Float32Array, near: Float64Array, pts: Pt[], fights: Fight[]): void {
+  const inBand: number[] = [];
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i], b = pts[i + 1];
     const minX = Math.max(0, Math.floor((Math.min(a.x, b.x) - BAND - CR_X0) / CR_CELL));
@@ -283,14 +291,22 @@ function splatLine(grid: Float32Array, fresh: Float32Array, pts: Pt[], intensity
         let t = ((x - a.x) * abx + (z - a.z) * abz) / l2;
         t = t < 0 ? 0 : t > 1 ? 1 : t;
         const dx = a.x + abx * t - x, dz = a.z + abz * t - z;
-        const d = Math.sqrt(dx * dx + dz * dz);
-        if (d >= BAND) continue;
-        const v = bandProfile(d) * intensity;
+        const d2 = dx * dx + dz * dz;
         const k = gz * CR_W + gx;
-        if (v > grid[k]) grid[k] = v;
-        const fv = v * recency;
-        if (fv > fresh[k]) fresh[k] = fv;
+        if (d2 >= near[k]) continue;
+        if (near[k] === BAND * BAND) inBand.push(k);
+        near[k] = d2;
       }
+    }
+  }
+  for (const k of inBand) {
+    const profile = bandProfile(Math.sqrt(near[k]));
+    near[k] = BAND * BAND;
+    for (const { intensity, recency } of fights) {
+      const v = profile * intensity;
+      if (v > grid[k]) grid[k] = v;
+      const fv = v * recency;
+      if (fv > fresh[k]) fresh[k] = fv;
     }
   }
 }
@@ -298,11 +314,25 @@ function splatLine(grid: Float32Array, fresh: Float32Array, pts: Pt[], intensity
 function craterGrids(day: number): [Float32Array, Float32Array] {
   let g = craterCache.get(day);
   if (g) return g;
+  const fights = new Map<Pt[], Fight[]>();
+  for (const d of historyDays(day)) {
+    const fight = { intensity: intensityAtDay(d), recency: Math.exp(-(day - d) / SCAR_AGE_DAYS) };
+    for (const section of sectionsOn(d)) {
+      const there = fights.get(section);
+      if (there) there.push(fight);
+      else fights.set(section, [fight]);
+    }
+  }
   g = [new Float32Array(CR_W * CR_H), new Float32Array(CR_W * CR_H)];
-  for (const d of historyDays(day)) splatLine(g[0], g[1], frontLineAt(dayToIso(d)).points, intensityAtDay(d), Math.exp(-(day - d) / SCAR_AGE_DAYS));
+  const near = new Float64Array(CR_W * CR_H).fill(BAND * BAND);
+  for (const [section, there] of fights) splatSection(g[0], g[1], near, section, there);
+  cacheGrids(day, g);
+  return g;
+}
+
+function cacheGrids(day: number, g: [Float32Array, Float32Array]): void {
   if (craterCache.size > 3) craterCache.delete(craterCache.keys().next().value!);
   craterCache.set(day, g);
-  return g;
 }
 
 function gridDay(date: string): number | null {
@@ -312,7 +342,7 @@ function gridDay(date: string): number | null {
 }
 
 /**
- * Crater + freshness grids for `date` (built on first use, ~0.5 s), or null
+ * Crater + freshness grids for `date` (built on first use, ~0.1 s), or null
  * before the war. Exposed so a worker can build them and ship them to the
  * main thread with `installCraterGrids`, keeping the build off the frame loop.
  */
@@ -331,8 +361,7 @@ export function hasCraterGrids(date: string): boolean {
 export function installCraterGrids(date: string, grid: Float32Array, fresh: Float32Array): void {
   const day = gridDay(date);
   if (day === null || grid.length !== CR_W * CR_H || fresh.length !== CR_W * CR_H) return;
-  if (craterCache.size > 3) craterCache.delete(craterCache.keys().next().value!);
-  craterCache.set(day, [grid, fresh]);
+  cacheGrids(day, [grid, fresh]);
 }
 
 function sampleGrid(g: Float32Array, x: number, z: number): number {
@@ -352,7 +381,7 @@ function sampleGrid(g: Float32Array, x: number, z: number): number {
  * every line fought over up to that date, including ground swept by
  * offensives. Broad band (~3.5 km) with a heavily cratered core around the
  * trench lines themselves. First call per date rasterises the history
- * (~100 ms); subsequent calls are a bilinear lookup.
+ * (~0.1 s); subsequent calls are a bilinear lookup.
  */
 export function craterIntensityAt(x: number, z: number, date: string): number {
   const day = dayNumber(date);
