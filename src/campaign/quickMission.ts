@@ -415,7 +415,7 @@ function planBombing(ctx: GenCtx, q: QuickSetup): QuickPlan {
 
 export function buildQuickMission(o: QuickMissionOptions, seed = Math.floor(Math.random() * 2 ** 31)): MissionDefinition {
   // The screen restores its options from localStorage, so the type may be one we don't know.
-  const type = o.type in QUICK_PLANNERS ? o.type : 'ground-attack';
+  const type = Object.hasOwn(QUICK_PLANNERS, o.type) ? o.type : 'ground-attack';
   const playerSpec = AIRCRAFT[o.playerAircraft];
   const enemySpec = AIRCRAFT[o.enemyAircraft];
   const side: Side = o.playerSide ?? NATION_SIDE[playerSpec.nation];

@@ -51,10 +51,13 @@ describe('quick missions', () => {
 
   it('flies a ground attack when a saved setup names a type it does not know', () => {
     // The Quick Mission screen restores its options from localStorage without checking the type.
-    const m = buildQuickMission({ ...QUICK_DEFAULTS, type: 'zeppelin' as QuickMissionOptions['type'] }, 7);
-    expect(m.type).toBe('ground-attack');
-    expect(m.groundTargets.length).toBeGreaterThan(0);
-    expect(m.objectives.every((o) => o.kind === 'destroy-ground')).toBe(true);
+    for (const type of ['zeppelin', 'constructor']) {
+      const m = buildQuickMission({ ...QUICK_DEFAULTS, type: type as QuickMissionOptions['type'] }, 7);
+      expect(m.type).toBe('ground-attack');
+      expect(m.flights[0].task).toBe('ground-attack');
+      expect(m.groundTargets.length).toBeGreaterThan(0);
+      expect(m.objectives.every((o) => o.kind === 'destroy-ground')).toBe(true);
+    }
   });
 
   it('quick ground attack: defenders scramble low in two elements, the second later', () => {
