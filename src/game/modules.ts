@@ -3,7 +3,7 @@
  *
  * Split in two (DECISIONS "Flight code is a lazily loaded chunk"):
  *  - `menuModules`: what the menus need at boot (audio, campaign, UI).
- *  - `loadFlightModules()`: everything else, from ./flightModules, fetched as a
+ *  - `loadFlightChunk()`: everything else, from ./flightModules, fetched as a
  *    separate chunk the first time a flight starts (and prefetched when idle).
  * `GameModules` (./moduleTypes) is the union of the two.
  */
@@ -13,7 +13,7 @@ import { createUi } from '../ui';
 import type { FlightLauncher } from '../core/interfaces';
 import type { AudioEngine } from '../core/interfaces';
 import type { DefenseLauncher } from '../core/defense';
-import type { FlightOnlyModules, GameModules, MenuModules } from './moduleTypes';
+import type { GameModules, MenuModules } from './moduleTypes';
 
 export const menuModules: MenuModules = {
   // src/audio
@@ -34,10 +34,6 @@ export function loadFlightChunk(): Promise<FlightChunk> {
     chunk.catch(() => (chunk = null)); // a failed fetch (offline blip) may be retried
   }
   return chunk;
-}
-
-export async function loadFlightModules(): Promise<FlightOnlyModules> {
-  return (await loadFlightChunk()).flightModules;
 }
 
 /** A FlightLauncher that loads the flight chunk on first use. */

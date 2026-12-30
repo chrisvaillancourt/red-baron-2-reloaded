@@ -12,12 +12,6 @@ const P0 = 101_325;
 const LAPSE = 0.0065;
 const R_AIR = 287.05;
 
-/** ISA temperature (K) at geometric altitude (m). */
-export function temperatureAt(altitudeM: number): number {
-  const h = Math.max(-500, altitudeM);
-  return h < 11_000 ? T0 - LAPSE * h : 216.65;
-}
-
 /** ISA air density (kg/m^3) at altitude (m). */
 export function airDensityAt(altitudeM: number): number {
   const h = Math.max(-500, altitudeM);
@@ -29,11 +23,6 @@ export function airDensityAt(altitudeM: number): number {
   const p11 = P0 * Math.pow(216.65 / T0, 5.25588);
   const p = p11 * Math.exp((-G * (h - 11_000)) / (R_AIR * 216.65));
   return p / (R_AIR * 216.65);
-}
-
-/** Density ratio sigma = rho / rho0. */
-export function densityRatio(altitudeM: number): number {
-  return airDensityAt(altitudeM) / RHO0;
 }
 
 export interface SimFlightEnvironment extends FlightEnvironment {

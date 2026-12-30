@@ -128,11 +128,6 @@ export class CameraRig {
     this.camera = new PerspectiveCamera(fovDeg, aspect, near, far);
   }
 
-  setFov(fovDeg: number): void {
-    this.camera.fov = fovDeg;
-    this.camera.updateProjectionMatrix();
-  }
-
   setAspect(aspect: number): void {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();

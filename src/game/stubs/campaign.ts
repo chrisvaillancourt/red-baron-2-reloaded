@@ -1,9 +1,5 @@
-/**
- * STUB campaign: only buildQuickMission works (a dogfight over Arras). Career
- * methods return empty data. Replaced by src/campaign.
- */
-import type { CampaignService } from '../../core/interfaces';
-import type { CareerPilot, QuickMissionOptions } from '../../core/campaignTypes';
+/** A plain dogfight over Arras for tests that need a mission but not the campaign's mission generator. */
+import type { QuickMissionOptions } from '../../core/campaignTypes';
 import type { Livery, MissionDefinition, MissionFlight, Nation, Side } from '../../core/types';
 import { NATION_SIDE } from '../../core/types';
 import { getAircraft } from '../../data/aircraft';
@@ -79,26 +75,5 @@ export function stubBuildQuickMission(o: QuickMissionOptions): MissionDefinition
     ],
     homeAerodromeId: pSide === 'allied' ? 'filescamp' : 'douai',
     isCareer: false,
-  };
-}
-
-export function stubCreateCampaignService(): CampaignService {
-  const unsupported = (): never => {
-    throw new Error('Career mode is not available in the stub campaign');
-  };
-  return {
-    listPilots: () => [],
-    createPilot: unsupported,
-    loadPilot: () => null,
-    savePilot: () => {},
-    deletePilot: () => {},
-    returnToDuty: () => {},
-    squadronsFor: () => [],
-    getSquadron: () => undefined,
-    availableAircraft: (p: CareerPilot) => [p.preferredAircraft ?? 'sopwith_camel'],
-    generateMission: unsupported,
-    applyMissionResult: unsupported,
-    aceStandings: () => [],
-    buildQuickMission: stubBuildQuickMission,
   };
 }

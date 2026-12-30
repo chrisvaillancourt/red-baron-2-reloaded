@@ -30,7 +30,7 @@ import {
   type Texture,
 } from 'three';
 import type { AircraftVisual, AircraftVisualFactory } from '../../core/interfaces';
-import type { AircraftEntity, AircraftSpec, CrewStationId, DamageZone, FireArc, GraphicsQuality, Livery } from '../../core/types';
+import type { AircraftEntity, AircraftSpec, CrewStationId, FireArc, GraphicsQuality, Livery } from '../../core/types';
 import { crewStations } from '../../data/crew';
 import { getStationAim } from '../../sim/combat';
 import { gunPitchLimits } from './gunAim';
@@ -837,6 +837,3 @@ export async function createAircraftVisual(spec: AircraftSpec, livery: Livery, q
 // Compile-time check that the factory satisfies the shared contract.
 const _factoryCheck: AircraftVisualFactory = createAircraftVisual;
 void _factoryCheck;
-
-/** Damage zones rendered by the visual (for docs/tests). */
-export const VISUAL_DAMAGE_ZONES: DamageZone[] = ['leftWing', 'rightWing', 'tail', 'fuselage', 'engine'];

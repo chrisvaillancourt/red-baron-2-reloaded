@@ -453,11 +453,6 @@ export class WorldRendererImpl implements WorldRenderer {
     };
   }
 
-  /** Current mission date. */
-  get currentDate(): string {
-    return this.date;
-  }
-
   dispose(): void {
     // Dev QA hook: don't let it pin a finished flight's renderer (and its GL context).
     const g = globalThis as unknown as { __rb2render?: WorldRendererImpl };

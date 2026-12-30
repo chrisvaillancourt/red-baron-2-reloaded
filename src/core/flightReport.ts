@@ -32,7 +32,6 @@ export const FLIGHT_REPORT_SCHEMA = 1;
 export const FLIGHT_NOTE_MAX = 1000;
 
 export type FlightRating = 'too-easy' | 'fair' | 'too-hard';
-export const FLIGHT_RATINGS: readonly FlightRating[] = ['too-easy', 'fair', 'too-hard'];
 
 export interface FlightReport {
   kind: typeof FLIGHT_REPORT_KIND;
