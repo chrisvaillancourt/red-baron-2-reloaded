@@ -17,6 +17,7 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 |---|---|---|
 | Joystick | live | Owner checks the Logitech Extreme 3D on the real stick ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)); so far only a simulated stick has flown. |
 | Stutter | live | The pauses fixed in D-127 are gone: `pnpm perf:flight` found none over 8 ms in seven flights. A rare 100 ms gap between frames remains, cause unknown: see Next. Not covered: a 120 Hz screen. At 1512×860 and pixel ratio 1.5 a High frame takes about 9–10 ms of GPU time on the M3 Max, too long for one. |
+| Refactors | `claude/nifty-meitner-wgh7ne*` | Review and merge the pull requests listed in [REFACTOR-PLAN](REFACTOR-PLAN.md), with the Mac checks each one names. |
 | — | — | Waiting on the owner's iPhone and Xbox playtest, which now includes a graphics check of the visuals pass ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)) and the Q-07 and Q-09 decisions. |
 
 ## Next
