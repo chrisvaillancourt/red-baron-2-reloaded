@@ -10,7 +10,7 @@ match checked by machine.
 Go ahead in stages, and decide after Phase 0, a short proof on the owner's Mac.
 
 - **The game logic suits Blood, and the port can be checked exactly.** A trial port of the
-  flight model gives the same numbers as the TypeScript, to the last bit, in 198 test flights.
+  flight model gives the same numbers as the TypeScript, to the last bit, in 825 test flights.
 - **The desktop half is the risk.** Blood has no gamepad input, no mouse capture, no sound output
   and no 3D renderer. We would write those ourselves over two C libraries.
 - **Blood is pre-alpha.** It had nine releases in nine days (0.0.19 on 22 December to 0.0.27 on
@@ -23,18 +23,18 @@ TypeScript does and requiring the same output from Blood is, and it works today.
 
 ## What the trial showed
 
-Run in a Linux cloud container with Blood 0.0.26, then again with 0.0.27.
+Run in a Linux cloud container with Blood 0.0.27.
 
 | Question | Result |
 |---|---|
-| Can a Blood port match the TypeScript exactly? | Yes. All 33 aircraft, 198 flights of 60 s, 1,425,600 steps: all 2,732,895 sampled values identical. The flights include stalls, spins, crashes, break-ups, take-offs, damage, wind and turbulence. |
-| What makes it exact? | Both sides use Blood's `sin`, `pow` and so on. The TypeScript calls them through a 27 KB WebAssembly module. With V8's own versions the paths still agree within 0.00000000003 m, but not exactly. |
-| Would the check notice a mistake? | Yes. Changing one yaw term by one part in a million made 1,899,751 values differ. |
+| Can a Blood port match the TypeScript exactly? | Yes. All 33 aircraft, 825 flights: all 7,059,195 sampled values identical. The flights include stalls, spins, crashes, break-ups, take-offs, landings, water, empty tanks, damage, wind and turbulence. |
+| What makes it exact? | Both sides use Blood's `sin`, `pow` and so on. The TypeScript calls them through a 27 KB WebAssembly module. With V8's own versions the paths still agree to within a millionth of a millimetre, but not exactly. |
+| Would the check notice a mistake? | Yes. We broke the port in 14 ways, one at a time, such as a yaw term off by one part in a million or a wrong landing limit. The flights noticed all 14. |
 | Same result on every machine? | Identical for two x86 CPU targets, an unoptimised build and WebAssembly. The arm64 code has none of the fused operations that would change results, but it hasn't been run. |
-| Speed | Flying took 353 ms against 781 ms in Node. Deriving the coefficients took the same time in both. |
-| Size | 881 lines of Blood for 1,279 of TypeScript. The trial covers flat ground only and leaves out per-engine damage. |
+| Speed | Flying them took about 1.1 s in Blood and 2.7 s in Node. |
+| Size | 881 lines of Blood for 1,279 of TypeScript. The trial covers flat ground only and [leaves out](../native/README.md#what-the-trial-leaves-out) per-engine damage and some helper functions. |
 | Can Blood draw our models? | Yes. It read four of the game's GLB files and drew them through `wgpu-native`, off screen, on a software GPU. |
-| Does an upgrade break things? | Both trials compiled unchanged on 0.0.27. That release rewrote `tanh`, which moved some last bits; rebuilding the WebAssembly module on 0.0.27 made all 198 flights exact again. |
+| Does an upgrade break things? | The trial began on 0.0.26 and compiled unchanged on 0.0.27. That release changed `tanh` in the last bit for some inputs, so results moved; rebuilding the WebAssembly module on 0.0.27 made every flight exact again. |
 
 To repeat the comparison, run `pnpm exec node native/trial/compare.mjs --builds`. It also prints a
 hash of the whole trace, which Phase 0 compares with the one recorded on Linux.
@@ -48,11 +48,11 @@ beyond the flight model.
 |---|---|---|
 | Flight, combat, AI, campaign | Everything needed: `f64` math, JSON, seeded test inputs | Port |
 | Same results on every platform | Math written in Blood, never fused | Use as is; pin the version |
-| Window, mouse capture, gamepad, joystick, sound output | Windows only through its own `ui` package; the rest missing | SDL3 through a C shim |
+| Window, mouse capture, gamepad, joystick, sound output | A window, but only through its own `ui` package; the rest missing | SDL3 through a C shim |
 | 3D drawing | Missing. `gpu` is an interface without a driver | `wgpu-native` through a C shim, shaders in WGSL |
 | Model loading | Missing | Own GLB reader (the trial's is about 60 lines) |
 | Vectors and matrices | `math` package | Use it for drawing. The simulation needs its own small module that follows three.js's order of operations, or the last bits differ |
-| Menus | `ui`: layout, controls, text, focus | Test in Phase 0 inside our window; its web version already hands finished frames to another renderer |
+| Menus | `ui`: layout, controls, text, focus | Test in Phase 0 inside our window; its web version already hands finished frames to another renderer. Fallback: Blood's window holding our 3D view |
 | Sound synthesis | `audio`: generates samples, no mixer for a moving listener | Port our synth code and write the mixer |
 | Saves | Files and JSON | Port, with an import from the web game |
 | State machine checks | `verify`: model checking and property tests | Mission director, crew station changes, airfield defence, save migration |
@@ -99,11 +99,11 @@ step and run just that one.
 | Rules | Behaviour the tests state in words | The ported test passes in Blood |
 | By eye and ear | Drawing, menus, sound, feel | Paired screenshots from the same recorded moment, then the owner's flight |
 
-- **Every comparison must prove it can fail.** Plant a small error in the new module and see it
-  caught before trusting a pass.
+- **Every comparison must prove it can fail.** Plant one small error per rule in the new module and
+  see each caught before trusting a pass. In the trial, random flying alone missed nine of 14.
 - **Coverage is checked too.** Today's scenarios already fail when an event they claim to cover
-  doesn't happen (`tools/dev/scenarios/coverage.mjs`). Add a branch report: which lines of the
-  TypeScript module no case reached.
+  doesn't happen (`tools/dev/scenarios/coverage.mjs`). Add a report of the TypeScript branches that
+  no case reached, to show which errors to plant.
 - **Tests:** about 8,500 lines cover the logic. Port those that state a rule; drop those the
   traces already cover. Leave the TypeScript tests in place until cutover.
 - **Existing scenarios carry over:** `ai`, `combat`, `mission`, `world` and `geo` in
@@ -150,7 +150,7 @@ One module at a time, each merged only when exact.
 | 4 | `ai` | 4,800 | Full fights, including formation, bombers and defence |
 | 5 | `campaign` | 2,500 | 1,670 career missions, 108 quick missions, saves in both directions |
 
-**Exit:** every module exact, each with its planted error caught.
+**Exit:** every module exact, each with its planted errors caught.
 
 ### Phase 3: whole missions, then a real flight
 
@@ -196,11 +196,12 @@ decides what happens to the web game.
 - **Keep the order of operations.** `a * b * c` and `a * (b * c)` can differ in the last bit. Do
   not tidy formulas while porting.
 - **Match JavaScript where it is unusual:**
-  - `Math.hypot` with three arguments (three calls) needs the same definition on both sides.
+  - `Math.hypot` with three arguments (four calls) needs the same definition on both sides.
   - `>>> 0` and `Math.imul` need wrapping integers; Blood stops the program on overflow.
-  - `Math.round` rounds halves up, including negative ones (78 uses).
+  - `Math.round` rounds halves up, including negative ones.
   - Sorts must be stable.
   - `Map` and `Set` keep insertion order, also after a removal: use `shift_remove`.
+  - Values kept in a `Float32Array` are rounded to `f32` (front lines, height cache).
   - The name hash in `src/campaign/rng.ts` reads UTF-16 units, not bytes.
   - Standings sort names with `localeCompare`. Give both versions one plain rule instead.
 - **Hidden state becomes visible.** Blood has no module-level variables, so the dozen

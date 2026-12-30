@@ -4,7 +4,7 @@ namespace rb
 @derive(std.Json) pub struct Seg { pub steps: u64, pub pitch: f64, pub roll: f64, pub yaw: f64, pub throttle: f64, pub blip: bool }
 @derive(std.Json) pub struct Case {
     pub spec: u64, pub id: u64, pub alt: f64, pub heading: f64, pub airspeed: f64, pub on_ground: bool
-    pub level: str, pub torque: bool, pub auto_rudder: bool, pub limited_fuel: bool
+    pub level: str, pub torque: bool, pub auto_rudder: bool, pub limited_fuel: bool, pub fuel: f64
     pub wind: Vec<f64>, pub turbulence: f64, pub ground: f64, pub bombs: Vec<f64>
     pub zones: Vec<f64>, pub flags: Vec<bool>, pub segs: Vec<Seg>
 }
@@ -21,6 +21,8 @@ fn emit(mut out: std.bytes.Bytes, ac: Aircraft) {
     if ac.it.spinning { bits += 4.0 }
     if ac.it.impacted { bits += 8.0 }
     if ac.dmg.structural { bits += 16.0 }
+    bits += match ac.outcome { .Some(.Crashed) => 32.0, .Some(.Ditched) => 64.0, .None => 0.0 }
+    bits += match ac.it.failed { .Some(.Tail) => 128.0, .Some(.LeftWing) => 256.0, .Some(.RightWing) => 512.0, .None => 0.0 }
     put(mut out, bits)
 }
 
@@ -42,7 +44,7 @@ pub fn build(c: Case, spec: Spec, co: Coeff, env: Env) -> Aircraft {
     let z = c.zones
     Aircraft {
         co, mass, weight
-        s: create_state(co, spec.fuel_l, st, env, c.on_ground, weight)
+        s: create_state(co, c.fuel, st, env, c.on_ground, weight)
         c: Controls { throttle: if c.on_ground { 0.0 } else { 0.8 } }
         dmg: Damage {
             z: Zones { engine: z[0], pilot: z[1], left_wing: z[2], right_wing: z[3], tail: z[4], fuselage: z[5], controls: z[6] }

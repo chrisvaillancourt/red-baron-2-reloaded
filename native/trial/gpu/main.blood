@@ -1,7 +1,7 @@
 /// Loads a GLB, bakes its nodes into one mesh, and draws it: args are model.glb and out.png.
 namespace gfx
 
-shareable extern service Gpu {
+extern service Gpu {
     fn open() -> i32 = "gfx_open"
     fn draw(wgsl: [u8], verts: [f32], idx: [u32], uni: [f32], w: u32, h: u32, mut rgba: [u8]) -> i32 = "gfx_draw"
 }

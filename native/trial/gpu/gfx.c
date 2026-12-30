@@ -1,4 +1,7 @@
 // Thin C shim over webgpu.h: one offscreen target, one indexed mesh, one draw, one readback.
+// Fine for one picture; don't build the renderer on it. gfx_draw creates every GPU object anew and
+// releases none, the device lives in unguarded globals, and a map callback that came after the wait
+// gave up would write to a dead stack variable.
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>

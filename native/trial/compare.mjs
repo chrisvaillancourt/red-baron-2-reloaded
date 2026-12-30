@@ -3,18 +3,19 @@
  * Flies the same cases in the TypeScript flight model and in the Blood port, and compares every
  * sampled value bit for bit. Run from anywhere in the repo:
  *
- *   pnpm exec node native/trial/compare.mjs                 the check (about 20 s)
- *   pnpm exec node native/trial/compare.mjs --builds        also: other CPU, unoptimised, WebAssembly
- *   pnpm exec node native/trial/compare.mjs --plant-error   breaks a copy of the port; must be caught
- *   pnpm exec node native/trial/compare.mjs --seconds 10    shorter flights
+ *   pnpm exec node native/trial/compare.mjs                  the comparison
+ *   pnpm exec node native/trial/compare.mjs --builds         also: other CPU, unoptimised, WebAssembly
+ *   pnpm exec node native/trial/compare.mjs --plant-errors   also: breaks the port in a dozen ways, one
+ *                                                            at a time; the flights must notice each
  *
- * Exit 0 = passed, 1 = the versions differ (or a planted error wasn't caught), 2 = could not run.
+ * Exit 0 = passed, 1 = the versions differ or an error went unnoticed, 2 = could not run.
  * Needs the Blood version pinned in native/workspace.blood on PATH, or its path in BLOOD_BIN;
  * see native/README.md. Writes only to tools/dev/scratch/blood-trial/.
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, cpSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -30,15 +31,33 @@ const HZ = 120;
 const EVERY = 12;
 
 /**
- * Trace hashes measured on Linux x86-64 for the default 60 s flights, by Blood version. They
- * hold only for the same inputs, so a change to the aircraft data makes them stale.
+ * The trace hash measured on Linux x86-64. It holds only for this Blood version and these inputs.
+ * After changing either, get a PASS on Linux and copy the new values from its output.
  */
-const RECORDED = { inputs: '01cf6cc6ad9f747b', '0.0.26': 'e6c801f802d2245c', '0.0.27': '4e3dc445cf9a2a8f' };
+const RECORDED = { version: '0.0.27', inputs: 'ee6c325af794694a', trace: '716f11e4cf6b8c53' };
 
 const COEFFICIENTS = ['cd0', 'propDesignV', 'lapseN', 'alphaTrim', 'vBestClimbSL', 'timeTo3000Min', 'ceilingM', 'alphaStall', 'inertiaPitch', 'inertiaYaw', 'inertiaRoll', 'vStallSL', 'yawAuthority', 'gear.cgHeight', 'gear.tailY'];
 const FIELDS = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'qx', 'qy', 'qz', 'qw', 'wx', 'wy', 'wz', 'airspeed', 'heightAboveGround', 'aoa', 'sideslip', 'gLoad', 'engineRpm', 'fuelL', 'powerFrac', 'overstress', 'flags'];
 /** Bits of the `flags` field, in both traces. */
-const FLAGS = { onGround: 1, stalled: 2, spinning: 4, crashed: 8, brokenUp: 16 };
+const FLAGS = { onGround: 1, stalled: 2, spinning: 4, crashed: 8, brokenUp: 16, outcomeCrashed: 32, outcomeDitched: 64, lostTail: 128, lostLeftWing: 256, lostRightWing: 512 };
+
+/** Mistakes `--plant-errors` makes in the port. Each names a rule the flights must exercise. */
+const PLANTED = [
+  ['yaw term off by a millionth', 'co.adverse_yaw * qd * roll_in\n', 'co.adverse_yaw * qd * roll_in * 1.000001\n'],
+  ['landing sink limit, relaxed', 'if relaxed { 7.0 } else if authentic', 'if relaxed { 9.0 } else if authentic'],
+  ['landing sink limit, authentic', '{ 3.8 } else { 4.8 }', '{ 4.3 } else { 4.8 }'],
+  ['landing sink limit, standard', '{ 3.8 } else { 4.8 }', '{ 3.8 } else { 5.5 }'],
+  ['wheel speed limit', 'fmax(48.0, co.v_stall * 2.3)', 'fmax(480.0, co.v_stall * 2.3)'],
+  ['water landing', 'if gh <= 0.3 {', 'if gh <= -9.0 {'],
+  ['empty tank', 'ac.s.fuel > 0.0 || !real.limited_fuel', 'ac.s.fuel > -1.0 || !real.limited_fuel'],
+  ['air above 11,000 m', '((-G * (h - 11000.0))', '((-G * (h - 11001.0))'],
+  ['airspeed under 0.5 m/s', 'if v > 0.5 { (-vb.y)', 'if v > 0.0 { (-vb.y)'],
+  ['negative g limit', '-g_load / (limit * 0.5)', '-g_load / (limit * 0.6)'],
+  ['g limit, relaxed', '(if relaxed { 1.3 } else { 1.0 })\n        let vne', '(if relaxed { 1.4 } else { 1.0 })\n        let vne'],
+  ['spin recovery time, authentic', '{ 1.5 } else { 0.6 }', '{ 1.6 } else { 0.6 }'],
+  ['wingtip scrape damage', 'ac.dmg.z.right_wing + dt * 0.5', 'ac.dmg.z.right_wing + dt * 0.6'],
+  ['crash outcome', 'ac.outcome = crash }', 'ac.outcome = .None }'],
+];
 
 class CannotRun extends Error {}
 
@@ -49,10 +68,24 @@ function run(cmd, args, options = {}) {
   return r.stdout;
 }
 
-/** Builds one package entry of the workspace at `cwd` and returns the output path. */
-function build(entry, file, { flags = [], env = {}, cwd = join(ROOT, 'native') } = {}) {
+/** Like `run`, without blocking, reading stdin from a file. */
+function runAsync(cmd, args, { stdin, ...options }) {
+  return new Promise((done, reject) => {
+    const input = stdin ? openSync(stdin, 'r') : 'ignore';
+    const child = spawn(cmd, args, { ...options, stdio: [input, 'pipe', 'pipe'] });
+    if (stdin) closeSync(input);
+    const out = [], err = [];
+    child.stdout.on('data', (d) => out.push(d));
+    child.stderr.on('data', (d) => err.push(d));
+    child.on('error', (e) => reject(new CannotRun(`${cmd}: ${e.message}`)));
+    child.on('close', (code) => (code === 0 ? done(Buffer.concat(out)) : reject(new CannotRun(`${cmd} ${args.join(' ')} exited ${code}\n${Buffer.concat(err)}`))));
+  });
+}
+
+/** Builds one package entry of the workspace and returns the output path. */
+function build(entry, file, { flags = [], env = {} } = {}) {
   const out = join(OUT, file);
-  run(BLOOD, ['build', entry, ...flags, '-o', out], { cwd, env: { ...process.env, ...env } });
+  run(BLOOD, ['build', entry, ...flags, '-o', out], { cwd: join(ROOT, 'native'), env: { ...process.env, ...env } });
   return out;
 }
 
@@ -72,50 +105,76 @@ function specFor(s) {
   };
 }
 
-/** Six flights per aircraft from a fixed seed: every realism level, a take-off, damage, still air. */
-function makeCases(aircraft, seconds) {
+/**
+ * Twenty-five flights per aircraft from a fixed seed. Six of 60 s are general: random stick at every
+ * realism level, damage, wind. Nineteen of 30 s each aim at one rule that random flying misses.
+ */
+function makeCases(aircraft) {
   let state = 12345;
   const random = () => { state = (Math.imul(state, 1103515245) + 12345) >>> 0; return state / 2 ** 32; };
   const between = (a, b) => a + (b - a) * random();
-  const segments = (takeOff) => {
-    const out = [];
-    let left = seconds * HZ;
-    if (takeOff) {
-      const steps = Math.min(left, 15 * HZ);
-      out.push({ steps, pitch: 0.1, roll: 0, yaw: 0, throttle: 1, blip: false });
-      left -= steps;
-    }
+  const level = { pitch: 0, roll: 0, yaw: 0, throttle: 0, blip: false };
+  /** Cuts `seconds` into random spans and asks `stick` for the controls of each. */
+  const segments = (seconds, stick, first = []) => {
+    const out = [...first];
+    let left = seconds * HZ - first.reduce((n, s) => n + s.steps, 0);
     while (left > 0) {
       const steps = Math.min(left, Math.round(between(30, 400)));
-      out.push({
-        steps,
-        pitch: random() < 0.15 ? 1 : between(-0.5, 1),
-        roll: random() < 0.3 ? 0 : between(-1, 1),
-        yaw: random() < 0.3 ? 0 : between(-1, 1),
-        throttle: between(0, 1),
-        blip: random() < 0.1,
-      });
+      out.push({ steps, ...level, ...stick() });
       left -= steps;
     }
     return out;
   };
+  const randomStick = () => ({
+    pitch: random() < 0.15 ? 1 : between(-0.5, 1),
+    roll: random() < 0.3 ? 0 : between(-1, 1),
+    yaw: random() < 0.3 ? 0 : between(-1, 1),
+    throttle: between(0, 1),
+    blip: random() < 0.1,
+  });
+  const glide = () => ({ pitch: between(0.1, 0.7), roll: between(-0.05, 0.05) });
   const cases = [];
-  aircraft.forEach((s, spec) => ['relaxed', 'standard', 'authentic', 'authentic', 'standard', 'standard'].forEach((level, k) => {
-    const takeOff = k === 4, damaged = k === 3 || k === 5, stillAir = k === 1;
-    cases.push({
-      spec, id: 1 + cases.length,
-      alt: between(400, 4500), heading: between(0, 6.28), airspeed: between(30, 50), on_ground: takeOff,
-      level, torque: k !== 1, auto_rudder: k % 2 === 0, limited_fuel: k % 2 === 1,
-      wind: stillAir ? [0, 0, 0] : [between(-8, 8), 0, between(-8, 8)],
-      turbulence: stillAir ? 0 : between(0, 1), ground: 50,
-      bombs: k === 2 ? (s.bombs ?? []).map((b) => b.count) : [],
-      // engine, pilot, left wing, right wing, tail, fuselage, controls
-      zones: Array.from({ length: 7 }, () => (damaged && random() >= 0.5 ? between(0, 0.8) : 0)),
-      // fuel leak, engine dead, pilot wounded, pilot killed
-      flags: damaged ? [random() < 0.5, random() < 0.2, random() < 0.5, k === 5 && random() < 0.3] : [false, false, false, false],
-      segs: segments(takeOff),
+  aircraft.forEach((s, spec) => {
+    const tank = s.performance.fuelCapacityL;
+    const add = (kind, c) => cases.push({
+      kind, spec, id: 1 + cases.length, heading: 0, airspeed: 30, on_ground: false, torque: true, auto_rudder: true,
+      limited_fuel: true, fuel: tank, wind: [0, 0, 0], turbulence: 0, ground: 50, bombs: [],
+      zones: [0, 0, 0, 0, 0, 0, 0], flags: [false, false, false, false], ...c,
     });
-  }));
+
+    ['relaxed', 'standard', 'authentic', 'authentic', 'standard', 'standard'].forEach((realism, k) => {
+      const takeOff = k === 4, damaged = k === 3 || k === 5, stillAir = k === 1;
+      add('general', {
+        alt: between(400, 4500), heading: between(0, 6.28), airspeed: between(30, 50), on_ground: takeOff,
+        level: realism, torque: k !== 1, auto_rudder: k % 2 === 0, limited_fuel: k % 2 === 1,
+        wind: stillAir ? [0, 0, 0] : [between(-8, 8), 0, between(-8, 8)],
+        turbulence: stillAir ? 0 : between(0, 1),
+        bombs: k === 2 ? (s.bombs ?? []).map((b) => b.count) : [],
+        // engine, pilot, left wing, right wing, tail, fuselage, controls
+        zones: Array.from({ length: 7 }, () => (damaged && random() >= 0.5 ? between(0, 0.8) : 0)),
+        // fuel leak, engine dead, pilot wounded, pilot killed
+        flags: damaged ? [random() < 0.5, random() < 0.2, random() < 0.5, k === 5 && random() < 0.3] : [false, false, false, false],
+        segs: segments(60, randomStick, takeOff ? [{ steps: 15 * HZ, ...level, pitch: 0.1, throttle: 1 }] : []),
+      });
+    });
+
+    const levels = ['relaxed', 'standard', 'authentic'];
+    for (const realism of levels) {
+      for (let i = 0; i < 3; i++) add('glide to land', { level: realism, alt: 100, segs: segments(30, glide) });
+      // Forward is -z at heading 0, so this blows from behind. Held down, the wheels run too fast.
+      add('overlong downwind run', { level: realism, alt: 0, on_ground: true, wind: [0, 0, -40], segs: segments(30, () => ({ pitch: between(-0.2, 0), throttle: 1 })) });
+      // Fast enough that a hard push passes the g limit before the airframe's speed limit.
+      add('push and pull', {
+        level: realism, alt: 3000, airspeed: (s.performance.maxSpeedKmh / 3.6) * 1.3,
+        segs: segments(30, () => ({ pitch: random() < 0.6 ? -1 : 1, roll: between(-0.3, 0.3), throttle: 1 }), [{ steps: 2 * HZ, ...level, pitch: -1, throttle: 1 }]),
+      });
+    }
+    const realism = levels[spec % 3];
+    add('water', { level: realism, alt: 50, ground: 0.2, segs: segments(30, glide) });
+    add('high altitude', { level: realism, alt: 14000, segs: segments(30, () => ({ pitch: between(-0.2, 0.4), throttle: between(0, 1) })) });
+    add('empty tank', { level: realism, alt: 2000, fuel: 0.1, segs: segments(30, () => ({ pitch: between(0, 0.3), throttle: 1 })) });
+    add('still-air take-off', { level: realism, alt: 0, on_ground: true, segs: segments(30, () => ({ pitch: between(0.1, 0.3), throttle: 1 }), [{ steps: HZ, ...level }]) });
+  });
   return cases;
 }
 
@@ -144,6 +203,7 @@ async function loadTypeScript(vite) {
         start: { x: 0, z: 0, altitude: c.alt, heading: c.heading, airspeed: c.airspeed },
       });
       const [engine, pilot, leftWing, rightWing, tail, fuselage, controls] = c.zones;
+      ac.state.fuelL = c.fuel;
       Object.assign(ac.damage.zones, { engine, pilot, leftWing, rightWing, tail, fuselage, controls });
       [ac.damage.fuelLeak, ac.damage.engineDead, ac.damage.pilotWounded, ac.damage.pilotKilled] = c.flags;
       // Its first call reads the throttle, so make it before the first segment sets one. The port does.
@@ -164,7 +224,9 @@ async function loadTypeScript(vite) {
             s.airspeed, s.heightAboveGround, s.aoa, s.sideslip, s.gLoad, s.engineRpm, s.fuelL,
             internal.powerFrac, internal.overstress,
             (s.onGround ? FLAGS.onGround : 0) + (s.stalled ? FLAGS.stalled : 0) + (internal.spinning ? FLAGS.spinning : 0)
-              + (internal.impacted ? FLAGS.crashed : 0) + (ac.damage.structuralFailure ? FLAGS.brokenUp : 0),
+              + (internal.impacted ? FLAGS.crashed : 0) + (ac.damage.structuralFailure ? FLAGS.brokenUp : 0)
+              + ({ crashed: FLAGS.outcomeCrashed, ditched: FLAGS.outcomeDitched }[ac.outcome] ?? 0)
+              + ({ tail: FLAGS.lostTail, leftWing: FLAGS.lostLeftWing, rightWing: FLAGS.lostRightWing }[internal.failedPart] ?? 0),
           );
         }
       }
@@ -210,38 +272,80 @@ function compare(a, b, shape) {
   return { differ, worstMetres, first: first < 0 ? null : `${describe(first, shape)}: ${a[first]} against ${b[first]}` };
 }
 
-function describe(i, { header, specs, perCase }) {
+function describe(i, { header, specs, cases, starts }) {
   if (i < header) return `${specs[Math.floor(i / COEFFICIENTS.length)].id} ${COEFFICIENTS[i % COEFFICIENTS.length]}`;
-  const at = i - header, sample = Math.floor((at % perCase) / FIELDS.length);
-  return `flight ${Math.floor(at / perCase)}, step ${(sample + 1) * EVERY}, ${FIELDS[at % FIELDS.length]}`;
+  const flight = starts.findLastIndex((start) => start <= i), at = i - starts[flight], c = cases[flight];
+  return `flight ${flight} (${c.kind}, ${specs[c.spec].id}, ${c.level}), step ${(Math.floor(at / FIELDS.length) + 1) * EVERY}, ${FIELDS[at % FIELDS.length]}`;
 }
 
-/** Fails unless the flights reached the states the check claims to cover. */
-function coverage(trace, header) {
-  const counts = Object.fromEntries(Object.keys(FLAGS).map((k) => [k, 0]));
-  for (let i = header + FIELDS.length - 1; i < trace.length; i += FIELDS.length) {
-    for (const [name, bit] of Object.entries(FLAGS)) if (trace[i] & bit) counts[name]++;
+/** Where each flight's samples start in a trace, after the coefficients. */
+function layout(specs, cases) {
+  const header = specs.length * COEFFICIENTS.length, starts = [];
+  let at = header;
+  for (const c of cases) {
+    starts.push(at);
+    at += Math.floor(c.segs.reduce((n, s) => n + s.steps, 0) / EVERY) * FIELDS.length;
   }
-  const minimums = Object.fromEntries(Object.keys(FLAGS).map((k) => [k, 100]));
-  try { requireCoverage('blood-trial', { samples: { counts, minimums } }); } catch (e) { throw new CannotRun(e.message); }
+  return { header, specs, cases, starts, length: at };
+}
+
+/** Counts the flights that reached each state, and fails unless enough did. */
+function coverage(trace, { cases, starts, length }) {
+  const counts = { takeOffs: 0, touchdowns: 0, ditchings: 0, crashes: 0, breakUps: 0, stalls: 0, spins: 0, emptyTanks: 0, above11km: 0 };
+  const field = (name) => FIELDS.indexOf(name);
+  cases.forEach((c, k) => {
+    const seen = {};
+    let airborne = false;
+    for (let i = starts[k]; i < (starts[k + 1] ?? length); i += FIELDS.length) {
+      const flags = trace[i + field('flags')], rolling = flags & FLAGS.onGround && !(flags & FLAGS.crashed);
+      if (!(flags & FLAGS.onGround) && trace[i + field('heightAboveGround')] > 5) airborne = true;
+      seen.takeOffs ||= c.on_ground && airborne;
+      seen.touchdowns ||= !c.on_ground && airborne && rolling;
+      seen.ditchings ||= flags & FLAGS.outcomeDitched;
+      seen.crashes ||= flags & FLAGS.outcomeCrashed;
+      seen.breakUps ||= flags & FLAGS.brokenUp;
+      seen.stalls ||= flags & FLAGS.stalled;
+      seen.spins ||= flags & FLAGS.spinning;
+      seen.emptyTanks ||= trace[i + field('fuelL')] === 0;
+      seen.above11km ||= trace[i + field('y')] > 11000;
+    }
+    for (const name of Object.keys(counts)) if (seen[name]) counts[name]++;
+  });
+  const minimums = Object.fromEntries(Object.keys(counts).map((name) => [name, 10]));
+  try { requireCoverage('blood-trial', { flights: { counts, minimums } }); } catch (e) { throw new CannotRun(e.message); }
   return counts;
 }
 
-/** Builds a copy of the port with one yaw term changed by a millionth. */
-function buildWithPlantedError() {
-  const copy = join(OUT, 'planted');
+const pinnedVersion = () => readFileSync(join(ROOT, 'native/workspace.blood'), 'utf8').match(/toolchain: "([^"]+)"/)[1];
+
+/** Builds and flies one broken copy of the port; returns how many values its trace changed. */
+async function flyPlanted([name, from, to], index, inputFile, good, shape) {
+  const copy = join(OUT, `planted-${index}`);
   rmSync(copy, { recursive: true, force: true });
   cpSync(join(TRIAL, 'flight'), copy, { recursive: true });
-  const file = join(copy, 'flight.blood');
-  const before = readFileSync(file, 'utf8');
-  const after = before.replace('co.adverse_yaw * qd * roll_in\n', 'co.adverse_yaw * qd * roll_in * 1.000001\n');
-  if (after === before) throw new CannotRun('the line to break has changed; update buildWithPlantedError');
-  writeFileSync(file, after);
+  const file = ['flight.blood', 'atmosphere.blood'].map((f) => join(copy, f)).find((f) => readFileSync(f, 'utf8').split(from).length === 2);
+  if (!file) throw new CannotRun(`"${name}": its line isn't in the port exactly once; update PLANTED`);
+  writeFileSync(file, readFileSync(file, 'utf8').replace(from, () => to));
   writeFileSync(join(copy, 'package.blood'), `Package {\n    name: "rb"\n    entry: "rb.main"\n    toolchain: "${pinnedVersion()}"\n}\n`);
-  return build('rb.main', 'flight-planted', { cwd: copy });
+  await runAsync(BLOOD, ['build', 'rb.main', '-o', join(copy, 'flight')], { cwd: copy });
+  const { trace } = parseTrace(await runAsync(join(copy, 'flight'), [], { stdin: inputFile }));
+  rmSync(copy, { recursive: true, force: true });
+  return compare(good, trace, shape);
 }
 
-const pinnedVersion = () => readFileSync(join(ROOT, 'native/workspace.blood'), 'utf8').match(/toolchain: "([^"]+)"/)[1];
+/** Plants every error in turn, a few at a time; returns the names of those nothing noticed. */
+async function plantErrors(inputFile, good, shape) {
+  const missed = [], queue = PLANTED.entries();
+  const worker = async () => {
+    for (const [index, planted] of queue) {
+      const { differ, first } = await flyPlanted(planted, index, inputFile, good, shape);
+      console.log(`planted "${planted[0]}": ${differ ? `noticed, first at ${first}` : 'NOT NOTICED'}`);
+      if (!differ) missed.push(planted[0]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, availableParallelism()) }, worker));
+  return missed;
+}
 
 /** Runs the port's WebAssembly build inside Node. */
 async function flyWasm(file, inputFile) {
@@ -258,9 +362,7 @@ async function flyWasm(file, inputFile) {
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { seconds: { type: 'string', default: '60' }, builds: { type: 'boolean' }, 'plant-error': { type: 'boolean' } } });
-  const seconds = Number(values.seconds);
-  if (!Number.isInteger(seconds) || seconds < 1) throw new CannotRun('--seconds must be a whole number');
+  const { values: options } = parseArgs({ options: { builds: { type: 'boolean' }, 'plant-errors': { type: 'boolean' } } });
   mkdirSync(OUT, { recursive: true });
 
   const version = String(run(BLOOD, ['--version'], { cwd: join(ROOT, 'native') })).trim();
@@ -271,53 +373,51 @@ async function main() {
     root: ROOT, configFile: false, envFile: false, cacheDir: join(OUT, 'vite'), appType: 'custom', logLevel: 'error',
     server: { middlewareMode: true, watch: null, ws: false }, optimizeDeps: { noDiscovery: true },
   });
-  let ts, native;
-  const inputFile = join(OUT, 'cases.json');
   try {
-    ts = await loadTypeScript(vite);
-    const specs = ts.aircraft.map(specFor), cases = makeCases(ts.aircraft, seconds);
-    const input = JSON.stringify({ every: EVERY, specs, cases });
+    const ts = await loadTypeScript(vite);
+    const specs = ts.aircraft.map(specFor), cases = makeCases(ts.aircraft), shape = layout(specs, cases);
+    const input = JSON.stringify({ every: EVERY, specs, cases }), inputFile = join(OUT, 'cases.json');
     writeFileSync(inputFile, input);
-    const shape = { specs, header: specs.length * COEFFICIENTS.length, perCase: Math.floor((seconds * HZ) / EVERY) * FIELDS.length };
 
-    const port = values['plant-error'] ? buildWithPlantedError() : build('rb.main', 'flight');
-    native = parseTrace(run(port, [], { input }));
-    const counts = coverage(native.trace, shape.header);
-    console.log(`${specs.length} aircraft, ${cases.length} flights of ${seconds} s, ${native.trace.length} values; samples: ${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ')}`);
+    const native = parseTrace(run(build('rb.main', 'flight'), [], { input }));
+    if (native.trace.length !== shape.length) throw new CannotRun(`the port wrote ${native.trace.length} values, not ${shape.length}`);
+    writeFileSync(join(OUT, 'native.trace'), new Uint8Array(native.trace.buffer, 0, native.trace.byteLength));
+    const counts = coverage(native.trace, shape);
+    console.log(`${specs.length} aircraft, ${cases.length} flights, ${native.trace.length} values`);
+    console.log(`flights with: ${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ')}`);
 
     const wasm = (await WebAssembly.instantiate(readFileSync(build('bmath.root', 'bmath.wasm', { flags: ['--target', 'wasm32-unknown-unknown', '--emit', 'cdylib'] })), {})).instance.exports;
-    ts.fly(cases); // warm V8 up, so the time below is a fair one
-    const v8 = ts.fly(cases);
-    const v8Result = compare(v8.trace, native.trace, shape);
-    console.log(`V8's Math:    ${v8Result.differ} values differ, positions by at most ${v8Result.worstMetres.toExponential(1)} m (expected: last bits only)`);
+    const v8 = ts.fly(cases), v8Result = compare(v8.trace, native.trace, shape);
+    console.log(`V8's Math:    ${v8Result.differ} values differ, positions by at most ${v8Result.worstMetres.toExponential(1)} m (expected: rounding only)`);
     const exact = compare(withBloodMath(wasm, () => ts.fly(cases)).trace, native.trace, shape);
     console.log(`Blood's math: ${exact.differ} values differ${exact.first ? `; first at ${exact.first}` : ''}`);
     console.log(`time to fly: TypeScript ${v8.ms.toFixed(0)} ms, Blood ${native.ms.toFixed(0)} ms`);
+    let failed = exact.differ > 0;
 
-    if (values['plant-error']) {
-      console.log(exact.differ ? 'PASS: the planted error was caught' : 'FAIL: the planted error went unnoticed');
-      return exact.differ ? 0 : 1;
+    const inputs = sha(input), trace = hashTrace(native.trace);
+    const comparable = pinnedVersion() === RECORDED.version && inputs === RECORDED.inputs;
+    console.log(`Blood ${pinnedVersion()}, inputs ${inputs}, trace ${trace} on ${process.platform} ${process.arch}`);
+    if (comparable && trace !== RECORDED.trace) {
+      console.log(`the trace is NOT the one recorded on Linux x86-64 (${RECORDED.trace}); --builds shows where this build leaves the WebAssembly one`);
+      failed = true;
     }
 
-    const inputs = sha(input), trace = hashTrace(native.trace), recorded = RECORDED[pinnedVersion()];
-    const verdict = inputs !== RECORDED.inputs || !recorded ? 'no recorded hash for these inputs'
-      : trace === recorded ? 'same as recorded on Linux x86-64' : `NOT the ${recorded} recorded on Linux x86-64`;
-    console.log(`inputs ${inputs}, trace ${trace} on ${process.platform} ${process.arch}: ${verdict}`);
-    let failed = exact.differ > 0 || verdict.startsWith('NOT');
-
-    if (values.builds) {
+    if (options.builds) {
       const other = [
         ['generic CPU', () => parseTrace(run(build('rb.main', 'flight-generic', { env: { BLOOD_CPU: 'generic' } }), [], { input }))],
         ['unoptimised', () => parseTrace(run(build('rb.main', 'flight-dev', { flags: ['--dev'] }), [], { input }))],
         ['WebAssembly', () => flyWasm(build('rb.main', 'flight.wasm', { flags: ['--target', 'wasm32-wasip1'] }), inputFile)],
       ];
       for (const [name, fly] of other) {
-        const { differ } = compare(native.trace, (await fly()).trace, shape);
-        console.log(`${name}: ${differ} values differ from the native build`);
+        const { differ, first } = compare(native.trace, (await fly()).trace, shape);
+        console.log(`${name}: ${differ} values differ from the native build${first ? `; first at ${first}` : ''}`);
         failed ||= differ > 0;
       }
     }
-    console.log(failed ? 'FAIL' : 'PASS');
+    if (options['plant-errors']) failed = (await plantErrors(inputFile, native.trace, shape)).length > 0 || failed;
+
+    if (failed) console.log('FAIL');
+    else console.log(comparable ? 'PASS, with the trace hash recorded on Linux' : 'PASS, but the trace hash was NOT CHECKED: the Blood version or the inputs changed since it was recorded (see RECORDED)');
     return failed ? 1 : 0;
   } finally {
     await vite.close();
@@ -327,7 +427,6 @@ async function main() {
 try {
   process.exitCode = await main();
 } catch (error) {
-  if (!(error instanceof CannotRun)) throw error;
-  console.error(`cannot run: ${error.message}`);
+  console.error('cannot run:', error instanceof CannotRun ? error.message : error);
   process.exitCode = 2;
 }
