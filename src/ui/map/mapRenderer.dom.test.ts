@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { FORESTS, RIVERS, TOWNS } from '../../data/geography';
-import { drawMap, type MapView } from './mapRenderer';
+import { createMapCanvas, drawMap, type MapView } from './mapRenderer';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -114,4 +114,36 @@ it('gives the same picture on a canvas that has drawn other maps as on a new one
     expect(differingBytes(pixels(used), pixels(fresh)), step).toBe(0);
     fresh.remove();
   }
+});
+
+it('draws a mounted map once when it appears and once for each new size', async () => {
+  const proto = CanvasRenderingContext2D.prototype;
+  const { fillText } = proto;
+  let draws = 0;
+  vi.spyOn(proto, 'fillText').mockImplementation(function (this: CanvasRenderingContext2D, ...a) {
+    if (a[0] === VIEW.title) draws++;
+    fillText.apply(this, a);
+  });
+  const settled = async () => {
+    for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(done));
+  };
+  const map = createMapCanvas(VIEW);
+  map.canvas.style.cssText = 'display:block;width:100%;height:100%';
+  const frame = document.createElement('div');
+  frame.style.cssText = 'width:400px;height:300px';
+  frame.append(map.canvas);
+  document.body.append(frame);
+  await settled();
+  expect(draws).toBe(1);
+  expect(map.canvas.width).toBe(Math.round(400 * Math.min(devicePixelRatio, 2)));
+
+  frame.style.width = '500px';
+  await settled();
+  expect(draws).toBe(2);
+  expect(map.canvas.width).toBe(Math.round(500 * Math.min(devicePixelRatio, 2)));
+
+  map.dispose();
+  frame.style.width = '450px';
+  await settled();
+  expect(draws).toBe(2);
 });

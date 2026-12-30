@@ -118,14 +118,13 @@ export function drawMap(canvas: HTMLCanvasElement, view: MapView): void {
   }
 }
 
-/** Mount a self-resizing map canvas. */
+/** A map canvas that draws itself when it appears on the page and again whenever its size changes. */
 export function createMapCanvas(view: MapView): { canvas: HTMLCanvasElement; dispose(): void } {
   const canvas = document.createElement('canvas');
-  const redraw = () => {
+  // The observer reports a canvas's first size too, before the frame that shows it is painted.
+  const ro = new ResizeObserver(() => {
     if (canvas.isConnected) drawMap(canvas, view);
-  };
-  const ro = new ResizeObserver(redraw);
+  });
   ro.observe(canvas);
-  requestAnimationFrame(redraw);
   return { canvas, dispose: () => ro.disconnect() };
 }
