@@ -39,6 +39,24 @@ describe('quick missions', () => {
     expect(blocked).toBe(0);
   });
 
+  it('a head-on dogfight sends each flight to where the other starts, wherever cloud moved the fight', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const m = buildQuickMission({ ...QUICK_DEFAULTS, cloudCover: 0.6 }, seed);
+      const [p, e] = [m.flights.find((f) => f.role === 'player-flight')!, m.flights.find((f) => f.role === 'enemy')!];
+      expect(p.waypoints[0]).toMatchObject({ x: e.start.x, z: e.start.z });
+      expect(e.waypoints[0]).toMatchObject({ x: p.start.x, z: p.start.z });
+      expect(Math.cos(p.start.heading - e.start.heading)).toBeCloseTo(-1, 6);
+    }
+  });
+
+  it('flies a ground attack when a saved setup names a type it does not know', () => {
+    // The Quick Mission screen restores its options from localStorage without checking the type.
+    const m = buildQuickMission({ ...QUICK_DEFAULTS, type: 'zeppelin' as QuickMissionOptions['type'] }, 7);
+    expect(m.type).toBe('ground-attack');
+    expect(m.groundTargets.length).toBeGreaterThan(0);
+    expect(m.objectives.every((o) => o.kind === 'destroy-ground')).toBe(true);
+  });
+
   it('quick ground attack: defenders scramble low in two elements, the second later', () => {
     for (let seed = 1; seed <= 6; seed++) {
       const m = buildQuickMission(
