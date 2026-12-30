@@ -127,6 +127,14 @@ const SCARP_HEIGHT = 45;
 /** The scarp dies away over this distance towards each end of its line. */
 const ESCARPMENT_TAPER = 6000;
 
+/** Octaves of relief: `flat` metres everywhere, `hilly` more where the region is high. */
+const NOISE = [
+  { metres: 7000, seed: 11, flat: 4, hilly: 10 },
+  { metres: 2600, seed: 23, flat: 1.5, hilly: 6 },
+  { metres: 1100, seed: 37, flat: 0.6, hilly: 2.5 },
+  { metres: 520, seed: 41, flat: 0.3, hilly: 0.9 },
+];
+
 function smoothstep(e0: number, e1: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);
@@ -299,14 +307,6 @@ export function fbm(x: number, z: number, octaves: number, seed = 0): number {
   }
   return s;
 }
-
-/** Octaves of relief: `flat` metres everywhere, `hilly` more where the region is high. */
-const NOISE = [
-  { metres: 7000, seed: 11, flat: 4, hilly: 10 },
-  { metres: 2600, seed: 23, flat: 1.5, hilly: 6 },
-  { metres: 1100, seed: 37, flat: 0.6, hilly: 2.5 },
-  { metres: 520, seed: 41, flat: 0.3, hilly: 0.9 },
-];
 
 function noiseRelief(x: number, z: number): number {
   // Amplitudes scale with regional elevation (flat Flanders, rolling chalk).
