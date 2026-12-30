@@ -52,7 +52,7 @@ export function readTrace(gz) {
     if (end < 0) end = json.length;
     const line = json.toString('utf8', at, end);
     if (!line.includes('"ph":"X"') && !line.includes('"ph":"M"') && !line.includes(START_MARK)) continue;
-    events.push(JSON.parse(line.replace(/(,|\],?)$/, '')));
+    events.push(JSON.parse(line.replace(/(,|\],"metadata":.*)$/, ''))); // the last event shares its line
   }
   if (!events.length) throw new Error('The recording has no events.');
   return events;
@@ -60,7 +60,8 @@ export function readTrace(gz) {
 
 /**
  * What each thread did in the gap that ended `t` ms into the measurement and lasted `ms`, busiest
- * first. A thread that did nothing is left out, so an empty list means Chrome itself was idle.
+ * first. A thread that did nothing is left out. The gap starts with the frame before it, so that
+ * frame's own few ms are always here: Chrome sat idle if every \`busyMs\` is far below \`usualMs\`.
  *   busyMs   ms of the gap spent inside tasks
  *   usualMs  the same thread's average over that long a stretch of the flight
  *   longest  the task that filled most of the gap. `cpuMs` far below `ms` means it was waiting (for

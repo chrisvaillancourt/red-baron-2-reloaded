@@ -237,7 +237,7 @@ function explainGaps(s, began, recording) {
   for (const gap of s.late) {
     gap.clock = new Date(began + gap.t).toISOString(); // to look up in the system log
     gap.threads = busyThreads(events, gap);
-    console.log(`  the ${gap.ms} ms before ${(gap.t / 1000).toFixed(1)} s (${gap.clock}):${gap.threads.length ? '' : ' Chrome was idle'}`);
+    console.log(`  the ${gap.ms} ms before ${(gap.t / 1000).toFixed(1)} s (${gap.clock}):`);
     for (const { thread, busyMs, usualMs, longest } of gap.threads.slice(0, 6)) {
       console.log(`    ${thread}: busy ${busyMs} ms (usually ${usualMs}); longest ${longest.ms} ms, ${longest.cpuMs} on the processor: ${longest.what}`);
     }

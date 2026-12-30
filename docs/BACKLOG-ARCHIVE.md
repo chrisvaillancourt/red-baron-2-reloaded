@@ -411,11 +411,11 @@ had one gap of 83 or 100 ms. No frame callback in the 100.1 ms case took over 7.
 **Ten traced headless flights** (2026-12-29, `perf:flight --runs 1 --trace <dir>`, code `61c511c`,
 owner away). Three had a gap:
 
-| Flight | Gap | Clock time at its end |
-|---|---|---|
-| 1 | 83.4 ms, 59.7 s in | 21:56:31.024 |
-| 5 | 100.0 ms, 47.2 s in | 22:01:20.998 |
-| 9 | 83.3 ms, 43.0 s in | 22:06:15.009 |
+| Flight | Gap | Clock time at its end (UTC−7) | Rest of the Mac |
+|---|---|---|---|
+| 1 | 83.4 ms, 59.7 s in | 21:56:31.024 | `systemstats` using one core |
+| 5 | 100.0 ms, 47.2 s in | 22:01:20.998 | quiet, 82–91% idle |
+| 9 | 83.3 ms, 43.0 s in | 22:06:15.009 | busy: eleven Python processes, 13–18% idle |
 
 - In each gap the game's main thread and the GPU process's main thread did 3–4 ms of ordinary work
   each, then went idle. No garbage collection or shader compile was running.
@@ -426,15 +426,18 @@ owner away). Three had a gap:
   named both. A traced flight had the same frame times as an untraced one.
 
 **Outside Chrome** (2026-12-30). Two plain 4 ms timers in their own processes ran for 15 minutes
-with no test Chrome and no game. Neither stalled for 50 ms.
+with no test Chrome and no game. Neither stalled for 50 ms. (Paused on purpose for 100 ms, the same
+program reports it.)
 
 **Ten flights in a visible window** (2026-12-30, `--headed --trace <dir>`, code `96c6e88`, owner
 away, the same two timers alongside). Frames came at the screen's 120 Hz: 72,609 frames, the longest
-gap 9.5 ms, the longest frame callback 6.3 ms. Neither timer stalled for 25 ms. If a visible window
-had gaps as often as those headless flights, ten clean flights would be about a 3% chance.
+gap 9.5 ms, the longest frame callback 6.3 ms. Neither timer reported a stall of 25 ms. If a visible
+window had gaps as often as those headless flights, ten clean flights would be about a 3% chance.
 
 **Not established.** What held headless Chrome's timers back: Chrome or macOS. Headless flights were
-not repeated beside the visible ones, so the stall may simply not have happened that night.
+not repeated beside the visible ones, and the Mac was busier during two of the three gaps than
+during the visible flights, so the stall may simply not have happened that night. Flight 5 shows
+that a busy Mac is not needed for it.
 
 **Reopen** if a player reports a hitch, or a `--headed` flight shows a gap. Record it with `--trace`.
 

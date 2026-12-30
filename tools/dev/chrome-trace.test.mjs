@@ -16,8 +16,8 @@ const trace = (...events) => [
   ...named(GAME, 'Renderer', 'CrRendererMain'), ...named(GPU, 'GPU Process', 'CrGpuMain'), ...named(WORKER, 'Renderer', 'DedicatedWorker thread'),
   { ph: 'I', name: START_MARK, cat: 'blink.user_timing', ...GAME, ts: START }, ...events,
 ];
-/** Chrome's own layout: one event a line, then its metadata on the last. */
-const written = (events) => gzipSync(`{"traceEvents":[\n${events.map((e) => JSON.stringify(e)).join(',\n')}],\n"metadata":{"os-name":"Mac"}}`);
+/** Chrome's own layout: one event a line, with its metadata after the last event on the same line. */
+const written = (events) => gzipSync(`{"traceEvents":[\n${events.map((e) => JSON.stringify(e)).join(',\n')}],"metadata":{"os-name":"Mac"}}`);
 const GAP = { t: 300, ms: 100 }; // no frame from 200 to 300 ms
 
 test('names the work that filled the gap, down to the game function', () => {
@@ -42,7 +42,7 @@ test('tells a thread that was waiting from one that was working', () => {
 });
 
 test('counts only the part of a task inside the gap, but reports its full length', () => {
-  const [worker] = busyThreads(trace(task(WORKER, 'RunTask', 150, 70), task(WORKER, 'RunTask', 295, 50)), GAP);
+  const [worker] = busyThreads(trace(task(WORKER, 'RunTask', 150, 70), task(WORKER, 'RunTask', 295, 90)), GAP);
   assert.equal(worker.busyMs, 25);
   assert.equal(worker.longest.ms, 70);
 });
@@ -64,5 +64,6 @@ test('reads what Chrome writes, keeping only what the analysis uses', () => {
   const events = trace(task(GPU, 'RunTask', 200, 100));
   const flow = { ph: 's', name: 'CommandBuffer::Flush', cat: 'gpu', ...GPU, ts: START, id: 1 };
   assert.deepEqual(readTrace(written([flow, ...events, flow])), events);
+  assert.deepEqual(readTrace(written(events)), events); // the last event is one it keeps
   assert.throws(() => readTrace(gzipSync('{"traceEvents":[]}')), /no events/);
 });
