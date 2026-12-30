@@ -325,6 +325,60 @@ describe('hits and kills', () => {
   });
 });
 
+describe('a round that passes through its target within one step', () => {
+  /** One round in the air, to be put anywhere; the gun that fired it is 5 km away. */
+  function oneRound(s: Scenario) {
+    const shooter = s.add(1, 'sopwith_camel', 5000, 0, 1000);
+    shooter.controls.fireGuns = true;
+    while (!s.combat.bullets.length) s.step(SIM_DT, undefined, false);
+    shooter.controls.fireGuns = false;
+    const [round, ...rest] = s.combat.bullets as unknown as { position: Vector3; velocity: Vector3 }[];
+    for (const b of rest) b.position.set(0, 5000, 0);
+    return round;
+  }
+  function hovering(s: Scenario, id: number, x: number) {
+    const ac = s.add(id, 'albatros_dv', x, 0, 1000, 0, 'germany');
+    ac.controller = 'none';
+    ac.state.orientation.identity();
+    ac.state.velocity.set(0, 0, 0);
+    return ac;
+  }
+  const struck = (s: Scenario) => s.events.flatMap((e) => (e.type === 'bullet-hit' ? [e.targetId] : []));
+
+  it('strikes an aircraft', () => {
+    const s = scenario({ realism: { gunJams: false } });
+    const round = oneRound(s);
+    const target = hovering(s, 2, 0);
+    round.position.copy(target.state.position).x -= 4; // over the wing, and 7.5 m further on after the step
+    round.velocity.set(-900, 0, 0);
+    s.step(SIM_DT, undefined, false);
+    expect(struck(s)).toEqual([2]);
+  });
+
+  it('strikes a ground target', () => {
+    const s = scenario({ realism: { gunJams: false } });
+    const round = oneRound(s);
+    s.addGround(9, 'truck', 0, 0);
+    round.position.set(0, 51, 0);
+    round.velocity.set(900, 0, 0);
+    s.step(SIM_DT, undefined, false);
+    expect(struck(s)).toEqual([9]);
+  });
+
+  it('strikes the aircraft that is there, not the one that left before the step', () => {
+    const s = scenario({ realism: { gunJams: false } });
+    const round = oneRound(s);
+    hovering(s, 2, 1000);
+    const target = hovering(s, 3, 0);
+    s.step(SIM_DT, undefined, false);
+    s.aircraft.splice(1, 1);
+    round.position.copy(target.state.position).x -= 4;
+    round.velocity.set(-900, 0, 0);
+    s.step(SIM_DT, undefined, false);
+    expect(struck(s)).toEqual([3]);
+  });
+});
+
 describe('gunners, collisions and flak', () => {
   it('a two-seater gunner engages an attacker on its tail', () => {
     const s = scenario({ realism: { gunJams: false } });
