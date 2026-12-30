@@ -71,21 +71,6 @@ export function townDensityAt(x: number, z: number): number {
   return best;
 }
 
-/** Nearest town (world) and distance. */
-export function nearestTown(x: number, z: number, filter?: (t: TownWorld) => boolean): { town: TownWorld; distance: number } {
-  let best = TOWNS_WORLD[0];
-  let bd = Infinity;
-  for (const t of TOWNS_WORLD) {
-    if (filter && !filter(t)) continue;
-    const d = Math.hypot(x - t.x, z - t.z);
-    if (d < bd) {
-      bd = d;
-      best = t;
-    }
-  }
-  return { town: best, distance: bd };
-}
-
 /** 0 on and around any historical aerodrome (open ground), 1 elsewhere. */
 export function aerodromeClearance(x: number, z: number): number {
   let open = 1;

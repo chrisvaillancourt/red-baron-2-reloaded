@@ -123,8 +123,6 @@ const KEYFRAMES: Keyframe[] = [
   { date: '1918-11-11', sections: KNOV11, intensity: 0.1 },
 ];
 
-export const FRONT_KEYFRAME_DATES: readonly string[] = KEYFRAMES.map((k) => k.date);
-
 const SECTION_SAMPLES = 72;
 
 function toPts(ll: LL[]): Pt[] {
