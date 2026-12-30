@@ -16,6 +16,7 @@ import {
   BOMB_TARGET_SETS,
   ensureSide,
   jitter,
+  landAt,
   meetDelay,
   nearestAerodrome,
   PLAYER_FLIGHT_ID,
@@ -141,7 +142,7 @@ export function planCareerMission(ctx: GenCtx, type: CareerMissionType, base: Ae
     ingress: pointOnSide(fp, side, 1500, date, ingressLat),
     start: pointOnSide(fp, side, START_BEHIND_LINES_M, date, ingressLat),
     base,
-    home: wp(base, terrainHeightAt(base.x, base.z) + 300, 'land', { label: base.name }),
+    home: landAt(base),
   });
   // With no target for the type, strafe the trenches instead: every front has some.
   return planned ? { type, ...planned } : planCareerMission(ctx, 'ground-attack', base, fp);

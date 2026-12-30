@@ -31,6 +31,7 @@ import { eventOn, type HistoricalEvent } from '../data/history';
 import { composeLivery, type LiveryLayers } from '../data/liveries';
 import { imperialNation } from '../data/nations';
 import { sideOfFrontAt } from '../world/frontline';
+import { terrainHeightAt } from '../world/terrain';
 import { clampToSector, dist, heading, pointOnSide, type FrontPoint, type XZ } from './placement';
 import { Rng } from './rng';
 
@@ -99,6 +100,11 @@ export function cruiseSpeed(id: AircraftId): number {
 
 export function wp(p: XZ, altitude: number, action: Waypoint['action'], extra: Partial<Waypoint> = {}): Waypoint {
   return { x: Math.round(p.x), z: Math.round(p.z), altitude: Math.round(altitude), action, ...extra };
+}
+
+/** The waypoint that ends a route at an aerodrome, 300 m above the field. */
+export function landAt(a: AerodromeWorld): Waypoint {
+  return wp(a, terrainHeightAt(a.x, a.z) + 300, 'land', { label: a.name });
 }
 
 export function markingFor(nation: Nation, i: number): string {
