@@ -1,7 +1,7 @@
 /**
  * Instanced trees streamed in 500 m cells around the camera: woodland,
  * scattered field trees, poplar rows along roads, and shattered stumps in
- * the battle zone. Cells are generated a few per frame (nearest first) and
+ * the battle zone. Cells are generated in a worker (nearest first) and
  * their instance matrices cached; the visible set is packed into a handful
  * of large InstancedMeshes (near detailed / far simple).
  */
@@ -23,6 +23,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { terrainHeightAt } from '../world/terrain';
 import { buildTreeCell, CELL, KIND_BROAD, KIND_STUMP, KINDS, type CellData, type Season, type TreeCellRequest } from './treeCells';
 import type { QualityPreset } from './quality';
+import { WorkerPool } from './workerPool';
 
 const NEAR_DIST = 1300;
 /** Cells in range are looked at again once the camera has moved this far, m. */
@@ -132,6 +133,16 @@ function farTree(): BufferGeometry {
   return ni(crown);
 }
 
+const NO_TREES = { m: new Float32Array(0), c: new Float32Array(0), n: 0 };
+
+/** A cell in range that isn't built yet. */
+interface MissingCell {
+  key: string;
+  ix: number;
+  iz: number;
+  distance: number;
+}
+
 export class TreeLayer {
   readonly group = new Group();
   private readonly cells = new Map<string, CellData>();
@@ -149,12 +160,9 @@ export class TreeLayer {
   /** Trees are drawn this far out: the preset's radius, halved high up. */
   private drawRadius = 0;
   private dirty = true;
-  /** Cell generation runs in a worker; results for a stale date/season generation are dropped. */
-  private worker: Worker | null = null;
-  private readonly requests = new Map<number, { key: string; gen: number }>();
+  private readonly pool: WorkerPool<MissingCell, TreeCellRequest, CellData>;
+  /** Keys of the cells the pool is building. */
   private readonly inFlight = new Set<string>();
-  private generation = 0;
-  private nextId = 1;
   private readonly capacity: number;
 
   constructor(
@@ -176,21 +184,20 @@ export class TreeLayer {
       );
     };
     this.material.customProgramCacheKey = () => 'rb2-trees-v1';
-    if (typeof Worker !== 'undefined') {
-      try {
-        this.worker = new Worker(new URL('./treeWorker.ts', import.meta.url), { type: 'module' });
-        this.worker.onmessage = (e: MessageEvent<{ id: number; cell: CellData }>) => this.onCell(e.data.id, e.data.cell);
-        this.worker.onerror = (err) => {
-          err.preventDefault(); // Not fatal: keep it from the window's error handler.
-          this.worker?.terminate();
-          this.worker = null;
-          this.requests.clear();
-          this.inFlight.clear();
-        };
-      } catch {
-        this.worker = null;
-      }
-    }
+    this.pool = new WorkerPool({
+      name: 'trees',
+      workers: 1,
+      perWorker: 6,
+      budgetMs: 4,
+      spawn: () => new Worker(new URL('./treeWorker.ts', import.meta.url), { type: 'module' }),
+      begin: (c, id) => {
+        this.inFlight.add(c.key);
+        return { id, ix: c.ix, iz: c.iz, date: this.date, season: this.season, density: this.q.treeDensity };
+      },
+      build: (r) => buildTreeCell(r.ix, r.iz, r.date, r.season, r.density),
+      settle: (c, cell) => this.onCell(c.key, cell),
+      skip: (c) => this.onCell(c.key, { key: c.key, cx: (c.ix + 0.5) * CELL, cz: (c.iz + 0.5) * CELL, kinds: Array(KINDS).fill(NO_TREES) }),
+    });
     this.capacity = Math.round(60_000 * q.treeDensity + 10_000);
     const geos = [q.clusteredTreeCrowns ? clusteredBroadleaf() : broadleaf(true), poplar(true), stump()];
     for (let k = 0; k < KINDS; k++) {
@@ -246,24 +253,19 @@ export class TreeLayer {
 
   private invalidate(): void {
     this.checkedAt.set(Infinity, 0, 0);
-    this.generation++;
-    this.inFlight.clear();
+    this.pool.abandon();
   }
 
-  private onCell(id: number, cell: CellData): void {
-    const r = this.requests.get(id);
-    this.requests.delete(id);
-    if (!r) return;
-    this.inFlight.delete(r.key);
-    if (r.gen !== this.generation) return;
-    this.cells.set(r.key, cell);
+  private onCell(key: string, cell: CellData | null): void {
+    this.inFlight.delete(key);
+    if (!cell) return;
+    this.cells.set(key, cell);
     this.dirty = true;
     this.perf.built++;
   }
 
   dispose(): void {
-    this.worker?.terminate();
-    this.worker = null;
+    this.pool.dispose();
     this.pendingCount = 0;
   }
 
@@ -282,8 +284,8 @@ export class TreeLayer {
   private stream(cam: Vector3): void {
     this.checkedAt.copy(cam);
     const R = this.q.treeRadius;
-    // Build a few cells per frame, nearest first.
-    const need: [number, number, number][] = [];
+    let missing = 0;
+    const wanted: MissingCell[] = [];
     const cx = Math.floor(cam.x / CELL), cz = Math.floor(cam.z / CELL);
     const rc = Math.ceil(R / CELL);
     const heightFade = cam.y - terrainHeightAt(cam.x, cam.z);
@@ -296,34 +298,17 @@ export class TreeLayer {
         const x = (cx + i + 0.5) * CELL, z = (cz + j + 0.5) * CELL;
         const d = Math.hypot(x - cam.x, z - cam.z);
         if (d > effR + CELL) continue;
-        if (!this.cells.has(`${cx + i},${cz + j}`)) need.push([cx + i, cz + j, d]);
+        const key = `${cx + i},${cz + j}`;
+        if (this.cells.has(key)) continue;
+        missing++;
+        if (!this.inFlight.has(key)) wanted.push({ key, ix: cx + i, iz: cz + j, distance: d });
       }
-    need.sort((a, b) => a[2] - b[2]);
+    wanted.sort((a, b) => a.distance - b.distance);
     const t0 = performance.now();
-    let built = 0;
-    if (this.worker) {
-      // Keep a few requests in flight, nearest first.
-      for (const [i, j] of need) {
-        if (this.inFlight.size >= 6) break;
-        const key = `${i},${j}`;
-        if (this.inFlight.has(key)) continue;
-        const id = this.nextId++;
-        this.requests.set(id, { key, gen: this.generation });
-        this.inFlight.add(key);
-        const req: TreeCellRequest = { id, ix: i, iz: j, date: this.date, season: this.season, density: this.q.treeDensity };
-        this.worker.postMessage(req);
-      }
-    } else {
-      for (const [i, j] of need) {
-        if (performance.now() - t0 > 4) break;
-        this.cells.set(`${i},${j}`, buildTreeCell(i, j, this.date, this.season, this.q.treeDensity));
-        this.dirty = true;
-        built++;
-      }
-    }
-    this.pendingCount = need.length - built;
+    const built = this.cells.size;
+    this.pool.start(wanted);
+    this.pendingCount = missing - (this.cells.size - built); // Without a worker, some are there already.
     this.perf.buildMax = Math.max(this.perf.buildMax, performance.now() - t0);
-    this.perf.built += built;
     // Evict far cells.
     if (this.cells.size > 1200) {
       for (const [k, c] of this.cells) if (Math.hypot(c.cx - cam.x, c.cz - cam.z) > R * 2) this.cells.delete(k);

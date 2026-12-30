@@ -16,8 +16,8 @@ import { TownLayer } from './towns';
 import type { TreeCellRequest } from './treeCells';
 import { TreeLayer } from './trees';
 
-/** The build of the chunk centred here throws. */
-const broken = vi.hoisted(() => ({ chunk: '' }));
+/** The builds of the chunk or tile centred here, or of this tree cell, throw. */
+const broken = vi.hoisted(() => ({ chunk: '', cell: '', tile: '' }));
 
 vi.mock('./terrain/chunkBuilder', async (original) => ({
   ...(await original<typeof import('./terrain/chunkBuilder')>()),
@@ -28,14 +28,18 @@ vi.mock('./terrain/chunkBuilder', async (original) => ({
 }));
 vi.mock('./treeCells', async (original) => ({
   ...(await original<typeof import('./treeCells')>()),
-  buildTreeCell: (ix: number, iz: number) => ({
-    key: `${ix},${iz}`, cx: (ix + 0.5) * 500, cz: (iz + 0.5) * 500,
-    kinds: [1, 0, 0].map((n) => ({ n, m: new Float32Array(n * 16), c: new Float32Array(n * 3) })),
-  }),
+  buildTreeCell: (ix: number, iz: number) => {
+    if (`${ix},${iz}` === broken.cell) throw new Error('broken cell');
+    return {
+      key: `${ix},${iz}`, cx: (ix + 0.5) * 500, cz: (iz + 0.5) * 500,
+      kinds: [1, 0, 0].map((n) => ({ n, m: new Float32Array(n * 16), c: new Float32Array(n * 3) })),
+    };
+  },
 }));
 vi.mock('./townTiles', async (original) => ({
   ...(await original<typeof import('./townTiles')>()),
-  buildTownTile: () => {
+  buildTownTile: (cx: number, cz: number) => {
+    if (`${cx},${cz}` === broken.tile) throw new Error('broken tile');
     const none = () => ({ n: 0, m: new Float32Array(0), c: null });
     return { walls: { n: 1, m: new Float32Array(16), c: new Float32Array(3) }, roofs: none(), ruins: none(), churches: none(), ruinedChurches: none() };
   },
@@ -46,7 +50,7 @@ const LATER = '1918-04-10';
 
 beforeEach(() => void vi.spyOn(console, 'error').mockImplementation(() => {})); // Failed workers are reported there.
 afterEach(() => {
-  broken.chunk = '';
+  Object.assign(broken, { chunk: '', cell: '', tile: '' });
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -164,12 +168,11 @@ describe('terrain chunks from workers', () => {
     expect(ready).toBe(true);
     const loaded = terrain.group.children.map((m) => `${m.position.x},${m.position.z}`);
     expect(loaded).not.toContain(broken.chunk);
-    // It was tried, and isn't again.
-    expect(console.error).toHaveBeenCalled();
-    vi.mocked(console.error).mockClear();
+    // It was tried once, and isn't again. The worker is still there for the others.
     for (let f = 0; f < 5; f++) terrain.update(camera);
     expect(terrain.pendingCount).toBe(0);
-    expect(console.error).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledTimes(1);
+    expect(workers.some((w) => w.terminated)).toBe(false);
     expect(terrain.drawnCount).toBeGreaterThan(16);
   });
 
@@ -241,6 +244,40 @@ describe('tree cells from a worker', () => {
     expect(workers[0].terminated).toBe(true);
     settle(trees, () => trees.update(cam), () => {});
     expect(trees.takePerf().cells).toBe(pending);
+  });
+});
+
+describe.each(['in the worker', 'on the main thread'])('a build that throws %s', (where) => {
+  /** Everything a layer builds around the camera. */
+  async function build<L extends { pendingCount: number }>(make: () => L, update: (layer: L) => void): Promise<L> {
+    const workers = await installFakeWorkers();
+    const layer = make();
+    if (where === 'on the main thread') workers[0].fail();
+    vi.mocked(console.error).mockClear();
+    settle(layer, () => update(layer), () => workers[0].answer());
+    return layer;
+  }
+
+  it('leaves that tree cell bare and builds the rest', async () => {
+    const trees = async () => {
+      const cam = new Vector3(120, 300, -80);
+      const layer = await build(() => new TreeLayer(DATE, { ...QUALITY.low }), (l) => l.update(cam));
+      cam.x += 150; // Far enough to draw them all again.
+      layer.update(cam);
+      return layer.instanceCount;
+    };
+    const all = await trees();
+    broken.cell = '0,-1';
+    expect(await trees()).toBe(all - 1);
+    expect(console.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves that town tile empty and builds the rest', async () => {
+    const towns = async () => (await build(() => new TownLayer(DATE, { ...QUALITY.low }), (l) => l.update(new Vector3(1200, 300, -800)))).group.children.length;
+    const all = await towns();
+    broken.tile = '4000,-4000';
+    expect(await towns()).toBe(all - 1);
+    expect(console.error).toHaveBeenCalledTimes(1);
   });
 });
 
