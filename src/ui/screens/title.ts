@@ -29,7 +29,7 @@ export const titleScreen: ScreenFactory = (ctx) => {
     h('div', { class: 'menu-head' }, '— Order of Battle —'),
     item('Career', active.length ? `${active.length} pilot${active.length > 1 ? 's' : ''} on file` : 'Enlist', () => ctx.router.push('roster'), true),
     item('Quick Mission', 'Instant action', () => ctx.router.push('quick')),
-    defenseAvailable && item('Airfield Defense', 'Man the guns. Hold the line.', () => ctx.router.push('defense-briefing')),
+    defenseAvailable && item('Airfield Defense', 'Man the guns', () => ctx.router.push('defense-briefing')),
     item('Hall of Fame', 'Aces of the war', () => ctx.router.push('aces')),
     item('Options', 'Realism · controls', () => ctx.router.push('options')),
     item('Flying Manual', 'Keys & tactics', () => ctx.router.push('controls')),
