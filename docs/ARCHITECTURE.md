@@ -7,7 +7,7 @@ src/
                geography/front lines (world).
   sim/         Flight model (6-DOF rigid body), weapons, ballistics, damage, collisions, flak. Pure TS.
   ai/          AI pilots: dogfighting, formation, escort, wingman orders. Pure TS. (The AI
-               gunners' aiming and fire live in sim/combat.ts; ai/ picks their targets.)
+               gunners' aiming and fire live in sim/combat/gunners.ts; ai/ picks their targets.)
   world/       Terrain height field, land-use, rivers/towns/forests, front lines by date. Pure TS
                (no scene code) so sim/AI/campaign can query it in Node tests.
   render/      Three.js: WorldRenderer (terrain streaming, sky, clouds, water, trenches, towns,
