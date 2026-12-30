@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { latLonToWorld } from '../core/geo';
 import { AERODROMES } from '../data/aerodromes';
-import { craterGridsForDate, craterIntensityAt, frontLineAt, hasCraterGrids, installCraterGrids, sideOfFrontAt, signedDistanceToFront } from './frontline';
+import { battleFreshnessAt, craterGridsForDate, craterIntensityAt, frontLineAt, hasCraterGrids, installCraterGrids, sideOfFrontAt, signedDistanceToFront } from './frontline';
 import { landUseAt } from './landuse';
 import { coastDistance, riverPolylines, terrainHeightAt } from './terrain';
 
@@ -218,6 +218,23 @@ describe('land use', () => {
     expect(['trench-zone', 'shell-cratered']).toContain(landUseAt(somme.x, somme.z, '1916-10-01'));
     const rear = at(50.2, 2.1);
     expect(craterIntensityAt(rear.x, rear.z, '1918-01-01')).toBe(0);
+  });
+});
+
+describe('battle freshness', () => {
+  it('is that of the latest fighting where the line holds still', () => {
+    // French Flanders has not moved since 1915, and no day has seen heavier fire than this one.
+    const p = frontLineAt('1916-11-18').points.find((q) => q.z > at(50.62, 2.9).z)!;
+    expect(craterIntensityAt(p.x, p.z, '1916-11-18')).toBeGreaterThan(0.95);
+    expect(battleFreshnessAt(p.x, p.z, '1916-11-18')).toBeCloseTo(craterIntensityAt(p.x, p.z, '1916-11-18'), 5);
+  });
+  it('fades to 1/e in 200 days once the front has moved on, while the craters stay', () => {
+    const p = at(50.054, 2.686); // Thiepval, left behind in March 1917
+    const [june, december] = ['1917-06-08', '1917-12-25'];
+    expect(craterIntensityAt(p.x, p.z, june)).toBeGreaterThan(0.5);
+    expect(craterIntensityAt(p.x, p.z, december)).toBe(craterIntensityAt(p.x, p.z, june));
+    expect(battleFreshnessAt(p.x, p.z, june)).toBeLessThan(craterIntensityAt(p.x, p.z, june));
+    expect(battleFreshnessAt(p.x, p.z, december) / battleFreshnessAt(p.x, p.z, june)).toBeCloseTo(Math.exp(-1), 5);
   });
 });
 
