@@ -394,7 +394,7 @@ raid (about 30 s). `tools/dev/scenarios/flight-equivalence.mjs` with
 through `SimCore` (take-off, balloon, strafing and bomb runs, escort, landing, a player at a
 gun) in about a minute and compares a digest of every step; `{"suite":"all"}` flies 35 in
 four. When a digest differs, `{"cases":["<id>"],"detail":{"case":"<id>","from":s,"to":s}}`
-records that window in full. For `src/sim/combat.ts`, also run
+records that window in full. For a change to guns, bombs or damage, also run
 `tools/dev/scenarios/combat-equivalence.mjs` (`--input '{"seeds":[3,7,11]}'`): strafers
 over flak and ground fire, and dense four-rank gun lines, with aircraft forced
 `impacted` mid-run, traced at 10 Hz. Equal output covers only the paths these cases exercise: a change in
