@@ -239,56 +239,6 @@ The Logitech Extreme 3D was one such need: its buttons can be reassigned
 
 **Evidence.** [Finish plan](BACKLOG-ARCHIVE.md#finish-plan--2026-11-04).
 
-## Q-17 — Frame rate in real play
-
-**Goal.** Know what frame rate people really get and what limits it, so any change to the game
-rests on that rather than on a small test window.
-
-**Acceptance.**
-- Flight reports also record the window size, the pixel ratio drawn at, the browser, and the number
-  and longest length of late frames. Additive under schema 1: old reports still parse.
-- `perf:flight` can fly at a chosen window size and pixel ratio, headless or `--headed`, and has been
-  run at 1512×860 with a pixel ratio of 1.5.
-- A human flight on a build with both is read, and the item says whether real play still runs at
-  about 30 fps and why.
-
-**Non-goals.** Changing graphics or resolution before the results are in; collecting data from
-visitors to the public site.
-
-**What is known.** The 19 human reports in `playtests/inbox/`, by date (`performance.p50`):
-
-| Flights | Preset | Typical fps |
-|---|---|---|
-| first 3, 2026-09-29 | High | 121 |
-| next 6, 2026-09-29 | High | 58 |
-| next 4, 2026-09-29 | Ultra | 52–58 |
-| last 6, 2026-09-29 (5) and 2026-11-07 (1) | High | 30 |
-
-- The last six are steady (95% of frames at 27–29 fps or better), which looks more like a limit (a
-  screen, low-power mode, every second or third refresh missed) than random load. The reports hold
-  nothing that would tell which.
-- All 19 predate the stutter fixes (D-127), so current play may differ.
-- At 1512×860 and pixel ratio 1.5 a High frame takes about 9–10 ms of GPU time on the M3 Max; a
-  120 Hz screen allows 8.3 ms. `perf:flight` has only ever flown 1280×720 at pixel ratio 1, about a
-  third of those pixels, and keeps up with 120 Hz there (Q-16).
-
-**Options weighed** (2026-12-30).
-
-| Option | Disposition |
-|---|---|
-| Richer flight reports | Do first: they measure real play |
-| `perf:flight` at real window sizes | Do second |
-| Lower the pixel ratio automatically when frames are late | Defer until the two above show the GPU is the limit; it changes how the game looks |
-| `perf:counts` on pull requests | Defer: about 5 minutes in a cloud session, not tried on a GitHub runner |
-| Monitoring visitors' performance online | Skip: privacy, and a new service |
-| A benchmark of the simulation alone | Skip: all of the game's own work is about 3 ms a frame |
-
-**State.** Ready. The owner asked for the first two on 2026-12-30, on a new branch.
-
-**Evidence.** `src/game/flightRecorder.ts`, `src/core/flightReport.ts`, `src/render/quality.ts`,
-[performance checks](ARCHITECTURE.md#performance-checks),
-[Q-16](BACKLOG-ARCHIVE.md#q-16--rare-100-ms-gap-between-frames).
-
 ## Closed items
 
 Delivered, dropped or superseded. History is in [BACKLOG-ARCHIVE](BACKLOG-ARCHIVE.md#closed-items).
@@ -306,3 +256,4 @@ Delivered, dropped or superseded. History is in [BACKLOG-ARCHIVE](BACKLOG-ARCHIV
 | Q-14 | Airfield Defense released | D-110, D-113, [PR #13](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/13), [PR #14](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/14) | [Q-14](BACKLOG-ARCHIVE.md#q-14--production-airfield-defense), [release review](BACKLOG-ARCHIVE.md#airfield-defense-release-review--2026-10-04) |
 | Q-15 | Claude worker routing superseded | D-119 | [Q-15](BACKLOG-ARCHIVE.md#q-15--deferred-claude-worker-routing) |
 | Q-16 | Rare 100 ms gap between frames: not the game, and not seen in a visible window | No game change | [Q-16](BACKLOG-ARCHIVE.md#q-16--rare-100-ms-gap-between-frames) |
+| Q-17 | Steady 30 fps in saved flights: the browser's Energy Saver, almost certainly, not the game | D-129; no graphics change | [Q-17](BACKLOG-ARCHIVE.md#q-17--frame-rate-in-real-play) |

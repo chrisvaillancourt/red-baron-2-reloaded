@@ -5,6 +5,7 @@
  * that change a fight, the outcome, the flight recorder's telemetry and the player's rating.
  *
  * Personal data: the pilot's name only (career), and the generated names inside the mission.
+ * `display` describes the player's machine: window size, browser and battery, nothing that names them.
  * Schema changes: add optional fields freely; anything else bumps `schema` and teaches
  * `parseFlightReport` to read the old one.
  */
@@ -16,6 +17,7 @@ import type {
   AircraftOutcome,
   ControlSettings,
   EnemyEntryTelemetry,
+  FlightDisplay,
   FlightTelemetry,
   GameSettings,
   GraphicsQuality,
@@ -84,6 +86,8 @@ export interface FlightReport {
   enemies: EnemyEntryTelemetry[];
   timeCompression: FlightTelemetry['timeCompression'] | null;
   performance: FlightTelemetry['fps'];
+  /** What the flight was drawn on. Absent from older reports and headless flights (additive, schema 1). */
+  display?: FlightDisplay;
   /**
    * The player's gunnery: rounds and hits by mount (`outcome.hits` includes a two-seater's
    * AI-aimed rear gun), the aim-error histogram with the trigger held, and the time from a
@@ -153,7 +157,8 @@ export function buildFlightReport(i: FlightReportInput): FlightReport {
     },
     enemies: t ? clone(t.enemies) : [],
     timeCompression: t ? { ...t.timeCompression } : null,
-    performance: t?.fps ? { ...t.fps } : null,
+    performance: t?.fps ? clone(t.fps) : null,
+    ...(t?.display ? { display: clone(t.display) } : {}),
     aim: t?.aim ? clone(t.aim) : null,
   };
 }

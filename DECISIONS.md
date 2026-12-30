@@ -1728,3 +1728,18 @@ The owner wants to use Claude Code cloud sessions without configuring an environ
 - **What the VM is good for** (measured 2026-12-29): logic, unit and DOM tests, menus and still
   pictures. Flights run at 1–2 fps, so frame times, stutter and the full e2e suite stay on the Mac.
 - Rules for those sessions: [docs/CLOUD.md](docs/CLOUD.md).
+
+## D-129 — Flight reports say what the flight was drawn on
+
+The last six saved human flights ran at a steady 30 fps and their reports could not say why (Q-17).
+
+- **Added, optional under schema 1** (D-083's rule): late frames, the longest wait and the game's own
+  work per frame in `performance`; and `display`: view size, pixel ratio, browser, battery.
+- **Battery, because of Energy Saver** in Chrome and browsers built on it. On a computer it draws every
+  page at 30 fps (`StartThrottlingAllFrameSinks(base::Hertz(30))` in Chromium's
+  `battery_saver_mode_manager.cc`; measured in Chrome 159 and Vivaldi 8.3). It comes on below 20% charge or whenever
+  unplugged, depending on the setting, and a page can't ask whether it is on. The report records what
+  a page can see: charging or not, and the charge.
+- **Privacy:** the browser's name and version, not the full user agent. A career pilot's name is still
+  the only field that names anyone.
+- Time in a hidden tab no longer counts as one very long frame.

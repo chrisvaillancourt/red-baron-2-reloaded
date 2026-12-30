@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { judgeCounts, judgeFlight, summarizeFlight } from '../playtest/perf-summary.mjs';
+import { judgeCounts, judgeFlight, parseView, summarizeFlight } from '../playtest/perf-summary.mjs';
 
 const MB = 1024 * 1024;
 /** 60 Hz frames of 2 ms work, allocating 0.5 MB each. */
@@ -24,6 +24,23 @@ test('finds a gap whose cause is outside the frame callback', () => {
   assert.deepEqual(s.late, [{ t: 3200, ms: 83 }]);
   assert.equal(s.pauses.length, 0);
   assert.match(judgeFlight(s, LIMITS, 10).join(), /6 gaps over 25 ms a minute/);
+});
+
+test('gives the frame rate as a flight report does: typical, and at the slow end', () => {
+  const frames = steady(626);
+  for (let i = 0; i < 60; i++) frames[10 * i + 5].gap = 32;
+  assert.deepEqual(summarizeFlight(frames).fps, { p50: 62.5, p95: 31.3 });
+  const start = steady(3);
+  start[0].gap = 0; // the first frame follows nothing, so its gap says nothing
+  start[2].gap = 32;
+  assert.equal(summarizeFlight(start).fps.p50, 31.3);
+});
+
+test('reads a window size and pixel ratio, and refuses what is not one', () => {
+  assert.deepEqual(parseView('1512x860', '1.5'), { width: 1512, height: 860, pixelRatio: 1.5 });
+  for (const [size, ratio] of [['1512', '1'], ['1512x', '1'], ['0x860', '1'], ['1512x860px', '1'], ['1512x860', '0'], ['1512x860', 'x'], ['1512x860', '']]) {
+    assert.equal(parseView(size, ratio), null, `${size} at ${ratio}`);
+  }
 });
 
 test('counts allocation from heap growth only, and collections from the drops', () => {
