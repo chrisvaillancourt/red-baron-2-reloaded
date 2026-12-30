@@ -180,7 +180,8 @@ export class TreeLayer {
       try {
         this.worker = new Worker(new URL('./treeWorker.ts', import.meta.url), { type: 'module' });
         this.worker.onmessage = (e: MessageEvent<{ id: number; cell: CellData }>) => this.onCell(e.data.id, e.data.cell);
-        this.worker.onerror = () => {
+        this.worker.onerror = (err) => {
+          err.preventDefault(); // Not fatal: keep it from the window's error handler.
           this.worker?.terminate();
           this.worker = null;
           this.requests.clear();
@@ -263,6 +264,7 @@ export class TreeLayer {
   dispose(): void {
     this.worker?.terminate();
     this.worker = null;
+    this.pendingCount = 0;
   }
 
   update(cam: Vector3): void {

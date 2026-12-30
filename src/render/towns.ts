@@ -181,7 +181,8 @@ export class TownLayer {
       try {
         this.worker = new Worker(new URL('./townWorker.ts', import.meta.url), { type: 'module' });
         this.worker.onmessage = (e: MessageEvent<{ id: number; data: TownTileData }>) => this.onTile(e.data.id, e.data.data);
-        this.worker.onerror = () => {
+        this.worker.onerror = (err) => {
+          err.preventDefault(); // Not fatal: keep it from the window's error handler.
           this.worker?.terminate();
           this.worker = null;
           this.requests.clear();
@@ -297,5 +298,6 @@ export class TownLayer {
   dispose(): void {
     this.worker?.terminate();
     this.worker = null;
+    this.pendingCount = 0;
   }
 }

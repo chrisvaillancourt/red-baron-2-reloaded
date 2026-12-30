@@ -20,10 +20,13 @@ export interface FakeWorker<Request> {
   /** Requests not answered yet, oldest first. */
   readonly inbox: Request[];
   readonly terminated: boolean;
-  /** Answer the oldest `n` requests (default all). A worker that failed or was terminated never does. */
+  /** Answer the oldest `n` requests (default all), or report the error if the script throws. Not after it failed or was terminated. */
   answer(n?: number): void;
-  /** Report an error to the page, as for a script that won't load, and never answer again. */
-  fail(): void;
+  /**
+   * Report an error to the page, once, as for a script that won't load, and never answer again. False if the
+   * page left it to the window's error handler, which shows the fatal-error card.
+   */
+  fail(): boolean;
 }
 
 /** Replace the global `Worker` until `vi.unstubAllGlobals()`. Returns the workers made since, which grows. */
@@ -63,14 +66,37 @@ export async function installFakeWorkers<Request>(): Promise<FakeWorker<Request>
 
     answer(n = this.inbox.length): void {
       const scope = scopes.get(this.script)!;
-      // As between threads: a buffer handed over is gone, and handing it over twice throws.
-      scope.postMessage = (data, transfer) => this.onmessage?.({ data: structuredClone(data, { transfer }) } as MessageEvent);
-      for (; n > 0 && this.inbox.length && !this.failed && !this.terminated; n--) scope.onmessage!({ data: this.inbox.shift() } as MessageEvent);
+      for (; n > 0 && this.inbox.length && !this.failed && !this.terminated; n--) {
+        const replies: unknown[] = [];
+        let notSent: unknown;
+        scope.postMessage = (data, transfer) => {
+          try {
+            // As between threads: a buffer handed over is gone, and handing it over twice throws.
+            replies.push(structuredClone(data, { transfer }));
+          } catch (error) {
+            throw (notSent = error);
+          }
+        };
+        try {
+          scope.onmessage!({ data: this.inbox.shift() } as MessageEvent);
+        } catch {
+          this.report();
+        }
+        if (notSent) throw notSent; // A bug in the script, which the page would hide by building it again.
+        for (const data of replies) this.onmessage?.({ data } as MessageEvent);
+      }
     }
 
-    fail(): void {
+    fail(): boolean {
+      if (this.failed) return true;
       this.failed = true;
-      this.onerror?.(new Event('error'));
+      return this.report();
+    }
+
+    private report(): boolean {
+      const error = new Event('error', { cancelable: true });
+      this.onerror?.(error);
+      return error.defaultPrevented;
     }
   });
   return workers;

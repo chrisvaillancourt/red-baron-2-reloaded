@@ -3,7 +3,7 @@
  * time, and what happens to answers that come too late. The builders are stubs, so only the traffic counts;
  * streaming.test.ts and terrainSystem.test.ts cover the main-thread builds.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MeshBasicMaterial, PerspectiveCamera, Vector3 } from 'three';
 import { hasCraterGrids } from '../world/frontline';
 import { QUALITY } from './quality';
@@ -16,11 +16,15 @@ import { TownLayer } from './towns';
 import type { TreeCellRequest } from './treeCells';
 import { TreeLayer } from './trees';
 
+/** The build of the chunk centred here throws. */
+const broken = vi.hoisted(() => ({ chunk: '' }));
+
 vi.mock('./terrain/chunkBuilder', async (original) => ({
   ...(await original<typeof import('./terrain/chunkBuilder')>()),
-  buildChunk: (r: ChunkRequest) => ({
-    id: r.id, positions: new Float32Array(3), normals: new Float32Array(3), land: new Float32Array(4), front: new Float32Array(2), minY: 0, maxY: 100,
-  }),
+  buildChunk: (r: ChunkRequest) => {
+    if (`${r.cx},${r.cz}` === broken.chunk) throw new Error('broken chunk');
+    return { id: r.id, positions: new Float32Array(3), normals: new Float32Array(3), land: new Float32Array(4), front: new Float32Array(2), minY: 0, maxY: 100 };
+  },
 }));
 vi.mock('./treeCells', async (original) => ({
   ...(await original<typeof import('./treeCells')>()),
@@ -40,7 +44,9 @@ vi.mock('./townTiles', async (original) => ({
 const DATE = '1917-06-01';
 const LATER = '1918-04-10';
 
+beforeEach(() => void vi.spyOn(console, 'error').mockImplementation(() => {})); // Failed workers are reported there.
 afterEach(() => {
+  broken.chunk = '';
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -117,6 +123,64 @@ describe('terrain chunks from workers', () => {
     workers.forEach((w) => w.answer());
     expect(terrain.group.children).toHaveLength(4);
   });
+
+  it('leaves a failed worker out and asks the others for its chunks', async () => {
+    const workers = await installFakeWorkers<ChunkRequest>();
+    const terrain = make(2);
+    terrain.update(camera);
+    const lost = workers[0].inbox.map((r) => `${r.cx},${r.cz}`);
+    workers[0].fail();
+    expect(workers[0].terminated).toBe(true);
+    settle(terrain, () => terrain.update(camera), () => workers[1].answer());
+    expect(workers[0].inbox).toHaveLength(2);
+    const loaded = terrain.group.children.map((m) => `${m.position.x},${m.position.z}`);
+    expect(loaded).toEqual(expect.arrayContaining(lost));
+  });
+
+  it('finishes loading on the main thread when no worker script loads', async () => {
+    const workers = await installFakeWorkers<ChunkRequest>();
+    const terrain = make(3);
+    let ready = false;
+    void terrain.whenReady().then(() => (ready = true));
+    terrain.update(camera);
+    for (const w of workers) w.fail();
+    for (let f = 0; f < 400 && !ready; f++) {
+      terrain.update(camera);
+      await Promise.resolve();
+    }
+    expect(ready).toBe(true);
+    terrain.update(camera); // Draws what the last update built.
+    expect(terrain.drawnCount).toBeGreaterThan(16);
+  });
+
+  it('carries on without a chunk that cannot be built', async () => {
+    const workers = await installFakeWorkers<ChunkRequest>();
+    const terrain = make(2);
+    broken.chunk = '32768,-32768'; // The coarse one under the camera.
+    let ready = false;
+    void terrain.whenReady().then(() => (ready = true));
+    settle(terrain, () => terrain.update(camera), () => workers.forEach((w) => w.answer()));
+    await Promise.resolve();
+    expect(ready).toBe(true);
+    const loaded = terrain.group.children.map((m) => `${m.position.x},${m.position.z}`);
+    expect(loaded).not.toContain(broken.chunk);
+    // It was tried, and isn't again.
+    expect(console.error).toHaveBeenCalled();
+    vi.mocked(console.error).mockClear();
+    for (let f = 0; f < 5; f++) terrain.update(camera);
+    expect(terrain.pendingCount).toBe(0);
+    expect(console.error).not.toHaveBeenCalled();
+    expect(terrain.drawnCount).toBeGreaterThan(16);
+  });
+
+  it('stops waiting when it is disposed', async () => {
+    await installFakeWorkers();
+    const terrain = make(2);
+    terrain.update(camera);
+    const ready = terrain.whenReady();
+    terrain.dispose();
+    await ready;
+  });
 });
 
 describe('tree cells from a worker', () => {
@@ -141,6 +205,15 @@ describe('tree cells from a worker', () => {
     expect(trees.takePerf()).toMatchObject({ built: pending, cells: pending });
     trees.dispose();
     expect(worker.terminated).toBe(true);
+  });
+
+  it('is not pending once disposed', async () => {
+    await installFakeWorkers();
+    const trees = new TreeLayer(DATE, { ...QUALITY.low });
+    trees.update(cam);
+    expect(trees.pendingCount).toBeGreaterThan(0);
+    trees.dispose();
+    expect(trees.pendingCount).toBe(0);
   });
 
   it('drops cells built for another date or season', async () => {
@@ -196,6 +269,15 @@ describe('town tiles from a worker', () => {
     expect(worker.terminated).toBe(true);
   });
 
+  it('is not pending once disposed', async () => {
+    await installFakeWorkers();
+    const towns = new TownLayer(DATE, { ...QUALITY.low });
+    towns.update(cam);
+    expect(towns.pendingCount).toBeGreaterThan(0);
+    towns.dispose();
+    expect(towns.pendingCount).toBe(0);
+  });
+
   it('drops tiles built for another date', async () => {
     const workers = await installFakeWorkers<TownTileRequest>();
     const towns = new TownLayer(DATE, { ...QUALITY.low });
@@ -229,7 +311,7 @@ describe('town tiles from a worker', () => {
 
 describe('crater grids from a worker', () => {
   // Early in the war, so the history to draw is short. A date per test: the page keeps the grids it is given.
-  const [DAY_1, DAY_2, DAY_3] = ['1915-08-01', '1915-08-11', '1915-08-21'];
+  const [DAY_1, DAY_2, DAY_3, DAY_4] = ['1915-08-01', '1915-08-11', '1915-08-21', '1915-08-31'];
 
   it('starts the worker for the first date, asks for each date once and installs the grids', async () => {
     const workers = await installFakeWorkers<{ date: string }>();
@@ -263,4 +345,24 @@ describe('crater grids from a worker', () => {
     await left;
     expect([DAY_2, DAY_3].some(hasCraterGrids)).toBe(false); // Built on the first query instead.
   });
+
+  it('does not wait on a worker that has already failed', async () => {
+    const workers = await installFakeWorkers();
+    const loader = new CraterGridLoader();
+    void loader.ensure(DAY_2);
+    workers[0].fail();
+    const later = loader.ensure(DAY_4);
+    workers.at(-1)!.fail(); // A second attempt may start a worker, which can't load either.
+    await later;
+  });
+});
+
+it('keeps the errors of workers it can do without from the fatal-error card', async () => {
+  const workers = await installFakeWorkers();
+  const loader = new CraterGridLoader();
+  void loader.ensure('1915-09-10');
+  new TerrainSystem(new MeshBasicMaterial(), DATE, { maxLevel: 6, splitFactor: 1.1, maxCached: 200, workers: 1, farDistance: 40_000 });
+  new TreeLayer(DATE, { ...QUALITY.low });
+  new TownLayer(DATE, { ...QUALITY.low });
+  expect(workers.map((w) => [w.script, w.fail()])).toEqual([['craterWorker.ts', true], ['chunkWorker.ts', true], ['treeWorker.ts', true], ['townWorker.ts', true]]);
 });

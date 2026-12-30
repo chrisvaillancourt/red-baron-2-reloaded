@@ -40,8 +40,9 @@ export class TerrainSystem {
   readonly group = new Group();
   private readonly nodes = new Map<string, Node>();
   private readonly index = new BufferAttribute(buildChunkIndices(), 1);
-  private readonly workers: Worker[] = [];
-  private readonly inFlight = new Map<number, Node>();
+  /** Null once a worker has failed. */
+  private readonly workers: (Worker | null)[] = [];
+  private readonly inFlight = new Map<number, { node: Node; worker: number }>();
   private readonly workerBusy: number[] = [];
   private queue: Node[] = [];
   private nextId = 1;
@@ -67,7 +68,7 @@ export class TerrainSystem {
         try {
           const w = new Worker(new URL('./chunkWorker.ts', import.meta.url), { type: 'module' });
           w.onmessage = (e: MessageEvent<ChunkData>) => this.onChunk(e.data, i);
-          w.onerror = (err) => console.error('terrain worker error', err);
+          w.onerror = (err) => this.onWorkerFailed(i, err);
           this.workers.push(w);
           this.workerBusy.push(0);
         } catch (err) {
@@ -188,11 +189,13 @@ export class TerrainSystem {
   update(camera: Camera): void {
     camera.getWorldPosition(this.camPos);
     if (this.changed || this.queue.length > 0 || this.camPos.distanceToSquared(this.selectedAt) >= RESELECT_M * RESELECT_M) this.select();
-    if (this.readyResolvers.length && this.queue.length === 0 && this.inFlight.size === 0) {
-      const rs = this.readyResolvers;
-      this.readyResolvers = [];
-      rs.forEach((r) => r());
-    }
+    if (this.readyResolvers.length && this.queue.length === 0 && this.inFlight.size === 0) this.resolveReady();
+  }
+
+  private resolveReady(): void {
+    const rs = this.readyResolvers;
+    this.readyResolvers = [];
+    rs.forEach((r) => r());
   }
 
   /** Choose the chunks to draw, ask for the missing ones and drop the stale. `frame` counts these passes. */
@@ -225,24 +228,33 @@ export class TerrainSystem {
       return keep;
     });
     this.queue.sort((a, b) => a.level - b.level || this.distanceTo(a) - this.distanceTo(b));
-    if (this.workers.length === 0) {
+    if (this.workers.every((w) => !w)) {
       // Main-thread fallback: a small budget per frame.
       const t0 = performance.now();
       while (this.queue.length && performance.now() - t0 < 6) {
         const n = this.queue.shift()!;
         const id = this.nextId++;
-        this.inFlight.set(id, n);
-        this.onChunk(buildChunk(this.req(n, id)), -1);
+        let chunk: ChunkData;
+        try {
+          chunk = buildChunk(this.req(n, id));
+        } catch (err) {
+          // It would throw again, so it stays pending for good and the chunk above it is drawn in its place.
+          console.error('terrain build error', err);
+          continue;
+        }
+        this.inFlight.set(id, { node: n, worker: -1 });
+        this.onChunk(chunk, -1);
       }
       return;
     }
     for (let w = 0; w < this.workers.length && this.queue.length; w++) {
-      while (this.workerBusy[w] < 2 && this.queue.length) {
+      const worker = this.workers[w];
+      while (worker && this.workerBusy[w] < 2 && this.queue.length) {
         const n = this.queue.shift()!;
         const id = this.nextId++;
-        this.inFlight.set(id, n);
+        this.inFlight.set(id, { node: n, worker: w });
         this.workerBusy[w]++;
-        this.workers[w].postMessage(this.req(n, id));
+        worker.postMessage(this.req(n, id));
       }
     }
   }
@@ -251,9 +263,26 @@ export class TerrainSystem {
     return { id, cx: n.cx, cz: n.cz, size: n.size, date: this.date };
   }
 
+  /**
+   * A script that won't load or a crash: its answers will never come. The next selection asks for its
+   * chunks again, from the other workers or, once none is left, on the main thread.
+   */
+  private onWorkerFailed(worker: number, err: Event): void {
+    err.preventDefault(); // Dealt with here: keep it from the window, which would show the fatal-error card.
+    console.error('terrain worker error', err);
+    this.workers[worker]?.terminate();
+    this.workers[worker] = null;
+    for (const [id, f] of this.inFlight) {
+      if (f.worker !== worker) continue;
+      this.inFlight.delete(id);
+      f.node.pending = false;
+    }
+    this.changed = true;
+  }
+
   private onChunk(d: ChunkData, worker: number): void {
     if (worker >= 0) this.workerBusy[worker] = Math.max(0, this.workerBusy[worker] - 1);
-    const n = this.inFlight.get(d.id);
+    const n = this.inFlight.get(d.id)?.node;
     this.inFlight.delete(d.id);
     if (!n || this.nodes.get(n.key) !== n) return; // stale (date changed)
     n.pending = false;
@@ -305,9 +334,10 @@ export class TerrainSystem {
   }
 
   dispose(): void {
-    this.workers.forEach((w) => w.terminate());
+    this.workers.forEach((w) => w?.terminate());
     for (const n of this.nodes.values()) this.dropMesh(n);
     this.nodes.clear();
+    this.resolveReady();
   }
 }
 

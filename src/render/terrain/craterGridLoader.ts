@@ -56,8 +56,12 @@ export class CraterGridLoader {
       this.waiting.get(date)?.forEach((r) => r());
       this.waiting.delete(date);
     };
-    w.onerror = () => {
-      // Fall back to lazy main-thread builds; never block loading.
+    w.onerror = (err) => {
+      err.preventDefault(); // Not fatal: keep it from the window's error handler.
+      // Fall back to lazy main-thread builds; never block loading. The next date gets a new worker,
+      // because a script that didn't load never answers and doesn't report a second error.
+      w.terminate();
+      this.worker = null;
       for (const list of this.waiting.values()) list.forEach((r) => r());
       this.waiting.clear();
     };

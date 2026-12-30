@@ -482,6 +482,7 @@ export async function createDefenseScene(canvas: HTMLCanvasElement, settings: Ga
       }));
       signal.throwIfAborted();
       await renderer.whenReady();
+      signal.throwIfAborted(); // Disposing the renderer ends that wait too.
       if (contextLost) throw new Error('WebGL context lost while loading Airfield Defense');
       renderer.prewarm(camera);
       return presentation;
