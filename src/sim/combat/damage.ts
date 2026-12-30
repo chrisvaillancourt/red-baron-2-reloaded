@@ -1,7 +1,7 @@
 /** Damage to aircraft: zones, wounds, fire, structural failure, and who gets the credit for a kill. */
 import type { AircraftEntity, AircraftOutcome, DamageZone } from '../../core/types';
 import { getSimInternal, type FailedPart } from '../flightModel';
-import type { CombatContext, CombatMemory } from './context';
+import type { CombatContext, Combatant } from './context';
 
 const RECENT_HIT_S = 30;
 
@@ -22,23 +22,22 @@ export const ZONE_DAMAGE: Record<DamageZone, number> = {
 export type Damage = ReturnType<typeof createDamage>;
 
 export function createDamage(ctx: CombatContext) {
-  const { bus, rng, mem } = ctx;
+  const { bus, rng } = ctx;
 
   const isProtected = (ac: AircraftEntity) => ctx.realism().invulnerable && ac.controller === 'player';
 
-  function destroy(ac: AircraftEntity, outcome: AircraftOutcome, killerId: number | null) {
-    const m = mem(ac);
+  function destroy(c: Combatant, outcome: AircraftOutcome, killerId: number | null) {
+    const { ac } = c;
     ac.damage.destroyed = true;
     if (ac.outcome === null) ac.outcome = outcome;
-    m.prevOutcome = ac.outcome;
-    if (m.reported) return;
-    m.reported = true;
+    c.prevOutcome = ac.outcome;
+    if (c.reported) return;
+    c.reported = true;
     bus.emit({ type: 'aircraft-destroyed', victimId: ac.id, killerId, outcome: ac.outcome, position: ac.state.position.clone() });
   }
 
-  function creditFor(ac: AircraftEntity): number | null {
-    const m = mem(ac);
-    return ctx.now - m.lastHitTime <= RECENT_HIT_S ? ac.damage.lastAttackerId : null;
+  function creditFor(c: Combatant): number | null {
+    return ctx.now - c.lastHitTime <= RECENT_HIT_S ? c.ac.damage.lastAttackerId : null;
   }
 
   function structuralFailure(ac: AircraftEntity, part: FailedPart) {
@@ -56,10 +55,10 @@ export function createDamage(ctx: CombatContext) {
       return;
     }
     if (isProtected(ac)) return;
-    const m = mem(ac);
+    const c = ctx.combatant(ac);
     if (attackerId !== null) {
       d.lastAttackerId = attackerId;
-      m.lastHitTime = time;
+      c.lastHitTime = time;
     }
     const z = d.zones;
     z[zone] = Math.min(1, z[zone] + amount);
@@ -76,19 +75,19 @@ export function createDamage(ctx: CombatContext) {
           z.engine = Math.max(...e);
           if (e.every((x) => x >= 1)) d.engineDead = true;
         }
-        if (z.engine > 0.3 && !m.engineDamagedReported) {
-          m.engineDamagedReported = true;
+        if (z.engine > 0.3 && !c.engineDamagedReported) {
+          c.engineDamagedReported = true;
           bus.emit({ type: 'engine-damaged', aircraftId: ac.id });
         }
         if (z.engine > 0.4) d.smoking = true;
-        if (rng() < 0.04 * Math.min(1, amount / ZONE_DAMAGE.engine)) startFire(ac);
+        if (rng() < 0.04 * Math.min(1, amount / ZONE_DAMAGE.engine)) startFire(c);
         if (n === 1 && z.engine >= 1) d.engineDead = true;
         break;
       }
       case 'fuelTank':
         if (rng() < 0.35) d.fuelLeak = true;
         // Splinters (flak, ground fire) are smaller than a bullet strike: fewer fires.
-        if (rng() < (0.06 + 0.1 * z.fuelTank) * Math.min(1, amount / ZONE_DAMAGE.fuelTank)) startFire(ac);
+        if (rng() < (0.06 + 0.1 * z.fuelTank) * Math.min(1, amount / ZONE_DAMAGE.fuelTank)) startFire(c);
         break;
       case 'pilot':
       case 'gunner': {
@@ -108,20 +107,20 @@ export function createDamage(ctx: CombatContext) {
           }
           d.pilotWounded = true;
           bus.emit({ type: 'pilot-hit', aircraftId: ac.id, killed });
-          if (killed) destroy(ac, 'pilot-killed', attackerId);
+          if (killed) destroy(c, 'pilot-killed', attackerId);
           if (d.crewWounds && ac.spec.crewStations) d.crewWounds[0] = z.pilot;
         } else if (d.crewWounds && ac.spec.crewStations) {
           // Explicit stations: the round finds one crew member; the zone holds the worst wound.
           const cw = d.crewWounds;
-          const c = index ?? firstFitGunner(cw);
-          if (c > 0 && c < cw.length) {
-            cw[c] = Math.min(1, cw[c] + amount);
-            if (cw[c] >= 1 || rng() < 0.25) cw[c] = 1;
+          const i = index ?? firstFitGunner(cw);
+          if (i > 0 && i < cw.length) {
+            cw[i] = Math.min(1, cw[i] + amount);
+            if (cw[i] >= 1 || rng() < 0.25) cw[i] = 1;
           }
-          z.gunner = gunnerZone(cw, m);
+          z.gunner = gunnerZone(cw, c);
         } else if (z.gunner >= 1 || rng() < 0.25) {
           z.gunner = 1;
-          m.gunnerKilled = true;
+          c.gunnerKilled = true;
         }
         break;
       }
@@ -152,9 +151,9 @@ export function createDamage(ctx: CombatContext) {
    * Explicit stations: the `gunner` zone is the least-wounded gunner's wound, so it reaches 1
    * only when the last one is down (`zones.gunner >= 1` still means "no gunner left").
    */
-  function gunnerZone(cw: number[], m: CombatMemory): number {
+  function gunnerZone(cw: number[], c: Combatant): number {
     let best = 1;
-    for (const g of m.gunners) if (g.armed > 0) best = Math.min(best, cw[g.crewIndex] ?? 0);
+    for (const { armed, crewIndex } of c.profile.crew) if (armed > 0) best = Math.min(best, cw[crewIndex] ?? 0);
     return best;
   }
 
@@ -164,52 +163,53 @@ export function createDamage(ctx: CombatContext) {
     return cw.length - 1;
   }
 
-  function startFire(ac: AircraftEntity) {
+  function startFire(c: Combatant) {
+    const { ac } = c;
     if (ac.damage.onFire) return;
     ac.damage.onFire = true;
     ac.damage.smoking = true;
-    mem(ac).fireTime = 0;
+    c.fireTime = 0;
     bus.emit({ type: 'fire-started', aircraftId: ac.id });
   }
 
   /** One step of what follows from damage: fire, a dead engine, a failed airframe, a crash. */
-  function updateStatus(ac: AircraftEntity, dt: number) {
-    const m = mem(ac);
+  function update(c: Combatant, dt: number) {
+    const { ac } = c;
     const d = ac.damage;
     const it = getSimInternal(ac);
 
     if (d.onFire && !(d.destroyed && it.impacted)) {
-      m.fireTime += dt;
+      c.fireTime += dt;
       d.zones.fuselage = Math.min(1, d.zones.fuselage + dt * 0.02);
       d.zones.fuelTank = Math.min(1, d.zones.fuelTank + dt * 0.03);
       const slipping = Math.abs(ac.state.sideslip) > 0.17;
       if (!d.destroyed && rng() < dt * (0.03 + (slipping ? 0.1 : 0))) {
         d.onFire = false; // blown out
-      } else if (!d.destroyed && m.fireTime > m.burnLimit && !isProtected(ac)) {
+      } else if (!d.destroyed && c.fireTime > c.burnLimit && !isProtected(ac)) {
         d.pilotKilled = true;
         d.zones.pilot = 1;
-        destroy(ac, 'shot-down', creditFor(ac));
+        destroy(c, 'shot-down', creditFor(c));
       }
     }
-    if (d.engineDead && !m.prevEngineDead) {
-      m.prevEngineDead = true;
+    if (d.engineDead && !c.prevEngineDead) {
+      c.prevEngineDead = true;
       bus.emit({ type: 'engine-dead', aircraftId: ac.id });
     }
-    if (d.structuralFailure && !m.reported) {
+    if (d.structuralFailure && !c.reported) {
       bus.emit({ type: 'structural-failure', aircraftId: ac.id, part: it.failedPart ?? 'tail' });
-      const killer = creditFor(ac);
-      destroy(ac, killer !== null ? 'shot-down' : 'crashed', killer);
+      const killer = creditFor(c);
+      destroy(c, killer !== null ? 'shot-down' : 'crashed', killer);
     }
     // Sim set a ground outcome (crashed / ditched): a victory for whoever forced it down.
-    if (ac.outcome !== m.prevOutcome) {
-      m.prevOutcome = ac.outcome;
-      if ((ac.outcome === 'crashed' || ac.outcome === 'ditched') && !m.reported) destroy(ac, ac.outcome, creditFor(ac));
+    if (ac.outcome !== c.prevOutcome) {
+      c.prevOutcome = ac.outcome;
+      if ((ac.outcome === 'crashed' || ac.outcome === 'ditched') && !c.reported) destroy(c, ac.outcome, creditFor(c));
     }
-    if (it.impacted && !m.impactReported) {
-      m.impactReported = true;
+    if (it.impacted && !c.impactReported) {
+      c.impactReported = true;
       bus.emit({ type: 'explosion', position: ac.state.position.clone(), size: d.onFire ? 1.5 : 1 });
     }
   }
 
-  return { isProtected, damageAircraft, destroy, structuralFailure, updateStatus };
+  return { isProtected, damageAircraft, destroy, structuralFailure, update };
 }

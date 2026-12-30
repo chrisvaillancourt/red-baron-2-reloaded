@@ -11,12 +11,13 @@ import type { AircraftEntity, DamageZone, RealismSettings } from '../core/types'
 import { createBombing } from './combat/bombing';
 import { createBullets } from './combat/bullets';
 import { createCollisions } from './combat/collisions';
-import { createCombatContext } from './combat/context';
+import { createCombatContext, type Combatant } from './combat/context';
 import { createDamage } from './combat/damage';
 import { createFlak } from './combat/flak';
 import { createGunners } from './combat/gunners';
 import { createGuns } from './combat/guns';
 import { createTargets } from './combat/targets';
+import { getSimInternal } from './flightModel';
 import { createRng, type Rng } from './rng';
 
 export { BULLET_DRAG_K } from './combat/bullets';
@@ -52,27 +53,36 @@ export function createCombatSystem(bus: EventBus, getRealism: () => RealismSetti
   const collisions = createCollisions(ctx, damage, targets);
   const flak = createFlak(ctx, damage, { flakEnabled: opts.flak ?? true, groundFireEnabled: opts.groundFire ?? true });
 
+  // The aircraft of the current step, in world order.
+  const present: Combatant[] = [];
+  /** Those a round, a splinter or another aircraft can strike: all but the wrecks on the ground. */
+  const airframes: Combatant[] = [];
+
   return {
-    bullets: bullets.bullets,
-    bombs: bombing.bombs,
+    bullets: bullets.inFlight,
+    bombs: bombing.falling,
     pendingFlak: flak.pending,
     damageAircraft: damage.damageAircraft,
     update(world: WorldQuery, dt: number) {
       ctx.now = world.time;
+      present.length = airframes.length = 0;
       for (const ac of world.aircraft) {
-        ctx.mem(ac); // sets up an aircraft seen for the first time
-        guns.updateGuns(ac, dt);
-        gunners.updateGunners(ac, world, dt);
-        bombing.updateBombRelease(ac);
+        const c = ctx.combatant(ac);
+        present.push(c);
+        // Only the flight model wrecks an aircraft on the ground, so this holds for the whole step.
+        if (!getSimInternal(ac).impacted) airframes.push(c);
+        guns.update(c, dt);
+        gunners.update(c, world, dt);
+        bombing.release(c);
       }
-      bullets.updateBullets(world, dt);
-      bombing.updateBombs(world, dt);
-      collisions.updateCollisions(world);
-      for (const ac of world.aircraft) {
-        damage.updateStatus(ac, dt);
-        flak.updateFlak(ac, world, dt);
+      bullets.update(airframes, world, dt);
+      bombing.update(world, dt);
+      collisions.update(airframes, world);
+      for (const c of present) {
+        damage.update(c, dt);
+        flak.shootAt(c, world, dt);
       }
-      flak.updatePendingFlak(world);
+      flak.update(airframes);
     },
   };
 }

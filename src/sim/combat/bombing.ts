@@ -1,10 +1,9 @@
 /** Bombs from release to burst (docs/sim.md "Bombs"). Loads, ballistics and blast figures are in ../bombs.ts. */
 import type { Vector3 } from 'three';
 import type { BombView, WorldQuery } from '../../core/interfaces';
-import type { AircraftEntity, Side } from '../../core/types';
-import { crewStations } from '../../data/crew';
+import type { Side } from '../../core/types';
 import { blastDamage, blastSize, groundCrossing, nextBombStore, recordBomb, stepBomb } from '../bombs';
-import { gunnerFit, type CombatContext, type CombatMemory } from './context';
+import { gunnerFit, type CombatContext, type Combatant } from './context';
 import type { Targets } from './targets';
 
 interface Bomb extends BombView {
@@ -23,32 +22,31 @@ interface Bomb extends BombView {
 const MIN_RELEASE_AGL = 5;
 const BOMB_LIFE = 120;
 
-export function createBombing(ctx: CombatContext, { damageGround, distanceToTarget }: Targets) {
-  const { bus, mem } = ctx;
-  const bombs: Bomb[] = [];
+export function createBombing({ bus }: CombatContext, { damageGround, distanceToTarget }: Targets) {
+  const falling: Bomb[] = [];
 
   /**
    * One bomb per rising edge of `controls.releaseBomb` (the pilot, or an AI bomb aimer) or of
    * `stationInputs.releaseBomb` at a bomb-aimer station (the player at the bombsight).
    */
-  function updateBombRelease(ac: AircraftEntity) {
-    const m = mem(ac);
+  function release(c: Combatant) {
+    const { ac } = c;
+    const { bombStation } = c.profile;
     const ctl = !!ac.controls.releaseBomb;
     const si = ac.stationInputs;
-    const aimer = !!si && crewStations(ac.spec).some((st) => st.id === si.station && st.bombAimer);
+    const aimer = !!bombStation && si?.station === bombStation.id;
     const stn = aimer && !!si?.releaseBomb;
-    const ctlEdge = ctl && !m.prevReleaseControls;
-    const stnEdge = stn && !m.prevReleaseStation;
-    m.prevReleaseControls = ctl;
-    m.prevReleaseStation = stn;
+    const ctlEdge = ctl && !c.prevReleaseControls;
+    const stnEdge = stn && !c.prevReleaseStation;
+    c.prevReleaseControls = ctl;
+    c.prevReleaseStation = stn;
     if (!(ctlEdge || stnEdge) || ac.damage.destroyed || ac.outcome !== null || !ac.bombs) return;
     // Not on the ground, nor skimming it.
     if (ac.state.onGround || ac.state.heightAboveGround < MIN_RELEASE_AGL) return;
     // Who pulls the release: the man at the bombsight must be alive. The player in the
     // pilot's seat can release himself whatever became of his bomb aimer; an AI release
     // (an AI crew, or the AI flying while the player works a gun) needs the aimer too.
-    const aimerCrew = crewStations(ac.spec).find((st) => st.bombAimer)?.crewIndex ?? 0;
-    const aimerAlive = crewAlive(ac, m, aimerCrew);
+    const aimerAlive = crewAlive(c, bombStation?.crewIndex ?? 0);
     const playerPilot = ac.controller === 'player' && (!si || si.station === 'pilot');
     const byStation = stnEdge && aimerAlive;
     const byControls = ctlEdge && !ac.damage.pilotKilled && (playerPilot || aimerAlive);
@@ -68,29 +66,29 @@ export function createBombing(ctx: CombatContext, { damageGround, distanceToTarg
       side: ac.side,
       age: 0,
     };
-    bombs.push(b);
+    falling.push(b);
     recordBomb(ac, 'dropped');
     bus.emit({ type: 'bomb-released', aircraftId: ac.id, storeIndex: i, position: b.position.clone() });
   }
 
   /** Is crew member `i` alive? The pilot by `pilotKilled`; the others by `crewWounds` or the `gunner` zone. */
-  function crewAlive(ac: AircraftEntity, m: CombatMemory, i: number): boolean {
-    if (i === 0) return !ac.damage.pilotKilled;
-    const g = m.gunners.find((x) => x.crewIndex === i);
-    return g ? gunnerFit(ac, m, g) : (ac.damage.crewWounds?.[i] ?? 0) < 1;
+  function crewAlive(c: Combatant, i: number): boolean {
+    if (i === 0) return !c.ac.damage.pilotKilled;
+    const g = c.gunners.find((x) => x.post.crewIndex === i);
+    return g ? gunnerFit(c, g) : (c.ac.damage.crewWounds?.[i] ?? 0) < 1;
   }
 
-  function updateBombs(world: WorldQuery, dt: number) {
+  function update(world: WorldQuery, dt: number) {
     const env = world.env;
-    for (let i = bombs.length - 1; i >= 0; i--) {
-      const b = bombs[i];
+    for (let i = falling.length - 1; i >= 0; i--) {
+      const b = falling[i];
       b.prev.copy(b.position);
       stepBomb(b.position, b.velocity, b.massKg, env, dt);
       b.age += dt;
       const g = env.groundHeightAt(b.position.x, b.position.z);
       if (b.position.y > g && b.age < BOMB_LIFE) continue;
-      bombs[i] = bombs[bombs.length - 1];
-      bombs.pop();
+      falling[i] = falling[falling.length - 1];
+      falling.pop();
       // Still falling when its time is up: dropped from the discard, as predictBombImpact's null.
       if (b.position.y > g) continue;
       const f = groundCrossing(b.prev, b.position, env.groundHeightAt(b.prev.x, b.prev.z), g);
@@ -118,5 +116,5 @@ export function createBombing(ctx: CombatContext, { damageGround, distanceToTarg
     bus.emit({ type: 'explosion', position: at, size: blastSize(b.explosiveKg) });
   }
 
-  return { bombs, updateBombRelease, updateBombs };
+  return { falling, release, update };
 }

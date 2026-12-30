@@ -2,9 +2,8 @@
 import type { Vector3 } from 'three';
 import type { WorldQuery } from '../../core/interfaces';
 import type { AircraftEntity, DamageZone, Side } from '../../core/types';
-import { getSimInternal } from '../flightModel';
 import { gaussian } from '../rng';
-import type { CombatContext } from './context';
+import type { CombatContext, Combatant } from './context';
 import type { Damage } from './damage';
 
 interface PendingBurst {
@@ -15,7 +14,7 @@ interface PendingBurst {
 }
 
 export function createFlak(ctx: CombatContext, { damageAircraft }: Damage, { flakEnabled, groundFireEnabled }: { flakEnabled: boolean; groundFireEnabled: boolean }) {
-  const { bus, rng, mem } = ctx;
+  const { bus, rng } = ctx;
   const pending: PendingBurst[] = [];
 
   function threatAssessment(ac: AircraftEntity, world: WorldQuery) {
@@ -51,14 +50,15 @@ export function createFlak(ctx: CombatContext, { damageAircraft }: Damage, { fla
     return { enemyGround, nearFront, balloon, aaGuns };
   }
 
-  function updateFlak(ac: AircraftEntity, world: WorldQuery, dt: number) {
-    const m = mem(ac);
+  /** Let the ground shoot at an aircraft: a shell on its way when one is due, small arms when it is low. */
+  function shootAt(c: Combatant, world: WorldQuery, dt: number) {
+    const { ac } = c;
     if (ac.damage.destroyed || ac.outcome !== null || ac.state.onGround) return;
     const agl = ac.state.heightAboveGround;
-    m.flakTimer -= dt;
-    m.groundFireTimer -= dt;
+    c.flakTimer -= dt;
+    c.groundFireTimer -= dt;
 
-    if (flakEnabled && m.flakTimer <= 0 && agl > 500) {
+    if (flakEnabled && c.flakTimer <= 0 && agl > 500) {
       const t = threatAssessment(ac, world);
       let interval = 0;
       let sigma = 75 + agl * 0.02;
@@ -73,9 +73,9 @@ export function createFlak(ctx: CombatContext, { damageAircraft }: Damage, { fla
         interval = 10 + rng() * 8;
       }
       if (interval === 0) {
-        m.flakTimer = 3;
+        c.flakTimer = 3;
       } else {
-        m.flakTimer = interval;
+        c.flakTimer = interval;
         const tf = 2 + ac.state.position.y / 700;
         const pos = ac.state.position.clone().addScaledVector(ac.state.velocity, tf);
         pos.x += gaussian(rng) * sigma;
@@ -85,8 +85,8 @@ export function createFlak(ctx: CombatContext, { damageAircraft }: Damage, { fla
       }
     }
 
-    if (groundFireEnabled && m.groundFireTimer <= 0) {
-      m.groundFireTimer = 1;
+    if (groundFireEnabled && c.groundFireTimer <= 0) {
+      c.groundFireTimer = 1;
       if (agl < 250) {
         const p = ac.state.position;
         const hostile = world.sideOfFrontAt(p.x, p.z) !== ac.side;
@@ -98,14 +98,15 @@ export function createFlak(ctx: CombatContext, { damageAircraft }: Damage, { fla
     }
   }
 
-  function updatePendingFlak(world: WorldQuery) {
+  /** Burst the shells whose time has come. */
+  function update(airframes: readonly Combatant[]) {
     for (let i = pending.length - 1; i >= 0; i--) {
       const f = pending[i];
       if (f.time > ctx.now) continue;
       pending.splice(i, 1);
       bus.emit({ type: 'flak-burst', position: f.position });
-      for (const ac of world.aircraft) {
-        if (ac.side === f.firingSide || getSimInternal(ac).impacted) continue;
+      for (const { ac } of airframes) {
+        if (ac.side === f.firingSide) continue;
         const d = ac.state.position.distanceTo(f.position);
         if (d > f.lethalRadius) continue;
         const scale = (1 - d / f.lethalRadius) ** 2;
@@ -116,5 +117,5 @@ export function createFlak(ctx: CombatContext, { damageAircraft }: Damage, { fla
     }
   }
 
-  return { pending, updateFlak, updatePendingFlak };
+  return { pending, shootAt, update };
 }

@@ -1,9 +1,8 @@
 /** Aircraft that fly into each other, or into a balloon. */
 import { Vector3 } from 'three';
 import type { WorldQuery } from '../../core/interfaces';
-import { getSimInternal } from '../flightModel';
-import { BALLOON_RADIUS, getHitModel } from '../hitboxes';
-import type { CombatContext } from './context';
+import { BALLOON_RADIUS } from '../hitboxes';
+import type { CombatContext, Combatant } from './context';
 import type { Damage } from './damage';
 import type { Targets } from './targets';
 
@@ -12,18 +11,14 @@ export function createCollisions(ctx: CombatContext, { damageAircraft, destroy, 
   const collidedAt = new Map<number, number>();
   const apart = new Vector3();
 
-  function updateCollisions(world: WorldQuery) {
+  function update(airframes: readonly Combatant[], world: WorldQuery) {
     if (!ctx.realism().midairCollisions) return;
-    const list = world.aircraft;
-    for (let i = 0; i < list.length; i++) {
-      const a = list[i];
-      if (getSimInternal(a).impacted) continue;
-      const ra = getHitModel(a.spec).collisionRadius;
-      for (let j = i + 1; j < list.length; j++) {
-        const b = list[j];
-        if (getSimInternal(b).impacted) continue;
-        const rb = getHitModel(b.spec).collisionRadius;
-        const r = ra + rb;
+    for (let i = 0; i < airframes.length; i++) {
+      const { ac: a, profile } = airframes[i];
+      const ra = profile.hit.collisionRadius;
+      for (let j = i + 1; j < airframes.length; j++) {
+        const { ac: b } = airframes[j];
+        const r = ra + airframes[j].profile.hit.collisionRadius;
         if (a.state.position.distanceToSquared(b.state.position) > r * r) continue;
         // Two wrecks tumbling down together don't collide again; any pair reports at most once a second.
         if (a.damage.destroyed && b.damage.destroyed) continue;
@@ -33,13 +28,14 @@ export function createCollisions(ctx: CombatContext, { damageAircraft, destroy, 
         const relSpeed = a.state.velocity.distanceTo(b.state.velocity);
         const pos = a.state.position.clone().lerp(b.state.position, 0.5);
         bus.emit({ type: 'collision', aId: a.id, bId: b.id, position: pos });
-        for (const [x, other] of [
-          [a, b],
-          [b, a],
+        for (const [c, other] of [
+          [airframes[i], b],
+          [airframes[j], a],
         ] as const) {
+          const x = c.ac;
           if (isProtected(x)) continue;
           if (relSpeed > 12) {
-            if (!x.damage.destroyed) destroy(x, 'collided', null);
+            if (!x.damage.destroyed) destroy(c, 'collided', null);
             structuralFailure(x, rng() < 0.5 ? 'leftWing' : 'rightWing');
           } else {
             damageAircraft(x, rng() < 0.5 ? 'leftWing' : 'rightWing', 0.35, null, ctx.now);
@@ -55,7 +51,7 @@ export function createCollisions(ctx: CombatContext, { damageAircraft, destroy, 
         if (a.state.position.distanceToSquared(bl.position) > rr * rr) continue;
         if (!isProtected(a) && !a.damage.destroyed) {
           bus.emit({ type: 'collision', aId: a.id, bId: bl.id, position: bl.position.clone() });
-          destroy(a, 'collided', null);
+          destroy(airframes[i], 'collided', null);
           structuralFailure(a, 'leftWing');
         }
         if (!bl.burning) igniteBalloon(bl, null);
@@ -63,5 +59,5 @@ export function createCollisions(ctx: CombatContext, { damageAircraft, destroy, 
     }
   }
 
-  return { updateCollisions };
+  return { update };
 }
