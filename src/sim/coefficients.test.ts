@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT_LIST, getAircraft } from '../data/aircraft';
-import { calibrationProblems, getCoefficients, maxLevelSpeed } from './coefficients';
+import { calibrationProblems, getCoefficients, maxLevelSpeed, serviceCeiling, timeToClimb } from './coefficients';
 
 describe('coefficient calibration (point mass)', () => {
   it.each([false, true])('keeps same-id specs independent (variant first: %s)', (variantFirst) => {
@@ -12,6 +12,18 @@ describe('coefficient calibration (point mass)', () => {
       const co = getCoefficients(spec);
       expect(co.mass).toBe(spec.performance.massLoaded);
       expect(getCoefficients(spec)).toBe(co);
+    }
+  });
+
+  it('answers "in time?" and "higher than?" early, and as the full sums do', () => {
+    for (const spec of AIRCRAFT_LIST) {
+      const co = getCoefficients(spec);
+      const climb = timeToClimb(co, 3000);
+      const ceiling = serviceCeiling(co);
+      for (const k of [0.5, 0.999, 1, 1.001, 2]) {
+        expect(timeToClimb(co, 3000, climb * k) < climb * k).toBe(climb < climb * k);
+        expect(serviceCeiling(co, ceiling * k) > ceiling * k).toBe(ceiling > ceiling * k);
+      }
     }
   });
 

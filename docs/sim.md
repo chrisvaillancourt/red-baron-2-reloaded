@@ -33,8 +33,8 @@ cached results as immutable: create a new spec object when changing geometry or 
   3000 m; the lapse exponent sets the service ceiling (0.5 m/s RoC). The 6-DOF model
   shares the formulas, so flown performance matches (table below).
   Climb and ceiling are **coupled**, not independent knobs: each propeller or lapse
-  adjustment also re-solves `cd0` to keep speed pinned. The solver uses eight alternating
-  passes, with `propDesignV / vMax` bounded to `[0.6, 1.8]` and `lapseN` to `[0.55, 2.6]`;
+  adjustment also re-solves `cd0` to keep speed pinned. The solver uses up to eight
+  alternating passes, with `propDesignV / vMax` bounded to `[0.6, 1.8]` and `lapseN` to `[0.55, 2.6]`;
   not every requested speed/climb/ceiling triple is feasible within those bounds.
   In particular, the original Voisin III **52 min** climb estimate cannot satisfy its
   ceiling together with that climb; the lapse exponent saturates at its **0.55** lower
