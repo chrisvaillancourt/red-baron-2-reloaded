@@ -90,6 +90,42 @@ emulated there.
 | One Airfield Defense | #25, #33 |
 | Sound, by ear | #37 |
 
+## Probable bugs found, not fixed
+
+A refactor shouldn't change how the game plays, so these were left alone. Move the ones worth
+keeping to [DEFERRED-TODOS](DEFERRED-TODOS.md) before this file is deleted. All were read in the
+code of `f394e60`; those marked * were also seen happening.
+
+In flight:
+
+- **Gusts are frozen.** Turbulence should change with time, but `SimCore` never calls
+  `env.advance()`, so gusts vary only with position. Fixing it changes every flight slightly.
+- **Near misses are silent.** Nothing calls `audio.updateBullets()`, which plays the whizz of
+  bullets going past.
+- **Losing the controller shows a message but doesn't pause the flight.** Input reports the loss
+  through `consumeGamepadLoss()` and leaves pausing to the session, which never asks.
+- A gun dimmed in the pilot's seat stays dimmed at the gunner's station (B.E.2c, Farman F.40,
+  Voisin III). *
+- The flight recorder logs the AI pilot's phase as `?` when he took over partway along the
+  route: the wrapper in `SimCore` doesn't pass `phase` on.
+- While one of the finest chunks is missing, the terrain can draw a 65 km chunk in place of all
+  the detail there: 12 of 3,600 frames in a simulated minute. *
+
+Missions and menus:
+
+- With `startOnGround`, "destroy aircraft" objectives usually fail within the first half second,
+  because targets over 15 km away over their own lines count as escaped. * Only tools and tests
+  use it today.
+- `mission-end` is sent after its listeners have been removed, so nothing can react to it.
+- The quick mission screen restores a saved mission type without checking that it still exists.
+- A quick dogfight moved up to 8 km by cloud keeps the home aerodrome of its first position.
+- Map: the box for "Corrected to…" is too small for its text, the "5 km" label crosses its box,
+  and aerodromes off the sheet get a name at the edge without a symbol. *
+
+Resources:
+
+- Leaving while aircraft are still loading never releases the ones already loaded.
+
 ## What stays as it is
 
 These were considered and left alone, because they were already decided or measured:
