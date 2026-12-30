@@ -1,59 +1,40 @@
 /**
  * Career mission generator. Deterministic for a given pilot state: the RNG
  * is seeded from the pilot's seed, mission count and date.
- *
- * Objective targetId conventions (documented in docs/campaign.md):
- *   destroy-aircraft / protect-flight -> MissionFlight ids
- *   destroy-balloons / protect-balloons -> MissionBalloon ids
- *   destroy-ground -> MissionGroundTarget ids
- *   reach-waypoint -> "<flightId>:<waypointIndex>"
- *   patrol-area -> ["<flightId>:<wpA>", "<flightId>:<wpB>"], count = seconds on station
  */
-import type { CareerDifficulty, CareerPilot, SquadronInfo } from '../core/campaignTypes';
-import type {
-  AircraftId,
-  FlightRole,
-  GroundTargetType,
-  Livery,
-  MissionBalloon,
-  MissionDefinition,
-  MissionFlight,
-  MissionFlightMember,
-  MissionGroundTarget,
-  MissionObjective,
-  MissionType,
-  Nation,
-  Side,
-  SkillLevel,
-  Waypoint,
-} from '../core/types';
+import type { CareerPilot, SquadronInfo } from '../core/campaignTypes';
+import type { AircraftId, Livery, MissionDefinition, MissionFlight, MissionFlightMember, MissionType, Nation, Side, Waypoint } from '../core/types';
 import { NATION_SIDE } from '../core/types';
-import { AIRCRAFT, inServiceOn } from '../data/aircraft';
-import { aerodromesActiveOn, type AerodromeWorld } from '../data/aerodromes';
-import { ACES, aceNamesOn, aceServiceOn, type Ace } from '../data/aces';
-import { eventOn, type HistoricalEvent } from '../data/history';
+import { aceNamesOn } from '../data/aces';
+import type { AerodromeWorld } from '../data/aerodromes';
+import { AIRCRAFT } from '../data/aircraft';
 import { composeLivery } from '../data/liveries';
-import { BRIEFING_LANG, imperialNation } from '../data/nations';
+import { BRIEFING_LANG } from '../data/nations';
 import { getRank } from '../data/ranks';
 import { getSquadronInfo } from '../data/squadrons';
 import { terrainHeightAt } from '../world/terrain';
-import { sideOfFrontAt } from '../world/frontline';
+import { acesWith, chargeNames, enemyCount, fighterFlight, twoSeaterFlight } from './aiFlights';
 import { formatLongDate, yearOf } from './dates';
-import { squadronRoster } from './names';
 import {
-  add,
-  clampToSector,
-  describeLocation,
-  dist,
-  enemyDirection,
-  frontAnchor,
-  heading,
-  pointOnSide,
-  type FrontPoint,
-  type XZ,
-} from './placement';
-import { Rng, seedFrom } from './rng';
-import { aircraftPool, fliesType, nationForAircraft, squadronAircraftOn, squadronBaseOn, squadronsOfSide } from './squadronUtil';
+  addBalloon,
+  addBombTargets,
+  addGround,
+  addObjective,
+  BOMB_TARGET_SETS,
+  cruiseSpeed,
+  ensureSide,
+  jitter,
+  markingFor,
+  meetDelay,
+  nearestAerodrome,
+  newCtx,
+  wp,
+  type GenCtx,
+} from './missionBuilder';
+import { squadronRoster } from './names';
+import { add, centroid, describeLocation, dist, enemyDirection, frontAnchor, heading, pointOnSide, unit, type FrontPoint, type XZ } from './placement';
+import { seedFrom } from './rng';
+import { squadronAircraftOn, squadronBaseOn } from './squadronUtil';
 import { describeWeather, fmt, randomTimeOfDay, seasonalWeather } from './weather';
 
 export interface GenerateOptions {
@@ -61,69 +42,10 @@ export interface GenerateOptions {
   startOnGround?: boolean;
 }
 
-// ---------------------------------------------------------------------------
-// Context
-// ---------------------------------------------------------------------------
-
-export interface GenCtx {
-  rng: Rng;
-  date: string;
-  side: Side;
-  enemySide: Side;
-  nation: Nation;
-  difficulty: CareerDifficulty;
-  event?: HistoricalEvent;
-  imperial: boolean;
-  /** Aces no longer available (killed/captured in this career). */
-  unavailableAces: Set<string>;
-  flights: MissionFlight[];
-  balloons: MissionBalloon[];
-  groundTargets: MissionGroundTarget[];
-  objectives: MissionObjective[];
-  counters: { flight: number; balloon: number; ground: number; objective: number };
-  /** Player flight size (player + wingmen), rolled before planning so enemy numbers can scale to it. */
-  playerFlightSize: number;
-  /** Player's aircraft type, for arrival-time planning. */
-  playerAircraft?: AircraftId;
-  /** Enemy units and aces the briefing may mention. */
-  intel: { squadrons: SquadronInfo[]; aces: Ace[] };
-}
-
-export function newCtx(seed: number, date: string, side: Side, nation: Nation, difficulty: CareerDifficulty, unavailableAces: Iterable<string> = []): GenCtx {
-  return {
-    rng: new Rng(seed),
-    date,
-    side,
-    enemySide: side === 'allied' ? 'central' : 'allied',
-    nation,
-    difficulty,
-    event: eventOn(date),
-    imperial: imperialNation(nation),
-    unavailableAces: new Set(unavailableAces),
-    flights: [],
-    balloons: [],
-    groundTargets: [],
-    objectives: [],
-    counters: { flight: 0, balloon: 0, ground: 0, objective: 0 },
-    playerFlightSize: 1,
-    intel: { squadrons: [], aces: [] },
-  };
-}
-
 /** Time on station that satisfies a patrol (the flight's two patrol legs orbit 2 x 120 s). */
 export const PATROL_STATION_S = 150;
 /** Air-start distance behind the lines for career missions (~1 min of flying). */
 export const START_BEHIND_LINES_M = 3500;
-
-const ENEMY_SKILL: Record<CareerDifficulty, readonly (readonly [SkillLevel, number])[]> = {
-  recruit: [['novice', 6], ['regular', 3.5], ['veteran', 0.5]],
-  pilot: [['novice', 3], ['regular', 5], ['veteran', 2], ['ace', 0.2]],
-  ace: [['novice', 1.5], ['regular', 4], ['veteran', 3.5], ['ace', 1]],
-};
-
-export function cruiseSpeed(id: AircraftId): number {
-  return (AIRCRAFT[id].performance.maxSpeedKmh / 3.6) * 0.8;
-}
 
 /** Typical patrol altitude (m ASL) by year, capped under the aircraft's ceiling. */
 export function patrolAltitude(ctx: GenCtx, id: AircraftId): number {
@@ -136,293 +58,6 @@ export function patrolAltitude(ctx: GenCtx, id: AircraftId): number {
 export function fmtAlt(ctx: GenCtx, m: number): string {
   return ctx.imperial ? `${fmt(Math.round((m * 3.281) / 500) * 500)} feet` : `${fmt(Math.round(m / 100) * 100)} metres`;
 }
-
-function nextId(ctx: GenCtx, kind: 'flight' | 'balloon' | 'ground' | 'objective', prefix: string): string {
-  ctx.counters[kind] += 1;
-  return `${prefix}-${ctx.counters[kind]}`;
-}
-
-function wp(p: XZ, altitude: number, action: Waypoint['action'], extra: Partial<Waypoint> = {}): Waypoint {
-  return { x: Math.round(p.x), z: Math.round(p.z), altitude: Math.round(altitude), action, ...extra };
-}
-
-function markingFor(nation: Nation, i: number): string {
-  return nation === 'britain' || nation === 'usa' ? String.fromCharCode(65 + (i % 26)) : String(i + 1);
-}
-
-function aceAircraft(ace: Ace, date: string, allowed: AircraftId[]): AircraftId | undefined {
-  const svc = aceServiceOn(ace, date);
-  return svc?.aircraft.find((a) => allowed.includes(a));
-}
-
-export function acesWith(ctx: GenCtx, squadronId: string): Ace[] {
-  return ACES.filter((a) => !ctx.unavailableAces.has(a.id) && aceServiceOn(a, ctx.date)?.squadronId === squadronId);
-}
-
-// ---------------------------------------------------------------------------
-// Flight builders
-// ---------------------------------------------------------------------------
-
-export interface FlightSpec {
-  role: FlightRole;
-  side: Side;
-  nation: Nation;
-  aircraftId: AircraftId;
-  squadronId?: string;
-  members: MissionFlightMember[];
-  start: XZ;
-  altitude: number;
-  waypoints: Waypoint[];
-  task: MissionFlight['task'];
-  spawnDelay?: number;
-  escortFlightId?: string;
-  startOnGround?: boolean;
-  startHeading?: number;
-  idPrefix: string;
-}
-
-export function addFlight(ctx: GenCtx, f: FlightSpec): MissionFlight {
-  const first = f.waypoints[0] ?? f.start;
-  const flight: MissionFlight = {
-    id: nextId(ctx, 'flight', f.idPrefix),
-    role: f.role,
-    side: f.side,
-    nation: f.nation,
-    aircraftId: f.aircraftId,
-    squadronId: f.squadronId,
-    members: f.members,
-    start: {
-      x: Math.round(f.start.x),
-      z: Math.round(f.start.z),
-      altitude: Math.round(f.altitude),
-      heading: f.startHeading ?? heading(f.start, first),
-      airspeed: f.startOnGround ? 0 : Math.round(cruiseSpeed(f.aircraftId)),
-    },
-    startOnGround: f.startOnGround || undefined,
-    waypoints: f.waypoints,
-    spawnDelay: f.spawnDelay,
-    task: f.task,
-    escortFlightId: f.escortFlightId,
-  };
-  if (flight.spawnDelay === undefined) delete flight.spawnDelay;
-  if (flight.escortFlightId === undefined) delete flight.escortFlightId;
-  if (flight.squadronId === undefined) delete flight.squadronId;
-  if (flight.startOnGround === undefined) delete flight.startOnGround;
-  ctx.flights.push(flight);
-  return flight;
-}
-
-function genericMembers(ctx: GenCtx, n: number, aircraftId: AircraftId, nation: Nation, squadronId?: string): MissionFlightMember[] {
-  return Array.from({ length: n }, (_, i) => ({
-    skill: ctx.rng.weighted(ENEMY_SKILL[ctx.difficulty]),
-    livery: composeLivery({ aircraftId, nation, date: ctx.date, squadronId, marking: markingFor(nation, i) }),
-  }));
-}
-
-/** Enemy (or friendly AI) fighter flight drawn from a nearby squadron, possibly led by a historical ace. */
-export function fighterFlight(
-  ctx: GenCtx,
-  opts: { side: Side; role: FlightRole; near: XZ; count: number; start: XZ; altitude: number; waypoints: Waypoint[]; task: MissionFlight['task']; spawnDelay?: number; escortFlightId?: string; aceChance?: number },
-): MissionFlight {
-  const { rng, date } = ctx;
-  const cands = squadronsOfSide(opts.side, date)
-    .map((s) => ({ s, d: dist(squadronBaseOn(s, date), opts.near) }))
-    .filter((c) => c.d < 70_000);
-  let squadron: SquadronInfo | undefined;
-  if (cands.length) {
-    squadron = rng.weighted(cands.map((c) => [c.s, (1 / (1 + c.d / 15_000)) * (1 + 0.6 * acesWith(ctx, c.s.id).length)] as const));
-  }
-  let aircraftId: AircraftId;
-  let nation: Nation;
-  const members: MissionFlightMember[] = [];
-  if (squadron) {
-    const types = squadronAircraftOn(squadron, date);
-    aircraftId = rng.weighted(types.map((t, i) => [t, i === 0 ? 3 : 1] as const));
-    nation = squadron.nation;
-    const diffScale = ctx.difficulty === 'recruit' ? 0.5 : ctx.difficulty === 'ace' ? 1.3 : 1;
-    const chance = (opts.aceChance ?? Math.min(0.4, 0.22 * (ctx.event?.intensity ?? 1))) * diffScale;
-    const aces = rng.shuffle(acesWith(ctx, squadron.id)).filter(() => rng.chance(chance)).slice(0, opts.count > 4 ? 2 : 1);
-    for (const ace of aces) {
-      const t = aceAircraft(ace, date, types);
-      if (members.length === 0 && t) aircraftId = t;
-      members.push({
-        pilotName: aceNamesOn(ace, date).short,
-        aceId: ace.id,
-        skill: 'ace',
-        livery: composeLivery({ aircraftId, nation, date, squadronId: squadron.id, aceId: ace.id }),
-      });
-      if (opts.role === 'enemy') ctx.intel.aces.push(ace);
-    }
-    if (opts.role === 'enemy' && !ctx.intel.squadrons.includes(squadron)) ctx.intel.squadrons.push(squadron);
-  } else {
-    aircraftId = rng.pick(aircraftPool(opts.side, 'fighter', date));
-    nation = nationForAircraft(aircraftId, opts.side);
-  }
-  members.push(...genericMembers(ctx, Math.max(0, opts.count - members.length), aircraftId, nation, squadron?.id));
-  // Ace liveries were composed before the final type was known for the leader; recompose.
-  for (const m of members) if (m.aceId) m.livery = composeLivery({ aircraftId, nation, date, squadronId: squadron?.id, aceId: m.aceId });
-  return addFlight(ctx, {
-    role: opts.role,
-    side: opts.side,
-    nation,
-    aircraftId,
-    squadronId: squadron?.id,
-    members,
-    start: opts.start,
-    altitude: opts.altitude,
-    waypoints: opts.waypoints,
-    task: opts.task,
-    spawnDelay: opts.spawnDelay,
-    escortFlightId: opts.escortFlightId,
-    idPrefix: opts.role === 'enemy' ? 'enemy' : 'friendly',
-  });
-}
-
-/**
- * How briefings name a two-seater flight. The roster covers 1915-18 (B.E.2c, F.E.2b, Farman
- * F.40, Albatros C.III for the early war), but where a side has no type in service on the date a
- * later one stands in (aircraftPool; DECISIONS D-010) — name those generically.
- */
-export function chargeNames(aircraftId: AircraftId, date: string): { plural: string; long: string; inService: boolean } {
-  const spec = AIRCRAFT[aircraftId];
-  const inService = inServiceOn(spec, date);
-  if (inService) return { plural: `${spec.shortName}s`, long: `${spec.name} machines`, inService };
-  const kind = spec.role === 'bomber' ? 'bombers' : 'two-seaters';
-  return { plural: kind, long: `observation ${kind}`, inService };
-}
-
-/** Two-seater reconnaissance or bomber flight. */
-export function twoSeaterFlight(
-  ctx: GenCtx,
-  opts: { side: Side; role: FlightRole; count: number; start: XZ; altitude: number; waypoints: Waypoint[]; task: 'recon' | 'bomb'; spawnDelay?: number; preferNation?: Nation },
-): MissionFlight {
-  const all = aircraftPool(opts.side, opts.task === 'bomb' ? 'bomber' : 'recon', ctx.date);
-  // Escort your own nation's machines when it flies any in service (a French pilot escorts Farmans).
-  const own = opts.preferNation ? all.filter((id) => fliesType(id, opts.preferNation!)) : [];
-  const pool = own.length ? own : all;
-  const aircraftId = ctx.rng.pick(pool);
-  const spec = AIRCRAFT[aircraftId];
-  const nation = opts.preferNation && fliesType(aircraftId, opts.preferNation) ? opts.preferNation : nationForAircraft(aircraftId, opts.side);
-  return addFlight(ctx, {
-    role: opts.role,
-    side: opts.side,
-    nation,
-    aircraftId,
-    members: genericMembers(ctx, opts.count, aircraftId, nation),
-    start: opts.start,
-    altitude: opts.altitude,
-    waypoints: opts.waypoints,
-    task: spec.role === 'bomber' ? 'bomb' : opts.task,
-    spawnDelay: opts.spawnDelay,
-    idPrefix: opts.role === 'enemy' ? 'enemy' : 'friendly',
-  });
-}
-
-export function addBalloon(ctx: GenCtx, side: Side, p: XZ): MissionBalloon {
-  const b: MissionBalloon = { id: nextId(ctx, 'balloon', 'balloon'), side, x: Math.round(p.x), z: Math.round(p.z), altitude: Math.round(ctx.rng.range(800, 1200)) };
-  ctx.balloons.push(b);
-  return b;
-}
-
-export function addGround(ctx: GenCtx, type: GroundTargetType, side: Side, p: XZ, headingRad?: number): MissionGroundTarget {
-  const g: MissionGroundTarget = {
-    id: nextId(ctx, 'ground', 'gt'),
-    type,
-    side,
-    x: Math.round(p.x),
-    z: Math.round(p.z),
-    heading: Math.round((headingRad ?? ctx.rng.range(0, Math.PI * 2)) * 1000) / 1000,
-  };
-  ctx.groundTargets.push(g);
-  return g;
-}
-
-/** A set of ground targets for bombers to aim at: [type, metres along the run, metres to its right, lies across the run]. */
-export interface BombTargetSet {
-  name: string;
-  what: string;
-  targets: readonly (readonly [GroundTargetType, number, number, boolean])[];
-}
-
-/**
- * Target sets for a raid, laid out on the run line. The rows are 45-50 m apart, the
- * formation's spacing, so each bomber of a vic that releases on its leader passes over a
- * target (src/ai bomb run, docs/ai.md "Bombers").
- */
-export const BOMB_TARGET_SETS: readonly BombTargetSet[] = [
-  { name: 'supply depot', what: 'dumps and lorries', targets: [['supply-dump', 0, 0, false], ['supply-dump', 0, 45, false], ['supply-dump', 0, -45, false], ['truck', 45, 20, false], ['truck', 50, -25, false]] },
-  { name: 'hangars', what: 'hangars', targets: [['hangar', 0, 0, false], ['hangar', 0, 50, false], ['hangar', 0, -50, false], ['tent-hangar', -60, 25, false]] },
-  { name: 'railhead', what: 'train and dumps', targets: [['train', 0, 0, true], ['supply-dump', 30, 55, false], ['supply-dump', 30, -55, false]] },
-  { name: 'artillery park', what: 'guns and their dump', targets: [['artillery', 0, -45, false], ['artillery', 0, -15, false], ['artillery', 0, 15, false], ['artillery', 0, 45, false], ['supply-dump', -50, 0, false]] },
-];
-
-/** Lay out `set` round `c` for a run along `dir` (unit), on `side`'s ground; returns the targets' ids. No random draws. */
-export function addBombTargets(ctx: GenCtx, set: BombTargetSet, c: XZ, dir: XZ, side: Side, fp: FrontPoint): string[] {
-  const right = { x: -dir.z, z: dir.x };
-  const runHeading = heading({ x: 0, z: 0 }, dir);
-  return set.targets.map(([type, along, lat, across]) => {
-    const p = { x: c.x + dir.x * along + right.x * lat, z: c.z + dir.z * along + right.z * lat };
-    return addGround(ctx, type, side, ensureSide(ctx, p, side, fp), across ? runHeading + Math.PI / 2 : runHeading).id;
-  });
-}
-
-export function addObjective(ctx: GenCtx, o: Omit<MissionObjective, 'id'>): MissionObjective {
-  const obj = { id: nextId(ctx, 'objective', 'obj'), ...o };
-  ctx.objectives.push(obj);
-  return obj;
-}
-
-/** Unit horizontal vector from a to b (north if they coincide). */
-export function unit(a: XZ, b: XZ): XZ {
-  const d = dist(a, b);
-  return d > 1e-6 ? { x: (b.x - a.x) / d, z: (b.z - a.z) / d } : { x: 0, z: -1 };
-}
-
-/** Nudge p until it lies on `side` (small jitters can cross a bending line). */
-export function ensureSide(ctx: GenCtx, p: XZ, side: Side, fp: FrontPoint): XZ {
-  if (sideOfFrontAt(p.x, p.z, ctx.date) === side) return p;
-  return pointOnSide(fp, side, Math.max(2000, dist(p, fp)), ctx.date);
-}
-
-export function jitter(ctx: GenCtx, p: XZ, r: number): XZ {
-  return clampToSector({ x: p.x + ctx.rng.range(-r, r), z: p.z + ctx.rng.range(-r, r) });
-}
-
-/** Nearest active aerodrome of `side`, lying on that side of the lines. */
-export function nearestAerodrome(ctx: GenCtx, side: Side, p: XZ, exclude?: string): AerodromeWorld | undefined {
-  return aerodromesActiveOn(ctx.date)
-    .filter((a) => a.side === side && a.id !== exclude && sideOfFrontAt(a.x, a.z, ctx.date) === side)
-    .sort((a, b) => dist(a, p) - dist(b, p))[0];
-}
-
-export function enemyCount(ctx: GenCtx, base: number): number {
-  const y = yearOf(ctx.date);
-  const yearAdd = y <= 1915 ? -1 : y === 1916 ? 0 : y === 1917 ? 1 : 2;
-  const diffAdd = ctx.difficulty === 'recruit' ? -1 : ctx.difficulty === 'ace' ? 1 : 0;
-  const intensity = ctx.event?.intensity ?? 1;
-  const n = Math.round((base + yearAdd + diffAdd + ctx.rng.int(-1, 1)) * (0.8 + 0.2 * intensity));
-  // Keep the odds fightable: at most one more than the player's flight (two on 'ace').
-  const cap = ctx.playerFlightSize + (ctx.difficulty === 'ace' ? 2 : 1);
-  return Math.max(1, Math.min(6, cap, n));
-}
-
-/**
- * Spawn delay (s) for a flight starting at `from` so it reaches `meet` about when the player does
- * after flying `playerPath` then `meet` (+`extra` seconds), give or take `jitter`. Keeps the first
- * contact within a few minutes of the start, as in RB2, instead of leaving the player alone for ten.
- */
-export function meetDelay(ctx: GenCtx, playerPath: readonly XZ[], meet: XZ, from: XZ, extra = 0, jitter: readonly [number, number] = [-45, 15]): number {
-  const v = ctx.playerAircraft ? cruiseSpeed(ctx.playerAircraft) : 45;
-  const pts = [...playerPath, meet];
-  let d = 0;
-  for (let i = 1; i < pts.length; i++) d += dist(pts[i - 1], pts[i]);
-  const t = d / v + extra - dist(from, meet) / v + ctx.rng.range(jitter[0], jitter[1]);
-  return Math.round(Math.max(0, Math.min(900, t)));
-}
-
-// ---------------------------------------------------------------------------
-// Career mission
-// ---------------------------------------------------------------------------
 
 function pickMissionType(ctx: GenCtx, aircraftId: AircraftId): MissionType {
   const y = yearOf(ctx.date);
@@ -747,11 +382,6 @@ function lowerFirst(s: string): string {
   return s.charAt(0).toLowerCase() + s.slice(1);
 }
 
-export function centroid(ps: readonly XZ[]): XZ {
-  const n = Math.max(1, ps.length);
-  return { x: ps.reduce((s, p) => s + p.x, 0) / n, z: ps.reduce((s, p) => s + p.z, 0) / n };
-}
-
 const SIGN_OFF: Record<Nation, string> = {
   germany: 'Hals- und Beinbruch!',
   britain: 'Good hunting, and good luck.',
@@ -846,4 +476,3 @@ export function generateCareerMission(pilot: CareerPilot, aircraftChoice: Aircra
     isCareer: true,
   };
 }
-

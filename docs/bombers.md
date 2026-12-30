@@ -310,7 +310,7 @@ decision remain separate.
   - `AircraftRole` already has `'bomber'`, and `EngineType` has `'twin-inline'`, which is
     unused.
   - Only the D.H.4 is a bomber, and it is AI-only.
-  - `MissionFlight.task` has `'bomb'`, and `missionGen.twoSeaterFlight` gives bomber flights
+  - `MissionFlight.task` has `'bomb'`, and `twoSeaterFlight` (`aiFlights.ts`) gives bomber flights
     that task. They only fly the route: **there are no bombs at all.** Nothing is released,
     aimed or exploded.
 - **Guns:**

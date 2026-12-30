@@ -9,24 +9,23 @@ import { composeLivery } from '../data/liveries';
 import { terrainHeightAt } from '../world/terrain';
 import { CloudField, SIGHT_MIN_TRANSMITTANCE } from '../world/clouds';
 import { midDate } from './dates';
+import { twoSeaterFlight } from './aiFlights';
 import {
   addBalloon,
   addBombTargets,
   addFlight,
-  BOMB_TARGET_SETS,
   addGround,
   addObjective,
-  centroid,
+  BOMB_TARGET_SETS,
   cruiseSpeed,
   ensureSide,
   jitter,
   meetDelay,
   nearestAerodrome,
   newCtx,
-  twoSeaterFlight,
   type GenCtx,
-} from './missionGen';
-import { add, clampToSector, describeLocation, dist, enemyDirection, frontAnchor, heading, pointOnSide, type FrontPoint, type XZ } from './placement';
+} from './missionBuilder';
+import { add, centroid, clampToSector, describeLocation, dist, enemyDirection, frontAnchor, heading, pointOnSide, type FrontPoint, type XZ } from './placement';
 import { seedFrom } from './rng';
 import { aircraftPool, fliesType, nationForAircraft } from './squadronUtil';
 import { describeWeather } from './weather';

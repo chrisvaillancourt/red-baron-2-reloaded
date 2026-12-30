@@ -21,6 +21,14 @@ const campaign = createCampaignService(); // localStorage, or memoryStorage() in
 
 ## Mission generation
 
+| Module | Contents |
+|---|---|
+| `missionGen.ts` | Career missions: which type, the player's flight and wingmen, the briefing. |
+| `quickMission.ts` | Quick missions, from the Quick Mission screen's options. |
+| `missionBuilder.ts` | What both build on: the context (`GenCtx`: random draws, date, sides, and the flights, balloons, ground targets and objectives so far), the helpers that add to it, and arrival times (`meetDelay`). |
+| `aiFlights.ts` | Who else flies: the squadron, type, aces and skill of an AI fighter or two-seater flight, and how many enemies come (`enemyCount`). |
+| `placement.ts` | Points relative to the front line, and place names. |
+
 `generateMission(pilot, aircraftChoice?, { startOnGround? })` is deterministic
 for a pilot state (seed = pilot seed + missions flown + date). Flow: squadron
 base → front anchor near the base → weighted mission type (side, year,

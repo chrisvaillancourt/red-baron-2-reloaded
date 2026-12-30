@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Nation } from '../core/types';
 import { AIRCRAFT } from '../data/aircraft';
 import { createCampaignService, memoryStorage } from './index';
-import { chargeNames } from './missionGen';
+import { chargeNames } from './aiFlights';
 import { aircraftPool } from './squadronUtil';
 
 describe('early-war two-seaters', () => {
