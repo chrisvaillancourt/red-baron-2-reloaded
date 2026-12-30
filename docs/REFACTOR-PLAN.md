@@ -46,7 +46,7 @@ on the scenery builders.
 |---|---|---|---|
 | 1 | tools | This plan; whole-flight and scenery probes, a wider mission grid, a CPU benchmark | the probes catch deliberate one-digit changes |
 | 2 | sim | Split `combat.ts`; explicit firing solution instead of shared scratch; one aircraft table per step for bullet tests | combat, AI and flight probes, benchmark |
-| 3 | ai | Split the AI pilot into the behaviours it is made of: collision avoidance, bomb runs, take-off, going home, targeting, attack and defence | AI and flight probes |
+| 3 | ai | Take collision avoidance, gunners' targets, formation keeping, bomb runs, take-off and landing, and going home out of the AI pilot; choosing and fighting a target stays there | AI and flight probes |
 | 4 | sim | Flight-model costs: skip ground contact far above the ground, one height lookup where there are two, cheaper trimming of a type at first use | flight probe, benchmark |
 | 5 | game | Mission objectives and outcomes as one rule per kind instead of one long `switch` | flight probe |
 | 6 | world | Cheaper terrain, front-line and forest queries; faster chunk, town and tree builders | scenery and world probes, benchmark |

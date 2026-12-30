@@ -8,8 +8,8 @@
 // types, missions with ground targets (and balloons, career) and with two or more flights.
 import { requireCoverage } from './coverage.mjs';
 
-// Seed 12345 builds 1670 career missions (8 types, 473 with ground targets, 183 with
-// balloons, 1586 with 2+ flights) and 276 quick (6 types, 156 with ground targets, all
+// Seed 12345 builds 1820 career missions (8 types, 536 with ground targets, 202 with
+// balloons, 1697 with 2+ flights) and 276 quick (6 types, 156 with ground targets, all
 // with 2+ flights; 120 flown for the central powers, 48 against an ace, 24 from a gunner's
 // seat) without error (2026-12-30). Floors sit near half or below.
 const MINIMUMS = {
@@ -35,6 +35,8 @@ const CAREER_CASES = [
   ['germany', '1915-10-01', 'ffa62'],
   ['germany', '1917-04-15', 'jasta11'],
   ['germany', '1918-05-10', 'jasta2'],
+  // Aerodrome raids with no enemy field in reach, which become ground attacks (18 of its 150).
+  ['germany', '1918-10-09', 'jasta10'],
   ['britain', '1916-07-10', 'rfc24'],
   ['britain', '1917-04-20', 'rfc60'],
   ['britain', '1917-10-01', 'rnas10'],
