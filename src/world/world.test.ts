@@ -201,6 +201,12 @@ describe('front lines', () => {
     expect(pts[0].z).toBeLessThan(-90_000);
     expect(pts[pts.length - 1].z).toBeGreaterThan(78_000);
   });
+  it('rejects a malformed date', () => {
+    for (const date of ['', '1917-6-1']) {
+      expect(() => frontLineAt(date)).toThrow(`Not a YYYY-MM-DD date: '${date}'`);
+      expect(() => craterGridsForDate(date)).toThrow(`Not a YYYY-MM-DD date: '${date}'`);
+    }
+  });
   it('is fast per call', () => {
     const { n, xs, zs } = SECTOR_POINTS;
     const ms = perCallMs((i) => (sideOfFrontAt(xs[i % n], zs[i % n], '1917-06-01') === 'allied' ? 1 : 0), 20000);

@@ -149,7 +149,9 @@ function resampledSections(s: Sections): Pt[][] {
 
 export function dayNumber(date: string): number {
   // Days since epoch, UTC. Accepts 'YYYY-MM-DD'.
-  return Math.floor(Date.parse(date.slice(0, 10) + 'T00:00:00Z') / 86_400_000);
+  const day = Math.floor(Date.parse(date.slice(0, 10) + 'T00:00:00Z') / 86_400_000);
+  if (Number.isNaN(day)) throw new RangeError(`Not a YYYY-MM-DD date: '${date}'`);
+  return day;
 }
 
 const KEY_DAYS = KEYFRAMES.map((k) => dayNumber(k.date));
