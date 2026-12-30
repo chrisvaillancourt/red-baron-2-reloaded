@@ -24,9 +24,9 @@ export interface MapView {
   units: UnitSystem;
   /** Side the viewer fights for (labels "our lines"/"enemy lines"). */
   playerSide?: Side;
-  /** Visible region; defaults to fitting the overlays. */
+  /** Middle of the visible region; defaults to the world origin. */
   center?: WorldPoint;
-  /** Visible width in metres. */
+  /** Visible width in metres; defaults to 60 km. */
   spanM?: number;
   route?: Waypoint[];
   routeStart?: WorldPoint;

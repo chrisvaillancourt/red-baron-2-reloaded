@@ -267,6 +267,12 @@ before it; a layer is a function of one `Sheet` (`sheet.ts`: context, view, size
   between the rivers and the towns.
 * `markers.ts`, then `route.ts`: aircraft, balloons and targets; route, waypoints and tags.
 
+The briefing map draws when it appears and when its size changes. The in-flight map redraws
+every 200 ms while open (`FlightSession`), centred on the player, so the whole sheet is drawn
+again. Don't keep canvas copies or patterns between redraws: the browser loses their contents
+when the GPU resets, and a dead pattern stops everything drawn after it. (The paper's grain in
+`furniture.ts` is still kept, so it goes missing after a reset until the page is reloaded.)
+
 ## Development
 
 * Harness: `pnpm dev`, open `/dev/ui.html?screen=<id>` (see `src/ui/dev/main.ts`;
