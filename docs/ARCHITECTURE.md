@@ -215,8 +215,9 @@ below its declared minimums (docs/ai.md → "Coverage minimums").
 `mission-equivalence.mjs` generates a fixed grid of missions: 1,670 career missions (the
 eleven nation/date/squadron cases of `campaign.test.ts` × each difficulty × air and ground
 start × `missionsFlown` 0–24, plus altered-ace and preferred-aircraft pilots, all from
-literal `CareerPilot`s with fixed `rngSeed`s) and 108 quick missions (every type × start
-position × three seeds; bombing also varies escorts and cloud). Run it before merging any
+literal `CareerPilot`s with fixed `rngSeed`s) and 276 quick missions (every type × start
+position × three seeds; bombing also varies escorts and cloud; seven further choices of side,
+ace, gunner's seat, date and numbers on every type). Run it before merging any
 change to `src/campaign/` mission generation, with the baseline a detached worktree at the
 merge base:
 
