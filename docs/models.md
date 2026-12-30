@@ -124,6 +124,14 @@ Materials: `Livery_Fuselage`, `Livery_WingTop`, `Livery_WingBottom`, `Livery_Tai
 `Livery_Accent` (wheel covers, spinner) plus `Metal`, `Wood`, `Rubber`, `Pilot`, `Skin`, `Leather`,
 `Glass`, `Gauge`, `Cloth`, `Bomb` and `BombRacks`. The runtime replaces all of them.
 
+**Fixed parts** (`parts.ts`): when a model loads, the parts that never move, break off or get
+hidden on their own (fuselage, engine, guns, struts, wires, undercarriage, wheels, cockpit) are
+baked into one mesh per material, named `Fixed_*`. That takes most single-seat biplanes from
+46–49 draw calls to 30–32, and again in the shadow map. The parts themselves stay in the tree
+with no render layer: bullet holes hang on them and they are still found by name. Live gauges get
+their own faces back.
+A new part is only baked once its name is on the list in `parts.ts`.
+
 **Surface finishes** (`aircraftVisual.ts`): wood has a repeating grain colour map,
 subtle relief and a light varnish clearcoat; leather has fine relief; fabric uses
 a small repeating weave; metal uses roughness variation without added relief.

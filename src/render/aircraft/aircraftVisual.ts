@@ -36,10 +36,11 @@ import { getStationAim } from '../../sim/combat';
 import { gunPitchLimits } from './gunAim';
 import { mergeBombStores, showBombs, type BombStoreView } from './bombRacks';
 import { propSpinSign, type PropNode } from './propSpin';
-import { createGaugeSet, GAUGE_KINDS, type GaugeKind, type GaugeSet } from './gauges';
+import { createGaugeSet, type GaugeKind, type GaugeSet } from './gauges';
 import { getLiveryTextures, type LiveryTextures } from './livery';
 import { controlSurfaceAngles, metaFromUserData, type AircraftMeta } from './meta';
 import { loadTemplate } from './modelLoader';
+import { separateGauges, takesHoles, zoneOf, type ZoneGroup } from './parts';
 import { createSpotDot } from './spotDot';
 
 // ---------------------------------------------------------------------------
@@ -256,23 +257,6 @@ function propDiscTexture(): Texture {
   return discTex;
 }
 
-// ---------------------------------------------------------------------------
-// Part -> damage zone mapping (by node name)
-// ---------------------------------------------------------------------------
-
-type ZoneGroup = 'leftWing' | 'rightWing' | 'tail' | 'fuselage' | 'engine';
-
-function zoneOf(obj: Object3D): ZoneGroup {
-  for (let o: Object3D | null = obj; o; o = o.parent) {
-    const n = o.name;
-    if (/^(Wing_.*_L|Aileron_L)/.test(n)) return 'leftWing';
-    if (/^(Wing_.*_R|Aileron_R)/.test(n)) return 'rightWing';
-    if (/^(Stabilizer|Elevator|Fin|Rudder)/.test(n)) return 'tail';
-    if (/^(Cowling|Engine|Firewall|Propeller)/.test(n)) return 'engine';
-  }
-  return 'fuselage';
-}
-
 const LIVERY_MAT: Record<string, keyof LiveryTextures | 'accent'> = {
   Livery_Fuselage: 'fuselage',
   Livery_WingTop: 'wingTop',
@@ -427,7 +411,7 @@ class AircraftVisualImpl implements AircraftVisual {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       const zm = this.zoneMeshes.get(zone) ?? [];
-      if (!/^(Aileron|Elevator|Rudder|Propeller|PropBlades|RotaryEngine|Bombs_|Gun_)/.test(mesh.name) && !/Gauge|Pilot|Gunner|Cockpit/.test(mesh.name)) zm.push(mesh);
+      if (takesHoles(mesh)) zm.push(mesh);
       this.zoneMeshes.set(zone, zm);
     });
 
@@ -786,11 +770,7 @@ class AircraftVisualImpl implements AircraftVisual {
     if (this.pilot) this.pilot.visible = !enabled;
     if (enabled && !this.gauges) {
       this.gauges = createGaugeSet(this.spec.nation, this.spec.performance.engineType === 'rotary', this.spec.performance.fuelCapacityL);
-      const gs = this.gauges;
-      this.object.traverse((o) => {
-        const mesh = o as Mesh;
-        if (mesh.isMesh && (GAUGE_KINDS as string[]).includes(mesh.name)) mesh.material = gs.materials[mesh.name as GaugeKind];
-      });
+      for (const face of separateGauges(this.object)) face.material = this.gauges.materials[face.name as GaugeKind];
       this.gaugeTimer = 0;
     }
   }
