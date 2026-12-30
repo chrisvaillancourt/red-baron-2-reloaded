@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupWaypoints } from './mapRenderer';
+import { groupWaypoints } from './route';
 
 describe('briefing map waypoint grouping', () => {
   it('shares one circle between waypoints on the same spot, keeping route order', () => {
