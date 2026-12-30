@@ -4,7 +4,8 @@
  * the bomb count. Driven by `HudView.seat / gunnerSight / bombsight / bombs`.
  */
 import { h } from '../dom';
-import type { HudBombs, HudBombsight, HudGunnerSight, HudScreenPoint, HudSeat, HudView } from './types';
+import { live, liveAttr, liveClass, liveText } from '../live';
+import type { HudBombs, HudBombsight, HudGunnerSight, HudReleaseCue, HudScreenPoint, HudSeat, HudView } from './types';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -53,12 +54,17 @@ function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, 
   return e;
 }
 
-function setAttr(e: Element, k: string, v: string): void {
-  if (e.getAttribute(k) !== v) e.setAttribute(k, v);
-}
-
-function show(e: Element, on: boolean): void {
-  if (e.classList.contains('hidden') === on) e.classList.toggle('hidden', !on);
+/** A drawing that moves to a point of the screen, and hides when there is none in view. */
+function mark(drawing: SVGElement) {
+  const hide = liveClass(drawing, 'hidden');
+  const move = liveAttr(drawing, 'transform');
+  return {
+    el: drawing,
+    place(p: HudScreenPoint | null | undefined, W: number, H: number): void {
+      hide(!p?.onScreen);
+      if (p?.onScreen) move(`translate(${(p.x * W).toFixed(1)} ${(p.y * H).toFixed(1)})`);
+    },
+  };
 }
 
 export interface CrewOverlay {
@@ -68,100 +74,100 @@ export interface CrewOverlay {
 
 export function createCrewOverlay(): CrewOverlay {
   const seat = h('div', { class: 'hud-seat hidden' });
+  const setSeat = live((text: string, aiFlying: boolean) => {
+    seat.textContent = text;
+    seat.classList.toggle('hidden', !text);
+    seat.classList.toggle('ai', aiFlying);
+  });
   const bombs = h('div', { class: 'hud-bombs hidden' });
+  const setBombs = live((text: string) => {
+    bombs.textContent = text;
+    bombs.classList.toggle('hidden', !text);
+  });
   const cue = h('div', { class: 'hud-cue hidden' });
+  const setCue = live((kind: HudReleaseCue | null) => {
+    cue.className = `hud-cue ${kind ? `cue-${kind}` : 'hidden'}`;
+  });
+  const setCueText = liveText(cue);
 
   const overlay = el('svg', { class: 'hud-crew', width: '100%', height: '100%' });
+  const setSize = live((W: number, H: number) => {
+    overlay.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  });
   // Gunner: field-of-fire edge, then the ring-and-bead sight.
   const arc = el('path', { class: 'arc' });
-  const ring = el('g', { class: 'ring' });
-  ring.append(el('circle', { class: 'outer', r: 1 }), el('circle', { class: 'inner', r: 1 }), el('circle', { class: 'bead', r: 2.5 }));
+  const hideArc = liveClass(arc, 'hidden');
+  const setArc = liveAttr(arc, 'd');
+  const ring = mark(el('g', { class: 'ring' }));
+  const outer = el('circle', { class: 'outer', r: 1 });
+  const inner = el('circle', { class: 'inner', r: 1 });
   const spokes = el('path', { class: 'spokes' });
-  ring.append(spokes);
+  ring.el.append(outer, inner, el('circle', { class: 'bead', r: 2.5 }), spokes);
+  const setRadius = live((R: number) => {
+    outer.setAttribute('r', R.toFixed(1));
+    inner.setAttribute('r', (R / 2).toFixed(1));
+    spokes.setAttribute('d', `M${-R} 0H${-R / 2}M${R / 2} 0H${R}M0 ${-R}V${-R / 2}M0 ${R / 2}V${R}`);
+  });
+  const setLimited = live((limited: boolean) => {
+    arc.classList.toggle('limited', limited);
+    ring.el.classList.toggle('limited', limited);
+  });
   // Bombsight: drift wire through the centre, the impact mark, the target diamond.
   const wire = el('g', { class: 'wire' });
   const wireLine = el('path', { class: 'line' });
   const wireTicks = el('path', { class: 'ticks' });
   wire.append(wireLine, wireTicks);
-  const impact = el('g', { class: 'impact' });
-  impact.append(el('circle', { r: 9 }), el('path', { d: 'M-16 0H-5M5 0H16M0 -16V-5M0 5V16' }));
-  const target = el('path', { class: 'target', d: 'M0 -9L9 0L0 9L-9 0Z' });
-  overlay.append(arc, ring, wire, impact, target);
-
-  let seatKey = '';
-  let bombsKey = '';
-
-  function place(g: Element, p: HudScreenPoint | null | undefined, W: number, H: number, rot = 0): boolean {
-    const on = !!p && p.onScreen;
-    show(g, on);
-    if (on) setAttr(g, 'transform', `translate(${(p!.x * W).toFixed(1)} ${(p!.y * H).toFixed(1)})${rot ? ` rotate(${((rot * 180) / Math.PI).toFixed(2)})` : ''}`);
-    return on;
-  }
+  const hideWire = liveClass(wire, 'hidden');
+  const turnWire = liveAttr(wire, 'transform');
+  const setWireLine = liveAttr(wireLine, 'd');
+  const setWireTicks = liveAttr(wireTicks, 'd');
+  const impact = mark(el('g', { class: 'impact' }));
+  impact.el.append(el('circle', { r: 9 }), el('path', { d: 'M-16 0H-5M5 0H16M0 -16V-5M0 5V16' }));
+  const lightImpact = liveClass(impact.el, 'on');
+  const target = mark(el('path', { class: 'target', d: 'M0 -9L9 0L0 9L-9 0Z' }));
+  overlay.append(arc, ring.el, wire, impact.el, target.el);
 
   function gunner(s: HudGunnerSight | null | undefined, W: number, H: number): void {
-    show(arc, !!s);
-    if (!s) return show(ring, false);
-    setAttr(arc, 'd', polylinePath(s.arcEdges, W, H));
-    arc.classList.toggle('limited', s.limited);
-    ring.classList.toggle('limited', s.limited);
+    hideArc(!s);
+    ring.place(s?.ring, W, H);
+    if (!s) return;
+    setArc(polylinePath(s.arcEdges, W, H));
+    setLimited(s.limited);
     // A Lewis ring sight: the outer ring leads a crossing target at about 100 mph at 200 yd.
-    const R = Math.min(W, H) * 0.09;
-    setAttr(ring.children[0], 'r', R.toFixed(1));
-    setAttr(ring.children[1], 'r', (R / 2).toFixed(1));
-    setAttr(spokes, 'd', `M${-R} 0H${-R / 2}M${R / 2} 0H${R}M0 ${-R}V${-R / 2}M0 ${R / 2}V${R}`);
-    place(ring, s.ring, W, H);
+    setRadius(Math.min(W, H) * 0.09);
   }
 
   function bombsight(b: HudBombsight | null | undefined, W: number, H: number, system: 'metric' | 'imperial'): void {
-    show(wire, !!b);
-    show(cue, !!b);
-    if (!b) {
-      show(impact, false);
-      show(target, false);
-      return;
-    }
+    hideWire(!b);
+    setCue(b ? b.cue : null);
+    impact.place(b?.impact, W, H);
+    target.place(b?.target, W, H);
+    if (!b) return;
+    let ticks = '';
     if (b.wire.length >= 2) {
       // The ground track projected into the sight, with a tick every other point (500 m).
-      setAttr(wire, 'transform', '');
-      setAttr(wireLine, 'd', polylinePath([b.wire], W, H));
-      let ticks = '';
+      turnWire('');
+      setWireLine(polylinePath([b.wire], W, H));
       b.wire.forEach((p, i) => {
         if (i % 2 === 0) ticks += `M${(p.x * W - 6).toFixed(1)} ${(p.y * H).toFixed(1)}h12`;
       });
-      setAttr(wireTicks, 'd', ticks);
     } else {
       const L = Math.hypot(W, H);
-      setAttr(wire, 'transform', `translate(${(W / 2).toFixed(1)} ${(H / 2).toFixed(1)}) rotate(${((b.driftAngle * 180) / Math.PI).toFixed(2)})`);
-      setAttr(wireLine, 'd', `M0 ${-L}V${L}`);
-      let ticks = '';
+      turnWire(`translate(${(W / 2).toFixed(1)} ${(H / 2).toFixed(1)}) rotate(${((b.driftAngle * 180) / Math.PI).toFixed(2)})`);
+      setWireLine(`M0 ${-L}V${L}`);
       for (let i = -8; i <= 8; i++) if (i) ticks += `M-6 ${i * H * 0.06}H6`;
-      setAttr(wireTicks, 'd', ticks);
     }
-    place(impact, b.impact, W, H);
-    impact.classList.toggle('on', b.cue === 'release');
-    place(target, b.target, W, H);
-    const text = cueText(b, system);
-    if (cue.textContent !== text) cue.textContent = text;
-    cue.className = `hud-cue cue-${b.cue}`;
+    setWireTicks(ticks);
+    lightImpact(b.cue === 'release');
+    setCueText(cueText(b, system));
   }
 
   return {
     elements: [overlay, seat, bombs, cue],
     update(v, W, H, system) {
-      setAttr(overlay, 'viewBox', `0 0 ${Math.round(W)} ${Math.round(H)}`);
-      const sk = v.seat ? seatText(v.seat) : '';
-      if (sk !== seatKey) {
-        seatKey = sk;
-        seat.textContent = sk;
-        show(seat, !!sk);
-        seat.classList.toggle('ai', !!v.seat?.aiFlying);
-      }
-      const bk = v.bombs ? bombsText(v.bombs) : '';
-      if (bk !== bombsKey) {
-        bombsKey = bk;
-        bombs.textContent = bk;
-        show(bombs, !!bk);
-      }
+      setSize(Math.round(W), Math.round(H));
+      setSeat(v.seat ? seatText(v.seat) : '', !!v.seat?.aiFlying);
+      setBombs(v.bombs ? bombsText(v.bombs) : '');
       gunner(v.view === 'gunner' ? v.gunnerSight : null, W, H);
       bombsight(v.view === 'bombsight' ? v.bombsight : null, W, H, system);
     },

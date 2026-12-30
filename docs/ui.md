@@ -255,6 +255,21 @@ HUD methods: `showMessage`, `showWingmanMenu`, `showPauseMenu` /
 `setGEffect(-1..1)`, `setDamageFlash(0..1)`, `setVisible`, `dispose`.
 A HUD keeps the settings it was made with.
 
+### Per-frame writes
+
+`hud.update` runs every frame, and most of what it shows hasn't changed since the last one.
+So each value is a *live* value (`src/ui/live.ts`): stated every frame, written to the page
+only when it differs from what was written last. `liveText`, `liveClass`, `liveStyle`,
+`liveAttr` and `liveBar` cover one property of one element; `live(write)` takes up to four
+values and any write; `liveList` keeps one row per item.
+
+* Make live values next to the element they write, inside the function that builds it: they
+  remember what is on the page, so a rebuilt element needs new ones.
+* A live value must be the only writer of its property. Where something else writes it too,
+  compare with the element instead.
+* `hud.dom.test.ts` checks that a view looks the same whatever was shown before it, and that
+  an unchanged view writes nothing. Add new kinds of view to its `STATES`.
+
 ## Map
 
 `src/ui/map/mapRenderer.ts`: `drawMap(canvas, MapView)`, `missionMapView(mission,

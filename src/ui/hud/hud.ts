@@ -7,8 +7,8 @@
  * The HUD never reads game state itself; see ./types.ts for the contract.
  */
 import './hud.css';
-import type { GameSettings } from '../../core/types';
-import { h, setChildren, svg } from '../dom';
+import type { GameSettings, Nation } from '../../core/types';
+import { h, setChildren, svg, type Child } from '../dom';
 import { altitudeValue, formatClock, formatDistance, headingDegrees, resolveUnits, speedLabel, speedValue, altitudeLabel, type UnitPrefs } from '../format';
 import { codeLabel } from '../bindings';
 import { drawMap, type MapView } from '../map/mapRenderer';
@@ -20,17 +20,10 @@ import { onPadChange } from '../gamepad';
 import { createCrewOverlay } from './crewOverlay';
 import { createNav } from '../nav';
 import { ACTION_GROUPS } from '../flightActions';
-import type { EndFlightPromptOptions, Hud, HudControllerOptions, HudDamage, HudGun, HudMessageOptions, HudScreenPoint, HudView, PauseCallbacks } from './types';
+import { live, liveAttr, liveBar, liveClass, liveList, liveStyle, liveText } from '../live';
+import type { EndFlightPromptOptions, Hud, HudControllerOptions, HudDamage, HudGun, HudMessageOptions, HudScreenPoint, HudThreat, HudView, HudWingman, PauseCallbacks } from './types';
 
 const K_TAPE = 0.3; // em per degree on the heading tape
-
-function setText(el: HTMLElement, text: string): void {
-  if (el.textContent !== text) el.textContent = text;
-}
-
-function toggleClass(el: Element, cls: string, on: boolean): void {
-  if (el.classList.contains(cls) !== on) el.classList.toggle(cls, on);
-}
 
 const DAMAGE_SVG = `<svg viewBox="0 0 100 90" aria-hidden="true">
   <g stroke="rgba(0,0,0,.6)" stroke-width="1">
@@ -43,6 +36,9 @@ const DAMAGE_SVG = `<svg viewBox="0 0 100 90" aria-hidden="true">
   </g>
 </svg>`;
 
+/** The parts of the drawing. */
+type DamageZone = 'leftWing' | 'rightWing' | 'engine' | 'fuelTank' | 'fuselage' | 'tail';
+
 function damageColour(v: number): string {
   if (v < 0.08) return 'rgba(243,234,211,.55)';
   if (v < 0.35) return '#ffd27a';
@@ -53,7 +49,6 @@ function damageColour(v: number): string {
 
 export function createHud(container: HTMLElement, settings: GameSettings): Hud {
   let units: UnitPrefs = resolveUnits(settings.units, 'britain');
-  let unitsKey = '';
 
   const root = h('div', { class: 'rb-hud' });
   container.append(root);
@@ -64,6 +59,9 @@ export function createHud(container: HTMLElement, settings: GameSettings): Hud {
     H = root.clientHeight;
   });
   ro.observe(root);
+  const setInCockpit = liveClass(root, 'in-cockpit');
+  const setCrewView = liveClass(root, 'crew-view');
+  const setWithCluster = liveClass(root, 'with-cluster');
 
   // ------------------------------------------------------ heading tape
   const tape = h('div', { class: 'hud-tape' });
@@ -80,10 +78,32 @@ export function createHud(container: HTMLElement, settings: GameSettings): Hud {
   }
   tape.append(strip);
   const headingBox = h('div', { class: 'hud-heading' }, '000°');
+  const setHeading = live((degrees: number) => {
+    strip.style.transform = `translateX(${(13 - (degrees + 360) * K_TAPE).toFixed(2)}em)`;
+    headingBox.textContent = `${String(degrees).padStart(3, '0')}°`;
+  });
   // Waypoint caret on the heading tape (an unmasked overlay with the tape's geometry).
   const wpTapeDist = h('div', { class: 'd' });
   const wpTape = h('div', { class: 'hud-wp-tape hidden' }, wpTapeDist);
   const tapeOverlay = h('div', { class: 'hud-tape-overlay' }, wpTape);
+  const hideCaret = liveClass(wpTape, 'hidden');
+  const moveCaret = liveStyle(wpTape, 'transform');
+  const pinCaretLeft = liveClass(wpTape, 'pin-left');
+  const pinCaretRight = liveClass(wpTape, 'pin-right');
+
+  /** Waypoint caret on the tape; pinned to the tape's end when outside its ±40° span. */
+  function placeTapeCaret(bearing: number | undefined, hdg: number): void {
+    hideCaret(bearing === undefined);
+    if (bearing === undefined) return;
+    let rel = ((bearing * 180) / Math.PI - hdg) % 360;
+    if (rel > 180) rel -= 360;
+    if (rel < -180) rel += 360;
+    const pinned = Math.abs(rel) > 40;
+    const shown = Math.max(-40, Math.min(40, rel));
+    moveCaret(`translateX(${(13 + shown * K_TAPE).toFixed(2)}em)`);
+    pinCaretLeft(pinned && rel < 0);
+    pinCaretRight(pinned && rel > 0);
+  }
 
   // ------------------------------------------------------ readout strip
   const ro_spd = h('span', { class: 'v' });
@@ -104,9 +124,18 @@ export function createHud(container: HTMLElement, settings: GameSettings): Hud {
     r('RPM', ro_rpm),
     r('G', ro_g),
   );
+  const setSpeed = liveText(ro_spd);
+  const setAltitude = live((height: number) => {
+    ro_alt.textContent = height.toLocaleString('en-GB');
+  });
+  const setRpm = liveText(ro_rpm);
+  const setG = liveText(ro_g);
+  const setThrottle = liveBar(throttleFill, 'height');
+  const hideBlip = liveClass(blipTag, 'hidden');
 
   // ------------------------------------------------------ gauges (lazy)
   const cluster = h('div', { class: 'hud-cluster hidden' });
+  const hideCluster = liveClass(cluster, 'hidden');
   let gAsi: Gauge | null = null;
   let gAlt: Gauge | null = null;
   let gRpm: Gauge | null = null;
@@ -130,147 +159,224 @@ export function createHud(container: HTMLElement, settings: GameSettings): Hud {
     gFuel = dial({ label: 'Fuel', max: 1, numerals: [0, 0.5, 1], fmt: (v) => (v === 0 ? 'E' : v === 1 ? 'F' : '½'), minorStep: 0.125, sweep: 180, small: true });
     setChildren(cluster, h('div', { class: 'panel' }, gAsi.el, gAlt.el, gRpm.el), h('div', { class: 'panel' }, gCmp.el, gFuel.el));
   }
+  const setUnits = live((pref: GameSettings['units'], nation: Nation, maxRpm: number) => {
+    units = resolveUnits(pref, nation);
+    spdKey.textContent = `SPEED ${speedLabel(units.speed).toUpperCase()}`;
+    altKey.textContent = `ALT ${altitudeLabel(units.system).toUpperCase()}`;
+    buildCluster(maxRpm);
+  });
 
   // ------------------------------------------------------ guns
   const gunsWrap = h('div', { class: 'hud-guns' });
-  let gunEls: { root: HTMLElement; fill: HTMLElement; heat: HTMLElement; n: HTMLElement; state: HTMLElement; clear: HTMLElement; clearFill: HTMLElement }[] = [];
-  function buildGuns(guns: HudGun[]): void {
-    gunEls = guns.map((g) => {
-      const fill = h('div', { class: 'fill' });
-      const heat = h('div', { class: 'heat' });
-      const n = h('div', { class: 'n' });
-      const state = h('div', { class: 'state' });
-      const clearFill = h('div');
-      const clear = h('div', { class: 'clear hidden' }, clearFill);
-      const el = h('div', { class: `hud-gun ${g.observer ? 'observer' : ''}` }, state, clear, h('div', { class: 'bar' }, fill, heat), n, h('div', { class: 'lbl' }, g.label));
-      return { root: el, fill, heat, n, state, clear, clearFill };
+  function gunPanel(gun: HudGun) {
+    const fill = h('div', { class: 'fill' });
+    const heat = h('div', { class: 'heat' });
+    const n = h('div', { class: 'n' });
+    const state = h('div', { class: 'state' });
+    const clearFill = h('div');
+    const clear = h('div', { class: 'clear hidden' }, clearFill);
+    const el = h('div', { class: `hud-gun ${gun.observer ? 'observer' : ''}` }, state, clear, h('div', { class: 'bar' }, fill, heat), n, h('div', { class: 'lbl' }, gun.label));
+    const setFill = liveBar(fill, 'height');
+    const setHeat = liveBar(heat, 'height');
+    const setRounds = live((left: number, spares: number) => {
+      n.textContent = spares > 0 ? `${left}+${spares}` : String(left);
     });
-    setChildren(gunsWrap, ...gunEls.map((g) => g.root));
+    const setJammed = liveClass(el, 'jammed');
+    const setReloading = liveClass(el, 'reloading');
+    const setEmpty = liveClass(el, 'empty');
+    const setState = liveText(state);
+    const hideClear = liveClass(clear, 'hidden');
+    const setClear = liveBar(clearFill, 'width');
+    return {
+      el,
+      label: gun.label,
+      update(g: HudGun): void {
+        setFill(Math.round((g.roundsLeft / Math.max(1, g.capacity)) * 100));
+        setHeat(Math.round((g.heat ?? 0) * 100));
+        setRounds(g.roundsLeft, g.spares);
+        const empty = g.roundsLeft <= 0 && g.spares <= 0;
+        setJammed(g.jammed);
+        setReloading(g.reloading > 0);
+        setEmpty(empty);
+        setState(g.jammed ? `JAMMED — ${codeLabel(settings.controls.keyBindings.clearJam?.[0] ?? 'KeyU')}` : g.reloading > 0 ? 'NEW DRUM' : empty ? 'EMPTY' : '');
+        hideClear(!g.jammed && g.reloading <= 0);
+        setClear(Math.round((g.jammed ? g.jamClearProgress : g.reloading) * 100));
+      },
+    };
   }
-  let gunsKey = '';
+  let gunPanels: ReturnType<typeof gunPanel>[] = [];
+  function renderGuns(guns: HudGun[]): void {
+    if (guns.length !== gunPanels.length || guns.some((g, i) => g.label !== gunPanels[i].label)) {
+      gunPanels = guns.map(gunPanel);
+      setChildren(gunsWrap, ...gunPanels.map((p) => p.el));
+    }
+    guns.forEach((g, i) => gunPanels[i].update(g));
+  }
 
   // ------------------------------------------------------ damage
   const damageSvg = svg(DAMAGE_SVG);
   const damageFlags = h('div', { class: 'flags' });
   const damageWrap = h('div', { class: 'hud-damage' }, damageSvg, damageFlags);
-  const zones = new Map<string, SVGElement>();
-  damageSvg.querySelectorAll<SVGElement>('[data-zone]').forEach((z) => zones.set(z.dataset.zone!, z));
-  let flagsKey = '';
+  const zones = [...damageSvg.querySelectorAll<SVGElement>('[data-zone]')].map((z) => ({ id: z.dataset.zone as DamageZone, fill: liveAttr(z, 'fill') }));
+  const setFlags = live((fire: boolean, engineOut: boolean, leak: boolean, wounded: boolean) => {
+    const flags = [fire && 'FIRE', engineOut && 'ENGINE OUT', leak && 'FUEL LEAK', wounded && 'WOUNDED'];
+    setChildren(damageFlags, ...flags.map((f) => f && h('span', null, f)));
+  });
+  function renderDamage(d: HudDamage): void {
+    for (const { id, fill } of zones) fill(damageColour(id === 'fuselage' ? Math.max(d.fuselage, d.controls * 0.8) : d[id]));
+    setFlags(d.onFire, d.engineDead, d.fuelLeak, d.pilotWounded);
+  }
 
   // ------------------------------------------------------ messages & status
   const messages = h('div', { class: 'hud-messages', 'aria-live': 'polite' });
   const clock = h('div', { class: 'clock' });
   const tc = h('div', { class: 'tc hidden' });
   const wingmenEl = h('div', { class: 'hud-wingmen' });
-  let wingKey = '';
   const status = h('div', { class: 'hud-status' }, tc, clock, wingmenEl);
+  const setClock = live((seconds: number) => {
+    clock.textContent = formatClock(seconds);
+  });
+  const setCompression = live((times: number) => {
+    tc.classList.toggle('hidden', times <= 1);
+    tc.textContent = `×${times}`;
+  });
+  const setWingmen = liveList<HudWingman>(wingmenEl, () => {
+    const el = h('div');
+    const set = live((name: string, status: HudWingman['status']) => {
+      el.className = `w ${status}`;
+      el.textContent = name;
+    });
+    return { el, update: (w) => set(w.name, w.status) };
+  });
 
   // ------------------------------------------------------ markers
-  const targetMarker = h('div', { class: 'hud-marker hidden' });
-  const box = h('div', { class: 'hud-box' });
+  /** A mark somewhere on the screen; `move` takes its CSS transform, or null to hide it. */
+  function marker(...mark: Child[]) {
+    const el = h('div', { class: 'hud-marker hidden' }, ...mark);
+    const hide = liveClass(el, 'hidden');
+    const setTransform = liveStyle(el, 'transform');
+    const move = (transform: string | null) => {
+      hide(transform === null);
+      if (transform !== null) setTransform(transform);
+    };
+    return { el, move };
+  }
+  type Marker = ReturnType<typeof marker>;
+
+  /** Put a marker on a point in view, or else its `edge` arrow at the edge of the screen; neither without a point. */
+  function place(m: Marker, p: HudScreenPoint | null | undefined, edge?: Marker): void {
+    m.move(p?.onScreen ? `translate(${(p.x * W).toFixed(1)}px, ${(p.y * H).toFixed(1)}px)` : null);
+    if (!edge) return;
+    const a = p && !p.onScreen ? p.edgeAngle : undefined;
+    if (a === undefined) return edge.move(null);
+    const x = W / 2 + Math.sin(a) * W * 0.44;
+    const y = H / 2 - Math.cos(a) * H * 0.42;
+    edge.move(`translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${a.toFixed(3)}rad)`);
+  }
+
   const boxInfo = h('div', { class: 'info' });
-  const boxHp = h('div', { class: 'hp' }, h('div'));
-  box.append(boxInfo, boxHp);
-  targetMarker.append(box);
-  const targetEdge = h('div', { class: 'hud-marker hidden' }, h('div', { class: 'hud-edge' }));
-  const leadMarker = h('div', { class: 'hud-marker hidden' }, h('div', { class: 'hud-lead' }));
-  const wpMarker = h('div', { class: 'hud-marker hidden' }, h('div', { class: 'hud-wp' }), h('div', { class: 'hud-wp-label' }));
-  const wpEdge = h('div', { class: 'hud-marker hidden' }, h('div', { class: 'hud-edge wp' }));
-  const reticle = h('div', { class: 'hud-marker hidden' }, h('div', { class: 'hud-reticle' }));
-  const aimMarker = h('div', { class: 'hud-marker hidden' }, h('div', { class: 'hud-aim' }));
-  const noseMarker = h('div', { class: 'hud-marker hidden' }, h('div', { class: 'hud-nose' }));
+  const boxHpFill = h('div');
+  const boxHp = h('div', { class: 'hp' }, boxHpFill);
+  const box = h('div', { class: 'hud-box' }, boxInfo, boxHp);
+  const targetArrow = h('div', { class: 'hud-edge' });
+  const targetMarker = marker(box);
+  const targetEdge = marker(targetArrow);
+  const setFriendly = live((friendly: boolean) => {
+    box.classList.toggle('friendly', friendly);
+    targetArrow.classList.toggle('friendly', friendly);
+  });
+  const setInfoLeft = liveClass(box, 'info-left');
+  const setPadlocked = liveClass(box, 'padlocked');
+  const boxRange = h('div');
+  const setTargetName = live((name: string, type: string, ace: boolean) => {
+    setChildren(boxInfo, h('div', { class: `nm ${ace ? 'ace' : ''}` }, name), name !== type ? h('div', null, type) : null, boxRange);
+  });
+  const setTargetRange = live((range: string, closure: number, closing: boolean) => {
+    boxRange.textContent = `${range}  ${closing ? '▼' : '▲'}${Math.abs(closure)}`;
+  });
+  const hideHp = liveClass(boxHp, 'hidden');
+  const setHp = liveBar(boxHpFill, 'width');
+  const leadMarker = marker(h('div', { class: 'hud-lead' }));
+
+  const wpLabel = h('div', { class: 'hud-wp-label' });
+  const wpMarker = marker(h('div', { class: 'hud-wp' }), wpLabel);
+  const wpEdge = marker(h('div', { class: 'hud-edge wp' }));
+  const setWaypoint = live((index: number, total: number, label: string, distance: string) => {
+    wpLabel.textContent = `${index + 1}/${total} ${label} · ${distance}`;
+    wpTapeDist.textContent = `${index + 1} ${label} · ${distance}`;
+  });
+  const hideWpLabel = liveClass(wpLabel, 'hidden');
+  const setWpOpacity = live((opacity: number) => {
+    wpMarker.el.style.opacity = String(opacity);
+    wpEdge.el.style.opacity = opacity > 0 ? String(opacity) : '0.35';
+  });
+
+  const reticle = marker(h('div', { class: 'hud-reticle' }));
+  const aimRing = h('div', { class: 'hud-aim' });
+  const aimMarker = marker(aimRing);
+  const setAligned = liveClass(aimRing, 'aligned');
+  const noseMarker = marker(h('div', { class: 'hud-nose' }));
+
   const threats = h('div', { class: 'hud-threats' });
+  const setThreats = liveList<HudThreat>(threats, () => {
+    const el = h('div', { class: 'hud-threat' });
+    const setDanger = liveClass(el, 'danger');
+    const turn = liveStyle(el, 'transform');
+    return {
+      el,
+      update(t) {
+        setDanger(t.danger);
+        turn(`rotate(${t.angle.toFixed(3)}rad) translateY(${-(Math.min(W, H) * 0.2).toFixed(0)}px)`);
+      },
+    };
+  });
+
   const padlockEl = h('div', { class: 'hud-padlock hidden' });
+  const setPadlock = live((active: boolean, lost: boolean, name: string) => {
+    padlockEl.classList.toggle('hidden', !active);
+    padlockEl.classList.toggle('lost', lost);
+    padlockEl.textContent = lost ? 'PADLOCK LOST' : `PADLOCK · ${name}`;
+  });
   const alert = h('div', { class: 'hud-alert hidden' });
+  const setAlert = live((text: string) => {
+    alert.classList.toggle('hidden', !text);
+    alert.classList.toggle('blink', !!text);
+    alert.textContent = text;
+  });
   const hint = h('div', { class: 'hud-hint hidden' });
+  const setHint = live((text: string) => {
+    hint.classList.toggle('hidden', !text);
+    hint.textContent = text;
+  });
   const gFx = h('div', { class: 'hud-g' });
+  const setRedOut = liveClass(gFx, 'red');
+  const setGOpacity = liveStyle(gFx, 'opacity');
   // Sun glare: washes out an aircraft close to the sun, as it did for real pilots.
   const sunGlare = h('div', { class: 'hud-sunglare hidden' });
+  const hideGlare = liveClass(sunGlare, 'hidden');
+  const setGlareSize = live((px: string) => {
+    sunGlare.style.width = sunGlare.style.height = px;
+  });
+  const moveGlare = liveStyle(sunGlare, 'transform');
+  const setGlareOpacity = liveStyle(sunGlare, 'opacity');
   const flash = h('div', { class: 'hud-flash' });
 
   // Crew stations: seat plate, gunner's ring sight, bombsight, bomb count.
   const crew = createCrewOverlay();
 
-  root.append(sunGlare, gFx, flash, ...crew.elements, reticle, aimMarker, noseMarker, leadMarker, wpMarker, wpEdge, targetMarker, targetEdge, threats, tape, tapeOverlay, headingBox, padlockEl, alert, messages, status, damageWrap, gunsWrap, cluster, readout, hint);
-
-  // ------------------------------------------------------ helpers
-  function place(marker: HTMLElement, p: HudScreenPoint | null | undefined, edge?: HTMLElement): void {
-    if (!p) {
-      toggleClass(marker, 'hidden', true);
-      if (edge) toggleClass(edge, 'hidden', true);
-      return;
-    }
-    if (p.onScreen) {
-      toggleClass(marker, 'hidden', false);
-      marker.style.transform = `translate(${(p.x * W).toFixed(1)}px, ${(p.y * H).toFixed(1)}px)`;
-      if (edge) toggleClass(edge, 'hidden', true);
-    } else {
-      toggleClass(marker, 'hidden', true);
-      if (edge && p.edgeAngle !== undefined) {
-        toggleClass(edge, 'hidden', false);
-        const a = p.edgeAngle;
-        const x = W / 2 + Math.sin(a) * W * 0.44;
-        const y = H / 2 - Math.cos(a) * H * 0.42;
-        edge.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${a.toFixed(3)}rad)`;
-      } else if (edge) toggleClass(edge, 'hidden', true);
-    }
-  }
-
-  /** Waypoint caret on the tape; pinned to the tape's end when outside its ±40° span. */
-  function placeTapeCaret(bearing: number | undefined, hdg: number, text: string): void {
-    if (bearing === undefined) {
-      toggleClass(wpTape, 'hidden', true);
-      return;
-    }
-    toggleClass(wpTape, 'hidden', false);
-    let rel = ((bearing * 180) / Math.PI - hdg) % 360;
-    if (rel > 180) rel -= 360;
-    if (rel < -180) rel += 360;
-    const pinned = Math.abs(rel) > 40;
-    const shown = Math.max(-40, Math.min(40, rel));
-    wpTape.style.transform = `translateX(${(13 + shown * K_TAPE).toFixed(2)}em)`;
-    toggleClass(wpTape, 'pin-left', pinned && rel < 0);
-    toggleClass(wpTape, 'pin-right', pinned && rel > 0);
-    setText(wpTapeDist, text);
-  }
-
-  function renderDamage(d: HudDamage): void {
-    const vals: Record<string, number> = { leftWing: d.leftWing, rightWing: d.rightWing, engine: d.engine, fuelTank: d.fuelTank, fuselage: Math.max(d.fuselage, d.controls * 0.8), tail: d.tail };
-    for (const [k, z] of zones) {
-      const c = damageColour(vals[k] ?? 0);
-      if (z.getAttribute('fill') !== c) z.setAttribute('fill', c);
-    }
-    const flags = [d.onFire && 'FIRE', d.engineDead && 'ENGINE OUT', d.fuelLeak && 'FUEL LEAK', d.pilotWounded && 'WOUNDED'].filter(Boolean) as string[];
-    const key = flags.join('|');
-    if (key !== flagsKey) {
-      flagsKey = key;
-      setChildren(damageFlags, ...flags.map((f) => h('span', null, f)));
-    }
-  }
-
-  function unitsFor(view: HudView): void {
-    const key = `${settings.units}:${view.nation}:${view.maxRpm}`;
-    if (key === unitsKey) return;
-    unitsKey = key;
-    units = resolveUnits(settings.units, view.nation);
-    spdKey.textContent = `SPEED ${speedLabel(units.speed).toUpperCase()}`;
-    altKey.textContent = `ALT ${altitudeLabel(units.system).toUpperCase()}`;
-    buildCluster(view.maxRpm);
-  }
+  root.append(sunGlare, gFx, flash, ...crew.elements, reticle.el, aimMarker.el, noseMarker.el, leadMarker.el, wpMarker.el, wpEdge.el, targetMarker.el, targetEdge.el, threats, tape, tapeOverlay, headingBox, padlockEl, alert, messages, status, damageWrap, gunsWrap, cluster, readout, hint);
 
   // ------------------------------------------------------ menus
   let backdrop: HTMLElement | null = null;
   let orders: HTMLElement | null = null;
-  let mapHost: HTMLElement | null = null;
-  let mapCanvas: HTMLCanvasElement | null = null;
+  let map: ReturnType<typeof mapSheet> | null = null;
 
   let controllerOptions: HudControllerOptions | null = null;
   let activeCard: HTMLElement | null = null;
   let menuKind: Hud['menuKind'] = null;
   let cardBack: (() => void) | null = null;
-  let mapHint: HTMLElement | null = null;
   const nav = createNav({
-    scope: () => controllerOptions?.foregroundOverlay() ?? activeCard ?? (controllerOptions?.mapCapturesInput() ? mapHost : null),
+    scope: () => controllerOptions?.foregroundOverlay() ?? activeCard ?? (controllerOptions?.mapCapturesInput() ? map?.host : null) ?? null,
     onBack: () => { handleMenuBack(); },
     onTab: () => {},
     gamepadEnabled: () => settings.controls.gamepadEnabled && controllerOptions !== null,
@@ -284,7 +390,7 @@ export function createHud(container: HTMLElement, settings: GameSettings): Hud {
       cardBack();
       return true;
     }
-    if (mapHost && controllerOptions) {
+    if (map && controllerOptions) {
       controllerOptions.onAction('map');
       return true;
     }
@@ -322,8 +428,23 @@ export function createHud(container: HTMLElement, settings: GameSettings): Hud {
     cardBack = null;
   }
 
+  function mapSheet() {
+    const canvas = document.createElement('canvas');
+    const hint = h('div', { class: 'close-hint' });
+    const close = h('button', { class: 'map-close', onClick: () => handleMenuBack() }, 'Close map');
+    return {
+      host: h('div', { class: 'hud-map' }, canvas, close, hint),
+      canvas,
+      close,
+      setHint: liveText(hint),
+      setTabIndex: live((index: number) => {
+        close.tabIndex = index;
+      }),
+    };
+  }
+
   function updateMapHint(): void {
-    if (!mapHint) return;
+    if (!map) return;
     let controller = '';
     if (settings.controls.gamepadEnabled && controllerOptions) {
       try {
@@ -338,10 +459,9 @@ export function createHud(container: HTMLElement, settings: GameSettings): Hud {
       } catch { /* Keyboard close remains available without the Gamepad API. */ }
     }
     // A map the pilot flies under keeps Close map out of pad and keyboard focus (mouse only).
-    const close = mapHost?.querySelector<HTMLButtonElement>('.map-close');
-    if (close) close.tabIndex = controllerOptions?.mapCapturesInput() ? 0 : -1;
+    map.setTabIndex(controllerOptions?.mapCapturesInput() ? 0 : -1);
     const key = codeLabel(settings.controls.keyBindings.map?.[0] ?? 'KeyM');
-    setText(mapHint, `${key}${controller} — close map`);
+    map.setHint(`${key}${controller} — close map`);
   }
 
   function showActions(cb: PauseCallbacks): void {
@@ -393,8 +513,7 @@ export function createHud(container: HTMLElement, settings: GameSettings): Hud {
     },
     setControllerOptions(options) {
       controllerOptions = options;
-      const mapClose = mapHost?.querySelector<HTMLButtonElement>('.map-close');
-      if (mapClose) mapClose.hidden = !options;
+      if (map) map.close.hidden = !options;
       nav.setActive(false);
       nav.setActive(true);
       updateMapHint();
@@ -402,36 +521,33 @@ export function createHud(container: HTMLElement, settings: GameSettings): Hud {
     handleMenuBack,
 
     update(v: HudView) {
-      unitsFor(v);
+      setUnits(settings.units, v.nation, v.maxRpm);
       updateMapHint();
       const sg = v.sunGlare;
-      toggleClass(sunGlare, 'hidden', !sg);
+      hideGlare(!sg);
       if (sg) {
         const d = 2 * sg.radius * H;
-        sunGlare.style.width = sunGlare.style.height = `${d.toFixed(0)}px`;
-        sunGlare.style.transform = `translate(${(sg.x * W - d / 2).toFixed(1)}px, ${(sg.y * H - d / 2).toFixed(1)}px)`;
-        sunGlare.style.opacity = (0.92 * sg.strength).toFixed(3);
+        setGlareSize(`${d.toFixed(0)}px`);
+        moveGlare(`translate(${(sg.x * W - d / 2).toFixed(1)}px, ${(sg.y * H - d / 2).toFixed(1)}px)`);
+        setGlareOpacity((0.92 * sg.strength).toFixed(3));
       }
-      toggleClass(root, 'in-cockpit', v.view === 'cockpit' || v.view === 'padlock');
-      toggleClass(root, 'crew-view', v.view === 'gunner' || v.view === 'bombsight');
+      setInCockpit(v.view === 'cockpit' || v.view === 'padlock');
+      setCrewView(v.view === 'gunner' || v.view === 'bombsight');
       crew.update(v, W, H, units.system);
       const hdg = headingDegrees(v.heading);
-      strip.style.transform = `translateX(${(13 - (((hdg % 360) + 360) % 360 + 360) * K_TAPE).toFixed(2)}em)`;
-      setText(headingBox, `${hdg.toString().padStart(3, '0')}°`);
+      setHeading(hdg);
 
-      const spd = Math.round(speedValue(v.airspeed, units.speed));
-      const alt = Math.round(altitudeValue(v.altitude, units.system) / (units.system === 'metric' ? 10 : 50)) * (units.system === 'metric' ? 10 : 50);
-      setText(ro_spd, String(spd));
-      setText(ro_alt, alt.toLocaleString('en-GB'));
-      setText(ro_rpm, String(Math.round(v.rpm / 10) * 10));
-      setText(ro_g, v.gLoad.toFixed(1));
-      throttleFill.style.height = `${Math.round(v.throttle * 100)}%`;
-      toggleClass(blipTag, 'hidden', !v.blip);
+      const step = units.system === 'metric' ? 10 : 50;
+      setSpeed(Math.round(speedValue(v.airspeed, units.speed)));
+      setAltitude(Math.round(altitudeValue(v.altitude, units.system) / step) * step);
+      setRpm(Math.round(v.rpm / 10) * 10);
+      setG(v.gLoad.toFixed(1));
+      setThrottle(Math.round(v.throttle * 100));
+      hideBlip(!v.blip);
 
-      const showCluster = v.showInstruments;
-      toggleClass(cluster, 'hidden', !showCluster);
-      toggleClass(root, 'with-cluster', showCluster);
-      if (showCluster) {
+      hideCluster(!v.showInstruments);
+      setWithCluster(v.showInstruments);
+      if (v.showInstruments) {
         gAsi?.set(speedValue(v.airspeed, units.speed));
         gAlt?.set(altitudeValue(v.altitude, units.system));
         gRpm?.set(v.rpm);
@@ -439,38 +555,13 @@ export function createHud(container: HTMLElement, settings: GameSettings): Hud {
         gFuel?.set(v.fuelCapacityL > 0 ? v.fuelL / v.fuelCapacityL : 0);
       }
 
-      // Guns
-      const gk = v.guns.map((g) => g.label).join('|');
-      if (gk !== gunsKey) {
-        gunsKey = gk;
-        buildGuns(v.guns);
-      }
-      v.guns.forEach((g, i) => {
-        const e = gunEls[i];
-        if (!e) return;
-        e.fill.style.height = `${Math.round((g.roundsLeft / Math.max(1, g.capacity)) * 100)}%`;
-        e.heat.style.height = `${Math.round((g.heat ?? 0) * 100)}%`;
-        setText(e.n, g.spares > 0 ? `${g.roundsLeft}+${g.spares}` : String(g.roundsLeft));
-        const empty = g.roundsLeft <= 0 && g.spares <= 0;
-        toggleClass(e.root, 'jammed', g.jammed);
-        toggleClass(e.root, 'reloading', g.reloading > 0);
-        toggleClass(e.root, 'empty', empty);
-        setText(e.state, g.jammed ? `JAMMED — ${codeLabel(settings.controls.keyBindings.clearJam?.[0] ?? 'KeyU')}` : g.reloading > 0 ? 'NEW DRUM' : empty ? 'EMPTY' : '');
-        toggleClass(e.clear, 'hidden', !g.jammed && g.reloading <= 0);
-        e.clearFill.style.width = `${Math.round((g.jammed ? g.jamClearProgress : g.reloading) * 100)}%`;
-      });
-
+      renderGuns(v.guns);
       renderDamage(v.damage);
 
       // Status
-      setText(clock, formatClock(v.missionTime));
-      toggleClass(tc, 'hidden', v.timeCompression <= 1);
-      if (v.timeCompression > 1) setText(tc, `×${v.timeCompression}`);
-      const wk = v.wingmen.map((w) => `${w.name}:${w.status}`).join('|');
-      if (wk !== wingKey) {
-        wingKey = wk;
-        setChildren(wingmenEl, ...v.wingmen.map((w) => h('div', { class: `w ${w.status}` }, w.name)));
-      }
+      setClock(Math.floor(v.missionTime));
+      setCompression(v.timeCompression);
+      setWingmen(v.wingmen);
 
       const labels = settings.realism.targetLabels;
       const t = v.target;
@@ -488,72 +579,41 @@ export function createHud(container: HTMLElement, settings: GameSettings): Hud {
 
       // Target box
       if (t && labels) {
-        toggleClass(box, 'friendly', t.friendly);
-        toggleClass(box, 'info-left', dc.targetInfoLeft);
-        toggleClass(box, 'padlocked', v.padlock.active && !v.padlock.lost);
-        const info = `${t.name}\u0001${t.type}\u0001${formatDistance(t.range, units.system)}\u0001${Math.round(speedValue(t.closure, units.speed))}\u0001${t.isAce ? 1 : 0}`;
-        if (boxInfo.dataset.k !== info) {
-          boxInfo.dataset.k = info;
-          setChildren(boxInfo, 
-            h('div', { class: `nm ${t.isAce ? 'ace' : ''}` }, t.name),
-            t.name !== t.type ? h('div', null, t.type) : null,
-            h('div', null, `${formatDistance(t.range, units.system)}  ${t.closure >= 0 ? '▼' : '▲'}${Math.abs(Math.round(speedValue(t.closure, units.speed)))}`),
-          );
-        }
-        (boxHp.firstElementChild as HTMLElement).style.width = `${Math.round((1 - (t.damage ?? 0)) * 100)}%`;
-        toggleClass(boxHp, 'hidden', t.damage === undefined);
+        setFriendly(t.friendly);
+        setInfoLeft(dc.targetInfoLeft);
+        setPadlocked(v.padlock.active && !v.padlock.lost);
+        setTargetName(t.name, t.type, !!t.isAce);
+        setTargetRange(formatDistance(t.range, units.system), Math.round(speedValue(t.closure, units.speed)), t.closure >= 0);
+        setHp(Math.round((1 - (t.damage ?? 0)) * 100));
+        hideHp(t.damage === undefined);
         place(targetMarker, t.screen, targetEdge);
-        toggleClass(targetEdge.firstElementChild!, 'friendly', t.friendly);
-        place(leadMarker, t.lead && t.lead.onScreen && settings.realism.flightModel === 'relaxed' ? t.lead : null);
+        place(leadMarker, settings.realism.flightModel === 'relaxed' ? t.lead : null);
       } else {
         place(targetMarker, null, targetEdge);
         place(leadMarker, null);
       }
 
       // Waypoint
-      if (v.waypoint) {
-        const lbl = wpMarker.querySelector('.hud-wp-label') as HTMLElement;
-        setText(lbl, `${v.waypoint.index + 1}/${v.waypoint.total} ${v.waypoint.label} · ${formatDistance(v.waypoint.distance, units.system)}`);
-        toggleClass(lbl, 'hidden', !dc.waypointLabel);
-        const op = String(dc.waypointOpacity);
-        if (wpMarker.style.opacity !== op) wpMarker.style.opacity = op;
-        const edgeOp = dc.waypointOpacity > 0 ? op : '0.35';
-        if (wpEdge.style.opacity !== edgeOp) wpEdge.style.opacity = edgeOp;
-        place(wpMarker, dc.waypointOpacity > 0 ? v.waypoint.screen : null, wpEdge);
-        placeTapeCaret(v.waypoint.bearing, hdg, `${v.waypoint.index + 1} ${v.waypoint.label} · ${formatDistance(v.waypoint.distance, units.system)}`);
-      } else {
-        place(wpMarker, null, wpEdge);
-        placeTapeCaret(undefined, hdg, '');
+      const wp = v.waypoint;
+      if (wp) {
+        setWaypoint(wp.index, wp.total, wp.label, formatDistance(wp.distance, units.system));
+        hideWpLabel(!dc.waypointLabel);
+        setWpOpacity(dc.waypointOpacity);
       }
+      place(wpMarker, wp && dc.waypointOpacity > 0 ? wp.screen : null, wpEdge);
+      placeTapeCaret(wp?.bearing, hdg);
 
       place(reticle, dc.showReticle ? v.gunReticle : null);
-      place(aimMarker, v.mouseAim?.aim ?? null);
-      toggleClass(aimMarker.firstElementChild!, 'aligned', dc.aimAligned);
-      place(noseMarker, dc.showNose ? (v.mouseAim?.nose ?? null) : null);
+      place(aimMarker, v.mouseAim?.aim);
+      setAligned(dc.aimAligned);
+      place(noseMarker, dc.showNose ? v.mouseAim?.nose : null);
 
-      // Threat ring
-      const ring = Math.min(W, H) * 0.2;
-      const thr = labels ? visibleThreats(v.threats) : v.threats.filter((x) => x.danger);
-      while (threats.children.length < thr.length) threats.append(h('div', { class: 'hud-threat' }));
-      while (threats.children.length > thr.length) threats.lastElementChild!.remove();
-      thr.forEach((x, i) => {
-        const el = threats.children[i] as HTMLElement;
-        toggleClass(el, 'danger', x.danger);
-        el.style.transform = `rotate(${x.angle.toFixed(3)}rad) translateY(${-ring.toFixed(0)}px)`;
-      });
+      setThreats(labels ? visibleThreats(v.threats) : v.threats.filter((x) => x.danger));
 
       // Padlock & alerts
-      toggleClass(padlockEl, 'hidden', !v.padlock.active);
-      if (v.padlock.active) {
-        toggleClass(padlockEl, 'lost', !!v.padlock.lost);
-        setText(padlockEl, v.padlock.lost ? 'PADLOCK LOST' : `PADLOCK · ${v.padlock.name ?? ''}`);
-      }
-      const alertText = v.damage.onFire ? 'FIRE' : v.stalled && !v.onGround ? 'STALL' : v.damage.engineDead && !v.onGround ? 'ENGINE OUT' : '';
-      toggleClass(alert, 'hidden', !alertText);
-      toggleClass(alert, 'blink', !!alertText);
-      setText(alert, alertText);
-      toggleClass(hint, 'hidden', !v.hint || !settings.showTutorialHints);
-      if (v.hint) setText(hint, v.hint);
+      setPadlock(v.padlock.active, !!v.padlock.lost, v.padlock.name ?? '');
+      setAlert(v.damage.onFire ? 'FIRE' : v.stalled && !v.onGround ? 'STALL' : v.damage.engineDead && !v.onGround ? 'ENGINE OUT' : '');
+      setHint((settings.showTutorialHints && v.hint) || '');
     },
 
     showMessage,
@@ -633,27 +693,22 @@ export function createHud(container: HTMLElement, settings: GameSettings): Hud {
 
     showMap(view: MapView | null) {
       if (!view) {
-        mapHost?.remove();
-        mapHost = null;
-        mapCanvas = null;
-        mapHint = null;
+        map?.host.remove();
+        map = null;
         return;
       }
-      if (!mapHost) {
-        mapCanvas = document.createElement('canvas');
-        mapHint = h('div', { class: 'close-hint' });
-        const close = h('button', { class: 'map-close', hidden: !controllerOptions, onClick: () => handleMenuBack() }, 'Close map');
-        mapHost = h('div', { class: 'hud-map' }, mapCanvas, close, mapHint);
-        root.append(mapHost);
+      if (!map) {
+        map = mapSheet();
+        map.close.hidden = !controllerOptions;
+        root.append(map.host);
       }
-      drawMap(mapCanvas!, { ...view, style: 'overlay' });
+      drawMap(map.canvas, { ...view, style: 'overlay' });
       updateMapHint();
     },
 
     setGEffect(v) {
-      const red = v < 0;
-      toggleClass(gFx, 'red', red);
-      gFx.style.opacity = String(Math.min(1, Math.abs(v)).toFixed(3));
+      setRedOut(v < 0);
+      setGOpacity(Math.min(1, Math.abs(v)).toFixed(3));
     },
 
     setDamageFlash(intensity) {

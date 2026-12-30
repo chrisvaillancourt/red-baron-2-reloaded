@@ -411,7 +411,7 @@ describe('HUD history', () => {
   /** The visible page as an outline: classes, attributes and text, without the gauges' random gradient ids. */
   function outline(el: Element, depth = 0): string {
     if (getComputedStyle(el).display === 'none') return '';
-    const attrs = [...el.attributes].filter((a) => a.name !== 'class' && a.name !== 'data-k').map((a) => `${a.name}=${a.value.replace(/gz\w*(?=[bfg]\b)/g, 'gz')}`);
+    const attrs = [...el.attributes].filter((a) => a.name !== 'class').map((a) => `${a.name}=${a.value.replace(/gz\w*(?=[bfg]\b)/g, 'gz')}`);
     const own = [...el.childNodes].filter((n) => n instanceof Text).map((n) => n.textContent).join('');
     return `${' '.repeat(depth)}${el.tagName} .${[...el.classList].sort().join('.')} ${attrs.sort().join(' ')} "${own}"\n${[...el.children].map((c) => outline(c, depth + 1)).join('')}`;
   }
@@ -426,5 +426,41 @@ describe('HUD history', () => {
       used.hud.update(STATES[name]);
       expect(outline(used.host), `after "${before}"`).toBe(expected);
     }
+  });
+});
+
+describe('HUD writes', () => {
+  /** The classes of the elements `run` writes to. */
+  function changed(host: HTMLElement, run: () => void): (string | null)[] {
+    const observer = new MutationObserver(() => {});
+    observer.observe(host, { subtree: true, childList: true, attributes: true, characterData: true });
+    run();
+    const targets = observer.takeRecords().map((r) => (r.target as Element).getAttribute('class'));
+    observer.disconnect();
+    return [...new Set(targets)];
+  }
+
+  it.each(Object.keys(STATES))('leaves the page alone while "%s" lasts', (name) => {
+    const { hud, host } = mount();
+    hud.update(STATES[name]);
+    hud.setGEffect(0.2);
+    expect(changed(host, () => {
+      hud.update(structuredClone(STATES[name]));
+      hud.setGEffect(0.2);
+    })).toEqual([]);
+  });
+
+  it('touches only the figures that changed', () => {
+    const { hud, host } = mount();
+    const v = view({ view: 'cockpit', showInstruments: false, target: albatros(), waypoint: patrol() });
+    const next = (o: Partial<HudView>) => changed(host, () => hud.update({ ...v, ...o }));
+    hud.update(v);
+    expect(next({ missionTime: 62.5 })).toEqual(['clock']);
+    expect(next({ missionTime: 62.9 })).toEqual([]);
+    hud.update(v);
+    expect(next({ guns: [vickers({ roundsLeft: 399 })] })).toEqual(['n']);
+    hud.update(v);
+    // Closer by more than the range is rounded to, on the same spot of the screen: one line of the box.
+    expect(next({ target: albatros({ range: 350 }) })).toHaveLength(1);
   });
 });
