@@ -18,13 +18,14 @@ import type {
   Waypoint,
 } from '../core/types';
 import { getAerodrome } from '../data/aerodromes';
+import { Landing, Takeoff } from './airfield';
 import { Autopilot, type SteerCommand } from './autopilot';
 import { Formation } from './formation';
 import { GunnerTargets } from './gunnerTargets';
 import { angularRadius, leadSolution, type LeadSolution } from './gunnery';
 import { avoidCollisions, breakDirection, BREAK_LEAD_S } from './collisionAvoidance';
 import { damageSum, fixedAmmo, fixedAmmoFraction } from './condition';
-import { angleBetween, clamp, DEG, forwardOf, headingOf, makeRng, upOf, rightOf, wrapPi } from './math';
+import { angleBetween, clamp, DEG, forwardOf, makeRng, upOf, rightOf } from './math';
 import { HumanAim } from './humanAim';
 import { chooseDefensive, DefenceStreak, LOW_AGL, maneuverSteer, type DefenceMode, type Maneuver } from './maneuvers';
 import {
@@ -34,9 +35,7 @@ import {
   limitTurnDemand,
   nearestFriendlyAerodrome,
   orbitSteer,
-  planLanding,
   toPointSteer,
-  type LandingPlan,
   type LandingStage,
 } from './navigation';
 import { cloudHides, isAlive, isAttacking, likelySpottedBy, Perception, sunAngle, threatLevel } from './perception';
@@ -94,9 +93,9 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
   dt = 0;
   hitAt = -100;
   private readonly formation = new Formation(this);
-  /** Take-off state: runway heading and when this aircraft may start its roll (wingmen wait). */
-  private takeoffHeading = 0;
-  private takeoffStart = -1;
+  /** Set if he started parked on a field. */
+  private takeoff: Takeoff | null = null;
+  private readonly landing = new Landing(this, this.formation);
   private wpIndex = 0;
   private patrolUntil = -1;
   private wpStarted = -1;
@@ -113,8 +112,6 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
   private rtbReason: RtbReason | null = null;
   /** RTB reason to resume after fighting off an attacker on the way home. */
   private resumeRtb: RtbReason | null = null;
-  private landing: LandingPlan | null = null;
-  landingStage: LandingStage = 'approach';
   private attackStage: AttackStage = 'approach';
   /** Strafing / balloon passes made at the current attack waypoint. */
   private attackPasses = 0;
@@ -171,7 +168,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     // Parked on a field at mission start: take off first.
     if (ac.state.onGround && ac.state.airspeed < 5) {
       this.phase = 'takeoff';
-      this.takeoffHeading = headingOf(forwardOf(ac.state.orientation, _tmp));
+      this.takeoff = new Takeoff(this, this.formation, this.autopilot, ac);
     }
     registerPilot(ac, this);
   }
@@ -205,9 +202,10 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       this.debugState = 'landed';
       return;
     }
-    if (this.phase === 'takeoff') {
+    // Ordered home before he is airborne, he is no longer in 'takeoff'.
+    if (this.phase === 'takeoff' && this.takeoff) {
       this.perception.sweep(self, world, this.rng);
-      if (this.flyTakeoff(self, world, dt)) {
+      if (this.takeoff.fly(self, world, this.steer)) {
         this.debugState = `takeoff${self.state.onGround ? ' roll' : ' climb'}`;
         return;
       }
@@ -245,62 +243,6 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     }
     if (self.state.stalled) this.stats.stalledTime += dt;
     this.debugState = `${this.phase}${this.targetId != null ? ` #${this.targetId}` : ''}${this.maneuver ? ` ${this.maneuver.kind}` : ''}${this.autopilot.recovering ? ' recover' : ''}${this.autopilot.groundEmergency ? ' pull-up' : ''}`;
-  }
-
-  /**
-   * Take-off from a grass field (src/sim ground model): full throttle, wings level, rudder
-   * holds the runway heading, and the stick holds the fuselage level (tail up) until
-   * 1.2 Vs, then rotates. Too much forward stick noses the aircraft over, so the pitch
-   * loop targets a slightly nose-up attitude with rate damping. After lift-off it climbs
-   * straight ahead at best-climb speed to ~120 m AGL. Wingmen wait a few seconds per slot
-   * so the flight doesn't collide on the strip. Returns false when complete.
-   */
-  private flyTakeoff(self: AircraftEntity, world: WorldQuery, dt: number): boolean {
-    const s = self.state;
-    const c = self.controls;
-    c.fireGuns = false;
-    c.clearJam = false;
-    c.blip = false;
-    if (this.takeoffStart < 0) {
-      const leader = this.formation.leader(self, world);
-      const slot = leader ? this.formation.slot(self, world, leader) : 0;
-      this.takeoffStart = this.now + slot * 6;
-    }
-    if (this.now < this.takeoffStart) {
-      c.throttle = 0;
-      c.pitch = 0.3;
-      c.roll = c.yaw = 0;
-      return true;
-    }
-    if (this.now - this.takeoffStart > 150) return false; // give up managing it; the mission layer takes over
-    const f = forwardOf(s.orientation, _tmp);
-    const hErr = wrapPi(this.takeoffHeading - headingOf(f));
-    const bank = Autopilot.bankAngle(self);
-    const rollRate = -s.angularVelocity.z; // + = rolling right
-    const yawRate = -s.angularVelocity.y; // + = yawing right
-    const agl = s.heightAboveGround;
-    c.throttle = 1;
-    if (s.onGround || agl < 6) {
-      c.roll = clamp(-bank * 2 - rollRate * 0.4, -1, 1);
-      c.yaw = clamp(hErr * 3 - yawRate * 0.8, -1, 1);
-      const pitchAng = Math.asin(clamp(f.y, -1, 1));
-      c.pitch = s.airspeed < this.traits.stallSpeed * 1.2 ? clamp((0.02 - pitchAng) * 5 - s.angularVelocity.x, -1, 1) : 0.3;
-      return true;
-    }
-    if (agl > 120) return false;
-    const steer = this.steer;
-    steer.dir.set(Math.sin(this.takeoffHeading), 0.15, -Math.cos(this.takeoffHeading));
-    steer.speed = this.traits.bestClimbSpeed * 1.1;
-    steer.aim = false;
-    steer.maxG = 2;
-    steer.minAgl = 20;
-    steer.lowLevel = true;
-    steer.aggression = 1;
-    steer.minSpeed = undefined;
-    steer.maxPerformance = false;
-    steer.landing = false;
-    this.autopilot.fly(self, steer, world, dt);
-    return true;
   }
 
   // =====================================================================
@@ -618,7 +560,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
         this.steerRtb(self, world, steer);
         return;
       case 'landing':
-        this.steerLanding(self, world, steer);
+        this.landing.steer(self, world, steer);
         return;
       default:
         break;
@@ -736,10 +678,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       case 'land': {
         const a = nearestFriendlyAerodrome(self.side, wp.x, wp.z, world.date);
         if (a && dist < 5000) {
-          this.landing = planLanding(a, (x, z) => world.groundHeightAt(x, z), this.formation.landingLane(self, world));
-          this.landingStage = 'approach';
-          this.phase = 'landing';
-          this.steerLanding(self, world, steer);
+          this.landing.begin(self, world, a, steer);
           return;
         }
         break;
@@ -1280,10 +1219,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     if (home) {
       const d = Math.hypot(home.x - s.position.x, home.z - s.position.z);
       if (d < 4500 && !threatened) {
-        this.landing = planLanding(home, (x, z) => world.groundHeightAt(x, z), this.formation.landingLane(self, world));
-        this.landingStage = 'approach';
-        this.phase = 'landing';
-        this.steerLanding(self, world, steer);
+        this.landing.begin(self, world, home, steer);
         return;
       }
       const cruiseAlt = Math.max(gy + 600, Math.min(s.position.y, gy + 1500));
@@ -1349,90 +1285,6 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     steer.maxG = 3;
     steer.minAgl = this.profile.groundMargin;
     return true;
-  }
-
-  private steerLanding(self: AircraftEntity, world: WorldQuery, steer: SteerCommand): void {
-    const plan = this.landing;
-    if (!plan) {
-      this.phase = 'rtb';
-      return;
-    }
-    this.phase = 'landing';
-    const s = self.state;
-    const vs = this.traits.stallSpeed;
-    steer.lowLevel = true;
-    steer.landing = true;
-    steer.maxG = 2;
-    const along = _tmp.copy(s.position).sub(plan.threshold).dot(plan.dir);
-    const gy = world.groundHeightAt(s.position.x, s.position.z);
-    const agl = s.position.y - gy;
-    if (s.onGround) {
-      this.landingStage = 'rollout';
-      steer.dir.copy(plan.dir);
-      steer.speed = 0;
-      if (s.velocity.length() < 5) {
-        this.landingStage = 'stopped';
-        this.phase = 'landed';
-      }
-      return;
-    }
-    const ap = plan.approachPoint;
-    // Horizontal alignment of our track with the runway direction.
-    const hv = Math.hypot(s.velocity.x, s.velocity.z) || 1;
-    const align = (s.velocity.x * plan.dir.x + s.velocity.z * plan.dir.z) / hv;
-    if (this.landingStage === 'approach') {
-      // Arriving from the far side of the field (or the gate's side, misaligned): fly a
-      // base point well outside the approach gate first, so the turn onto final is made
-      // with height and room instead of a low 180 at the gate.
-      const alongGate = (s.position.x - ap.x) * plan.dir.x + (s.position.z - ap.z) * plan.dir.z;
-      if (alongGate > -600 && align < 0.5) this.landingStage = 'pattern';
-    }
-    if (this.landingStage === 'pattern') {
-      const side = 1; // right-hand pattern
-      const bx = ap.x - plan.dir.x * 1600 + plan.dir.z * 900 * side;
-      const bz = ap.z - plan.dir.z * 1600 - plan.dir.x * 900 * side;
-      steer.dir.copy(toPointSteer(self, bx, ap.y + 60, bz));
-      steer.speed = vs * 1.8;
-      steer.minAgl = 150;
-      if (Math.hypot(bx - s.position.x, bz - s.position.z) < 500) this.landingStage = 'approach';
-      return;
-    }
-    if (this.landingStage === 'approach') {
-      steer.dir.copy(toPointSteer(self, ap.x, ap.y, ap.z));
-      steer.speed = vs * 1.7;
-      steer.minAgl = 120;
-      const d = Math.hypot(ap.x - s.position.x, ap.z - s.position.z);
-      if (d < 500 && align > 0.75) this.landingStage = 'final';
-      else if (d < 350) this.landingStage = 'pattern'; // reached the gate misaligned: go round
-      return;
-    }
-    if (this.landingStage === 'final') {
-      const ahead = along + 300;
-      const aim = plan.threshold.clone().addScaledVector(plan.dir, ahead);
-      aim.y = plan.threshold.y + Math.max(0, -ahead) * Math.tan(5 * DEG) + 1;
-      steer.dir.copy(aim.sub(s.position));
-      steer.speed = agl > 60 ? vs * 1.35 : vs * 1.25;
-      steer.minSpeed = vs * 1.2;
-      steer.minAgl = 0;
-      // Go around if badly misaligned or overshooting the field.
-      const lateral = Math.abs(_tmp.copy(s.position).sub(plan.threshold).cross(plan.dir).y);
-      if (along > plan.aerodrome.runwayLength * 0.9 || lateral > 250) {
-        this.landingStage = 'approach';
-        return;
-      }
-      if (agl < 10) this.landingStage = 'flare';
-      return;
-    }
-    // Flare: power off (the pilot blips/cuts the engine), hold a gentle sink and let the
-    // speed bleed away onto the grass. Holding power here floats a light scout for miles.
-    // Heavier types arrive fast: hold them level just off the grass until the speed has
-    // decayed, or they touch down fast, bounce and drop a wing.
-    steer.dir.copy(plan.dir);
-    const fast = s.airspeed > vs * 1.2;
-    steer.dir.y = fast ? clamp((2.5 - agl) * 0.01, -0.03, 0.01) : clamp(-0.02 - agl * 0.006, -0.06, -0.02);
-    steer.speed = 0;
-    steer.minSpeed = 0;
-    steer.minAgl = 0;
   }
 
   // =====================================================================
@@ -1542,6 +1394,10 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
 
   get homeReason(): RtbReason | null {
     return this.rtbReason;
+  }
+
+  get landingStage(): LandingStage {
+    return this.landing.stage;
   }
 
   get waypoint(): number {
