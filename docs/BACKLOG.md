@@ -280,15 +280,15 @@ of two gaps a minute also lets a single gap pass.
 about 10 ms ([world.md](world.md#historical-performance-370b6cb-wave-6-era-m3-max1280720highheadless-chrome));
 a GPU process or GPU queue stall; a major garbage collection; another program on the Mac.
 
-**Suggested method, not tried yet.**
-1. Add a `--trace <dir>` option to `tools/playtest/perf-check.mjs` that wraps the measured part
-   of the flight in Playwright's `browser.startTracing` / `stopTracing`, with timeline, V8 GC
-   and GPU categories. Put a `performance.mark` at the start of measurement so trace times line
-   up with the reported gap times, and keep the trace only when the flight has a gap.
-2. Check on one flight that tracing itself adds no pauses or gaps.
-3. Fly about ten with nothing else running: the owner leaves the Mac alone for about 15 minutes
-   and no agent works on it. At one flight in seven, ten flights have about a 3 in 4 chance of
-   catching a gap.
+**Method.**
+1. Done: `perf:flight --trace <dir>` ([ARCHITECTURE](ARCHITECTURE.md#performance-checks)). Tried on
+   two gaps made on purpose, it named both: a 120 ms timer in the game (main thread, all of it
+   processor time) and a slow shader (main thread and GPU process both waiting on the compiler).
+2. Done: a traced 60 s flight had no pause over 8 ms and no gap, and the same frame work (p50 3.2,
+   p95 4.1 ms) as an untraced 30 s one (3.3, 4.4).
+3. Next: fly about ten with nothing else running: the owner leaves the Mac alone for about 15
+   minutes and no agent works on it. Start each flight as a new process (`--runs 1`). At one
+   flight in seven, ten flights have about a 3 in 4 chance of catching a gap.
 4. In the trace, read all threads and processes across the gap, not only the main thread.
 
 **State.** Ready. The owner approved the work on 2026-12-29. It needs an exclusive GPU slot.

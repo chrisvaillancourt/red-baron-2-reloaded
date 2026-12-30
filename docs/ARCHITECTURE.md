@@ -178,6 +178,12 @@ its own dev server. Limits are in `tools/playtest/perf-limits.json`; exit 0 is w
   frame, because headless Chrome's 60 Hz interval hides any pause under 16 ms, and the gaps
   between frames, because a shader the GPU process compiles shows up only there. A run over a
   limit is repeated once and the check fails only if both do. It is GPU work: one job at a time.
+  - **`--trace <dir>`** finds what a gap was. It records every thread of every Chrome process
+    (`tools/playtest/chrome-trace.mjs`), and if the flight has a gap over 25 ms it prints the
+    threads that were busy in it and keeps the recording, which ui.perfetto.dev opens. A longest
+    task with far less processor time than length was waiting, not working. If no thread was busy,
+    the cause is outside Chrome's own code (the GPU itself, macOS or another program); the printed
+    clock time is for looking in `log show`.
 - **`pnpm perf:counts`** (seconds with a GPU, minutes without): the same fight held still from
   its first frame, counted from five fixed cameras, then every effect set off at once to catch a
   shader that `prewarm` missed. Repeat runs and software rendering give identical counts, so the
