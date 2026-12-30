@@ -12,6 +12,5 @@ export interface Instrument {
 export interface HudFrame {
   W: number;
   H: number;
-  /** Replaced, never changed in place, when the units change. */
   units: UnitPrefs;
 }

@@ -55,17 +55,17 @@ export function createFlightReadout(): Instrument {
   const cluster = h('div', { class: 'hud-cluster hidden' });
   const hideCluster = liveClass(cluster, 'hidden');
   let gauges!: ReturnType<typeof createGauges>;
-  const setUnits = live((units: UnitPrefs, maxRpm: number) => {
-    spdKey.textContent = `SPEED ${speedLabel(units.speed).toUpperCase()}`;
-    altKey.textContent = `ALT ${altitudeLabel(units.system).toUpperCase()}`;
-    gauges = createGauges(units.system === 'metric', maxRpm);
+  const setUnits = live((system: UnitPrefs['system'], speed: UnitPrefs['speed'], maxRpm: number) => {
+    spdKey.textContent = `SPEED ${speedLabel(speed).toUpperCase()}`;
+    altKey.textContent = `ALT ${altitudeLabel(system).toUpperCase()}`;
+    gauges = createGauges(system === 'metric', maxRpm);
     setChildren(cluster, h('div', { class: 'panel' }, gauges.speed.el, gauges.altitude.el, gauges.rpm.el), h('div', { class: 'panel' }, gauges.compass.el, gauges.fuel.el));
   });
 
   return {
     elements: [cluster, readout],
     update(v, { units }) {
-      setUnits(units, v.maxRpm);
+      setUnits(units.system, units.speed, v.maxRpm);
       const step = units.system === 'metric' ? 10 : 50;
       setSpeed(Math.round(speedValue(v.airspeed, units.speed)));
       setAltitude(Math.round(altitudeValue(v.altitude, units.system) / step) * step);

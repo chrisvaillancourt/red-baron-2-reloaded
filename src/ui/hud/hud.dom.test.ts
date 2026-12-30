@@ -72,6 +72,8 @@ const STATES: Record<string, HudView> = {
   'target and waypoint out of view': view({ target: albatros({ friendly: true, screen: off(2) }), waypoint: patrol({ screen: off(-1), bearing: -2 }), sunGlare: { x: 0.2, y: 0.3, radius: 0.3, strength: 0.2 } }),
   'waypoint under the target': view({ target: albatros({ kind: 'balloon', damage: undefined }), waypoint: patrol({ screen: at(0.4, 0.31), index: 2 }) }),
   gunner: view({ view: 'gunner', showInstruments: false, seat: OBSERVER, guns: [lewis({ roundsLeft: 40, reloading: 0.3 })], gunReticle: null, gunnerSight: { ring: at(0.4, 0.5), limited: true, arcEdges: [[{ x: 0.1, y: 0.2 }, { x: 0.5, y: 0.9 }]] } }),
+  'gunner, gun free': view({ view: 'gunner', showInstruments: false, seat: OBSERVER, guns: [lewis()], gunReticle: null, gunnerSight: { ring: at(0.4, 0.5), limited: false, arcEdges: [] } }),
+  "pilot's seat of a two-seater": view({ seat: { label: 'Pilot', index: 1, count: 2, aiFlying: false }, guns: [vickers(), lewis()] }),
   bombsight: view({ view: 'bombsight', showInstruments: false, seat: OBSERVER, guns: [], gunReticle: null, bombs: { left: 2, total: 4, next: '20 lb Cooper' }, bombsight: { impact: at(0.5, 0.6), driftAngle: 0.2, wire: [at(0.5, 0), at(0.52, 0.5), at(0.54, 1)], cue: 'release', timeToRelease: 0, crossM: 3, target: at(0.5, 0.58), releaseKey: 'R' } }),
   'bombsight without a wire': view({ view: 'bombsight', showInstruments: false, seat: OBSERVER, gunReticle: null, bombs: { left: 0, total: 4, next: null }, bombsight: { impact: null, driftAngle: -0.2, wire: [], cue: 'none', timeToRelease: null, crossM: 0, target: null, releaseKey: 'R' } }),
 };
@@ -215,6 +217,11 @@ describe('HUD markers', () => {
     hud.update(view({ target: albatros() }));
     expect(centre(host, '.hud-box')).toEqual([512, 216]);
     expect(info()).toEqual(['Ltn. Weber', 'Albatros D.V', '460 yd  ▼18']);
+    // The arrow has the sign even when the speed rounds to nothing.
+    hud.update(view({ target: albatros({ closure: 0.1 }) }));
+    expect(info()[2]).toBe('460 yd  ▼0');
+    hud.update(view({ target: albatros({ closure: -0.1 }) }));
+    expect(info()[2]).toBe('460 yd  ▲0');
     hud.update(view({ nation: 'germany', target: albatros({ name: 'Supply dump', type: 'Supply dump', kind: 'ground', closure: -5, range: 1500, damage: undefined }) }));
     expect(info()).toEqual(['Supply dump', '1.5 km  ▲18']);
     expect(visible(host, '.hud-box .hp')).toEqual([]);

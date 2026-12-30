@@ -10,11 +10,14 @@
 
 const NOTHING_YET = Symbol('nothing yet');
 
+/** No objects: one changed in place would look the same as before. */
+type Plain = string | number | boolean | null | undefined;
+
 /**
  * `write`, run only when one of its (up to four) arguments differs from the last call's.
  * The first call always writes.
  */
-export function live<A extends [unknown, unknown?, unknown?, unknown?]>(write: (...args: A) => void): (...args: A) => void {
+export function live<A extends [Plain, Plain?, Plain?, Plain?]>(write: (...args: A) => void): (...args: A) => void {
   // Four variables, not an array: dozens of these run every frame, and an array each would be garbage.
   let a: unknown = NOTHING_YET;
   let b: unknown;
