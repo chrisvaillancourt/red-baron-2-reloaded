@@ -14,13 +14,12 @@ import type { AIController, WingmanCommand, WorldQuery } from '../core/interface
 import type {
   AircraftEntity,
   BalloonEntity,
-  CrewStation,
-  CrewStationId,
   GroundTargetEntity,
   Waypoint,
 } from '../core/types';
 import { getAerodrome } from '../data/aerodromes';
 import { Autopilot, type SteerCommand } from './autopilot';
+import { GunnerTargets } from './gunnerTargets';
 import { angularRadius, leadSolution, type LeadSolution } from './gunnery';
 import { avoidCollisions, breakDirection, BREAK_LEAD_S } from './collisionAvoidance';
 import { damageSum, fixedAmmo, fixedAmmoFraction } from './condition';
@@ -44,10 +43,9 @@ import { makeSkillProfile, skillValue, type SkillProfile } from './skill';
 import { traitsFor, type AircraftTraits } from './traits';
 import { aceTactics, attackSetupPoint, outTurnedBy, TACTICS_FLAGS, tacticsProfile, type TacticsProfile } from './tactics';
 import { getCoefficients } from '../sim/coefficients';
-import { gunnerFacesForward } from '../sim/hitboxes';
 import { getBombStats, predictBombImpact } from '../sim/bombs';
 import { crewStations } from '../data/crew';
-import { blindSpot, bodyDirection, bombsAboard, canBomb, isBomber, chooseAimTarget, crewAlive, gunnersOf, MAX_RUNS, RELEASE_CROSS_M, REVERSE_OUT_M, RUN_FACING, RUN_HOLD_S, RUN_MIN_TURN_IN_M, RUN_START_M, stationBearing, STICK_INTERVAL_S, TARGET_AREA_M } from './bombing';
+import { blindSpot, bombsAboard, canBomb, isBomber, chooseAimTarget, MAX_RUNS, RELEASE_CROSS_M, REVERSE_OUT_M, RUN_FACING, RUN_HOLD_S, RUN_MIN_TURN_IN_M, RUN_START_M, STICK_INTERVAL_S, TARGET_AREA_M } from './bombing';
 
 /** Boom-and-zoom cycle against one target: set up above, dive through, zoom away. */
 type BoomZoomStage = 'position' | 'attack' | 'zoom';
@@ -113,7 +111,6 @@ export class AIPilot implements AIController, PilotStatus {
   private resumeRtb: RtbReason | null = null;
   private landing: LandingPlan | null = null;
   landingStage: LandingStage = 'approach';
-  private gunnerTarget: number | null = null;
   private attackStage: AttackStage = 'approach';
   /** Strafing / balloon passes made at the current attack waypoint. */
   private attackPasses = 0;
@@ -149,8 +146,8 @@ export class AIPilot implements AIController, PilotStatus {
   private onLeader: { x: number; z: number; dir: Vector3; until: number } | null = null;
   /** After his stick, the leader holds the run for the bombers releasing on him (holdRun). */
   private runHold: { dir: Vector3; alt: number; until: number } | null = null;
-  /** Several gunners aboard: each man's target and the station it was set on. */
-  private readonly manTargets = new Map<number, { id: number; station: CrewStationId }>();
+  /** Picks the gunners' targets; null without a flexible gun, or a sim to pass them to. */
+  private readonly gunners: GunnerTargets | null;
   private readonly steer: SteerCommand = { dir: new Vector3(0, 0, -1), speed: Infinity };
   private readonly lead: LeadSolution = { dir: new Vector3(), tof: 0, point: new Vector3() };
   private readonly trueLead: LeadSolution = { dir: new Vector3(), tof: 0, point: new Vector3() };
@@ -169,6 +166,7 @@ export class AIPilot implements AIController, PilotStatus {
     this.rng = makeRng(opts.seed ?? ac.id * 7919 + 13);
     // Its own stream, so the pilot's decisions draw the same numbers either way.
     this.human = opts.human ? new HumanAim(opts.human, makeRng((opts.seed ?? ac.id * 7919 + 13) ^ 0x5eed)) : null;
+    this.gunners = opts.setGunnerTarget && this.traits.hasFlexibleGun ? new GunnerTargets(opts.setGunnerTarget) : null;
     this.autopilot = new Autopilot(
       this.traits,
       this.profile.maxG,
@@ -247,7 +245,7 @@ export class AIPilot implements AIController, PilotStatus {
     this.autopilot.fly(self, steer, world, dt);
 
     this.weapons(self, world, dt);
-    this.gunner(self, world);
+    this.gunners?.update(self, world);
     this.releaseBombs(self, world);
     if (this.phase === 'defend') this.stats.defendTime += dt;
     if (this.phase === 'engage' || this.phase === 'extend') {
@@ -1823,81 +1821,6 @@ export class AIPilot implements AIController, PilotStatus {
       if (angleBetween(f, rel) < angularRadius(12, r) + 2 * DEG) return false;
     }
     return true;
-  }
-
-  private gunner(self: AircraftEntity, world: WorldQuery): void {
-    const hook = this.opts.setGunnerTarget;
-    if (!hook || !this.traits.hasFlexibleGun) return;
-    const gunners = gunnersOf(self);
-    if (gunners.size >= 2) {
-      this.stationGunners(self, world, gunners, hook);
-      return;
-    }
-    let pick: number | null = null;
-    if (self.damage.zones.gunner < 1) {
-      // Rear gunners watch the tail; a pusher's nose gunner watches ahead.
-      const back = forwardOf(self.state.orientation, new Vector3());
-      if (!gunnerFacesForward(self.spec)) back.negate();
-      let best = Infinity;
-      for (const e of world.aircraft) {
-        if (e.side === self.side || !isAlive(e)) continue;
-        const rel = _tmp2.copy(e.state.position).sub(self.state.position);
-        const r = rel.length();
-        if (r > 650) continue;
-        if (angleBetween(back, rel) > 115 * DEG) continue;
-        const score = r * (isAttacking(e, self) ? 0.5 : 1);
-        if (score < best) {
-          best = score;
-          pick = e.id;
-        }
-      }
-    }
-    if (pick !== this.gunnerTarget) {
-      this.gunnerTarget = pick;
-      hook(self, pick);
-    }
-  }
-
-  /**
-   * Several gunners aboard (the Gotha, the O/400): each live man takes the enemy his own
-   * stations bear on, nearest first, one attacking us counting as half the range and one
-   * attacking a formation-mate within 400 m as 0.7 of it, and gets it through
-   * `setGunnerTarget(ac, id, station)` at the station that bears. With nothing in his arcs his
-   * override is cleared and the sim's own choice (the nearest enemy his arcs bear on) stands.
-   * A man killed (`crewWounds`) gets nothing.
-   */
-  private stationGunners(self: AircraftEntity, world: WorldQuery, gunners: Map<number, CrewStation[]>, hook: NonNullable<AIControllerOptions['setGunnerTarget']>): void {
-    const mates = world.aircraft.filter((a) => a !== self && a.side === self.side && isAlive(a) && a.state.position.distanceToSquared(self.state.position) < 400 * 400);
-    const d = new Vector3();
-    for (const [crew, stations] of gunners) {
-      let pick: number | null = null;
-      let at: CrewStationId | undefined;
-      if (crewAlive(self, crew)) {
-        let best = Infinity;
-        for (const e of world.aircraft) {
-          if (e.side === self.side || !isAlive(e)) continue;
-          const r = e.state.position.distanceTo(self.state.position);
-          if (r > 650) continue;
-          const st = stationBearing(stations, bodyDirection(self, e.state.position, d));
-          if (!st) continue;
-          let score = r;
-          if (isAttacking(e, self)) score *= 0.5;
-          else if (mates.some((m) => isAttacking(e, m))) score *= 0.7;
-          if (score < best) {
-            best = score;
-            pick = e.id;
-            at = st.id;
-          }
-        }
-      }
-      const prev = this.manTargets.get(crew);
-      if (prev && prev.id === pick && prev.station === at) continue;
-      if (prev) hook(self, null, prev.station);
-      if (pick !== null && at) {
-        hook(self, pick, at);
-        this.manTargets.set(crew, { id: pick, station: at });
-      } else this.manTargets.delete(crew);
-    }
   }
 
   get homeReason(): RtbReason | null {
