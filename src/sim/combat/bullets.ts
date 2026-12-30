@@ -22,6 +22,25 @@ export interface Bullet extends BulletView {
   mountIndex: number;
 }
 
+/** An aircraft as the rounds of one step see it. */
+interface Sweep {
+  c: Combatant;
+  /** Its position now, and one step ago. */
+  x: number;
+  y: number;
+  z: number;
+  prevX: number;
+  prevY: number;
+  prevZ: number;
+  /** Bounding sphere radius, squared. */
+  radiusSq: number;
+  /**
+   * Its radius and travel this step, m, with a centimetre for rounding. A round that ends the
+   * step further off than this and its own travel never entered the bounding sphere.
+   */
+  reach: number;
+}
+
 /** Bullet drag, 1/m: deceleration = k |v| v. The AI lead solution (src/ai/gunnery.ts) uses it. */
 export const BULLET_DRAG_K = 0.0007;
 const BULLET_LIFE = 3.5;
@@ -65,24 +84,50 @@ export function createBullets(ctx: CombatContext, damage: Damage, targets: Targe
     return !g || g.post.stations[g.active]?.station.id === zb.station;
   }
 
+  // This step's airframes as the rounds see them, in the same order. Only the rounds move while it
+  // is in use. Whether an aircraft still lives is not in it, because a round may kill.
+  const sweeps: Sweep[] = [];
+
+  function buildSweeps(airframes: readonly Combatant[], dt: number) {
+    sweeps.length = Math.min(sweeps.length, airframes.length);
+    airframes.forEach((c, i) => {
+      const { position: p, velocity: v } = c.ac.state;
+      const { radius } = c.profile.hit;
+      const s = (sweeps[i] ??= { c, x: 0, y: 0, z: 0, prevX: 0, prevY: 0, prevZ: 0, radiusSq: 0, reach: 0 });
+      s.c = c;
+      s.x = p.x;
+      s.y = p.y;
+      s.z = p.z;
+      s.prevX = p.x - v.x * dt;
+      s.prevY = p.y - v.y * dt;
+      s.prevZ = p.z - v.z * dt;
+      s.radiusSq = radius * radius;
+      s.reach = radius + v.length() * dt + 0.01;
+    });
+  }
+
   const toBody = new Quaternion();
   const from = new Vector3();
   const to = new Vector3();
-  function hitAircraft(b: Bullet, airframes: readonly Combatant[], dt: number): boolean {
-    for (const c of airframes) {
+  function hitAircraft(b: Bullet): boolean {
+    const { prev, position } = b;
+    const { x, y, z } = position;
+    const travel = position.distanceTo(prev);
+    for (const s of sweeps) {
+      // Relative segment a -> b: the round against the target's previous and current position.
+      const bx = x - s.x;
+      const by = y - s.y;
+      const bz = z - s.z;
+      const reach = s.reach + travel;
+      if (bx * bx + by * by + bz * bz > reach * reach) continue;
+      const { c } = s;
       const { ac } = c;
       if (ac.id === b.shooterId) continue;
+      const ax = prev.x - s.prevX;
+      const ay = prev.y - s.prevY;
+      const az = prev.z - s.prevZ;
+      if (pointSegmentDistanceSq(0, 0, 0, ax, ay, az, bx, by, bz) > s.radiusSq) continue;
       const hm = c.profile.hit;
-      const p = ac.state.position;
-      const v = ac.state.velocity;
-      // Relative segment: bullet vs target's previous and current position.
-      const ax = b.prev.x - (p.x - v.x * dt);
-      const ay = b.prev.y - (p.y - v.y * dt);
-      const az = b.prev.z - (p.z - v.z * dt);
-      const bx = b.position.x - p.x;
-      const by = b.position.y - p.y;
-      const bz = b.position.z - p.z;
-      if (pointSegmentDistanceSq(0, 0, 0, ax, ay, az, bx, by, bz) > hm.radius * hm.radius) continue;
       toBody.copy(ac.state.orientation).invert();
       from.set(ax, ay, az).applyQuaternion(toBody);
       to.set(bx, by, bz).applyQuaternion(toBody);
@@ -108,6 +153,7 @@ export function createBullets(ctx: CombatContext, damage: Damage, targets: Targe
   /** Fly every round one step and strike what it meets: the first of `airframes` on its path, a balloon, the ground. */
   function update(airframes: readonly Combatant[], world: WorldQuery, dt: number) {
     if (inFlight.length === 0) return;
+    buildSweeps(airframes, dt);
     const groundTop = targets.groundTopY(world);
     for (let i = inFlight.length - 1; i >= 0; i--) {
       const b = inFlight[i];
@@ -118,7 +164,7 @@ export function createBullets(ctx: CombatContext, damage: Damage, targets: Targe
       b.position.addScaledVector(b.velocity, dt);
       b.age += dt;
       let dead = b.age > BULLET_LIFE;
-      if (!dead) dead = hitAircraft(b, airframes, dt) || targets.hitBalloon(b, world) || targets.hitGround(b, world, groundTop);
+      if (!dead) dead = hitAircraft(b) || targets.hitBalloon(b, world) || targets.hitGround(b, world, groundTop);
       if (!dead && b.position.y < world.groundHeightAt(b.position.x, b.position.z)) {
         dead = true;
         if (impactCounter++ % 2 === 0) bus.emit({ type: 'bullet-impact-ground', position: b.position.clone() });
