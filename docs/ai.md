@@ -629,7 +629,7 @@ struck an aircraft):
 Kills need ~50–100 hits because ~70% of hits land on the wings (0.018 damage per
 hit in src/sim); pilot and engine hits end fights quickly. That, not the AI, sets
 the length of 1v1 fights between equal pilots (4–7 min); balance it in
-`ZONE_DAMAGE` (src/sim/combat.ts) if fights should be shorter.
+`ZONE_DAMAGE` (src/sim/combat/damage.ts) if fights should be shorter.
 
 ### Wave 5: low-level fights and survivability
 

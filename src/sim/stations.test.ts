@@ -188,6 +188,30 @@ describe('crew stations: AI gunners', () => {
     expect(getGunnerTarget(twin, 'nose')).toBe(enemies[0].id);
   });
 
+  it('a gunner lays his gun where a crossing target will be, not where it is', () => {
+    const { s, twin, enemies } = twinWith([ABOVE_BEHIND]);
+    enemies[0].state.velocity.copy(twin.state.velocity).add(new Vector3(50, 0, 0));
+    s.step(SIM_DT, undefined, 'kinematic');
+    const aim = getStationAim(twin, 'dorsal')!;
+    const from = twin.state.position;
+    const at = enemies[0].state.position;
+    // A Parabellum round covers the 215 m in about a quarter of a second, so the target crosses about 12 m meanwhile.
+    const ahead = (seconds: number) => at.clone().addScaledVector(new Vector3(50, 0, 0), seconds).sub(from);
+    const bearing = (d: Vector3) => Math.atan2(d.x, d.z);
+    expect(bearing(aim)).toBeGreaterThan(bearing(ahead(0.2)));
+    expect(bearing(aim)).toBeLessThan(bearing(ahead(0.4)));
+  });
+
+  it('a gunner whose assigned target is out of his arcs lays his gun on the enemy he can reach', () => {
+    const { s, twin, enemies } = twinWith([AHEAD, ABOVE_BEHIND]);
+    setGunnerTarget(twin, enemies[1].id);
+    s.step(SIM_DT, undefined, 'kinematic');
+    const offTarget = (station: 'nose' | 'dorsal', e: AircraftEntity) =>
+      getStationAim(twin, station)!.angleTo(e.state.position.clone().sub(twin.state.position));
+    expect(offTarget('nose', enemies[0])).toBeLessThan(0.05);
+    expect(offTarget('dorsal', enemies[1])).toBeLessThan(0.05);
+  });
+
   it('aimFlexibleGun tests the gun station arcs', () => {
     const { twin } = twinWith([]);
     const p = twin.state.position;
