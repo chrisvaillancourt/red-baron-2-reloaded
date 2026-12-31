@@ -219,7 +219,8 @@ External modals block the overlay, but a silent simulation freeze is not an inpu
 capture. Crew changes discard stale held/queued actions without erasing AI-to-player
 throttle/direct-stick handback. Pointer cancellation, rotation, blur, backgrounding
 and context loss release transient intent; touch-device focus loss pauses for an
-explicit resume. Resume gestures unlock audio synchronously.
+explicit resume. Resume gestures unlock audio synchronously. `update` runs every frame and
+writes only what changed (see [Per-frame writes](#per-frame-writes)).
 
 Menus/cards scroll on narrow or short screens, interactive targets are at least
 44px in coarse-pointer layouts, and `viewport-fit=cover` pairs with safe-area padding.
@@ -250,9 +251,34 @@ impact mark (green on release), the target diamond (pinned to the edge while far
 track) and the cue line ("RUN-IN · 12 s · STEER LEFT 60 m", "RELEASE — R"). `bombs`
 (left/total, next store) is the count under the guns. All in `src/ui/hud/crewOverlay.ts`.
 
+`createHud` (`hud.ts`) puts the page together and keeps the messages, alerts, clock, flight list
+and full-screen effects. The rest is one module per instrument, each an `Instrument`
+(`instrument.ts`: its elements and an `update(view, frame)`) that doesn't know the others:
+`headingTape.ts`, `flightReadout.ts` (readout strip and round gauges), `guns.ts`, `damage.ts`,
+`markers.ts` (target box, waypoint, reticle, mouse aim, threats) and `crewOverlay.ts`. `cards.ts`
+owns what opens over the flight (pause, actions, end flight, orders, map) and its keyboard and
+controller navigation.
+
 HUD methods: `showMessage`, `showWingmanMenu`, `showPauseMenu` /
 `showEndFlightPrompt` (cards capture the keyboard while open), `showMap(MapView|null)`,
-`setGEffect(-1..1)`, `setDamageFlash(0..1)`, `setVisible`, `setSettings`, `dispose`.
+`setGEffect(-1..1)`, `setDamageFlash(0..1)`, `setVisible`, `dispose`.
+A HUD keeps the settings it was made with.
+
+### Per-frame writes
+
+`hud.update` runs every frame, and most of what it shows hasn't changed since the last one.
+So each value is a *live* value (`src/ui/live.ts`): stated every frame, written to the page
+only when it differs from what was written last. `liveText`, `liveClass`, `liveStyle`,
+`liveAttr` and `liveBar` cover one property of one element; `live(write)` takes up to four
+values and any write; `liveList` keeps one row per item.
+
+* Make live values next to the element they write, inside the function that builds it: they
+  remember what is on the page, so a rebuilt element needs new ones.
+* A live value must be the only writer of its property. Where something else writes it too,
+  compare with the element instead, as the touch controls do for the throttle slider (the
+  pilot drags it) and for the classes on their container (the flight owns it).
+* `hud.dom.test.ts` checks that a view looks the same whatever was shown before it, and that
+  an unchanged view writes nothing. Add new kinds of view to its `STATES`.
 
 ## Map
 
