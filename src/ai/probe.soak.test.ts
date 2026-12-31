@@ -163,7 +163,7 @@ describe.skipIf(!SOAK.includes('mission'))('probe full mission', () => {
           return !!lead.outcome && !!wing.outcome;
         },
       });
-      rows.push(`${id.padEnd(16)} lead=${lead.outcome ?? cl.debugState} wing=${wing.outcome ?? cw.debugState} t=${world.time.toFixed(0)} airborne=${airborne.map((a) => a.toFixed(0)).join('/')} phases=${[...phases].join(',')} formDist=${(formErr / Math.max(1, formN)).toFixed(0)} leadPos=(${(lead.state.position.x - home.x).toFixed(0)},${(lead.state.position.z - home.z).toFixed(0)}) wingPos=(${(wing.state.position.x - home.x).toFixed(0)},${(wing.state.position.z - home.z).toFixed(0)}) thr=${[cl, cw].map((c) => { const th = (c as unknown as { landing: { threshold: Vector3 } | null }).landing?.threshold; return th ? `(${(th.x - home.x).toFixed(0)},${(th.z - home.z).toFixed(0)})` : "-"; }).join("/")} ${getSimInternal(wing).impactKind ?? ""}`);
+      rows.push(`${id.padEnd(16)} lead=${lead.outcome ?? cl.debugState} wing=${wing.outcome ?? cw.debugState} t=${world.time.toFixed(0)} airborne=${airborne.map((a) => a.toFixed(0)).join('/')} phases=${[...phases].join(',')} formDist=${(formErr / Math.max(1, formN)).toFixed(0)} leadPos=(${(lead.state.position.x - home.x).toFixed(0)},${(lead.state.position.z - home.z).toFixed(0)}) wingPos=(${(wing.state.position.x - home.x).toFixed(0)},${(wing.state.position.z - home.z).toFixed(0)}) thr=${[cl, cw].map((c) => { const th = (c as unknown as { landing: { plan: { threshold: Vector3 } | null } }).landing.plan?.threshold; return th ? `(${(th.x - home.x).toFixed(0)},${(th.z - home.z).toFixed(0)})` : "-"; }).join("/")} ${getSimInternal(wing).impactKind ?? ""}`);
     }
     report(rows);
   }, 600_000);

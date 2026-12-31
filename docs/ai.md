@@ -38,11 +38,30 @@ Extra read-only state on the returned `AIPilot` (not in the `AIController` inter
 | `phase` | `'takeoff'` while rolling/climbing out; `'landed'` means the aircraft has stopped on a friendly field: despawn it with outcome `'landed-friendly'` (or use src/sim `isStoppedOnGround`). `'out'` = dead/removed. |
 | `debugState` | e.g. `engage #12`, `defend break`, `rtb`, `landing`, `takeoff roll`, plus `recover` / `pull-up` flags. |
 | `targetId` | Current air target (HUD "wingman is attacking X"). |
-| `homeReason` | Why it went home (`RtbReason`, or `null` when it isn't heading home): `'out of ammunition'`, `'engine damaged'`, `'mission complete'`… Each reason is classed voluntary or not in `RTB_VOLUNTARY` (controller.ts); a new reason must be added there. |
+| `homeReason` | Why it went home (`RtbReason`, or `null` when it isn't heading home): `'out of ammunition'`, `'engine damaged'`, `'mission complete'`… Each reason is classed voluntary or not in `RTB_VOLUNTARY` (pilot.ts); a new reason must be added there. |
 | `stats` | `gunsSolutionTime`, `firingTime`, `defendTime` (tests/tuning). |
 
-`getAIPilot(ac)` returns the controller for an entity (wingmen use it to see what
-their leader is doing).
+`getAIPilot(ac)` returns the controller for an entity.
+
+## Inside a pilot
+
+`AIPilot` (`controller.ts`) decides each tick what the pilot does, flies his route and his
+fights, and hands the rest to parts that each keep their own state:
+
+| Part | Owns |
+|---|---|
+| `Formation` (`formation.ts`) | Who leads him, his slot and landing lane, whether he holds formation under attack. |
+| `BombRun` (`bombRun.ts`) | The run over a target and the release, his own or on his leader's signal. |
+| `Takeoff`, `Landing` (`airfield.ts`) | The roll and climb-out; the circuit, approach and landing. |
+| `GoingHome` (`goingHome.ts`) | Why he goes home, the way there, and the cloud he hides in. |
+| `GunnerTargets` (`gunnerTargets.ts`) | The enemy each gunner aboard is given. |
+| `avoidCollisions` (`collisionAvoidance.ts`) | The last word on steering before the autopilot. |
+
+They work for a `Pilot` (`pilot.ts`): his skill, traits, random numbers, clock and
+`phase`. A part sets `phase` only while it has the controls. Pilots see each
+other only as a `PilotStatus` (`pilotOf(ac)`): phase, target, reason for going home, waypoint.
+Aircraft are updated one after another, so a pilot reads the current tick's status of those
+before him in the list and the last tick's of those after.
 
 ## Layers
 

@@ -6,7 +6,7 @@ import { Vector3 } from 'three';
 import type { WorldQuery } from '../core/interfaces';
 import type { AircraftEntity, Side } from '../core/types';
 import { aerodromesActiveOn, type AerodromeWorld } from '../data/aerodromes';
-import { clamp, dirFromHeading, headingOf } from './math';
+import { clamp, dirFromHeading, forwardOf, headingOf, wrapPi } from './math';
 
 /**
  * Formation slot offset in the leader's horizontal frame:
@@ -22,6 +22,7 @@ export function formationOffset(slot: number, spacing = 45): Vector3 {
 
 const _fh = new Vector3();
 const _rh = new Vector3();
+const _forward = new Vector3();
 
 /** World position of a slot relative to a leader. */
 export function slotPosition(leader: AircraftEntity, offset: Vector3, out = new Vector3()): Vector3 {
@@ -95,6 +96,23 @@ export function toPointSteer(self: AircraftEntity, x: number, y: number, z: numb
   // Climb/descend gently toward the target altitude; steeper if close.
   dir.y = clamp((y - p.y) / Math.max(h * 0.5, 600), -0.4, 0.35);
   return dir;
+}
+
+/**
+ * Cap how far off the current horizontal heading `dir` may point (keeping its climb gradient),
+ * so a big reversal is flown as a banked turn toward the target side instead of a pull-through.
+ */
+export function limitTurnDemand(self: AircraftEntity, dir: Vector3, maxAngle: number): void {
+  const f = forwardOf(self.state.orientation, _forward);
+  const fh = Math.atan2(f.x, -f.z);
+  const h = Math.hypot(dir.x, dir.z);
+  if (h < 1e-6) return;
+  const dh = Math.atan2(dir.x, -dir.z);
+  const d = wrapPi(dh - fh);
+  if (Math.abs(d) <= maxAngle) return;
+  const nh = fh + Math.sign(d) * maxAngle;
+  const grad = dir.y / h;
+  dir.set(Math.sin(nh), grad, -Math.cos(nh));
 }
 
 export function nearestFriendlyAerodrome(side: Side, x: number, z: number, date: string): AerodromeWorld | undefined {

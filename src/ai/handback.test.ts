@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createAIController, getAIPilot, releaseAIPilot, splitSide } from './controller';
+import { splitSide } from './collisionAvoidance';
+import { createAIController } from './controller';
+import { getAIPilot, releaseAIPilot } from './pilot';
 import { perceptionOf } from './perception';
 import { makeAircraft, TEST_REALISM } from './testing/testWorld';
 

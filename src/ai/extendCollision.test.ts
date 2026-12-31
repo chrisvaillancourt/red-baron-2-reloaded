@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
+import { avoidCollisions } from './collisionAvoidance';
 import { createAIController } from './controller';
 import { TestWorld, makeAircraft, TEST_REALISM } from './testing/testWorld';
 
@@ -20,8 +21,7 @@ function liftComponents(bExtends: boolean, ids: [number, number] = [9001, 9002],
   pilotB.phase = bExtends ? 'extend' : 'engage';
   const lift = (pilot: typeof pilotA, self: typeof a) => {
     const steer = { dir: new Vector3(0, 0, -1).applyQuaternion(self.state.orientation), speed: Infinity };
-    (pilot as unknown as { avoidCollisions(s: typeof a, w: TestWorld, st: typeof steer): void })
-      .avoidCollisions(self, world, steer);
+    avoidCollisions(pilot, self, world, steer);
     return steer.dir.dot(new Vector3(0, 1, 0).applyQuaternion(self.state.orientation));
   };
   return { a: lift(pilotA, a), b: lift(pilotB, b) };
@@ -42,7 +42,7 @@ function pairLift(rollA: number, rollB: number, above: number, lateral: number) 
   for (const p of pilots) p.phase = 'extend';
   return ([a, b] as const).map((self, i) => {
     const steer = { dir: new Vector3(0, 0, -1).applyQuaternion(self.state.orientation), speed: Infinity };
-    (pilots[i] as unknown as { avoidCollisions(s: typeof a, w: TestWorld, st: typeof steer): void }).avoidCollisions(self, world, steer);
+    avoidCollisions(pilots[i], self, world, steer);
     return steer.dir.dot(new Vector3(0, 1, 0).applyQuaternion(self.state.orientation));
   });
 }

@@ -7,7 +7,7 @@ import { QUICK_DEFAULTS } from '../data/quickDefaults';
 import { headlessModules } from '../game/autoplay';
 import { SimCore, SIM_HZ } from '../game/simCore';
 import { DEFAULT_SETTINGS } from '../core/settings';
-import { fixedAmmoFraction } from './controller';
+import { fixedAmmoFraction } from './condition';
 
 const SOAK = (process.env.AI_SOAK ?? '').split(',');
 

@@ -1,7 +1,7 @@
 /**
  * Bombers and the fighters that meet them (docs/ai.md "Bombers"): who can still bomb, where
  * a formation leader aims, and where an attacker finds a bomber's blind spot. Pure helpers;
- * the controller (controller.ts) flies them.
+ * `BombRun` (bombRun.ts) and the attack in controller.ts fly by them.
  */
 import { Vector3 } from 'three';
 import type { AircraftEntity, CrewStation, GroundTargetEntity } from '../core/types';
