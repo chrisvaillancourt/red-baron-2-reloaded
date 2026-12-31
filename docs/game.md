@@ -15,7 +15,13 @@ into a menu half (bound at boot) and a flight half (a lazily loaded chunk).
 | `app.ts` | `startApp(root, menuModules)`: settings, `GameServices`, display catalog (`setUiCatalog(catalogFromCampaignData())`), UI mount, error recovery (`restart()`), `installGlobalErrorHandlers`. |
 | `errorOverlay.ts` | `showFatalError` (recoverable: "Return to menu" / "Reload") and `showFlightInterrupted`. |
 | `activeFlight.ts` | Registry of the flight in progress; `abortActiveFlight(err, { silent })`. |
-| `flightSession.ts` | `createFlightLauncher(modules, audio)` → `FlightLauncher.fly`. The loop; drives the HUD cards (pause, end flight, orders, map). |
+| `flightSession.ts` | `createFlightLauncher(modules, audio)` → `FlightLauncher.fly`. Setup, the loop and teardown; pause, map and end-flight cards; who has the input (touch, controller, context loss). |
+| `flightScene.ts` | `FlightScene`: the aircraft, balloons and ground targets in the renderer's scene, kept to their entities' state. |
+| `flightAudio.ts` | `FlightAudio`: the audio engine as a flight uses it; the first failure silences it for the rest of the flight. |
+| `flightMessages.ts` | `eventMessage`: what the HUD says about an event. |
+| `wingmanOrders.ts`, `viewCommands.ts` | What the order keys and the view and target keys do. |
+| `timeCompression.ts` | `TimeCompression`: the time scale and what drops it to x1. See "Time compression". |
+| `pixelSampler.ts` | Test hook behind `__rb2.session.samplePixels()`. |
 | `activeDefense.ts` | Independent battery registry and abort path; no flight/career ownership. |
 | `defenseSession.ts` | `createDefenseLauncher(audio)` → `DefenseLauncher.defend`: fixed-step battery combat, contextual mouse/keyboard/Xbox input, HUD, pause/resupply and terminal teardown. |
 | `defenseGamepad.ts` | Stable standard-pad ownership, reused command frame, shaped aim and neutral-gated combat transitions. |
@@ -139,9 +145,9 @@ per rAF frame (dt clamped to 0.1 s):
   if valid player, !held, and station unchanged during command handling:
       PlayerCrew.pilotControls -> player.controls at the pilot's seat
       PlayerCrew.applyInput -> gun aim/buttons at a crew station
-  threats.update (hits, silent damage, enemy rounds within 40 m)
-  if time compression > 1 and compressionBlock(): drop to x1
-  if !held: accumulator += dt * timeScale; while accumulator >= 1/120:
+  TimeCompression.update: note threats (hits, silent damage, enemy rounds within 40 m);
+      if faster than x1 and something forbids it, drop to x1
+  if !held: accumulator += dt * TimeCompression.scale; while accumulator >= 1/120:
       PlayerCrew.beforeStep: stationInputs / pilot bomb release
       world.time += h; spawn due flights
       every 4th step (30 Hz): ai.update(ac, world, 4h) for AI aircraft
@@ -287,7 +293,7 @@ The session builds the UI's `HudView` directly (no adapter layer):
 
 ## Time compression
 
-x1/x2/x4/x8 (`TIME_SCALES`). `compressionBlock` (`timeCompression.ts`) refuses
+x1/x2/x4/x8. `TimeCompression` (`timeCompression.ts`) refuses
 it, or drops it to x1 with a HUD message, when:
 - an enemy aircraft is within 4 km (`COMPRESSION_SAFE_RANGE`);
 - the player was threatened in the last 8 s (`ThreatWatch`): hit, damaged

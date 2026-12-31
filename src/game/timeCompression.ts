@@ -5,10 +5,13 @@
  * damage, a near flak burst, an enemy round passing close).
  */
 import type { Vector3 } from 'three';
-import type { GameEvent, GroundTargetEntity, Side } from '../core/types';
+import type { WorldQuery } from '../core/interfaces';
+import type { AircraftEntity, GameEvent, GroundTargetEntity, Side } from '../core/types';
+
+const TIME_SCALES = [1, 2, 4, 8];
 
 /** Enemy aircraft closer than this block compression (m). */
-export const COMPRESSION_SAFE_RANGE = 4000;
+const COMPRESSION_SAFE_RANGE = 4000;
 /** "Low" for the ground rules: trench small-arms reach, with margin (m AGL). */
 const LOW_AGL = 300;
 const GROUND_TARGET_RANGE = 2500;
@@ -45,7 +48,7 @@ export function compressionBlock(c: CompressionContext): CompressionBlock {
   return null;
 }
 
-export const COMPRESSION_BLOCK_MESSAGES: Record<Exclude<CompressionBlock, null>, { refused: string; cut: string }> = {
+const BLOCK_MESSAGES: Record<Exclude<CompressionBlock, null>, { refused: string; cut: string }> = {
   'enemy-air': { refused: 'Enemy aircraft nearby: time compression unavailable.', cut: 'Enemy aircraft sighted: time compression off.' },
   ground: { refused: 'Low over enemy positions: time compression unavailable.', cut: 'Low over enemy positions: time compression off.' },
   'under-fire': { refused: 'Under fire: time compression unavailable.', cut: 'Under fire: time compression off.' },
@@ -86,5 +89,67 @@ export class ThreatWatch {
 
   secondsSince(time: number): number {
     return time - this.last;
+  }
+}
+
+export interface CompressionHost {
+  world(): WorldQuery & { readonly player: AircraftEntity | null };
+  nearestEnemyAir(): number;
+  message(text: string): void;
+}
+
+/** The speed the flight runs at: raised a step at a time, back to x1 as soon as anything threatens the player. */
+export class TimeCompression {
+  private step = 0;
+  private readonly threats = new ThreatWatch();
+
+  constructor(private readonly host: CompressionHost) {}
+
+  get scale(): number {
+    return TIME_SCALES[this.step];
+  }
+
+  faster(): void {
+    const block = this.block();
+    if (block) this.host.message(BLOCK_MESSAGES[block].refused);
+    else this.step = Math.min(TIME_SCALES.length - 1, this.step + 1);
+  }
+
+  normal(): void {
+    this.step = 0;
+  }
+
+  onEvent(e: GameEvent): void {
+    const { player, time } = this.host.world();
+    if (player) this.threats.onEvent(e, player, time);
+  }
+
+  /** Per frame, before the simulation moves on. */
+  update(bullets: readonly { position: Vector3; side: Side }[]): void {
+    const { player, time } = this.host.world();
+    if (player && player.outcome === null) this.threats.update(player, bullets, time);
+    if (this.scale === 1) return;
+    const block = this.block();
+    if (!block) return;
+    this.normal();
+    this.host.message(BLOCK_MESSAGES[block].cut);
+  }
+
+  /** Why time compression must be off right now, or null. */
+  private block(): CompressionBlock {
+    const world = this.host.world();
+    const p = world.player;
+    const nearestEnemyAir = this.host.nearestEnemyAir();
+    if (!p || p.outcome !== null) return nearestEnemyAir < COMPRESSION_SAFE_RANGE ? 'enemy-air' : null;
+    const pos = p.state.position;
+    return compressionBlock({
+      playerSide: p.side,
+      position: pos,
+      agl: p.state.heightAboveGround,
+      sideOfGround: world.sideOfFrontAt(pos.x, pos.z),
+      groundTargets: world.groundTargets,
+      nearestEnemyAir,
+      secondsSinceThreat: this.threats.secondsSince(world.time),
+    });
   }
 }

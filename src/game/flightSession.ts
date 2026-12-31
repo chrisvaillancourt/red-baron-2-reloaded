@@ -4,7 +4,7 @@
  * 120 Hz simulation (AI at 30 Hz) with time compression and pause, and
  * resolves a MissionResult when the flight ends.
  */
-import { Vector3, type Object3D } from 'three';
+import { Vector3 } from 'three';
 import { createEventBus } from '../core/events';
 import type {
   AircraftVisual,
@@ -13,7 +13,6 @@ import type {
   EventBus,
   FlightLauncher,
   GameServices,
-  WingmanCommand,
   WorldRenderer,
 } from '../core/interfaces';
 import type { AircraftEntity, CrewStationId, GameEvent, GameSettings, MissionDefinition, MissionResult } from '../core/types';
@@ -34,10 +33,15 @@ import { buildMapView } from './mapView';
 import { createTouchControls } from '../ui/touchControls';
 import { connectedPad } from '../ui/gamepad';
 import type { TouchControls } from './touchInput';
-// Read-only gunner state for the rear-gun visuals (pure sim helper, no composition needed).
-import { getGunnerTarget, pilotGTolerance } from '../sim';
+import { pilotGTolerance } from '../sim';
 import { stepGEffect } from './gEffect';
-import { COMPRESSION_BLOCK_MESSAGES, COMPRESSION_SAFE_RANGE, compressionBlock, ThreatWatch, type CompressionBlock } from './timeCompression';
+import { TimeCompression } from './timeCompression';
+import { FlightAudio } from './flightAudio';
+import { eventMessage } from './flightMessages';
+import { FlightScene, loadAircraftVisuals } from './flightScene';
+import { PixelSampler, type PixelStats } from './pixelSampler';
+import { viewCommand } from './viewCommands';
+import { WingmanOrders } from './wingmanOrders';
 import { FlightRecorder } from './flightRecorder';
 import { findBattery, flightDisplay, type Battery } from './flightDisplay';
 import { PlayerAwareness } from './playerAwareness';
@@ -48,21 +52,12 @@ import { bindFlightController, ControllerHint } from './flightController';
 import { markErrorReported } from '../core/flightErrors';
 import { getActiveFlight, setActiveFlight } from './activeFlight';
 
-export { SIM_HZ, AI_EVERY_N_STEPS } from './simCore';
-export const TIME_SCALES = [1, 2, 4, 8] as const;
 const MAX_FRAME_DT = 0.1;
 const DEFAULT_EYE = new Vector3(0, 1, 0);
 const START_HINT = 'Mouse to steer · Space fire · +/− throttle · F1–F5 views · P padlock · O orders · M map · Esc menu';
 /** Added to the start hint in an aircraft with more than one crew station. */
 const CREW_HINT = ' · C/V crew seat · F pilot';
 const _eye = new Vector3();
-const ORDER_LABELS: Record<WingmanCommand, string> = {
-  'attack-my-target': 'Attack',
-  'engage-at-will': 'Engage',
-  'form-up': 'Form up',
-  'cover-me': 'Cover',
-  'return-home': 'Home',
-};
 
 export interface SessionDebug {
   readonly time: number;
@@ -75,7 +70,7 @@ export interface SessionDebug {
   readonly world: SessionWorld;
   readonly frames: number;
   /** Resolves after the next rendered frame with canvas pixel statistics. */
-  samplePixels(): Promise<{ distinctColors: number; nonBlack: number; total: number }>;
+  samplePixels(): Promise<PixelStats>;
   command(action: EdgeAction): void;
   endFlight(): boolean;
   abandon(): void;
@@ -98,10 +93,8 @@ declare global {
   }
 }
 
-export { abortActiveFlight } from './activeFlight';
-
 /** How long a lost WebGL context may stay lost before the flight is abandoned. */
-export const CONTEXT_RESTORE_TIMEOUT_MS = 8000;
+const CONTEXT_RESTORE_TIMEOUT_MS = 8000;
 
 export function createFlightLauncher(modules: GameModules, audio: AudioEngine): FlightLauncher {
   return {
@@ -136,12 +129,17 @@ export class FlightSession {
   private crew!: PlayerCrew;
   private mapOpen = false;
   private mapRedrawAt = 0;
-  private ordersOpen = false;
   private waypointIndex = 0;
-  private wingmanOrders = new Map<number, string>();
-  private visuals = new Map<number, AircraftVisual>();
+  private readonly orders = new WingmanOrders({
+    hud: () => this.hud,
+    hasPlayer: () => this.world.player !== null,
+    wingmen: () => this.core.playerWingmen(),
+    target: () => this.rig.targetId ?? this.rig.padlockId ?? undefined,
+    send: (command, target) => this.core.orderWingmen(command, target),
+    radio: (from, text) => this.bus.emit({ type: 'radio', from, text }),
+  });
+  private scene: FlightScene | null = null;
   private interp = new RenderInterpolator();
-  private entityObjects = new Map<number, Object3D>();
   private root!: HTMLDivElement;
   private canvas!: HTMLCanvasElement;
   private raf = 0;
@@ -149,14 +147,17 @@ export class FlightSession {
   private started = false;
   private lastT = 0;
   private accumulator = 0;
-  private timeScaleIdx = 0;
-  private readonly threats = new ThreatWatch();
+  private readonly compression = new TimeCompression({
+    world: () => this.world,
+    nearestEnemyAir: () => this.director.nearestEnemyDistance(),
+    message: (text) => this.hud.showMessage(text),
+  });
   private readonly awareness = new PlayerAwareness();
   private paused = false;
   private hudVisible = true;
   private gEffect = 0;
   private frames = 0;
-  private pixelRequests: ((s: { distinctColors: number; nonBlack: number; total: number }) => void)[] = [];
+  private readonly pixels = new PixelSampler();
   private unsubs: (() => void)[] = [];
   private resolve!: (r: MissionResult) => void;
   private reject!: (e: unknown) => void;
@@ -179,13 +180,7 @@ export class FlightSession {
   private contextLost = false;
   private contextLostAt = 0;
   private throwOnNextFrame: string | null = null;
-  /** Audio is not flight-critical: after its first exception it is switched off for this session. */
-  private audioFailed = false;
-  private resumeAudio = () => {
-    if (this.audioFailed) return;
-    // Invoke inside the trusted gesture, before any awaited work (Safari autoplay policy).
-    void this.audio.resume().catch((e) => console.warn('[flight] audio resume failed', e));
-  };
+  private readonly audio: FlightAudio;
   private onContextLost = (e: Event) => {
     if (this.finished) return;
     e.preventDefault(); // lets the browser restore the context
@@ -206,11 +201,13 @@ export class FlightSession {
 
   constructor(
     private readonly modules: GameModules,
-    private readonly audio: AudioEngine,
+    audio: AudioEngine,
     private readonly mission: MissionDefinition,
     private readonly settings: GameSettings,
     private readonly container: HTMLElement,
-  ) {}
+  ) {
+    this.audio = new FlightAudio(audio);
+  }
 
   run(): Promise<MissionResult> {
     return new Promise<MissionResult>((resolve, reject) => {
@@ -220,10 +217,6 @@ export class FlightSession {
       this.reject = reject;
       this.setup().catch((e) => this.fail(e));
     });
-  }
-
-  private get timeScale(): number {
-    return TIME_SCALES[this.timeScaleIdx];
   }
 
   private async setup(): Promise<void> {
@@ -253,30 +246,10 @@ export class FlightSession {
     this.renderer.setEnvironment(mission.date, mission.timeOfDay, mission.weather);
     this.hud = modules.createHud(this.root, settings);
 
-    // Visuals.
-    const all = this.world.allAircraft();
-    await modules.preloadAircraftModels([...new Set(all.map((a) => a.spec.id))]);
-    const vis = await Promise.all(all.map((a) => modules.createAircraftVisual(a.spec, a.livery, settings.graphics)));
+    const visuals = await loadAircraftVisuals(modules, this.world, settings.graphics);
     if (this.finished) return;
-    all.forEach((a, i) => {
-      this.visuals.set(a.id, vis[i]);
-      vis[i].update(a, 0);
-      vis[i].object.visible = this.world.aircraft.includes(a);
-      this.renderer.scene.add(vis[i].object);
-    });
-    for (const b of this.world.balloons) {
-      const o = this.renderer.createBalloonVisual(b);
-      o.position.copy(b.position);
-      this.renderer.scene.add(o);
-      this.entityObjects.set(b.id, o);
-    }
-    for (const g of this.world.groundTargets) {
-      const o = this.renderer.createGroundTargetVisual(g.type, g.side);
-      o.position.copy(g.position);
-      o.rotation.y = -g.heading;
-      this.renderer.scene.add(o);
-      this.entityObjects.set(g.id, o);
-    }
+    this.scene = new FlightScene(this.renderer, this.world, visuals);
+    this.scene.populate();
 
     // Camera, input, overlays.
     this.rig = new CameraRig(settings.fov, 1, this.renderer.near, this.renderer.far);
@@ -290,7 +263,7 @@ export class FlightSession {
       input: this.input,
       message: (text) => this.hud.showMessage(text, { duration: 4 }),
       bindings: () => this.settings.controls.keyBindings,
-      visual: () => (this.world.player ? this.visuals.get(this.world.player.id) : undefined),
+      visual: () => (this.world.player ? this.scene?.visuals.get(this.world.player.id) : undefined),
     });
     if (player) {
       this.input.setThrottle(player.controls.throttle);
@@ -314,7 +287,7 @@ export class FlightSession {
           this.crew.cancelInput();
         }
       },
-      gesture: this.resumeAudio,
+      gesture: this.audio.resume,
       capture: (open) => {
         this.touchCapture = open;
         this.input.enabled = !this.inputCaptured;
@@ -339,8 +312,8 @@ export class FlightSession {
     this.resize();
     // Everything first used in flight is made now, behind the loading screen: the cockpit's
     // gauges, every sound, and (once the terrain is in) every shader.
-    if (player) this.visuals.get(player.id)?.setCockpitView(this.rig.inPilotCockpit && !this.crew.atGun);
-    const sounds = this.warmUpAudio();
+    if (player) this.scene.visuals.get(player.id)?.setCockpitView(this.rig.inPilotCockpit && !this.crew.atGun);
+    const sounds = this.audio.warmUp();
     await this.warmUpTerrain(loading);
     await sounds;
     if (this.finished) return;
@@ -363,12 +336,13 @@ export class FlightSession {
 
   private debugHandle(): SessionDebug {
     const self = this;
+    const { visuals } = this.scene!;
     return {
       get time() {
         return self.world.time;
       },
       get timeScale() {
-        return self.timeScale;
+        return self.compression.scale;
       },
       get paused() {
         return self.paused;
@@ -388,16 +362,14 @@ export class FlightSession {
       get frames() {
         return self.frames;
       },
-      samplePixels: () => new Promise((res) => self.pixelRequests.push(res)),
+      samplePixels: () => self.pixels.request(),
       command: (a) => self.handleCommands([a]),
       endFlight: () => self.director.requestEndFlight(),
       abandon: () => self.director.abort(),
       get rig() {
         return self.rig;
       },
-      get visuals() {
-        return self.visuals;
-      },
+      visuals,
       freeze: (f: boolean) => {
         self.paused = f;
       },
@@ -454,7 +426,7 @@ export class FlightSession {
     this.cancelInputs();
     this.setPaused(true);
     this.lastT = performance.now();
-    this.guardAudio(() => this.audio.stopFlight());
+    this.audio.pause();
   }
 
   private updateTouch(): void {
@@ -473,9 +445,8 @@ export class FlightSession {
     if (this.finished || this.contextLost || document.hidden) return;
     if (action === 'pause' && (this.mapOpen || this.hud.menuOpen)) {
       this.mapOpen = false;
-      this.ordersOpen = false;
       this.hud.showMap(null);
-      this.hud.showWingmanMenu(false);
+      this.orders.closeCard();
       this.hud.hideEndFlightPrompt();
       this.setPaused(false);
     } else if (!this.mapOpen && !this.hud.menuOpen) {
@@ -494,7 +465,7 @@ export class FlightSession {
     // Resume first: a Flight actions choice made over an open map must not leave the
     // flight paused with no card.
     if (this.paused) {
-      this.resumeAudio();
+      this.audio.resume();
       this.setPaused(false);
     }
     if (action === 'map' && this.mapOpen) {
@@ -524,7 +495,7 @@ export class FlightSession {
     if (!menu) return;
     this.hud.showPauseMenu({
       onResume: () => {
-        this.resumeAudio();
+        this.audio.resume();
         this.setPaused(false);
       },
       onEndFlight: () => this.promptEndFlight(true),
@@ -566,25 +537,6 @@ export class FlightSession {
     return true;
   }
 
-  /** Swing a two-seater's rear gun (visual only) toward whatever its gunner is engaging. */
-  private aimGunnerVisual(ac: AircraftEntity, v: AircraftVisual): void {
-    const ext = v as AircraftVisual & { aimFlexibleGun?: (p: Vector3 | null) => void };
-    if (!ext.aimFlexibleGun) return;
-    const tid = ac.outcome === null ? getGunnerTarget(ac) : null;
-    const t = tid !== null ? this.world.getEntity(tid) : undefined;
-    const live = t?.kind === 'aircraft' && t.outcome === null && t.state.position.distanceTo(ac.state.position) < 1200;
-    ext.aimFlexibleGun(live ? t.state.position : null);
-  }
-
-  /** Render the flight's sounds; without them the flight still works, so a failure only warns. */
-  private async warmUpAudio(): Promise<void> {
-    try {
-      await this.audio.warmUp?.();
-    } catch (e) {
-      console.warn('[flight] audio warm-up failed', e);
-    }
-  }
-
   /** Stream terrain around the start position behind the loading screen (max ~12 s). */
   private async warmUpTerrain(loading: HTMLElement): Promise<void> {
     if (!this.renderer.whenReady) return;
@@ -610,42 +562,14 @@ export class FlightSession {
 
   private onEvent(e: GameEvent): void {
     this.renderer.handleEvent(e);
-    this.guardAudio(() => this.audio.handleEvent(e, this.rig.camera.position));
+    this.audio.handleEvent(e, this.rig.camera.position);
+    this.compression.onEvent(e);
     const player = this.world.player;
-    if (player) {
-      this.threats.onEvent(e, player, this.world.time);
-      this.awareness.onEvent(e, player, this.world.time);
-    }
-    if (e.type === 'radio') this.hud.showMessage(e.text, { from: e.from || undefined, kind: e.from ? 'radio' : 'info' });
-    else if (e.type === 'bullet-hit' && player && e.targetId === player.id) this.hud.setDamageFlash(0.35);
-    else if (e.type === 'ground-destroyed') {
-      const o = this.entityObjects.get(e.targetId);
-      if (o) this.renderer.setGroundTargetDestroyed?.(o);
-    }
-    else if (e.type === 'objective-complete') this.hud.showMessage('Objective complete.', { kind: 'objective' });
-    else if (e.type === 'objective-failed') this.hud.showMessage('Objective failed.', { kind: 'warning' });
-    else if (player && e.type === 'aircraft-destroyed' && e.killerId === player.id && e.victimId !== player.id) {
-      const v = this.world.getEntity(e.victimId);
-      this.hud.showMessage(`${v && v.kind === 'aircraft' ? v.spec.name : 'Enemy'} going down!`, { kind: 'victory' });
-    } else if (player && e.type === 'balloon-destroyed' && e.killerId === player.id) this.hud.showMessage('Balloon flamed!', { kind: 'victory' });
-    else if (player && e.type === 'gun-jammed' && e.aircraftId === player.id) this.hud.showMessage('Gun jammed! Hammer the clear-jam key.', { kind: 'warning', duration: 3 });
-  }
-
-  /** Why time compression must be off right now, or null (see timeCompression.ts). */
-  private compressionBlock(): CompressionBlock {
-    const p = this.world.player;
-    const nearestEnemyAir = this.director.nearestEnemyDistance();
-    if (!p || p.outcome !== null) return nearestEnemyAir < COMPRESSION_SAFE_RANGE ? 'enemy-air' : null;
-    const pos = p.state.position;
-    return compressionBlock({
-      playerSide: p.side,
-      position: pos,
-      agl: p.state.heightAboveGround,
-      sideOfGround: this.world.sideOfFrontAt(pos.x, pos.z),
-      groundTargets: this.world.groundTargets,
-      nearestEnemyAir,
-      secondsSinceThreat: this.threats.secondsSince(this.world.time),
-    });
+    if (player) this.awareness.onEvent(e, player, this.world.time);
+    if (e.type === 'bullet-hit' && player && e.targetId === player.id) this.hud.setDamageFlash(0.35);
+    else if (e.type === 'ground-destroyed') this.scene?.groundTargetDestroyed(e.targetId);
+    const message = eventMessage(e, player, this.world);
+    if (message) this.hud.showMessage(message.text, message.opts);
   }
 
   private handleCommands(cmds: EdgeAction[]): void {
@@ -664,46 +588,16 @@ export class FlightSession {
         }
         continue;
       }
+      if (viewCommand(c, this.rig, this.world, player) || this.orders.command(c)) continue;
       switch (c) {
         case 'pause':
           this.setPaused(!this.paused);
           break;
-        case 'viewCockpit':
-          if (this.rig.mode === 'cockpit') this.rig.centreHead();
-          this.rig.setMode('cockpit');
-          break;
-        case 'viewChase':
-          this.rig.setMode(this.rig.mode === 'chase' ? 'orbit' : 'chase');
-          break;
-        case 'viewPadlock':
-          if (this.rig.mode === 'padlock') this.rig.setMode('cockpit');
-          else this.rig.setMode('padlock', this.world, player);
-          break;
-        case 'viewFlyby':
-          this.rig.setMode('flyby');
-          break;
-        case 'viewTarget':
-          if (player && this.rig.targetId === null) this.rig.cycleTarget(this.world, player);
-          this.rig.setMode('target');
-          break;
-        case 'nextTarget':
-          if (player) this.rig.cycleTarget(this.world, player);
-          break;
-        case 'padlockNearest':
-          if (player) {
-            this.rig.padlockNearest(this.world, player);
-            this.rig.setMode('padlock', this.world, player);
-          }
-          break;
         case 'timeCompress':
-          {
-            const block = this.compressionBlock();
-            if (block) this.hud.showMessage(COMPRESSION_BLOCK_MESSAGES[block].refused);
-            else this.timeScaleIdx = Math.min(TIME_SCALES.length - 1, this.timeScaleIdx + 1);
-          }
+          this.compression.faster();
           break;
         case 'timeNormal':
-          this.timeScaleIdx = 0;
+          this.compression.normal();
           break;
         case 'map':
           // Only a map that captures input (touch-capable) holds the flight; on the desktop
@@ -715,56 +609,14 @@ export class FlightSession {
         case 'endFlight':
           this.promptEndFlight();
           break;
-        case 'wingmenMenu':
-          this.ordersOpen = !this.ordersOpen;
-          this.hud.showWingmanMenu(this.ordersOpen);
-          break;
         case 'toggleHud':
           this.hudVisible = !this.hudVisible;
           this.hud.setVisible(this.hudVisible);
-          break;
-        case 'wingmenAttack':
-          this.orderWingmen('attack-my-target', 'Attacking your target!');
-          break;
-        case 'wingmenEngage':
-          this.orderWingmen('engage-at-will', 'Engaging at will.');
-          break;
-        case 'wingmenFormUp':
-          this.orderWingmen('form-up', 'Forming up on you.');
-          break;
-        case 'wingmenCover':
-          this.orderWingmen('cover-me', 'Covering you.');
-          break;
-        case 'wingmenHome':
-          this.orderWingmen('return-home', 'Returning to the aerodrome.');
           break;
         default:
           break;
       }
     }
-  }
-
-  private orderWingmen(cmd: WingmanCommand, ack: string): void {
-    const p = this.world.player;
-    if (!p) return;
-    const mates = this.core.playerWingmen();
-    if (mates.length === 0) {
-      this.hud.showMessage('You have no wingmen with you.');
-      return;
-    }
-    const target = cmd === 'attack-my-target' ? (this.rig.targetId ?? this.rig.padlockId ?? undefined) : undefined;
-    if (cmd === 'attack-my-target' && target === undefined) {
-      this.hud.showMessage('Select a target first (T).');
-      return;
-    }
-    const label = ORDER_LABELS[cmd];
-    this.core.orderWingmen(cmd, target);
-    for (const m of mates) this.wingmanOrders.set(m.id, label);
-    if (this.ordersOpen) {
-      this.ordersOpen = false;
-      this.hud.showWingmanMenu(false);
-    }
-    this.bus.emit({ type: 'radio', from: mates[0].callsign, text: ack });
   }
 
   private frame = (now: number): void => {
@@ -799,7 +651,7 @@ export class FlightSession {
     const dtRaw = Math.max(0, (now - this.lastT) / 1000);
     const dtReal = Math.min(MAX_FRAME_DT, dtRaw);
     // fps from the raw frame time (real hitches count); compression from what the sim advanced.
-    this.recorder?.frame(dtRaw, dtReal, this.flightHeld ? 1 : this.timeScale);
+    this.recorder?.frame(dtRaw, dtReal, this.flightHeld ? 1 : this.compression.scale);
     this.lastT = now;
     this.frames++;
     const world = this.world;
@@ -821,21 +673,12 @@ export class FlightSession {
       this.crew.applyInput(inp);
     }
 
-    if (player && player.outcome === null) {
-      this.threats.update(player, this.combat.bullets, world.time);
-      this.awareness.update(player, world);
-    }
-    if (this.timeScale > 1) {
-      const block = this.compressionBlock();
-      if (block) {
-        this.timeScaleIdx = 0;
-        this.hud.showMessage(COMPRESSION_BLOCK_MESSAGES[block].cut);
-      }
-    }
+    if (player && player.outcome === null) this.awareness.update(player, world);
+    this.compression.update(this.combat.bullets);
 
     if (!held) {
       const h = 1 / SIM_HZ;
-      this.accumulator += dtReal * this.timeScale;
+      this.accumulator += dtReal * this.compression.scale;
       let first = true;
       while (this.accumulator >= h) {
         this.accumulator -= h;
@@ -853,20 +696,15 @@ export class FlightSession {
 
     // Visual sync (poses blended between sim steps; see renderInterp.ts).
     this.interp.apply(world.aircraft, held ? 1 : this.accumulator * SIM_HZ);
-    // Through the bombsight the aimer looks past his own airframe: hide it rather than stare at the wing.
-    const hideOwn = this.rig.mode === 'bombsight';
-    for (const ac of world.aircraft) {
-      const v = this.visuals.get(ac.id);
-      if (!v) continue;
-      v.object.visible = !(hideOwn && ac === player);
-      v.update(ac, held ? 0 : dtReal);
-      if (ac === player && this.crew.aimsFlexibleGun) this.crew.syncVisual();
-      else if (ac.spec.guns.some((g) => g.mount === 'flexible')) this.aimGunnerVisual(ac, v);
-    }
-    for (const b of world.balloons) this.entityObjects.get(b.id)?.position.copy(b.position);
+    this.scene?.sync({
+      dt: held ? 0 : dtReal,
+      player,
+      hidePlayer: this.rig.mode === 'bombsight',
+      aimPlayerGun: this.crew.aimsFlexibleGun ? () => this.crew.syncVisual() : undefined,
+    });
 
     if (player) {
-      const vis = this.visuals.get(player.id);
+      const vis = this.scene?.visuals.get(player.id);
       // The 3D cockpit (pilot hidden) only from the pilot's seat; a gunner sees the pilot ahead of him.
       vis?.setCockpitView(this.rig.inPilotCockpit && !this.crew.atGun);
       this.crew.frame();
@@ -875,8 +713,8 @@ export class FlightSession {
     this.renderer.update(held ? 0 : dtReal, this.rig.camera, world, this.combat.bullets, this.combat.bombs);
     this.renderer.render(this.rig.camera);
     this.interp.restore();
-    if (this.pixelRequests.length) this.samplePixels();
-    this.guardAudio(() => this.audio.updateFlight(this.rig.camera, player, world, held ? 0 : dtReal, this.rig.inCockpit));
+    this.pixels.answer(this.renderer, this.rig.camera);
+    this.audio.update(this.rig.camera, player, world, held ? 0 : dtReal, this.rig.inCockpit);
     if (player) {
       this.waypointIndex = advanceWaypoint(player, world, this.waypointIndex);
       this.hud.update(
@@ -885,14 +723,14 @@ export class FlightSession {
           world,
           camera: this.rig.camera,
           settings: this.settings,
-          timeScale: this.timeScale,
+          timeScale: this.compression.scale,
           cameraMode: this.rig.mode,
           padlockId: this.rig.mode === 'padlock' ? this.rig.padlockId : null,
           padlockObstructed: this.rig.padlockObstructed,
           targetId: this.rig.targetId,
           aimDirection: inp.aimDirection,
           waypointIndex: this.waypointIndex,
-          wingmanOrders: this.wingmanOrders,
+          wingmanOrders: this.orders.given,
           hint: this.flightHint(player, world.time),
           knowsEnemy: (id) => this.awareness.knows(id, world.time),
           crew: this.crew.hud(this.rig.camera),
@@ -923,10 +761,7 @@ export class FlightSession {
   }
 
   private step(h: number): void {
-    for (const ac of this.core.step(h)) {
-      const v = this.visuals.get(ac.id);
-      if (v) v.object.visible = true;
-    }
+    for (const ac of this.core.step(h)) this.scene?.show(ac);
     this.recorder?.afterStep();
   }
 
@@ -937,33 +772,6 @@ export class FlightSession {
       return;
     }
     this.gEffect = stepGEffect(this.gEffect, p.state.gLoad, pilotGTolerance(p), dt);
-  }
-
-  private samplePixels(): void {
-    // Judge the scene, not the film grain: re-render this frame without post effects.
-    const post = this.renderer.post;
-    if (post?.enabled) {
-      post.enabled = false;
-      this.renderer.render(this.rig.camera);
-      post.enabled = true;
-    }
-    const gl = this.renderer.renderer.getContext();
-    const w = gl.drawingBufferWidth;
-    const hgt = gl.drawingBufferHeight;
-    const n = 32;
-    const buf = new Uint8Array(4);
-    const colors = new Set<number>();
-    let nonBlack = 0;
-    for (let i = 0; i < n; i++)
-      for (let j = 0; j < n; j++) {
-        gl.readPixels(Math.floor(((i + 0.5) / n) * w), Math.floor(((j + 0.5) / n) * hgt), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-        colors.add((buf[0] << 16) | (buf[1] << 8) | buf[2]);
-        if (buf[0] + buf[1] + buf[2] > 24) nonBlack++;
-      }
-    const stats = { distinctColors: colors.size, nonBlack, total: n * n };
-    const reqs = this.pixelRequests;
-    this.pixelRequests = [];
-    reqs.forEach((r) => r(stats));
   }
 
   private finish(): void {
@@ -1009,22 +817,6 @@ export class FlightSession {
     this.fail(e, silent);
   }
 
-  /** Run a non-critical audio call; the first exception switches audio off for this flight. */
-  private guardAudio(fn: () => void): void {
-    if (this.audioFailed) return;
-    try {
-      fn();
-    } catch (e) {
-      this.audioFailed = true;
-      console.error('[flight] audio failed; continuing silently', e);
-      try {
-        this.audio.stopFlight();
-      } catch {
-        /* already broken */
-      }
-    }
-  }
-
   /**
    * Release everything. Each step is isolated: a throwing dispose must never
    * stop the rest, or the fly() promise would never settle and the UI would
@@ -1053,23 +845,15 @@ export class FlightSession {
     step('event subscriptions', () => this.unsubs.forEach((u) => u()));
     this.unsubs = [];
     step('input', () => this.input?.detach());
-    step('audio', () => this.audio.stopFlight());
+    step('audio', () => this.audio.stop());
     step('director', () => this.director?.dispose());
     step('recorder', () => this.recorder?.dispose());
     // Renderer first, while aircraft visuals are still in its scene: its dispose sweeps
     // every geometry/material/texture in the scene, including shared model caches, so
     // none of them keeps this flight's WebGL context alive (src/render/releaseGpu.ts).
     step('renderer', () => this.renderer?.dispose());
-    this.visuals.forEach((v) =>
-      step('aircraft visual', () => {
-        v.object.removeFromParent();
-        v.dispose();
-      }),
-    );
-    this.visuals.clear();
-    this.entityObjects.clear();
+    this.scene?.dispose(step);
     this.interp = new RenderInterpolator();
-    this.pixelRequests = [];
     step('controller binding', () => this.unbindController?.());
     this.unbindController = null;
     step('hud', () => this.hud?.dispose());
