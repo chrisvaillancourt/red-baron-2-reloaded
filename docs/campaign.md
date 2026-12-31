@@ -21,6 +21,15 @@ const campaign = createCampaignService(); // localStorage, or memoryStorage() in
 
 ## Mission generation
 
+| Module | Contents |
+|---|---|
+| `missionGen.ts` | Career missions: the player's flight and wingmen, the briefing. |
+| `careerPlanners.ts` | Which career mission type comes next, and one planner per type. |
+| `quickMission.ts` | Quick missions, from the Quick Mission screen's options. |
+| `missionBuilder.ts` | What both build on: the context (`GenCtx`: random draws, date, sides, and the flights, balloons, ground targets and objectives so far), the helpers that add to it, and arrival times (`meetDelay`). |
+| `aiFlights.ts` | Who else flies: the squadron, type, aces and skill of an AI fighter or two-seater flight, and how many enemies come (`enemyCount`). |
+| `placement.ts` | Points relative to the front line, and place names. |
+
 `generateMission(pilot, aircraftChoice?, { startOnGround? })` is deterministic
 for a pilot state (seed = pilot seed + missions flown + date). Flow: squadron
 base → front anchor near the base → weighted mission type (side, year,
@@ -29,6 +38,12 @@ flights, balloons, ground targets, objectives) → player flight (player leads;
 historical aces serving in the squadron may fly as wingmen; generic mates from
 a quarterly roster, `names.ts`; the Lafayette's Americans carry French ranks) → weather/time
 of day → period-voice briefing.
+
+A career type is one entry in `CAREER_TYPES` (its name for each side and its planner) and a
+weight in `pickMissionType`; the compiler asks for both. A planner adds the flights, targets
+and objectives to the context and returns a `MissionPlan`: the player's start, route and task,
+the title and the orders. It returns nothing when the front has no target for it (an aerodrome
+raid with no enemy field within 45 km), and the mission becomes a ground attack.
 
 Enemy fighters are drawn from real enemy squadrons based within 70 km, and
 their aces appear with a probability scaled by the historical event's
@@ -120,9 +135,14 @@ the date defaults to the midpoint of both aircraft's overlapping service
 (`servedTogether` in `src/data/aircraft.ts`), or of the player's own type when the two never
 met; the Quick Mission screen says so beside To the briefing.
 
+Each type has a planner in `QUICK_PLANNERS` (`quickMission.ts`), which the compiler requires.
+Like a career planner, it fills the context and returns the player's part, with the
+aerodrome to land at. A type laid out round the clouds (dogfight, bombing) also draws and
+returns the weather; for the others it is drawn after the plan.
+
 A head-on dogfight starts with the flights about 2.6 km apart, so they merge in about 25 s.
 If the cloud field (`CloudField` in `src/world/clouds.ts`, built from the mission weather)
-puts a cloud on the line between the two flights, the builder slides the fight along the
+puts a cloud on the line between the two flights, the planner slides the fight along the
 front in 2 km steps until that line lets through at least half the light (D-082). The
 search makes no random draws, so a start that was already clear is built exactly as before.
 Under a solid overcast at the flights' height no line is clear, and the start stays where
@@ -159,10 +179,11 @@ from 4 km behind our lines to a target 6 km behind the enemy's, at `altitudeM` (
   (±1 … ±4) as a head-on dogfight's start does (D-082). The search makes no random draws;
   under a solid overcast the raid stays where it was.
 
-A raid draws its weather before its layout, to run that check; every other type keeps its
-old draw order, so their missions are unchanged for a seed.
+A raid draws its weather before its layout, to run that check. Both searches are
+`slideUntilClear`.
 
-These "unchanged for a seed" and "built exactly as before" promises, here and under Quick
-missions, are checked by `tools/dev/scenarios/mission-equivalence.mjs` against a baseline
-checkout (ARCHITECTURE.md → "Exact CPU differential probes"). The Vitest determinism tests
-compare two calls in one process, so they can't see a cross-version change.
+Promises such as "built exactly as before", here and under Quick missions, and "the rest of
+the mission is generated as before", under Mission generation, are checked by
+`tools/dev/scenarios/mission-equivalence.mjs` against a baseline checkout
+(ARCHITECTURE.md → "Exact CPU differential probes"). The Vitest determinism tests compare two
+calls in one process, so they can't see a cross-version change.

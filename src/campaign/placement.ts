@@ -46,6 +46,17 @@ export function heading(from: XZ, to: XZ): number {
   return headingFromVector(to.x - from.x, to.z - from.z);
 }
 
+/** Unit horizontal vector from a to b (north if they coincide). */
+export function unit(a: XZ, b: XZ): XZ {
+  const d = dist(a, b);
+  return d > 1e-6 ? { x: (b.x - a.x) / d, z: (b.z - a.z) / d } : { x: 0, z: -1 };
+}
+
+export function centroid(ps: readonly XZ[]): XZ {
+  const n = Math.max(1, ps.length);
+  return { x: ps.reduce((s, p) => s + p.x, 0) / n, z: ps.reduce((s, p) => s + p.z, 0) / n };
+}
+
 /** Closest point on the front polyline to p, with local orientation. */
 export function nearestFrontPoint(p: XZ, date: string): FrontPoint {
   const pts = frontLineAt(date).points;

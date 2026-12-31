@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ACES, aceNamesOn, getAce } from '../data/aces';
-import { chargeNames } from './missionGen';
+import { chargeNames } from './aiFlights';
 
 describe('ace names follow the calendar', () => {
   it('uses the rank and honours held on the date', () => {
