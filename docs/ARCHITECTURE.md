@@ -223,17 +223,23 @@ crater grids and roads identically, then snapshots deterministic observations. I
 includes cold/warm cache evidence and copies observations before shared scratch can
 be reused. Equal observations are evidence for these inputs, not a proof for every input.
 `ai-equivalence.mjs` traces AI/sim combat (harness cases plus a SimCore quick mission)
-for refactor-only changes; see docs/ai.md "Tests" → "Refactor equivalence". Each
+for refactor-only changes, and `flight-equivalence.mjs` compares digests of whole flights
+on missions of every type; see docs/ai.md "Tests" → "Refactor equivalence".
+`scenery-equivalence.mjs` compares digests of the height field, front line, land use, rivers,
+roads and crater grids across the sector and of finished terrain chunks, tree cells and town
+tiles: run it with `world-equivalence.mjs` for changes in `src/world` or in the builders the
+workers run. `sim-bench.mjs` times flights and those builders on both sides. Each
 equivalence scenario fails, rather than reporting `equal`, when a case's event counts fall
 below its declared minimums (docs/ai.md → "Coverage minimums").
 
-`mission-equivalence.mjs` generates a fixed grid of missions: 1,670 career missions (the
-eleven nation/date/squadron cases of `campaign.test.ts` × each difficulty × air and ground
-start × `missionsFlown` 0–24, plus altered-ace and preferred-aircraft pilots, all from
-literal `CareerPilot`s with fixed `rngSeed`s) and 108 quick missions (every type × start
-position × three seeds; bombing also varies escorts and cloud). Run it before merging any
-change to `src/campaign/` mission generation, with the baseline a detached worktree at the
-merge base:
+`mission-equivalence.mjs` generates a fixed grid of missions: 1,820 career missions (the
+eleven nation/date/squadron cases of `campaign.test.ts` and one whose aerodrome raids find no
+field in reach × each difficulty × air and ground start × `missionsFlown` 0–24, plus altered-ace
+and preferred-aircraft pilots, all from literal `CareerPilot`s with fixed `rngSeed`s) and 276
+quick missions (every type × start position × three seeds; bombing also varies escorts and cloud;
+seven further choices of side, ace, gunner's seat, date and numbers on every type). Run it before
+merging any change to `src/campaign/` mission generation, with the baseline a detached worktree
+at the merge base:
 
 ```sh
 pnpm exec node tools/dev/differential-probe.mjs --baseline /path/to/merge-base --candidate . \
@@ -241,8 +247,8 @@ pnpm exec node tools/dev/differential-probe.mjs --baseline /path/to/merge-base -
   --input '{"suite":"all","seed":12345}' --timeout-ms 300000
 ```
 
-`suite` is `career`, `quick` or `all`; the full report is about 37 MB because it inlines
-both sides' missions, and `quick` alone is under 2 MB. A thrown case is recorded as
+`suite` is `career`, `quick` or `all`; the full report is about 43 MB because it inlines
+both sides' missions, and `quick` alone is about 4 MB. A thrown case is recorded as
 `{error}` so it shows as a difference, and `undefined` fields are encoded as
 `{"$undefined":true}`. `equal` means the generated missions match for these inputs; a draw
 added or reordered after the last one that shapes a mission changes nothing and stays

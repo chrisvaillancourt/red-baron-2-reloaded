@@ -8,12 +8,13 @@
 // types, missions with ground targets (and balloons, career) and with two or more flights.
 import { requireCoverage } from './coverage.mjs';
 
-// Seed 12345 builds 1670 career missions (8 types, 473 with ground targets, 183 with
-// balloons, 1586 with 2+ flights) and 108 quick (6 types, 72 with ground targets, all
-// with 2+ flights) without error (2026-11-04). Floors sit near half or below.
+// Seed 12345 builds 1820 career missions (8 types, 536 with ground targets, 202 with
+// balloons, 1697 with 2+ flights) and 276 quick (6 types, 156 with ground targets, all
+// with 2+ flights; 120 flown for the central powers, 48 against an ace, 24 from a gunner's
+// seat) without error (2026-12-30). Floors sit near half or below.
 const MINIMUMS = {
   career: { missions: 800, types: 6, 'with-ground-targets': 150, 'with-balloons': 50, 'with-two-flights': 800 },
-  quick: { missions: 54, types: 4, 'with-ground-targets': 24, 'with-two-flights': 54 },
+  quick: { missions: 138, types: 6, 'with-ground-targets': 72, 'with-two-flights': 138, central: 48, 'with-ace': 24, 'with-station': 12 },
 };
 
 function missionCounts(missions) {
@@ -24,6 +25,9 @@ function missionCounts(missions) {
     'with-ground-targets': built.filter((m) => m.groundTargets?.length > 0).length,
     'with-balloons': built.filter((m) => m.balloons?.length > 0).length,
     'with-two-flights': built.filter((m) => m.flights?.length >= 2).length,
+    central: built.filter((m) => m.flights?.[0]?.side === 'central').length,
+    'with-ace': built.filter((m) => m.flights?.some((f) => f.members.some((p) => p.aceId))).length,
+    'with-station': built.filter((m) => m.flights?.some((f) => f.members.some((p) => p.station))).length,
   };
 }
 
@@ -31,6 +35,8 @@ const CAREER_CASES = [
   ['germany', '1915-10-01', 'ffa62'],
   ['germany', '1917-04-15', 'jasta11'],
   ['germany', '1918-05-10', 'jasta2'],
+  // Aerodrome raids with no enemy field in reach, which become ground attacks (18 of its 150).
+  ['germany', '1918-10-09', 'jasta10'],
   ['britain', '1916-07-10', 'rfc24'],
   ['britain', '1917-04-20', 'rfc60'],
   ['britain', '1917-10-01', 'rnas10'],
@@ -45,6 +51,18 @@ const DIFFICULTIES = ['recruit', 'pilot', 'ace'];
 const QUICK_TYPES = ['dogfight', 'balloon-attack', 'escort', 'intercept', 'ground-attack', 'bombing'];
 const STARTS = ['head-on', 'advantage', 'disadvantage', 'random'];
 const QUICK_SEEDS = [1, 77, 5000];
+// Choices the main grid never makes, tried on every type from every start: the central
+// powers, one enemy and eight, no wingmen, a named ace, no date, a gunner's seat, a chosen
+// escort, types that never met, and the player on the other side's aircraft.
+const QUICK_VARIANTS = [
+  { playerAircraft: 'albatros_dv', enemyAircraft: 'se5a', enemyCount: 1, wingmen: 0, date: undefined, enemySkill: 'novice' },
+  { playerAircraft: 'fokker_dri', enemyAircraft: 'sopwith_camel', enemyCount: 8, wingmen: 3, enemyAceId: 'mccudden', date: '1918-02-10', altitudeM: 4200 },
+  { playerAircraft: 'se5a', enemyAircraft: 'fokker_dri', enemyCount: 2, wingmen: 2, enemyAceId: 'mvr', date: undefined, altitudeM: 200, cloudCover: 1 },
+  { playerAircraft: 'bristol_f2b', enemyAircraft: 'albatros_dv', enemyCount: 5, wingmen: 1, playerStation: 'observer', escortCount: 4, escortAircraft: 'se5a' },
+  { playerAircraft: 'gotha_gv', enemyAircraft: 'sopwith_camel', enemyCount: 4, wingmen: 2, escortCount: 1, date: undefined, altitudeM: 6000 },
+  { playerAircraft: 'fokker_eiii', enemyAircraft: 'spad_xiii', enemyCount: 3, wingmen: 1, date: undefined },
+  { playerAircraft: 'sopwith_camel', enemyAircraft: 'dh4', enemyCount: 6, wingmen: 3, playerSide: 'central', date: '1918-06-01' },
+];
 
 // A literal pilot: CareerService.createPilot reads Math.random and Date.now.
 function pilot(nation, date, squadronId, difficulty, missionsFlown, rngSeed, extra = {}) {
@@ -123,6 +141,15 @@ export default async function ({ load, input }) {
         }
       }
     }
+    for (const type of QUICK_TYPES)
+      for (const startPosition of STARTS)
+        for (const [k, variant] of QUICK_VARIANTS.entries()) {
+          const o = {
+            enemySkill: 'veteran', wingmanSkill: 'regular', altitudeM: 2500, timeOfDay: 'morning', cloudCover: 0.6,
+            ...variant, type, startPosition,
+          };
+          quick.push(attempt(() => buildQuickMission(o, seed + 900 + k)));
+        }
     out.quick = quick;
   }
 
