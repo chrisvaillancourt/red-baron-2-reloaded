@@ -23,6 +23,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Weather } from '../core/types';
 import { aerodromesActiveOn, type AerodromeWorld } from '../data/aerodromes';
 import { terrainHeightAt } from '../world/terrain';
+import { bakeStatic } from './objects/bakeStatic';
 
 /** Mown-grass stripes (tileable greyscale, tinted by material colour). */
 function mownTexture(): CanvasTexture {
@@ -119,7 +120,10 @@ export class AerodromeLayer {
   private readonly hangarGeo = bessonneauGeometry();
   private readonly hutGeo = hut();
   private readonly tentGeo = tent();
-  private readonly socks: Group[] = [];
+  /** The buildings and stores by hangar count and side, baked once and shared by every field like it. */
+  private readonly camps = new Map<string, Mesh[]>();
+  /** Each windsock's pivot, and the heading of the field it stands on. */
+  private readonly socks: { pivot: Group; fieldRot: number }[] = [];
   private t = 0;
 
   constructor(date: string) {
@@ -145,8 +149,49 @@ export class AerodromeLayer {
     g.position.set(a.x, y, a.z);
     // Local frame: runway along local -Z (heading), hangars to the right side.
     g.rotation.y = -(a.runwayHeadingDeg * Math.PI) / 180;
-    const canvas = a.side === 'central' ? this.germanCanvasMat : this.canvasMat;
-    const nH = 3 + (a.id.length % 3);
+    g.add(...this.camp(3 + (a.id.length % 3), a.side).map((m) => m.clone()));
+    // Mown landing ground (the field is flattened, so a flat decal sits on it).
+    const grass = new Mesh(new PlaneGeometry(560, a.runwayLength + 120).rotateX(-Math.PI / 2), this.grassMat);
+    grass.position.y = 0.05;
+    grass.receiveShadow = true;
+    // Before other transparents (canopy glass, muzzle flashes) so it never covers them.
+    grass.renderOrder = -1;
+    g.add(grass);
+    // Landing T at the downwind end of the strip (allied practice; harmless on German fields).
+    const T = new Group();
+    const bar = new Mesh(new PlaneGeometry(1.5, 12).rotateX(-Math.PI / 2), this.whiteMat);
+    const top = new Mesh(new PlaneGeometry(10, 1.5).rotateX(-Math.PI / 2), this.whiteMat);
+    top.position.z = -6;
+    T.add(bar, top);
+    const mark = bakeStatic(T)[0];
+    mark.position.set(-40, 0.08, a.runwayLength / 2 - 60);
+    g.add(mark);
+    // Windsock
+    const sock = new Group();
+    const pole = new Mesh(new CylinderGeometry(0.08, 0.12, 7, 6), this.woodMat);
+    pole.position.y = 3.5;
+    const cone = new Mesh(new ConeGeometry(0.45, 3, 10, 1, true).rotateZ(Math.PI / 2).translate(1.5, 0, 0), this.sockMat);
+    const pivot = new Group();
+    pivot.position.y = 6.8;
+    pivot.add(cone);
+    sock.add(pole, pivot);
+    sock.position.set(100, 0, -a.runwayLength / 2);
+    g.add(sock);
+    this.socks.push({ pivot, fieldRot: g.rotation.y });
+    return g;
+  }
+
+  /** Hangars, huts, tents and fuel drums, to the right of the strip. */
+  private camp(hangars: number, side: AerodromeWorld['side']): Mesh[] {
+    const key = `${hangars}:${side}`;
+    let baked = this.camps.get(key);
+    if (!baked) this.camps.set(key, (baked = bakeStatic(this.buildCamp(hangars, side))));
+    return baked;
+  }
+
+  private buildCamp(nH: number, side: AerodromeWorld['side']): Group {
+    const g = new Group();
+    const canvas = side === 'central' ? this.germanCanvasMat : this.canvasMat;
     for (let i = 0; i < nH; i++) {
       const h = new Mesh(this.hangarGeo, canvas);
       // Hangar mouths face the strip (-X).
@@ -168,40 +213,12 @@ export class AerodromeLayer {
       t.castShadow = true;
       g.add(t);
     }
+    const drum = new CylinderGeometry(0.3, 0.3, 0.9, 8);
     for (let i = 0; i < 10; i++) {
-      const d = new Mesh(new CylinderGeometry(0.3, 0.3, 0.9, 8), this.drumMat);
+      const d = new Mesh(drum, this.drumMat);
       d.position.set(135 + (i % 3) * 0.7, 0.45, 60 + Math.floor(i / 3) * 0.7);
       g.add(d);
     }
-    // Mown landing ground (the field is flattened, so a flat decal sits on it).
-    const grass = new Mesh(new PlaneGeometry(560, a.runwayLength + 120).rotateX(-Math.PI / 2), this.grassMat);
-    grass.position.y = 0.05;
-    grass.receiveShadow = true;
-    // Before other transparents (canopy glass, muzzle flashes) so it never covers them.
-    grass.renderOrder = -1;
-    g.add(grass);
-    // Landing T at the downwind end of the strip (allied practice; harmless on German fields).
-    const T = new Group();
-    const bar = new Mesh(new PlaneGeometry(1.5, 12).rotateX(-Math.PI / 2), this.whiteMat);
-    const top = new Mesh(new PlaneGeometry(10, 1.5).rotateX(-Math.PI / 2), this.whiteMat);
-    top.position.z = -6;
-    T.add(bar, top);
-    T.position.set(-40, 0.08, a.runwayLength / 2 - 60);
-    g.add(T);
-    // Windsock
-    const sock = new Group();
-    const pole = new Mesh(new CylinderGeometry(0.08, 0.12, 7, 6), this.woodMat);
-    pole.position.y = 3.5;
-    const cone = new Mesh(new ConeGeometry(0.45, 3, 10, 1, true).rotateZ(Math.PI / 2).translate(1.5, 0, 0), this.sockMat);
-    const pivot = new Group();
-    pivot.position.y = 6.8;
-    pivot.add(cone);
-    sock.add(pole, pivot);
-    sock.position.set(100, 0, -a.runwayLength / 2);
-    sock.userData.pivot = pivot;
-    sock.userData.fieldRot = g.rotation.y;
-    g.add(sock);
-    this.socks.push(sock);
     return g;
   }
 
@@ -262,11 +279,10 @@ export class AerodromeLayer {
     this.t += dt;
     const [wx, , wz] = weather.wind;
     const speed = Math.hypot(wx, wz);
-    for (const s of this.socks) {
-      const pivot = s.userData.pivot as Group;
+    for (const { pivot, fieldRot } of this.socks) {
       // Sock points downwind (the direction the wind blows toward).
       const worldAng = Math.atan2(-wz, wx);
-      pivot.rotation.y = worldAng - (s.userData.fieldRot as number) + Math.sin(this.t * 3.1) * 0.08;
+      pivot.rotation.y = worldAng - fieldRot + Math.sin(this.t * 3.1) * 0.08;
       pivot.rotation.z = -Math.max(0, 1.2 - speed * 0.15) + Math.sin(this.t * 4.3) * 0.05;
     }
   }

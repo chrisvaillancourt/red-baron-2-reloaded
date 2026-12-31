@@ -71,6 +71,7 @@ world.render(camera);
 * Loading screen: keep calling `update()` with the start camera and `await world.whenReady()` (resolves when no terrain chunks are pending).
 * Balloons: `scene.add(world.createBalloonVisual(b))`; `update()` syncs position, tether length and burning state for every visual it created (keyed by balloon id).
 * Ground targets: `o = world.createGroundTargetVisual(type, side)`; set `o.position` and `o.rotation.y = -heading` (models face −Z). On death call `setGroundTargetDestroyed(o)` from `src/render/objects/groundTargets`.
+* Models built from many small fixed parts (ground targets, the buildings of an aerodrome) go through `bakeStatic` (`objects/bakeStatic.ts`): one mesh per material and shadow setting, made once and its geometry shared by every copy. Keep a part that moves by itself (a windsock) out of it.
 * Flak colour follows the ground under the burst: black over central ground (German archie), white-grey over allied.
 * `world.sunDirection`, `world.stats()` (fps, draw calls, triangles, terrain chunks, per-subsystem CPU ms), `world.effects` (direct calls: `explosion`, `flak`, `sparks`...).
 * Quality presets: `src/render/quality.ts` (terrain LOD, mask resolution, shadows, tree radius/density, cloud puff budget, building distance, far plane, particle cap, post effects).
