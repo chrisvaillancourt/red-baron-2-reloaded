@@ -6,10 +6,9 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 
 ## Live
 
-- `ba1f81a` deployed by [Actions run 52635940145](https://github.com/chrisvaillancourt/red-baron-2-reloaded/actions/runs/52635940145);
-  live `prodcheck` OK (2026-12-29). Adds Logitech Extreme 3D joystick support (D-125), the
-  terrain cliff fix (D-126), aircraft parts that no longer float, flights without shader and
-  sound pauses (D-127), and cloud session setup (D-128). Previous: `27ec8a2` (the visuals pass).
+- `bb00af7` deployed by [Actions run 52876088735](https://github.com/chrisvaillancourt/red-baron-2-reloaded/actions/runs/52876088735);
+  live `prodcheck` OK (2026-12-30). Adds the refactors (#21–#23, #25–#37, [D-130](../DECISIONS.md)) and flight
+  reports that say what limits the frame rate (#39, D-129). Previous: `ba1f81a` (joystick, terrain cliffs, stutter).
 
 ## Now
 
@@ -17,7 +16,7 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 |---|---|---|
 | Joystick | live | Owner checks the Logitech Extreme 3D on the real stick ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)); so far only a simulated stick has flown. |
 | Stutter | live | The pauses fixed in D-127 are gone, and the rare 100 ms gap between frames is not the game's: headless Chrome sat idle through it ([Q-16](BACKLOG-ARCHIVE.md#q-16--rare-100-ms-gap-between-frames)). Ten flights in a visible window at 1280×720 kept up with the 120 Hz screen without a late frame. At a real window size High ran at about 120 fps with no late frame, and the steady 30 fps in older human flights was almost certainly the browser's Energy Saver ([Q-17](BACKLOG-ARCHIVE.md#q-17--frame-rate-in-real-play)). |
-| Refactors | `claude/nifty-meitner-wgh7ne*` | Review and merge the pull requests listed in [REFACTOR-PLAN](REFACTOR-PLAN.md), with the Mac checks each one names. |
+| Refactors | live | Owner flies it: a dogfight from the cockpit (bullet holes, a wing coming off, damage flash, messages, sound), a two-seater's gun ring following its gunner, the map in flight, and the briefing map while the window is resized. Speed, still pictures and whole missions already match or beat the version before ([D-130](../DECISIONS.md)). |
 | — | — | Waiting on the owner's iPhone and Xbox playtest, which now includes a graphics check of the visuals pass ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)) and the Q-07 and Q-09 decisions. |
 
 ## Next
