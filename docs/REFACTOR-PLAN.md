@@ -69,26 +69,33 @@ its branch (GitHub then points the second at `main`) or change the base by hand.
 second is merged into the old branch and never reaches `main`. Merge the first of a pair with a
 merge commit, as this repository usually does: after a squash, the second can conflict with it.
 
-## To check on the Mac
+## Checked on the Mac
 
-The cloud has no GPU, controllers or speakers. Everything below was either only counted or
-emulated there.
+On 2026-12-30, on the M3 Max with all sixteen merged onto `264b127`, against `264b127` alone:
+
+| What | `main` | All merged |
+|---|---|---|
+| Whole frame, script and GPU, High at 1512×860 and pixel ratio 1.5 | 8.3–9.9 ms | 7.0–8.1 ms |
+| Script per frame in flight, median and slowest 1% | 3.4 and 5.2 ms | 2.8 and 4.4 ms |
+| Memory allocated in flight | 25 MB/s | 18 MB/s |
+| Loading a twelve-aircraft flight | 1.9 s | 1.4 s |
+
+- `pnpm e2e` passes, the seven tests that a cloud session can't run fast enough included. So does
+  `pnpm e2e:soak`, with the same memory use as `main`.
+- Fifteen still views on Low differ from `main` in at most one faint pixel, or not at all, apart
+  from the map, which differs as much between two runs of `main`. They cover an aerodrome, targets
+  intact and destroyed, the bombsight, the gunners' seats, the orders card and the map.
+- `pnpm perf:flight` at this window size drops to 30 fps for some seconds, on `main` too. That is
+  headless Chrome ([Q-17](BACKLOG-ARCHIVE.md#q-17--frame-rate-in-real-play)), not the frame's cost.
+
+Still to check, because only a person can:
 
 | Check | For |
 |---|---|
-| `pnpm perf:flight` and `pnpm perf:counts`, before and after | #22, #28, #34, #36 |
-| The full browser suite, `pnpm e2e`, and `pnpm e2e:soak` | #33, #37, then everything together |
-| `pnpm test`, because the map test reads pixels | #26 |
-| Loading time, and the scenery near the front and over a town | #32, #33 |
-| Low over an aerodrome, and a raid on a ground target | #22 |
-| A dogfight from the cockpit: gauges, bullet holes, a wing coming off | #28 |
 | Xbox controller, Extreme 3D stick (centring, lever, handing over to the mouse), mouse-aim | #25, #36 |
 | iPhone or iPad: slider, pads, held buttons, rotation | #36 |
-| Alerts, damage flash and messages at full frame rate; bombsight and gunner's sight | #36 |
-| Gun rings following their gunners in a two-seater and a Gotha | #29 |
-| Pause, map, orders, x2 and back, end of flight | #26, #37 |
-| One Airfield Defense | #25, #33 |
 | Sound, by ear | #37 |
+| One dogfight by hand: damage flash, messages, bullet holes, a wing coming off, gun rings following their gunners | #28, #29, #36 |
 
 ## Probable bugs found, not fixed
 
