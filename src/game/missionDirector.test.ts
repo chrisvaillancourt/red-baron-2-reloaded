@@ -215,12 +215,27 @@ describe('MissionDirector', () => {
     t.player.state.position.set(8000, 1500, -15000); // 8 km off the line: not on station
     for (let i = 0; i < 200; i++) t.director.update(1);
     expect(t.director.completedObjectives.has('pat')).toBe(false);
+    expect(t.director.progress()).toEqual({ stationTime: new Map(), engaged: false });
     t.player.state.position.set(2000, 1500, -15000); // within 3 km of the line
     for (let i = 0; i < 149; i++) t.director.update(1);
     expect(t.director.completedObjectives.has('pat')).toBe(false);
+    expect(t.director.progress().stationTime.get('pat')).toBeCloseTo(149);
     t.director.update(1.5);
     expect(t.director.completedObjectives.has('pat')).toBe(true);
     expect(t.director.buildResult().missionSuccess).toBe(true);
+  });
+
+  it('patrol-area stops counting once the player is down', () => {
+    const t = setup((m) => {
+      const f = m.flights.find((x) => x.role === 'player-flight')!;
+      f.waypoints = [{ x: 0, z: 0, altitude: 1500, action: 'patrol', duration: 120 }];
+      m.objectives = [{ id: 'pat', kind: 'patrol-area', description: 'Hold the line', targetIds: [`${f.id}:0`], count: 600, primary: true }];
+    });
+    t.player.state.position.set(0, 1500, 0);
+    t.director.update(1);
+    t.player.outcome = 'shot-down';
+    t.director.update(1);
+    expect(t.director.progress().stationTime.get('pat')).toBe(1);
   });
 
   it('patrol-area also completes once the flight engages the enemy', () => {
@@ -235,6 +250,7 @@ describe('MissionDirector', () => {
     t.bus.emit({ type: 'bullet-hit', targetId: e.id, shooterId: t.player.id, position: e.state.position.clone(), zone: 'fuselage' });
     t.director.update(0.01);
     expect(t.director.completedObjectives.has('pat')).toBe(true);
+    expect(t.director.progress().engaged).toBe(true);
   });
 
   it('fails an escort as soon as too few charges survive, and recalls the flight', () => {
@@ -273,6 +289,29 @@ describe('MissionDirector', () => {
     expect(recalled).toBe(1);
   });
 
+  it('an escort waits for charges that have not taken off, but not for one already down', () => {
+    const t = setup((m) => {
+      m.objectives = [{ id: 'esc', kind: 'protect-flight', description: 'Bring them home', targetIds: ['player'], count: 1, primary: true }];
+    });
+    const [mate, other] = [t.player, t.wingman];
+    const place = (x: number) => [mate, other].forEach((a) => a.state.position.set(x, 1500, 0));
+    const inWorld = t.world.aircraft.splice(0);
+    place(20000); // where they will appear, over the German side
+    t.director.update(0.1);
+    place(-20000);
+    t.director.update(0.1);
+    expect(t.director.completedObjectives.has('esc')).toBe(false);
+    t.world.aircraft.push(...inWorld);
+    place(20000);
+    t.director.update(0.1);
+    mate.state.position.setX(-20000);
+    t.director.update(0.1);
+    expect(t.director.completedObjectives.has('esc')).toBe(false); // one is still out
+    other.outcome = 'landed-friendly'; // in the ground we took there
+    t.director.update(0.1);
+    expect(t.director.completedObjectives.has('esc')).toBe(true);
+  });
+
   it('does not credit an escort whose charges never reached the lines before the mission ended', () => {
     const t = setup((m) => {
       // The 'enemy' flight stands in for the charges; it stays over its own side (never goes out).
@@ -295,6 +334,66 @@ describe('MissionDirector', () => {
     t.director.update(0.1);
     expect(t.director.failedObjectives.has('int')).toBe(true);
     expect(t.director.buildResult().objectives[0].completed).toBe(false);
+  });
+
+  it('an intercepted aircraft has escaped only when far off, over its own lines and in the air', () => {
+    const stillOpen = (move: (t: ReturnType<typeof setup>) => void) => {
+      const t = setup((m) => {
+        m.objectives = [{ id: 'int', kind: 'destroy-aircraft', description: 'Stop both', targetIds: ['enemy'], count: 2, primary: true }];
+      });
+      move(t);
+      t.director.update(0.1);
+      return !t.director.failedObjectives.has('int');
+    };
+    const place = (player: number, enemy: number) => (t: ReturnType<typeof setup>) => {
+      t.player.state.position.set(player, 1500, 0);
+      for (const e of t.enemies) e.state.position.set(enemy, 1500, 0);
+    };
+    expect(stillOpen(place(10_000, 20_000))).toBe(true); // over his own lines, but near
+    expect(stillOpen(place(20_000, -20_000))).toBe(true); // far off, but over ours
+    expect(stillOpen(place(-20_000, 20_000))).toBe(false);
+    expect(stillOpen((t) => (t.enemies[0].outcome = 'landed-friendly'))).toBe(false); // home and dry
+    expect(stillOpen((t) => (t.enemies[0].outcome = 'shot-down'))).toBe(true); // one down, one to go
+    // One not in the world yet can't have escaped.
+    expect(
+      stillOpen((t) => {
+        place(-20_000, 20_000)(t);
+        t.world.aircraft.splice(0, Infinity, t.player, t.wingman);
+      }),
+    ).toBe(true);
+  });
+
+  it('keeps our balloons up: failed when too few are left, judged only at the end', () => {
+    let recalled = 0;
+    const t = setup((m) => {
+      m.balloons.push({ id: 'b2', side: 'allied', x: -6000, z: 0, altitude: 800 }, { id: 'b3', side: 'allied', x: -6000, z: 900, altitude: 800 });
+      m.objectives = [{ id: 'def', kind: 'protect-balloons', description: 'Guard them', targetIds: ['b2', 'b3'], count: 1, primary: true }];
+    }, () => recalled++);
+    const [, b2, b3] = t.world.balloons;
+    b2.destroyed = true;
+    t.director.update(0.1);
+    expect(t.director.completedObjectives.has('def')).toBe(false);
+    expect(t.director.buildResult().objectives[0].completed).toBe(true);
+    b3.destroyed = true;
+    t.director.update(0.1);
+    expect(t.director.failedObjectives.has('def')).toBe(true);
+    expect(recalled).toBe(1); // nothing left to guard
+    expect(t.director.buildResult().objectives[0].completed).toBe(false);
+  });
+
+  it('judges survival by the pilot\'s fate when the mission ends', () => {
+    const survived = (outcome: 'landed-friendly' | 'landed-enemy' | 'pilot-killed') => {
+      const t = setup((m) => {
+        m.objectives = [{ id: 'live', kind: 'survive', description: 'Come back', targetIds: [], count: 1, primary: true }];
+      });
+      t.director.update(0.1);
+      expect(t.director.completedObjectives.has('live')).toBe(false);
+      t.player.outcome = outcome;
+      return t.director.buildResult().objectives[0].completed;
+    };
+    expect(survived('landed-friendly')).toBe(true);
+    expect(survived('landed-enemy')).toBe(false);
+    expect(survived('pilot-killed')).toBe(false);
   });
 
   it('reports combat\'s bomb counts for the player aircraft only', () => {
