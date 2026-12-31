@@ -56,6 +56,14 @@ What a report holds:
 The only personal field is a career pilot's name. The browser is recorded by name and version, not
 its full user agent.
 
+## Seeing damage without a fight
+
+`pnpm demo:damage` opens the game in your browser with an enemy flying just ahead of you, and the
+number keys set things off: bullet holes, a fire, a wing coming off, hits on your own aircraft, and
+an enemy weaving behind for your gunner to follow. You can fly and shoot as usual. `--plane` and
+`--enemy` choose the types (`--plane gotha_gv --enemy sopwith_camel`), and `--root <checkout>` flies
+the same scene with another checkout's code, to compare. Its reports stay out of `playtests/inbox/`.
+
 ## Hardware checklist: iPhone and Xbox controller
 
 For the owner's physical acceptance of Q-12 (iPhone) and Q-13 (Xbox controller). Software and
