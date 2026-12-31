@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import type { AircraftId, FlightModelLevel } from '../core/types';
-import { createMouseAimState, INSTRUCTOR, mouseAimAssist } from '../game/input';
+import { createMouseAimState, INSTRUCTOR, mouseAimAssist } from '../game/mouseAim';
 import { getCoefficients } from '../sim';
 import { SimWorld, runSim, STANDARD_REALISM } from './testing/realSimHarness';
 import { Autopilot } from './autopilot';

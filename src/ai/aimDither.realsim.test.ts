@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { nonNegativeIntEnv, positiveIntEnv } from '../game/testing/env';
 import { Vector3 } from 'three';
 import type { AircraftId, FlightModelLevel } from '../core/types';
-import { createMouseAimState, mouseAimAssist } from '../game/input';
+import { createMouseAimState, mouseAimAssist } from '../game/mouseAim';
 import { SimWorld, runSim, STANDARD_REALISM } from './testing/realSimHarness';
 import { Autopilot } from './autopilot';
 import { dirFromHeading } from './math';

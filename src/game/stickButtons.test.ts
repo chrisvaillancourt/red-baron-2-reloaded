@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EDGE_ACTIONS } from './input';
+import { EDGE_ACTIONS } from './actions';
 import {
   assignStickButton, DEFAULT_STICK_BUTTONS, STICK_ACTION_CHOICES, stickAction, stickActionLabel, stickButtonFor, stickButtons, type StickAction,
 } from './stickButtons';

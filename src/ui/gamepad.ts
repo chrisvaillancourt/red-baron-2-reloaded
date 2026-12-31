@@ -1,6 +1,6 @@
 /**
  * Gamepad presence and button glyphs for the UI. The button *mapping* lives
- * in src/game/input.ts (readGamepad); the glyph labels here must match it.
+ * in src/game/padMapping.ts (readGamepad); the glyph labels here must match it.
  */
 import { isFlightPad, isFlightStick } from '../game/flightStick';
 import { h } from './dom';

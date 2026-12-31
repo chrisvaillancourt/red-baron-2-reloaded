@@ -71,7 +71,7 @@ export const controlsScreen: ScreenFactory = (ctx) => {
         ),
       ),
     ]),
-    // Mirrors src/game/input.ts (standard gamepad mapping); keep the two in step.
+    // Mirrors src/game/padMapping.ts (standard gamepad mapping); keep the two in step.
     h('h3', null, 'Mouse'),
     h(
       'div',

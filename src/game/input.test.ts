@@ -4,20 +4,10 @@ import { DEFAULT_KEY_BINDINGS, DEFAULT_SETTINGS } from '../core/settings';
 import type { AircraftEntity, ControlSettings } from '../core/types';
 import { getAircraft } from '../data/aircraft';
 import { terrainHeightAt } from '../world/terrain';
-import {
-  actionsForCode,
-  applyDeadzone,
-  approach,
-  createMouseAimState,
-  EDGE_ACTIONS,
-  expo,
-  InputManager,
-  STATION_KEY_AIM_RATE_DEG,
-  stationAimDelta,
-  mouseAimControls,
-  resolveHeldActions,
-  snapLookFrom,
-} from './input';
+import { actionsForCode, EDGE_ACTIONS, resolveHeldActions, snapLookFrom } from './actions';
+import { applyDeadzone, approach, expo } from './axis';
+import { InputManager, STATION_KEY_AIM_RATE_DEG, stationAimDelta } from './input';
+import { createMouseAimState, mouseAimControls } from './mouseAim';
 import { stubCreateFlightEnvironment, stubSim } from './stubs/sim';
 import { createControls, createDamageState } from '../sim';
 

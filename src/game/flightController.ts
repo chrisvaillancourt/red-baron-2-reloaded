@@ -5,7 +5,7 @@
  */
 import type { Hud } from '../ui/hud/types';
 import { controllerFlightHint } from './flightPrompts';
-import type { EdgeAction } from './input';
+import type { EdgeAction } from './actions';
 import type { StickAction } from './stickButtons';
 
 export interface FlightControllerDeps {

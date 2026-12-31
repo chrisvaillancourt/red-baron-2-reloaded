@@ -1,4 +1,4 @@
-import type { EdgeAction } from '../game/input';
+import type { EdgeAction } from '../game/actions';
 
 /** Common flight commands shared by touch and the paused controller menu. */
 export const ACTION_GROUPS: { label: string; actions: [EdgeAction, string][] }[] = [

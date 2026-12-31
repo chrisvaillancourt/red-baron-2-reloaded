@@ -7,7 +7,7 @@ import { Vector3 } from 'three';
 import type { AircraftEntity, AircraftId, FlightModelLevel } from '../core/types';
 import { SimWorld, runSim, STANDARD_REALISM } from '../ai/testing/realSimHarness';
 import { isStoppedOnGround } from '../sim';
-import { createMouseAimState, mouseAimAssist } from './input';
+import { createMouseAimState, mouseAimAssist } from './mouseAim';
 
 const GROUND = 60;
 

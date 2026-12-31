@@ -1,7 +1,7 @@
 import type { ControlSettings } from '../core/types';
 import { DEFENSE_FUZE } from '../data/airfieldDefense';
-import { applyDeadzone, expo } from './input';
-import type { PadLike } from './input';
+import { applyDeadzone, expo } from './axis';
+import type { PadLike } from './padMapping';
 
 export type DefensePad = PadLike & { index: number; id: string; connected: boolean; mapping: string };
 
