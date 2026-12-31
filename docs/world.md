@@ -82,7 +82,7 @@ world.render(camera);
 * Aerodrome landing grounds (`aerodromes.ts` `wearGrass`): the mown decal is slightly desaturated with patchy growth, a worn landing lane by the T, a scuffed apron before the hangars, and a ragged ~25 m alpha-feathered edge into the fields (transparent, no depth write).
 
 * First use happens behind the loading screen: `prewarm(camera)` draws the scene once with everything visible, because three compiles a shader the first time something is drawn with it, 70–110 ms in the middle of a fight. Call it last, whether or not `whenReady()` came in time, with everything a flight draws already in `scene`, and give an effect that appears later (a decal, a pooled mesh) a hidden stand-in from the start.
-* Scenery layers look at the world again only when the camera has moved (5 m for terrain, 20–40 m for ribbons, trees and towns) or a build has landed. Scanning every frame made 40 MB of garbage a second, and collecting it cost a 10 ms pause every 15–20 s.
+* Scenery layers look at the world again only when the camera has moved (5 m for terrain, 20–40 m for ribbons, trees and towns) or a build has landed. Scanning every frame made 40 MB of garbage a second, and collecting it cost a 10 ms pause every 15–20 s. For the same reason the terrain keeps its quadtree between rescans, and a rescan that finds every chunk loaded allocates next to nothing.
 * Two traps that make three re-derive a material's shader for every draw: a transparent `DoubleSide` material without `forceSinglePass`, and one material shared by instanced meshes with and without instance colours.
 
 ### Components
