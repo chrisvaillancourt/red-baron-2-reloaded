@@ -8,6 +8,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { AircraftId, AircraftSpec } from '../../core/types';
 import { getAircraft } from '../../data/aircraft';
 import { buildFallbackModel } from './fallbackModel';
+import { bakeFixedParts } from './parts';
 
 const templates = new Map<AircraftId, Promise<Object3D>>();
 let loader: GLTFLoader | null = null;
@@ -32,6 +33,7 @@ export function loadTemplate(spec: AircraftSpec): Promise<Object3D> {
         const root = findRoot(gltf.scene, spec.id);
         root.removeFromParent();
         root.updateMatrixWorld(true);
+        bakeFixedParts(root);
         return root;
       })
       .catch((err) => {
