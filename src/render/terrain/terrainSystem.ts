@@ -1,10 +1,11 @@
 /**
- * Streamed quadtree LOD terrain. Chunks are generated in a worker pool (or
- * synchronously as a fallback), cached LRU, and selected each frame by
- * distance to the camera. A chunk whose children aren't ready yet keeps
- * drawing in their place, so there are never holes.
+ * Streamed quadtree LOD terrain. Chunks are generated in a worker pool,
+ * cached LRU, and selected each frame by distance to the camera. A chunk
+ * whose children aren't ready yet keeps drawing in their place, so there are
+ * never holes.
  */
 import { Box3, BufferAttribute, BufferGeometry, Group, Mesh, Sphere, Vector3, type Camera, type Material } from 'three';
+import { WorkerPool } from '../workerPool';
 import { buildChunk, buildChunkIndices, CHUNK_SEGMENTS, type ChunkData, type ChunkRequest } from './chunkBuilder';
 
 const ROOT_SIZE = 262_144;
@@ -40,11 +41,9 @@ export class TerrainSystem {
   readonly group = new Group();
   private readonly nodes = new Map<string, Node>();
   private readonly index = new BufferAttribute(buildChunkIndices(), 1);
-  private readonly workers: Worker[] = [];
-  private readonly inFlight = new Map<number, Node>();
-  private readonly workerBusy: number[] = [];
+  private readonly pool: WorkerPool<Node, ChunkRequest, ChunkData>;
+  /** Chunks wanted and not yet taken by the pool. */
   private queue: Node[] = [];
-  private nextId = 1;
   private frame = 0;
   private date: string;
   private readonly camPos = new Vector3();
@@ -62,20 +61,17 @@ export class TerrainSystem {
   ) {
     this.date = date;
     this.group.name = 'terrain';
-    if (typeof Worker !== 'undefined') {
-      for (let i = 0; i < opts.workers; i++) {
-        try {
-          const w = new Worker(new URL('./chunkWorker.ts', import.meta.url), { type: 'module' });
-          w.onmessage = (e: MessageEvent<ChunkData>) => this.onChunk(e.data, i);
-          w.onerror = (err) => console.error('terrain worker error', err);
-          this.workers.push(w);
-          this.workerBusy.push(0);
-        } catch (err) {
-          console.warn('terrain: workers unavailable, building on main thread', err);
-          break;
-        }
-      }
-    }
+    this.pool = new WorkerPool({
+      name: 'terrain',
+      workers: opts.workers,
+      perWorker: 2,
+      budgetMs: 6,
+      spawn: () => new Worker(new URL('./chunkWorker.ts', import.meta.url), { type: 'module' }),
+      begin: (n, id) => ({ id, cx: n.cx, cz: n.cz, size: n.size, date: this.date }),
+      build: (r) => buildChunk(r),
+      settle: (n, chunk) => this.onChunk(n, chunk),
+      skip: () => {}, // It stays pending, so it isn't asked for again and a coarse chunk above it is drawn instead.
+    });
   }
 
   setDate(date: string): void {
@@ -83,7 +79,7 @@ export class TerrainSystem {
     this.date = date;
     for (const n of this.nodes.values()) this.dropMesh(n);
     this.nodes.clear();
-    this.inFlight.clear();
+    this.pool.abandon();
     this.queue = [];
     this.changed = true;
   }
@@ -188,11 +184,13 @@ export class TerrainSystem {
   update(camera: Camera): void {
     camera.getWorldPosition(this.camPos);
     if (this.changed || this.queue.length > 0 || this.camPos.distanceToSquared(this.selectedAt) >= RESELECT_M * RESELECT_M) this.select();
-    if (this.readyResolvers.length && this.queue.length === 0 && this.inFlight.size === 0) {
-      const rs = this.readyResolvers;
-      this.readyResolvers = [];
-      rs.forEach((r) => r());
-    }
+    if (this.readyResolvers.length && this.pendingCount === 0) this.resolveReady();
+  }
+
+  private resolveReady(): void {
+    const rs = this.readyResolvers;
+    this.readyResolvers = [];
+    rs.forEach((r) => r());
   }
 
   /** Choose the chunks to draw, ask for the missing ones and drop the stale. `frame` counts these passes. */
@@ -225,39 +223,14 @@ export class TerrainSystem {
       return keep;
     });
     this.queue.sort((a, b) => a.level - b.level || this.distanceTo(a) - this.distanceTo(b));
-    if (this.workers.length === 0) {
-      // Main-thread fallback: a small budget per frame.
-      const t0 = performance.now();
-      while (this.queue.length && performance.now() - t0 < 6) {
-        const n = this.queue.shift()!;
-        const id = this.nextId++;
-        this.inFlight.set(id, n);
-        this.onChunk(buildChunk(this.req(n, id)), -1);
-      }
-      return;
-    }
-    for (let w = 0; w < this.workers.length && this.queue.length; w++) {
-      while (this.workerBusy[w] < 2 && this.queue.length) {
-        const n = this.queue.shift()!;
-        const id = this.nextId++;
-        this.inFlight.set(id, n);
-        this.workerBusy[w]++;
-        this.workers[w].postMessage(this.req(n, id));
-      }
-    }
+    this.queue.splice(0, this.pool.start(this.queue));
   }
 
-  private req(n: Node, id: number): ChunkRequest {
-    return { id, cx: n.cx, cz: n.cz, size: n.size, date: this.date };
-  }
-
-  private onChunk(d: ChunkData, worker: number): void {
-    if (worker >= 0) this.workerBusy[worker] = Math.max(0, this.workerBusy[worker] - 1);
-    const n = this.inFlight.get(d.id);
-    this.inFlight.delete(d.id);
-    if (!n || this.nodes.get(n.key) !== n) return; // stale (date changed)
+  /** `n` is no longer pending: here is its chunk, or null if the next selection must ask for it again. */
+  private onChunk(n: Node, d: ChunkData | null): void {
     n.pending = false;
     this.changed = true;
+    if (!d) return;
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(d.positions, 3));
     g.setAttribute('normal', new BufferAttribute(d.normals, 3));
@@ -301,13 +274,14 @@ export class TerrainSystem {
   }
 
   get pendingCount(): number {
-    return this.queue.length + this.inFlight.size;
+    return this.queue.length + this.pool.inFlight;
   }
 
   dispose(): void {
-    this.workers.forEach((w) => w.terminate());
+    this.pool.dispose();
     for (const n of this.nodes.values()) this.dropMesh(n);
     this.nodes.clear();
+    this.resolveReady();
   }
 }
 

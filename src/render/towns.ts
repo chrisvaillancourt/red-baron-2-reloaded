@@ -20,6 +20,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { addFacades, addRoofTiles } from './facades';
 import type { QualityPreset } from './quality';
 import { buildTownTile, TILE, type InstanceSet, type TownTileData, type TownTileRequest } from './townTiles';
+import { WorkerPool } from './workerPool';
 
 function rng(seed: number): () => number {
   let s = seed >>> 0 || 1;
@@ -131,6 +132,7 @@ interface Tile {
   key: string;
   group: Group;
   built: boolean;
+  /** The pool is building it. */
   requested: boolean;
   cx: number;
   cz: number;
@@ -157,11 +159,8 @@ export class TownLayer {
     return [this.wallMat, this.roofMat, this.churchMat, this.ruinMat];
   }
   private date: string;
-  /** Tile placement runs in a worker (a city tile is ~100-200 ms); stale-date results are dropped. */
-  private worker: Worker | null = null;
-  private readonly requests = new Map<number, { key: string; gen: number }>();
-  private generation = 0;
-  private nextId = 1;
+  /** Tile placement runs in a worker: a city tile takes longer than a frame has to spare. */
+  private readonly pool: WorkerPool<Tile, TownTileRequest, TownTileData>;
 
   /** Tiles in range still waiting to be built (for loading screens). */
   pendingCount = 0;
@@ -177,25 +176,25 @@ export class TownLayer {
     this.group.name = 'towns';
     addFacades(this.wallMat);
     addRoofTiles(this.roofMat);
-    if (typeof Worker !== 'undefined') {
-      try {
-        this.worker = new Worker(new URL('./townWorker.ts', import.meta.url), { type: 'module' });
-        this.worker.onmessage = (e: MessageEvent<{ id: number; data: TownTileData }>) => this.onTile(e.data.id, e.data.data);
-        this.worker.onerror = () => {
-          this.worker?.terminate();
-          this.worker = null;
-          this.requests.clear();
-          for (const t of this.tiles.values()) t.requested = false;
-        };
-      } catch {
-        this.worker = null;
-      }
-    }
+    this.pool = new WorkerPool({
+      name: 'towns',
+      workers: 1,
+      perWorker: 2,
+      budgetMs: 0, // One tile a frame.
+      spawn: () => new Worker(new URL('./townWorker.ts', import.meta.url), { type: 'module' }),
+      begin: (t, id) => {
+        t.requested = true;
+        return { id, cx: t.cx, cz: t.cz, date: this.date, buildingDistance: this.q.buildingDistance };
+      },
+      build: (r) => buildTownTile(r.cx, r.cz, r.date, r.buildingDistance),
+      settle: (t, data) => this.onTile(t, data),
+      skip: (t) => (t.built = true), // Without houses.
+    });
   }
 
   setDate(date: string): void {
     this.date = date;
-    this.generation++;
+    this.pool.abandon();
     for (const t of this.tiles.values()) this.clearTile(t);
     this.tiles.clear();
     this.checkedAt.set(Infinity, 0, 0);
@@ -229,32 +228,16 @@ export class TownLayer {
         wanted.push(t);
       }
     wanted.sort((a, b) => Math.hypot(a.cx - cam.x, a.cz - cam.z) - Math.hypot(b.cx - cam.x, b.cz - cam.z));
-    let inFlight = this.requests.size;
-    let builtThisFrame = 0;
-    for (const t of wanted) {
-      if (t.built || t.requested) continue;
-      if (this.worker) {
-        if (inFlight >= 2) break;
-        const id = this.nextId++;
-        this.requests.set(id, { key: t.key, gen: this.generation });
-        t.requested = true;
-        inFlight++;
-        const req: TownTileRequest = { id, cx: t.cx, cz: t.cz, date: this.date, buildingDistance: this.q.buildingDistance };
-        this.worker.postMessage(req);
-      } else if (builtThisFrame < 1) {
-        const tb = performance.now();
-        this.addTile(t, buildTownTile(t.cx, t.cz, this.date, this.q.buildingDistance));
-        this.buildMaxMs = Math.max(this.buildMaxMs, performance.now() - tb);
-        builtThisFrame++;
-      }
-    }
+    const t0 = performance.now();
+    this.pool.start(wanted.filter((t) => !t.built && !t.requested));
+    this.buildMaxMs = Math.max(this.buildMaxMs, performance.now() - t0);
     this.pendingCount = wanted.reduce((n, t) => n + (t.built ? 0 : 1), 0);
     // Release tiles left behind. Wanted tiles have centres within R + TILE/2 of
     // the camera on each axis; the extra margin stops edge tiles thrashing.
     const keep = R + TILE * 2;
     for (const [key, t] of this.tiles) {
       if (Math.max(Math.abs(t.cx - cam.x), Math.abs(t.cz - cam.z)) > keep) {
-        // A late worker result finds no tile and is dropped (see onTile).
+        // A late result finds no tile and is dropped (see onTile).
         this.clearTile(t);
         this.tiles.delete(key);
         continue;
@@ -264,12 +247,11 @@ export class TownLayer {
     }
   }
 
-  private onTile(id: number, data: TownTileData): void {
-    const r = this.requests.get(id);
-    this.requests.delete(id);
-    if (!r || r.gen !== this.generation) return;
-    const t = this.tiles.get(r.key);
-    if (!t || t.built) return;
+  private onTile(asked: Tile, data: TownTileData | null): void {
+    asked.requested = false;
+    // Released meanwhile, or released and wanted again: then this fills the new tile.
+    const t = this.tiles.get(asked.key);
+    if (!data || !t || t.built) return;
     const tb = performance.now();
     this.addTile(t, data);
     this.buildMaxMs = Math.max(this.buildMaxMs, performance.now() - tb);
@@ -295,7 +277,7 @@ export class TownLayer {
   }
 
   dispose(): void {
-    this.worker?.terminate();
-    this.worker = null;
+    this.pool.dispose();
+    this.pendingCount = 0;
   }
 }
