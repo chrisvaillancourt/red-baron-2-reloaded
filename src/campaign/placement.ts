@@ -1,7 +1,6 @@
 /**
- * Geometry helpers for placing mission elements relative to the front line.
- * Only uses the exported src/world front-line API so it keeps working when
- * the world agent replaces the stub data.
+ * Geometry helpers for placing mission elements relative to the front line, on top of the
+ * front-line API of src/world.
  */
 import { SECTOR_BOUNDS, headingFromVector } from '../core/geo';
 import type { Side } from '../core/types';
@@ -28,10 +27,6 @@ export function clampToSector(p: XZ, margin = MARGIN): XZ {
     x: Math.min(SECTOR_BOUNDS.maxX - margin, Math.max(SECTOR_BOUNDS.minX + margin, p.x)),
     z: Math.min(SECTOR_BOUNDS.maxZ - margin, Math.max(SECTOR_BOUNDS.minZ + margin, p.z)),
   };
-}
-
-export function inSector(p: XZ): boolean {
-  return p.x >= SECTOR_BOUNDS.minX && p.x <= SECTOR_BOUNDS.maxX && p.z >= SECTOR_BOUNDS.minZ && p.z <= SECTOR_BOUNDS.maxZ;
 }
 
 export function dist(a: XZ, b: XZ): number {

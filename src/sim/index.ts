@@ -7,7 +7,7 @@ import { createFlightState, stepFlight } from './flightModel';
 
 export const sim: SimModule = { createFlightState, stepFlight };
 
-export { airDensityAt, createFlightEnvironment, densityRatio, temperatureAt, G, type SimFlightEnvironment } from './atmosphere';
+export { airDensityAt, createFlightEnvironment, G, type SimFlightEnvironment } from './atmosphere';
 export {
   SIM_DT,
   bankAngle,

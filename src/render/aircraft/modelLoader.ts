@@ -13,11 +13,7 @@ import { bakeFixedParts } from './parts';
 const templates = new Map<AircraftId, Promise<Object3D>>();
 let loader: GLTFLoader | null = null;
 
-/** Base URL for model files; override for tests or alternative hosting. */
-export let modelBaseUrl = `${(import.meta as ImportMeta & { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/'}models/`;
-export function setModelBaseUrl(url: string): void {
-  modelBaseUrl = url.endsWith('/') ? url : `${url}/`;
-}
+const MODEL_BASE_URL = `${(import.meta as ImportMeta & { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/'}models/`;
 
 function findRoot(scene: Object3D, id: string): Object3D {
   return scene.getObjectByName(`Aircraft_${id}`) ?? scene.children[0] ?? scene;
@@ -28,7 +24,7 @@ export function loadTemplate(spec: AircraftSpec): Promise<Object3D> {
   if (!p) {
     loader ??= new GLTFLoader();
     p = loader
-      .loadAsync(`${modelBaseUrl}${spec.id}.glb`)
+      .loadAsync(`${MODEL_BASE_URL}${spec.id}.glb`)
       .then((gltf) => {
         const root = findRoot(gltf.scene, spec.id);
         root.removeFromParent();

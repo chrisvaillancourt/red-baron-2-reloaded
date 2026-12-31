@@ -33,11 +33,12 @@ export function createDamageState(): DamageState {
   };
 }
 
-export function createGunStates(spec: AircraftSpec): GunState[] {
+/** Loaded guns; with `unlimited` they never run out. */
+export function createGunStates(spec: AircraftSpec, unlimited = false): GunState[] {
   return spec.guns.map((g, i) => ({
     mountIndex: i,
-    roundsLeft: g.rounds,
-    sparesLeft: g.spareDrums,
+    roundsLeft: unlimited ? Infinity : g.rounds,
+    sparesLeft: unlimited ? Infinity : g.spareDrums,
     jammed: false,
     jamClearProgress: 0,
     heat: 0,

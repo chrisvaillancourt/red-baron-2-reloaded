@@ -6,7 +6,7 @@
  * Used by the *.realsim.test.ts scenario tests and for tuning runs.
  */
 import { Vector3 } from 'three';
-import type { AIController, WorldQuery } from '../../core/interfaces';
+import type { WorldQuery } from '../../core/interfaces';
 import type {
   AircraftEntity,
   AircraftId,
@@ -263,11 +263,6 @@ export function runSim(world: SimWorld, seconds: number, hooks: RunHooks = {}): 
     step++;
     if (hooks.onStep?.(world.time)) break;
   }
-}
-
-/** Convenience: a controller map for code that wants the AIController interface. */
-export function controllerMap(world: SimWorld): Map<number, AIController> {
-  return world.controllers as Map<number, AIController>;
 }
 
 /** Summary of an aircraft for tuning logs. */

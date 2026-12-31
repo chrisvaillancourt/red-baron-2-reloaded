@@ -1,9 +1,6 @@
 /**
- * Factory signatures the flight session and app expect from each subsystem.
- * `src/game/modules.ts` binds these to implementations (real or stub).
- *
- * Where a subsystem's own API is not yet fixed by src/core/interfaces.ts,
- * the shapes below are the game layer's assumption (see docs/game.md).
+ * What the flight session and the app need from each subsystem. `src/game/modules.ts` and
+ * `src/game/flightModules.ts` bind the implementations; tests and tools may pass their own.
  */
 import type {
   AIController,

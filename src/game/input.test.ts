@@ -19,7 +19,7 @@ import {
   snapLookFrom,
 } from './input';
 import { stubCreateFlightEnvironment, stubSim } from './stubs/sim';
-import { createDamageState, emptyControls } from './world';
+import { createControls, createDamageState } from '../sim';
 
 function aircraft(heading = 0): AircraftEntity {
   const spec = getAircraft('sopwith_camel');
@@ -35,7 +35,7 @@ function aircraft(heading = 0): AircraftEntity {
     skill: 'regular',
     flightId: 'f',
     controller: 'player',
-    controls: emptyControls(1),
+    controls: createControls(1),
     state: stubSim.createFlightState(spec, { x: 0, z: 0, altitude: 2000, heading, airspeed: 45 }, env, false),
     guns: [],
     damage: createDamageState(),

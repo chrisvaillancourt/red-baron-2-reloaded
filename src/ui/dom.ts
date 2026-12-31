@@ -59,10 +59,6 @@ export function clear(el: Element): void {
   while (el.firstChild) el.removeChild(el.firstChild);
 }
 
-export function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}
-
 /** Base-URL-aware public asset path (vite `base: './'`). */
 export function assetUrl(path: string): string {
   const base = (import.meta.env?.BASE_URL as string | undefined) ?? './';

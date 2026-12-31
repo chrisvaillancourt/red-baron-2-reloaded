@@ -471,10 +471,6 @@ export function liveryKey(spec: AircraftSpec, liv: Livery): string {
   return `${spec.id}|${JSON.stringify(liv)}`;
 }
 
-export function liveryCacheSize(): number {
-  return cache.size;
-}
-
 /** Paint (or fetch cached) livery textures for an aircraft type + livery. */
 export function getLiveryTextures(spec: AircraftSpec, liv: Livery, meta: AircraftMeta, date = '1917-06-01'): LiveryTextures {
   const key = liveryKey(spec, liv);
@@ -495,11 +491,6 @@ export function getLiveryTextures(spec: AircraftSpec, liv: Livery, meta: Aircraf
   };
   cache.set(key, t);
   return t;
-}
-
-export function clearLiveryCache(): void {
-  for (const t of cache.values()) Object.values(t).forEach((x) => x.dispose());
-  cache.clear();
 }
 
 /** Plausible default livery for a nation (used when a mission omits one). */

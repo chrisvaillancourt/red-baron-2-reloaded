@@ -7,12 +7,9 @@ import type { WorldQuery } from '../core/interfaces';
 import type {
   AircraftEntity,
   BalloonEntity,
-  ControlInputs,
-  DamageState,
   Entity,
   FlightEnvironment,
   GroundTargetEntity,
-  GunState,
   MissionDefinition,
   MissionFlight,
   RealismSettings,
@@ -20,7 +17,7 @@ import type {
 } from '../core/types';
 import { NATION_SIDE } from '../core/types';
 import { getAircraft } from '../data/aircraft';
-import { effectiveMass, loadBombs } from '../sim';
+import { createControls, createDamageState, createGunStates, effectiveMass, loadBombs } from '../sim';
 import { CloudField } from '../world/clouds';
 import { sunDirectionFor } from '../world/sun';
 import type { GameModules } from './moduleTypes';
@@ -46,49 +43,6 @@ export interface SessionWorld extends WorldQuery {
   spawnDue(): AircraftEntity[];
   /** Every aircraft, spawned or not. */
   allAircraft(): AircraftEntity[];
-}
-
-export function emptyControls(throttle = 0): ControlInputs {
-  return { pitch: 0, roll: 0, yaw: 0, throttle, blip: false, fireGuns: false, clearJam: false };
-}
-
-export function createDamageState(): DamageState {
-  return {
-    zones: {
-      engine: 0,
-      fuelTank: 0,
-      pilot: 0,
-      gunner: 0,
-      leftWing: 0,
-      rightWing: 0,
-      tail: 0,
-      fuselage: 0,
-      controls: 0,
-      guns: 0,
-    },
-    onFire: false,
-    smoking: false,
-    fuelLeak: false,
-    engineDead: false,
-    pilotWounded: false,
-    pilotKilled: false,
-    structuralFailure: false,
-    destroyed: false,
-    lastAttackerId: null,
-  };
-}
-
-export function createGunStates(ac: Pick<AircraftEntity, 'spec'>, realism: RealismSettings): GunState[] {
-  return ac.spec.guns.map((m, i) => ({
-    mountIndex: i,
-    roundsLeft: realism.limitedAmmo ? m.rounds : Number.POSITIVE_INFINITY,
-    sparesLeft: realism.limitedAmmo ? m.spareDrums : Number.POSITIVE_INFINITY,
-    jammed: false,
-    jamClearProgress: 0,
-    heat: 0,
-    cooldown: 0,
-    reloading: 0,
-  }));
 }
 
 /**
@@ -175,13 +129,13 @@ export function buildWorld(opts: BuildWorldOptions): SessionWorld {
         skill: m.skill,
         flightId: flight.id,
         controller: m.isPlayer ? 'player' : 'ai',
-        controls: emptyControls(flight.startOnGround ? 0 : 0.85),
+        controls: createControls(flight.startOnGround ? 0 : 0.85),
         state: modules.sim.createFlightState(spec, start, env, !!flight.startOnGround),
         guns: [],
         damage: createDamageState(),
         outcome: null,
       };
-      ac.guns = createGunStates(ac, realism);
+      ac.guns = createGunStates(ac.spec, !realism.limitedAmmo);
       if (sortieCarriesBombs(mission, flight)) loadBombs(ac);
       // `massLoaded` counts the full bomb load: a bomber flying without it is trimmed lighter.
       if (spec.bombs?.length) ac.state = modules.sim.createFlightState(spec, start, env, !!flight.startOnGround, effectiveMass(ac));

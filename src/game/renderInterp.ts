@@ -63,8 +63,4 @@ export class RenderInterpolator {
     }
     this.applied.length = 0;
   }
-
-  forget(id: number): void {
-    this.poses.delete(id);
-  }
 }
