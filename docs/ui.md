@@ -257,9 +257,21 @@ HUD methods: `showMessage`, `showWingmanMenu`, `showPauseMenu` /
 ## Map
 
 `src/ui/map/mapRenderer.ts`: `drawMap(canvas, MapView)`, `missionMapView(mission,
-units)`, `createMapCanvas(view)`. Draws paper, 10 km squared grid, coast, woods,
-rivers, towns, front line (`frontLineAt(date)`) as a hatched band with trench
-traces, active aerodromes, route, markers, compass and scale bar.
+units)`, `createMapCanvas(view)`. `drawMap` calls the layers in order, each covering the ones
+before it; a layer is a function of one `Sheet` (`sheet.ts`: context, view, size, projection):
+
+* `furniture.ts`: paper and 10 km squared grid at the bottom; compass, scale bar, title
+  and frame on top.
+* `ground.ts`: coast, woods, rivers, towns, active aerodromes.
+* `front.ts`: the front line (`frontLineAt(date)`) as a hatched band with trench traces,
+  between the rivers and the towns.
+* `markers.ts`, then `route.ts`: aircraft, balloons and targets; route, waypoints and tags.
+
+The briefing map draws when it appears and when its size changes. The in-flight map redraws
+every 200 ms while open (`FlightSession`), centred on the player, so the whole sheet is drawn
+again. Don't keep canvas copies or patterns between redraws: the browser loses their contents
+when the GPU resets, and a dead pattern stops everything drawn after it. (The paper's grain in
+`furniture.ts` is still kept, so it goes missing after a reset until the page is reloaded.)
 
 ## Development
 
