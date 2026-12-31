@@ -4,13 +4,14 @@
 
 | Export | Notes |
 |---|---|
-| `terrainHeightAt(x, z)` | Metres ASL (sea floor < 0). Authored 0.125° relief grid + named features (Vimy/Artois escarpment, Passchendaele–Messines ridge, Flemish hills) + carved river valleys + coast + smooth fBm (shortest wavelength ~500 m) + flattened aerodromes. ~3–4 µs/call over the whole sector (see "Query cost" below). |
+| `terrainHeightAt(x, z)` | Metres ASL (sea floor < 0). Authored 0.125° relief grid + named features (Vimy/Artois escarpment, Passchendaele–Messines ridge, Flemish hills) + carved river valleys + coast + smooth fBm (shortest wavelength ~500 m) + flattened aerodromes. About 1 µs per call over the whole sector (see "Query cost" below). |
 | `terrainNormalAt(x, z)` | Central-difference normal. |
-| `frontLineAt(date)` / `signedDistanceToFront(x, z, date)` / `sideOfFrontAt(x, z, date)` | Historical lines 1915-07 → 1918-11-11 as six-section keyframes interpolated per section (quiet sectors don't drift). Negative distance = allied (west). Cached per date; bucketed segment index, ~4 µs per query (see "Query cost" below). |
-| `craterIntensityAt(x, z, date)` | 0..1. Every line held up to the date (incl. ground swept by offensives, sampled every 10 days) is rasterised into a 250 m grid on first use per date (~0.5 s), then bilinear lookups. |
+| `frontOn(date)` | The front on one date, as a `FrontDay` with `line`, `signedDistance`, `side`, `craterIntensity` and `battleFreshness`. Loops over many points keep it, because looking a date up costs as much as some of the queries. The functions below are one-off calls to it. |
+| `frontLineAt(date)` / `signedDistanceToFront(x, z, date)` / `sideOfFrontAt(x, z, date)` | Historical lines 1915-07 → 1918-11-11 as six-section keyframes interpolated per section (quiet sectors don't drift). Negative distance = allied (west). Cached per date; about 1 µs per query (see "Query cost" below). |
+| `craterIntensityAt(x, z, date)` | 0..1. Every line held up to the date (incl. ground swept by offensives, sampled every 10 days) is rasterised into a 250 m grid on first use per date (~0.1 s), then bilinear lookups. A section of the line that held still counts once, for all its days. |
 | `craterGridsForDate` / `installCraterGrids` / `hasCraterGrids` | Hand a date's grids between threads. The renderer builds them in `terrain/craterWorker.ts` at load (`CraterGridLoader`, awaited by `whenReady`), so main-thread queries (effects' `landUseAt` on bullet impacts) never build synchronously. |
 | `landUseAt(x, z, date)` | `'field' \| 'pasture' \| 'forest' \| 'town' \| 'water' \| 'trench-zone' \| 'shell-cratered' \| 'beach' \| 'sea'`. |
-| `forestDensityAt`, `townDensityAt`, `aerodromeClearance`, `nearestTown`, `TOWNS_WORLD` | Land-use helpers (towns bucketed). |
+| `forestDensityAt`, `townDensityAt`, `aerodromeClearance`, `TOWNS_WORLD` | Land-use helpers (towns bucketed). |
 | `riverQuery`, `riverPolylines`, `coastDistance`, `roadNetwork` | Water/coast/roads for placement and rendering. |
 
 **The ground is continuous away from the shoreline,** and `world.test.ts` walks the sector
@@ -22,40 +23,48 @@ its ends; each river cuts its own valley into the same ground and the lowest win
 (`nearestPerLine`); a tributary's water comes down with the main river's valley side, so the
 two meet at one level.
 
-`SegmentIndex` serves nearest-segment and signed-distance queries for front lines,
-rivers, coast and ridges. Buckets live in a dense grid over the occupied cell bounding
-box. Queries visit bucket-ring perimeters in stable column/row order, clipped to that box
-(cells outside it are empty), and start at the first ring that reaches it. They reuse
-per-segment generation stamps instead of allocating a visited set.
-Passing a `NearestHit` output object also avoids result allocation. The distance cap
-is exclusive; equal-distance ties keep the first segment visited. Generation wrap
-clears the stamps before reuse, and each index owns its visitation storage.
+`SegmentIndex` serves nearest-segment and signed-distance queries for front lines, rivers,
+coast and ridges. It halves each line again and again into a tree of bounding boxes, and skips
+every box farther away than the best segment so far. The last query's segment is the first
+bound, because the next query is usually close by; it changes the cost, never the answer.
+A corner is equally near to both its segments, so a fixed rule decides ties (`winsTie`), and
+`segmentIndex.test.ts` checks the index against a search of every segment. Passing a
+`NearestHit` output object avoids result allocation. The distance cap is exclusive.
 
 ### Query cost
 
-Measured 2026-11-04 on an Apple M3 Max, Node 26.12.1, with
+Measured 2026-12-30 on a 2.3 GHz Xeon cloud VM, Node 26.12.1, with
 `tools/dev/scenarios/world-bench.mjs`: 200k seeded points over the whole sector
 (x −65…78 km, z −90…78 km, the `world-equivalence.mjs` bounds), date 1917-06-01,
-median of 3 passes per query, on a shared machine at load average 6–8. "Before" is
-`b508e33` (sparse `Map` buckets, unclipped rings); "after" is the dense, clipped grid.
-The same change cut `buildChunk` from ~25 to ~10 ms per default 33×33 chunk (~94 to
-~39 ms at 64 segments), with byte-identical output.
+median of 3 passes per query. "Before" is `f394e60`, whose `SegmentIndex` searched rings
+of grid cells; "after" searches trees of boxes. A shared M3 Max measured the same "before"
+to within a tenth.
 
 | Query | before µs/call | after µs/call |
 |---|---|---|
-| `terrainHeightAt` | ~14 | ~3.2 |
-| `coastDistance` | ~10 | ~2.6 |
-| `signedDistanceToFront` | ~16 | ~3.8 |
-| `sideOfFrontAt` | ~17 | ~3.7 |
+| `terrainHeightAt` | ~3.4 | ~0.9 |
+| `coastDistance` | ~2.6 | ~0.2 |
+| `signedDistanceToFront` | ~3.8 | ~1.1 |
+| `sideOfFrontAt` | ~3.9 | ~1.1 |
+
+These points are in random order. The scenery builders ask about neighbours, where the last
+answer is a good first guess (same machine; around Ypres, Lens, Amiens, the coast and Lille):
+
+| Builder | before ms | after ms |
+|---|---|---|
+| `buildChunk`, 33×33 | ~9.6 | ~1.3 |
+| `buildTreeCell` | ~1.4 | ~0.4 |
+| `buildTownTile`, average | ~49 | ~9 |
 
 Rerun with `node tools/dev/differential-probe.mjs --baseline . --candidate .
 --scenario tools/dev/scenarios/world-bench.mjs --timeout-ms 240000`; each side
-reports its own timings, so the probe exits 1 by design. Points near the origin
-cost less (~8 µs for terrain), so whole-sector figures are the ones to quote. The
-perf guards in `src/world/world.test.ts` sample the same sector; re-baseline their
-budgets (~2x the Vitest idle cost) when a query's cost changes on purpose. By
-default the guards allow 2x the budget (~4x idle), tight enough that a query doing
-10x the work fails even on cache-hot points; `PERF_STRICT=1` enforces the budget itself.
+reports its own timings, so the probe exits 1 by design. The perf guards in
+`src/world/world.test.ts` sample the same sector; re-baseline their budgets (~2x the
+Vitest idle cost) when a query's cost changes on purpose. By default the guards allow
+5x the budget (~10x idle), so that a loaded machine passes and a query that rebuilds
+something on every call fails; `PERF_STRICT=1` enforces the budget itself. A slower search
+can stay under that, so `segmentIndex.test.ts` times the index against a check of every
+segment in the same run.
 
 ## Renderer (`src/render`)
 

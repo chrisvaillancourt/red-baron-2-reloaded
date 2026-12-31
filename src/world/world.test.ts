@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { latLonToWorld } from '../core/geo';
 import { AERODROMES } from '../data/aerodromes';
-import { craterGridsForDate, craterIntensityAt, frontLineAt, hasCraterGrids, installCraterGrids, sideOfFrontAt, signedDistanceToFront } from './frontline';
+import { battleFreshnessAt, craterGridsForDate, craterIntensityAt, frontLineAt, hasCraterGrids, installCraterGrids, sideOfFrontAt, signedDistanceToFront } from './frontline';
 import { landUseAt } from './landuse';
 import { coastDistance, riverPolylines, terrainHeightAt } from './terrain';
 
 const at = (lat: number, lon: number) => latLonToWorld(lat, lon);
 
 /**
- * Per-call cost in ms: median of several timed batches after a warm-up, so one
- * batch stolen by a parallel test worker or agent doesn't fail the suite.
+ * Per-call cost in ms: the fastest of several timed batches after a warm-up. A busy
+ * machine can only slow a batch down, so the fastest says most about the code.
  */
 function perCallMs(batch: (i: number) => number, calls: number, runs = 7): number {
   let sink = 0;
@@ -21,8 +21,7 @@ function perCallMs(batch: (i: number) => number, calls: number, runs = 7): numbe
     times.push((performance.now() - t0) / calls);
   }
   if (Number.isNaN(sink)) throw new Error('timed function returned NaN');
-  times.sort((a, b) => a - b);
-  return times[runs >> 1];
+  return Math.min(...times);
 }
 /**
  * Query points spread over the whole sector (sea, coast, far front, near-origin
@@ -44,21 +43,21 @@ const SECTOR_POINTS = (() => {
   return { n, xs, zs };
 })();
 /**
- * Budgets are ~2x the idle per-call cost on these whole-sector points (Apple M3 Max,
- * Node 24, Vitest: terrain ~14 µs, side ~17 µs) and are the regression bar with
- * PERF_STRICT=1. By default they get 2x headroom (~4x idle: 60/70 µs). That covers a
- * loaded shared machine (simulated load peaked at ~39 µs for terrain), and still fails
- * when a query does 10x the work, even on a cache-hot point that costs only ~6x the
- * wall-clock (~85 µs for terrain), which 3x headroom (90 µs) let through.
+ * Budgets are ~2x the idle per-call cost on these whole-sector points (2.3 GHz Xeon,
+ * Node 26, Vitest: terrain ~0.9 µs, side ~1.1 µs) and are the regression bar with
+ * PERF_STRICT=1. By default they get 5x headroom (~10x idle), because the median batch
+ * has taken ~8x idle on a loaded machine. That still fails a query that rebuilds something
+ * on every call, but not a slower search: checking every segment costs only 2-9x idle.
+ * segmentIndex.test.ts guards the search instead, against a check of every segment.
  * Re-baseline when a query's cost changes on purpose (docs/world.md has the figures).
  */
-const PERF_HEADROOM = 2;
+const PERF_HEADROOM = 5;
 /** 7 × 20k calls take ~5 s on a 2-core CI runner: the budget, not the timeout, is the gate. */
 const PERF_TIMEOUT_MS = 60_000;
 const PERF_STRICT = typeof process !== 'undefined' && !!process.env.PERF_STRICT;
 function expectPerCallUnder(label: string, ms: number, budgetMs: number): void {
   const limit = PERF_STRICT ? budgetMs : budgetMs * PERF_HEADROOM;
-  console.info(`[perf] ${label}: ${(ms * 1000).toFixed(1)} µs/call (budget ${(budgetMs * 1000).toFixed(0)} µs${PERF_STRICT ? ', strict' : `, ${PERF_HEADROOM}x headroom`})`);
+  console.info(`[perf] ${label}: ${(ms * 1000).toFixed(1)} µs/call (budget ${budgetMs * 1000} µs${PERF_STRICT ? ', strict' : `, ${PERF_HEADROOM}x headroom`})`);
   expect(ms).toBeLessThan(limit);
 }
 const h = (lat: number, lon: number) => {
@@ -156,7 +155,7 @@ describe('terrain', () => {
   it('is fast enough for mesh generation', () => {
     const { n, xs, zs } = SECTOR_POINTS;
     const ms = perCallMs((i) => terrainHeightAt(xs[i % n], zs[i % n]), 20000);
-    expectPerCallUnder('terrainHeightAt', ms, 0.03);
+    expectPerCallUnder('terrainHeightAt', ms, 0.002);
     }, PERF_TIMEOUT_MS);
 });
 
@@ -201,10 +200,16 @@ describe('front lines', () => {
     expect(pts[0].z).toBeLessThan(-90_000);
     expect(pts[pts.length - 1].z).toBeGreaterThan(78_000);
   });
+  it('rejects a malformed date', () => {
+    for (const date of ['', '1917-6-1']) {
+      expect(() => frontLineAt(date)).toThrow(`Not a YYYY-MM-DD date: '${date}'`);
+      expect(() => craterGridsForDate(date)).toThrow(`Not a YYYY-MM-DD date: '${date}'`);
+    }
+  });
   it('is fast per call', () => {
     const { n, xs, zs } = SECTOR_POINTS;
     const ms = perCallMs((i) => (sideOfFrontAt(xs[i % n], zs[i % n], '1917-06-01') === 'allied' ? 1 : 0), 20000);
-    expectPerCallUnder('sideOfFrontAt', ms, 0.035);
+    expectPerCallUnder('sideOfFrontAt', ms, 0.0025);
     }, PERF_TIMEOUT_MS);
 });
 
@@ -218,6 +223,23 @@ describe('land use', () => {
     expect(['trench-zone', 'shell-cratered']).toContain(landUseAt(somme.x, somme.z, '1916-10-01'));
     const rear = at(50.2, 2.1);
     expect(craterIntensityAt(rear.x, rear.z, '1918-01-01')).toBe(0);
+  });
+});
+
+describe('battle freshness', () => {
+  it('is that of the latest fighting where the line holds still', () => {
+    // French Flanders has not moved since 1915, and no day has seen heavier fire than this one.
+    const p = frontLineAt('1916-11-18').points.find((q) => q.z > at(50.62, 2.9).z)!;
+    expect(craterIntensityAt(p.x, p.z, '1916-11-18')).toBeGreaterThan(0.95);
+    expect(battleFreshnessAt(p.x, p.z, '1916-11-18')).toBeCloseTo(craterIntensityAt(p.x, p.z, '1916-11-18'), 5);
+  });
+  it('fades to 1/e in 200 days once the front has moved on, while the craters stay', () => {
+    const p = at(50.054, 2.686); // Thiepval, left behind in March 1917
+    const [june, december] = ['1917-06-08', '1917-12-25'];
+    expect(craterIntensityAt(p.x, p.z, june)).toBeGreaterThan(0.5);
+    expect(craterIntensityAt(p.x, p.z, december)).toBe(craterIntensityAt(p.x, p.z, june));
+    expect(battleFreshnessAt(p.x, p.z, june)).toBeLessThan(craterIntensityAt(p.x, p.z, june));
+    expect(battleFreshnessAt(p.x, p.z, december) / battleFreshnessAt(p.x, p.z, june)).toBeCloseTo(Math.exp(-1), 5);
   });
 });
 

@@ -6,7 +6,7 @@
 import { latLonToWorld } from '../core/geo';
 import { AERODROMES } from '../data/aerodromes';
 import { FORESTS, TOWNS, type Town } from '../data/geography';
-import { craterIntensityAt, signedDistanceToFront } from './frontline';
+import { frontOn } from './frontline';
 import { pointInPolygon, type Pt } from './segmentIndex';
 import { coastDistance, fbm, riverQuery, terrainHeightAt, valueNoise } from './terrain';
 
@@ -39,7 +39,6 @@ function smoothstep(e0: number, e1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** 0..1 built-up density (1 in a town centre). */
 const TOWN_CELL = 4000;
 const TOWN_BUCKETS = new Map<number, TownWorld[]>();
 for (const t of TOWNS_WORLD) {
@@ -53,6 +52,7 @@ for (const t of TOWNS_WORLD) {
     }
 }
 
+/** 0..1 built-up density (1 in a town centre). */
 export function townDensityAt(x: number, z: number): number {
   let best = 0;
   const bucket = TOWN_BUCKETS.get((Math.floor(x / TOWN_CELL) + 1000) * 4096 + (Math.floor(z / TOWN_CELL) + 1000));
@@ -71,22 +71,6 @@ export function townDensityAt(x: number, z: number): number {
   return best;
 }
 
-/** Nearest town (world) and distance. */
-export function nearestTown(x: number, z: number, filter?: (t: TownWorld) => boolean): { town: TownWorld; distance: number } {
-  let best = TOWNS_WORLD[0];
-  let bd = Infinity;
-  for (const t of TOWNS_WORLD) {
-    if (filter && !filter(t)) continue;
-    const d = Math.hypot(x - t.x, z - t.z);
-    if (d < bd) {
-      bd = d;
-      best = t;
-    }
-  }
-  return { town: best, distance: bd };
-}
-
-/** 0..1 woodland density (date-independent; see craterIntensityAt for war damage). */
 /** 0 on and around any historical aerodrome (open ground), 1 elsewhere. */
 export function aerodromeClearance(x: number, z: number): number {
   let open = 1;
@@ -98,6 +82,7 @@ export function aerodromeClearance(x: number, z: number): number {
   return open;
 }
 
+/** 0..1 woodland density (date-independent; see FrontDay.craterIntensity for war damage). */
 export function forestDensityAt(x: number, z: number): number {
   let poly = 0;
   for (const f of FOREST_POLYS) {
@@ -111,10 +96,10 @@ export function forestDensityAt(x: number, z: number): number {
   }
   // Scattered copses and woods: ~8% coverage, blobby at 1–3 km scale.
   const n = fbm(x / 2600, z / 2600, 4, 501) + 0.25 * valueNoise(x / 420, z / 420, 503);
-  const woods = smoothstep(0.23, 0.3, n);
+  const wood = Math.max(poly, smoothstep(0.23, 0.3, n));
+  if (wood === 0) return 0; // Most of the country: towns and aerodromes can only thin woods.
   // Fewer woods in the flat, intensively farmed Flanders plain and near towns.
-  const town = townDensityAt(x, z);
-  return Math.max(poly, woods) * (1 - town) * aerodromeClearance(x, z);
+  return wood * (1 - townDensityAt(x, z)) * aerodromeClearance(x, z);
 }
 
 export interface LandWeights {
@@ -131,15 +116,17 @@ export interface LandWeights {
 /** All land-use weights at a point for the given date (used per terrain vertex). */
 export function landWeights(x: number, z: number, date: string, out?: LandWeights): LandWeights {
   const w = out ?? { forest: 0, town: 0, crater: 0, water: 0, front: 0, height: 0 };
-  w.height = terrainHeightAt(x, z);
-  w.front = signedDistanceToFront(x, z, date);
-  w.crater = Math.abs(w.front) < 40_000 ? craterIntensityAt(x, z, date) : 0;
+  const front = frontOn(date);
+  const coast = coastDistance(x, z);
+  w.height = terrainHeightAt(x, z, coast);
+  w.front = front.signedDistance(x, z);
+  w.crater = Math.abs(w.front) < 40_000 ? front.craterIntensity(x, z) : 0;
   w.town = townDensityAt(x, z);
   w.forest = forestDensityAt(x, z);
   const rq = riverQuery(x, z, 200);
   let water = 0;
   if (rq.river) water = 1 - smoothstep(rq.river.width * 0.45, rq.river.width * 0.55, rq.distance);
-  if (coastDistance(x, z) < 0) water = 1;
+  if (coast < 0) water = 1;
   w.water = water;
   return w;
 }
@@ -151,10 +138,9 @@ export function landUseAt(x: number, z: number, date: string): LandUse {
   if (cd < 180) return 'beach';
   const rq = riverQuery(x, z, 200);
   if (rq.river && rq.distance < rq.river.width * 0.5) return 'water';
-  const front = Math.abs(signedDistanceToFront(x, z, date));
-  if (front < 700) return 'trench-zone';
-  const crater = craterIntensityAt(x, z, date);
-  if (crater > 0.45) return 'shell-cratered';
+  const front = frontOn(date);
+  if (Math.abs(front.signedDistance(x, z)) < 700) return 'trench-zone';
+  if (front.craterIntensity(x, z) > 0.45) return 'shell-cratered';
   if (townDensityAt(x, z) > 0.5) return 'town';
   if (forestDensityAt(x, z) > 0.5) return 'forest';
   // Pasture vs arable by noise (more pasture in the wetter Flanders north).

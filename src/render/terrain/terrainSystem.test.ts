@@ -4,7 +4,7 @@
  * budget per frame): loop until nothing is pending and never assert frame or
  * chunk counts.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { Box3, type Mesh, MeshBasicMaterial, PerspectiveCamera } from 'three';
 import { TerrainSystem, type TerrainOptions } from './terrainSystem';
 
@@ -100,6 +100,11 @@ describe('TerrainSystem LOD', () => {
     const o: TerrainOptions = { ...OPTS, maxLevel: 5, farDistance: 12_000, maxCached: 16 };
     const t = new TerrainSystem(new MeshBasicMaterial(), '1917-04-01', o);
     const c = new PerspectiveCamera();
+    // Every chunk takes longer than a frame's budget, however fast this machine is: one is built a frame.
+    let clock = 0;
+    t.group.addEventListener('childadded', () => (clock += 10));
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    onTestFinished(() => now.mockRestore());
     // Only level > 2 chunks are evictable (the 16 level-2 roots always stay),
     // and eviction runs every 30 frames: allow one window of builds over the cap.
     const evictable = () => t.group.children.filter((m) => Number(m.name.split(':')[1]) > 2).length;

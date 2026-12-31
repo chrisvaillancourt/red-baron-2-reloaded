@@ -2,10 +2,10 @@
  * Tree placement for one 500 m cell: woodland, lone field trees, poplar rows
  * along roads, willows by rivers, and shattered stumps in the battle zone.
  * Pure (three math only), so it runs in a web worker (treeWorker.ts) — a
- * forested cell costs tens of milliseconds, far too much for the main thread.
+ * forested cell costs a few milliseconds, too much to fit in a frame.
  */
 import { Color, Matrix4, Quaternion, Vector3 } from 'three';
-import { craterIntensityAt } from '../world/frontline';
+import { frontOn } from '../world/frontline';
 import { aerodromeClearance, forestDensityAt, townDensityAt } from '../world/landuse';
 import { roadNetwork } from '../world/roads';
 import { coastDistance, riverQuery, terrainHeightAt, valueNoise } from '../world/terrain';
@@ -52,6 +52,16 @@ export function hash(x: number, z: number, k: number): number {
   return (h >>> 0) / 4294967296;
 }
 
+interface Tree {
+  x: number;
+  z: number;
+  scale: number;
+  rot: number;
+  color: Color;
+  /** Lightens or darkens `color`, so that neighbours differ. */
+  shade: number;
+}
+
 type Seg = { ax: number; az: number; bx: number; bz: number };
 let roadCells: Map<string, Seg[]> | null = null;
 
@@ -80,22 +90,14 @@ function roadsIn(key: string): Seg[] {
 
 export function buildTreeCell(ix: number, iz: number, date: string, season: Season, density: number): CellData {
   const key = `${ix},${iz}`;
+  const front = frontOn(date);
   const x0 = ix * CELL;
   const z0 = iz * CELL;
-  const lists: number[][] = [[], [], []];
-  const cols: number[][] = [[], [], []];
-  const m = new Matrix4();
-  const q = new Quaternion();
-  const up = new Vector3(0, 1, 0);
-  const p = new Vector3();
-  const s = new Vector3();
   const leaf = SEASON_LEAF[season].map((c) => new Color(c));
-  const push = (kind: number, x: number, z: number, scale: number, rot: number, color: Color) => {
-    q.setFromAxisAngle(up, rot);
-    m.compose(p.set(x, terrainHeightAt(x, z) - 0.3, z), q, s.set(scale, scale * (0.85 + 0.3 * hash(x, z, 9)), scale));
-    for (let i = 0; i < 16; i++) lists[kind].push(m.elements[i]);
-    cols[kind].push(color.r, color.g, color.b);
-  };
+  const kinds: Tree[][] = [[], [], []];
+  const leafy = (kind: number, x: number, z: number, scale: number, shade: number) =>
+    kinds[kind].push({ x, z, scale, rot: hash(x, z, 6) * 6.28, color: leaf[Math.floor(hash(x, z, 7) * leaf.length)], shade });
+  const stump = (x: number, z: number, scale: number, rot: number) => kinds[KIND_STUMP].push({ x, z, scale, rot, color: STUMP_TINT, shade: 1 });
   // Coarse pre-pass: most cells hold no woodland, so skip the (costly) per-tree
   // forest density there. Woods vary on a >400 m scale; a 7x7 probe catches them.
   let forestMax = 0;
@@ -112,25 +114,19 @@ export function buildTreeCell(ix: number, iz: number, date: string, season: Seas
       const z = z0 + (j + hz) * spacing;
       const lone = hash(x, z, 11) < 0.004 * density;
       const stumpy = hash(x, z, 12) < 0.004;
-      if (!hasForest && !lone && !stumpy) continue;
-      const f = hasForest ? forestDensityAt(x, z) : 0;
-      const noise = valueNoise(x / 40, z / 40, 5) * 0.06;
-      const crater = craterIntensityAt(x, z, date);
-      if (f + noise > 0.5) {
-        if (crater > 0.55) {
-          if (hash(x, z, 4) < 0.22) push(KIND_STUMP, x, z, 1.2 + 2.5 * hash(x, z, 5), hash(x, z, 6) * 6.28, STUMP_TINT);
-          continue;
-        }
-        const c = leaf[Math.floor(hash(x, z, 7) * leaf.length)].clone().multiplyScalar(0.8 + 0.4 * hash(x, z, 8));
-        push(KIND_BROAD, x, z, 0.9 + 0.8 * hash(x, z, 3), hash(x, z, 6) * 6.28, c);
+      const wooded = hasForest && forestDensityAt(x, z) + valueNoise(x / 40, z / 40, 5) * 0.06 > 0.5;
+      if (!wooded && !lone && !stumpy) continue;
+      const crater = front.craterIntensity(x, z);
+      if (wooded) {
+        if (crater <= 0.55) leafy(KIND_BROAD, x, z, 0.9 + 0.8 * hash(x, z, 3), 0.8 + 0.4 * hash(x, z, 8));
+        else if (hash(x, z, 4) < 0.22) stump(x, z, 1.2 + 2.5 * hash(x, z, 5), hash(x, z, 6) * 6.28);
       } else if (lone && crater < 0.4) {
         // Lone field / hedgerow trees.
         if (townDensityAt(x, z) > 0.4 || aerodromeClearance(x, z) < 1) continue;
         if (coastDistance(x, z) < 200) continue;
-        const c = leaf[Math.floor(hash(x, z, 7) * leaf.length)].clone().multiplyScalar(0.85 + 0.3 * hash(x, z, 8));
-        push(KIND_BROAD, x, z, 0.8 + 0.7 * hash(x, z, 3), hash(x, z, 6) * 6.28, c);
+        leafy(KIND_BROAD, x, z, 0.8 + 0.7 * hash(x, z, 3), 0.85 + 0.3 * hash(x, z, 8));
       } else if (crater > 0.6 && stumpy) {
-        push(KIND_STUMP, x, z, 1 + 1.5 * hash(x, z, 5), hash(x, z, 6) * 6.28, STUMP_TINT);
+        stump(x, z, 1 + 1.5 * hash(x, z, 5), hash(x, z, 6) * 6.28);
       }
     }
   // Poplars along roads (and some river banks).
@@ -142,16 +138,15 @@ export function buildTreeCell(ix: number, iz: number, date: string, season: Seas
       const cx = seg.ax + dx * d, cz = seg.az + dz * d;
       if (cx < x0 || cx >= x0 + CELL || cz < z0 || cz >= z0 + CELL) continue;
       if (townDensityAt(cx, cz) > 0.3) continue;
-      const crater = craterIntensityAt(cx, cz, date);
+      const crater = front.craterIntensity(cx, cz);
       for (const sd of [-1, 1]) {
         const x = cx - dz * 9 * sd, z = cz + dx * 9 * sd;
         if (hash(x, z, 13) < 0.15) continue;
         if (crater > 0.5) {
-          if (hash(x, z, 14) < 0.3) push(KIND_STUMP, x, z, 2 + 3 * hash(x, z, 5), 0, STUMP_TINT);
+          if (hash(x, z, 14) < 0.3) stump(x, z, 2 + 3 * hash(x, z, 5), 0);
           continue;
         }
-        const c = leaf[Math.floor(hash(x, z, 7) * leaf.length)].clone().multiplyScalar(0.85 + 0.25 * hash(x, z, 8));
-        push(KIND_POPLAR, x, z, 0.85 + 0.35 * hash(x, z, 3), hash(x, z, 6) * 6.28, c);
+        leafy(KIND_POPLAR, x, z, 0.85 + 0.35 * hash(x, z, 3), 0.85 + 0.25 * hash(x, z, 8));
       }
     }
   }
@@ -163,15 +158,33 @@ export function buildTreeCell(ix: number, iz: number, date: string, season: Seas
       const z = z0 + hash(ix, iz, 60 + k) * CELL;
       const r2 = riverQuery(x, z, 80);
       if (!r2.river || r2.distance < r2.river.width * 0.6 + 3 || r2.distance > r2.river.width * 0.6 + 25) continue;
-      if (craterIntensityAt(x, z, date) > 0.5) continue;
-      const c = leaf[Math.floor(hash(x, z, 7) * leaf.length)].clone().multiplyScalar(1.05);
-      push(KIND_BROAD, x, z, 0.8 + 0.4 * hash(x, z, 3), hash(x, z, 6) * 6.28, c);
+      if (front.craterIntensity(x, z) > 0.5) continue;
+      leafy(KIND_BROAD, x, z, 0.8 + 0.4 * hash(x, z, 3), 1.05);
     }
   }
   return {
     key,
     cx: x0 + CELL / 2,
     cz: z0 + CELL / 2,
-    kinds: lists.map((l, k) => ({ m: new Float32Array(l), c: new Float32Array(cols[k]), n: l.length / 16 })),
+    kinds: kinds.map(packTrees),
   };
+}
+
+/** Stand the trees on the ground, as instance matrices and colours. */
+function packTrees(trees: Tree[]): CellData['kinds'][number] {
+  const n = trees.length;
+  const out = { m: new Float32Array(n * 16), c: new Float32Array(n * 3), n };
+  const m = new Matrix4();
+  const q = new Quaternion();
+  const up = new Vector3(0, 1, 0);
+  const p = new Vector3();
+  const s = new Vector3();
+  trees.forEach(({ x, z, scale, rot, color, shade }, i) => {
+    q.setFromAxisAngle(up, rot);
+    m.compose(p.set(x, terrainHeightAt(x, z) - 0.3, z), q, s.set(scale, scale * (0.85 + 0.3 * hash(x, z, 9)), scale)).toArray(out.m, i * 16);
+    out.c[i * 3] = color.r * shade;
+    out.c[i * 3 + 1] = color.g * shade;
+    out.c[i * 3 + 2] = color.b * shade;
+  });
+  return out;
 }

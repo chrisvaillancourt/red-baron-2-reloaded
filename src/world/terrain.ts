@@ -75,9 +75,8 @@ function coarseElevation(x: number, z: number): number {
   const c = Math.floor(fc);
   const tr = fr - r;
   const tc = fc - c;
-  const rows: number[] = [];
-  for (let i = -1; i <= 2; i++) rows.push(cubic(gridAt(r + i, c - 1), gridAt(r + i, c), gridAt(r + i, c + 1), gridAt(r + i, c + 2), tc));
-  return cubic(rows[0], rows[1], rows[2], rows[3], tr);
+  const row = (i: number) => cubic(gridAt(i, c - 1), gridAt(i, c), gridAt(i, c + 1), gridAt(i, c + 2), tc);
+  return cubic(row(r - 1), row(r), row(r + 1), row(r + 2), tr);
 }
 
 // ---------------------------------------------------------------------------
@@ -182,7 +181,8 @@ let riverIndex: SegmentIndex | null = null;
 
 function preTerrain(x: number, z: number): number {
   // Terrain before rivers/aerodromes (used to derive river floor levels).
-  return coarseElevation(x, z) + featureRelief(x, z) + noiseRelief(x, z);
+  const base = coarseElevation(x, z);
+  return base + featureRelief(x, z) + noiseRelief(x, z, base);
 }
 
 function floorAt(r: RiverInfo, segment: number, t: number): number {
@@ -237,6 +237,7 @@ function buildRivers(): void {
   riverIndex = new SegmentIndex(riverInfos.map((r) => r.pts), 4000);
 }
 
+const ridgeHit: NearestHit = { distance: 0, line: 0, segment: 0, t: 0, along: 0, side: 1 };
 const scarpHit: NearestHit = { distance: 0, line: 0, segment: 0, t: 0, along: 0, side: 1 };
 const riverHit: NearestHit = { distance: 0, line: 0, segment: 0, t: 0, along: 0, side: 1 };
 
@@ -308,9 +309,8 @@ export function fbm(x: number, z: number, octaves: number, seed = 0): number {
   return s;
 }
 
-function noiseRelief(x: number, z: number): number {
-  // Amplitudes scale with regional elevation (flat Flanders, rolling chalk).
-  const base = coarseElevation(x, z);
+/** Amplitudes scale with regional elevation, `base` (flat Flanders, rolling chalk). */
+function noiseRelief(x: number, z: number, base: number): number {
   const roll = smoothstep(10, 90, base);
   let h = 0;
   for (const n of NOISE) h += valueNoise(x / n.metres, z / n.metres, n.seed) * (n.flat + n.hilly * roll);
@@ -326,7 +326,7 @@ function featureRelief(x: number, z: number): number {
     if (d2 < 9) h += hl.height * Math.exp(-d2);
   }
   for (const r of RIDGES) {
-    const d = r.index.nearest(x, z, r.halfWidth * 3).distance;
+    const d = r.index.nearest(x, z, r.halfWidth * 3, ridgeHit).distance;
     if (d !== Infinity) h += r.height * Math.exp(-((d / r.halfWidth) ** 2));
   }
   // Escarpment: SCARP_HEIGHT up on the plateau side, sharp falloff over ~1.2 km.
@@ -351,7 +351,7 @@ const AERO_BLEND = 1100;
 let aeroLevels: { x: number; z: number; h: number }[] | null = null;
 
 function aerodromeLevels(): { x: number; z: number; h: number }[] {
-  if (!aeroLevels) aeroLevels = AERODROMES.map((a) => ({ x: a.x, z: a.z, h: naturalHeight(a.x, a.z) }));
+  if (!aeroLevels) aeroLevels = AERODROMES.map((a) => ({ x: a.x, z: a.z, h: naturalHeight(a.x, a.z, coastDistance(a.x, a.z)) }));
   return aeroLevels;
 }
 
@@ -359,10 +359,10 @@ function aerodromeLevels(): { x: number; z: number; h: number }[] {
 // Composition
 // ---------------------------------------------------------------------------
 
-function naturalHeight(x: number, z: number): number {
+/** The ground before aerodromes are levelled; `cd` is the point's coastDistance. */
+function naturalHeight(x: number, z: number, cd: number): number {
   // Dry land everywhere behind the shore, rising 2 m per km over the first 1.5 km: the polders'
   // relief dips below the sea's level. Rivers still cut below this.
-  const cd = coastDistance(x, z);
   const base = cd >= 0 ? Math.max(preTerrain(x, z), 0.4 + Math.min(cd, 1500) * 0.002) : preTerrain(x, z);
   let h = base;
   // Rivers: each valley is cut into the same ground and the lowest wins. Taking only the
@@ -392,10 +392,11 @@ function naturalHeight(x: number, z: number): number {
 
 /**
  * Height of the ground above sea level (m) at world (x, z). Sea floor is
- * negative (the sea surface is y = 0).
+ * negative (the sea surface is y = 0). `coast` is the point's coastDistance,
+ * for callers that need it themselves: finding it is part of the cost.
  */
-export function terrainHeightAt(x: number, z: number): number {
-  let h = naturalHeight(x, z);
+export function terrainHeightAt(x: number, z: number, coast = coastDistance(x, z)): number {
+  let h = naturalHeight(x, z, coast);
   const levels = aerodromeLevels();
   for (let i = 0; i < levels.length; i++) {
     const a = levels[i];
