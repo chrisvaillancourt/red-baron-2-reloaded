@@ -123,8 +123,17 @@ const ESCARPMENT = new SegmentIndex([
 ]);
 /** How far the escarpment reaches behind its edge. Its height must be zero by here. */
 const ESCARPMENT_REACH = 12_000;
+const SCARP_HEIGHT = 45;
 /** The scarp dies away over this distance towards each end of its line. */
 const ESCARPMENT_TAPER = 6000;
+
+/** Octaves of relief: `flat` metres everywhere, `hilly` more where the region is high. */
+const NOISE = [
+  { metres: 7000, seed: 11, flat: 4, hilly: 10 },
+  { metres: 2600, seed: 23, flat: 1.5, hilly: 6 },
+  { metres: 1100, seed: 37, flat: 0.6, hilly: 2.5 },
+  { metres: 520, seed: 41, flat: 0.3, hilly: 0.9 },
+];
 
 function smoothstep(e0: number, e1: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
@@ -303,11 +312,9 @@ function noiseRelief(x: number, z: number): number {
   // Amplitudes scale with regional elevation (flat Flanders, rolling chalk).
   const base = coarseElevation(x, z);
   const roll = smoothstep(10, 90, base);
-  const n1 = valueNoise(x / 7000, z / 7000, 11) * (4 + 10 * roll);
-  const n2 = valueNoise(x / 2600, z / 2600, 23) * (1.5 + 6 * roll);
-  const n3 = valueNoise(x / 1100, z / 1100, 37) * (0.6 + 2.5 * roll);
-  const n4 = valueNoise(x / 520, z / 520, 41) * (0.3 + 0.9 * roll);
-  return n1 + n2 + n3 + n4;
+  let h = 0;
+  for (const n of NOISE) h += valueNoise(x / n.metres, z / n.metres, n.seed) * (n.flat + n.hilly * roll);
+  return h;
 }
 
 function featureRelief(x: number, z: number): number {
@@ -322,7 +329,7 @@ function featureRelief(x: number, z: number): number {
     const d = r.index.nearest(x, z, r.halfWidth * 3).distance;
     if (d !== Infinity) h += r.height * Math.exp(-((d / r.halfWidth) ** 2));
   }
-  // Escarpment: +45 m on the plateau side, sharp falloff over ~1.2 km.
+  // Escarpment: SCARP_HEIGHT up on the plateau side, sharp falloff over ~1.2 km.
   const hit = ESCARPMENT.nearest(x, z, ESCARPMENT_REACH, scarpHit);
   if (hit.line >= 0) {
     // Polyline runs NW→SE; the plateau (south-west) is on the right of travel (positive).
@@ -331,7 +338,7 @@ function featureRelief(x: number, z: number): number {
     // towards its ends, where the side of the line flips. Cutting either short leaves a 45 m wall.
     const back = 1 - smoothstep(3000, ESCARPMENT_REACH, e);
     const ends = smoothstep(0, ESCARPMENT_TAPER, Math.min(hit.along, ESCARPMENT.lineLengths[0] - hit.along));
-    h += ends * (45 * smoothstep(-600, 900, e) * back - 10 * smoothstep(-4000, -500, e) * (1 - smoothstep(-500, 0, e)));
+    h += ends * (SCARP_HEIGHT * smoothstep(-600, 900, e) * back - 10 * smoothstep(-4000, -500, e) * (1 - smoothstep(-500, 0, e)));
   }
   return h;
 }
@@ -402,6 +409,31 @@ export function terrainHeightAt(x: number, z: number): number {
     }
   }
   return h;
+}
+
+/**
+ * A height no ground reaches, m: the sum of the most each part of the formula can add. Not the
+ * highest point (that is far lower), but certain, so code may skip a lookup above it.
+ */
+export const MAX_TERRAIN_HEIGHT = maxTerrainHeight();
+
+function maxTerrainHeight(): number {
+  // Catmull-Rom weights sum to 1 and their sizes to at most 1.25, so each pass can leave the
+  // grid's range by a quarter of its half-width.
+  const cells = GRID.flat();
+  const lo = Math.min(...cells);
+  const hi = Math.max(...cells);
+  const coarse = (hi + lo) / 2 + ((hi - lo) / 2) * 1.25 * 1.25;
+  // Wherever you stand, every hill but the nearest is at least half its distance to that one away.
+  const hills = Math.max(
+    ...HILLS.map((near) =>
+      HILLS.reduce((sum, far) => sum + far.height * Math.exp(-(((far.x - near.x) ** 2 + (far.z - near.z) ** 2) / 4 / far.radius ** 2)), 0),
+    ),
+  );
+  const ridges = RIDGES.reduce((sum, r) => sum + r.height, 0);
+  // The valleys and the coast only lower it, but for the shore's floor (3.4 m); an aerodrome's
+  // level is a natural height too.
+  return Math.ceil(coarse + hills + ridges + SCARP_HEIGHT + NOISE.reduce((sum, n) => sum + n.flat + n.hilly, 0));
 }
 
 /** Central-difference surface normal (unit, +Y up) at (x, z). */

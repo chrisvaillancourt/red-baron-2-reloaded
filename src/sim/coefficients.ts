@@ -182,30 +182,39 @@ export function bestClimb(co: FlightCoefficients, h: number): { roc: number; v: 
   const rho = airDensityAt(h);
   const p = powerAtAltitude(co, h);
   const vs = Math.sqrt((2 * co.weight) / (rho * co.wingArea * co.clMax));
-  let best = { roc: -Infinity, v: vs * 1.3 };
+  let bestRoc = -Infinity;
+  let bestV = vs * 1.3;
   const v0 = vs * 1.15;
   const v1 = Math.max(v0 + 1, co.vMax * 1.05);
   for (let i = 0; i <= 40; i++) {
     const v = v0 + ((v1 - v0) * i) / 40;
     const roc = ((propThrust(co, p, v) - levelDrag(co, v, rho)) * v) / co.weight;
-    if (roc > best.roc) best = { roc, v };
+    if (roc > bestRoc) {
+      bestRoc = roc;
+      bestV = v;
+    }
   }
-  return best;
+  return { roc: bestRoc, v: bestV };
 }
 
-export function timeToClimb(co: FlightCoefficients, toM: number): number {
+/** Seconds to climb to `toM`; Infinity if it can't, or once it has taken `giveUpS`. */
+export function timeToClimb(co: FlightCoefficients, toM: number, giveUpS = Infinity): number {
   let t = 0;
   const step = 100;
   for (let h = 0; h < toM; h += step) {
     const roc = bestClimb(co, h + step / 2).roc;
     if (roc <= 0.05) return Infinity;
     t += step / roc;
+    if (t >= giveUpS) return Infinity;
   }
   return t;
 }
 
-/** Service ceiling: altitude where best RoC falls to 0.5 m/s (100 ft/min). */
-export function serviceCeiling(co: FlightCoefficients): number {
+/**
+ * Service ceiling: altitude where best RoC falls to 0.5 m/s (100 ft/min). Given `against`, the
+ * search stops as soon as it is known to lie above or below that, and only that is right.
+ */
+export function serviceCeiling(co: FlightCoefficients, against = NaN): number {
   let lo = 0;
   let hi = 12_000;
   if (bestClimb(co, lo).roc < 0.5) return 0;
@@ -213,6 +222,7 @@ export function serviceCeiling(co: FlightCoefficients): number {
     const mid = (lo + hi) / 2;
     if (bestClimb(co, mid).roc > 0.5) lo = mid;
     else hi = mid;
+    if (lo > against || hi <= against) break;
   }
   return lo;
 }
@@ -455,13 +465,14 @@ function calibrate(co: FlightCoefficients, spec: AircraftSpec): void {
   let vd = vMax * 0.9;
   let n = 1.0;
   for (let iter = 0; iter < 8; iter++) {
+    const before = n;
     // Climb time decreases as design speed decreases (more low-speed thrust).
     let lo = vMax * PROP_DESIGN_RATIO_MIN;
     let hi = vMax * PROP_DESIGN_RATIO_MAX;
     for (let i = 0; i < 28; i++) {
       const mid = (lo + hi) / 2;
       apply(mid, n);
-      if (timeToClimb(co, 3000) < targetClimb) lo = mid;
+      if (timeToClimb(co, 3000, targetClimb) < targetClimb) lo = mid;
       else hi = mid;
     }
     vd = (lo + hi) / 2;
@@ -471,10 +482,11 @@ function calibrate(co: FlightCoefficients, spec: AircraftSpec): void {
     for (let i = 0; i < 28; i++) {
       const mid = (nlo + nhi) / 2;
       apply(vd, mid);
-      if (serviceCeiling(co) > targetCeiling) nlo = mid;
+      if (serviceCeiling(co, targetCeiling) > targetCeiling) nlo = mid;
       else nhi = mid;
     }
     n = (nlo + nhi) / 2;
+    if (n === before) break; // each round starts from `n` alone, so the rest would repeat this one
   }
   apply(vd, n);
 }

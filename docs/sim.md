@@ -4,7 +4,7 @@ Pure TypeScript (only `three` math classes). Import everything from `src/sim/ind
 
 | File | Purpose |
 |---|---|
-| `atmosphere.ts` | ISA density/temperature; `createFlightEnvironment(groundHeightAt, weather)` (wind scaled with height AGL, reference at 1000 m, plus a smooth gust field; call `env.advance(dt)` every fixed step). |
+| `atmosphere.ts` | ISA density/temperature; `createFlightEnvironment(groundHeightAt, weather, maxGroundHeight?)` (wind scaled with height AGL, reference at 1000 m, plus a smooth gust field; call `env.advance(dt)` every fixed step). |
 | `coefficients.ts` | Per-type aero/engine/handling coefficients derived from `AircraftSpec` and calibrated to its historical figures. Cached by spec object identity. |
 | `flightModel.ts` | `createFlightState`, `stepFlight` (6-DOF), attitude helpers, `getSimInternal`. |
 | `combat.ts` | `createCombatSystem(bus, getRealism, opts?)`: wires the parts in `combat/` and orders the step. Also exports `setGunnerTarget` / `getGunnerTarget`, `getStationAim`, `aimFlexibleGun`. |
@@ -34,8 +34,8 @@ cached results as immutable: create a new spec object when changing geometry or 
   3000 m; the lapse exponent sets the service ceiling (0.5 m/s RoC). The 6-DOF model
   shares the formulas, so flown performance matches (table below).
   Climb and ceiling are **coupled**, not independent knobs: each propeller or lapse
-  adjustment also re-solves `cd0` to keep speed pinned. The solver uses eight alternating
-  passes, with `propDesignV / vMax` bounded to `[0.6, 1.8]` and `lapseN` to `[0.55, 2.6]`;
+  adjustment also re-solves `cd0` to keep speed pinned. The solver uses up to eight
+  alternating passes, with `propDesignV / vMax` bounded to `[0.6, 1.8]` and `lapseN` to `[0.55, 2.6]`;
   not every requested speed/climb/ceiling triple is feasible within those bounds.
   In particular, the original Voisin III **52 min** climb estimate cannot satisfy its
   ceiling together with that climb; the lapse exponent saturates at its **0.55** lower

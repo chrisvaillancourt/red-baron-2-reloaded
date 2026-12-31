@@ -13,12 +13,14 @@
 | `forestDensityAt`, `townDensityAt`, `aerodromeClearance`, `nearestTown`, `TOWNS_WORLD` | Land-use helpers (towns bucketed). |
 | `riverQuery`, `riverPolylines`, `coastDistance`, `roadNetwork` | Water/coast/roads for placement and rendering. |
 
-**The ground is continuous away from the shoreline,** and `world.test.ts` walks the sector to
-prove it (any wall over 4 m). Anything added to `terrainHeightAt` must reach zero by the distance where its query
-gives up, and must not depend on which of two lines is the nearest: both leave a wall. The
-Artois scarp fades out behind its edge and towards its ends; each river cuts its own valley
-into the same ground and the lowest wins (`nearestPerLine`); a tributary's water comes down
-with the main river's valley side, so the two meet at one level.
+**The ground is continuous away from the shoreline,** and `world.test.ts` walks the sector
+to prove it (any wall over 4 m). Anything added to `terrainHeightAt` must reach zero by the
+distance where its query gives up, and must not depend on which of two lines is the nearest:
+both leave a wall. Count whatever can raise the ground in `maxTerrainHeight` too: the
+simulation skips lookups above it. The Artois scarp fades out behind its edge and towards
+its ends; each river cuts its own valley into the same ground and the lowest wins
+(`nearestPerLine`); a tributary's water comes down with the main river's valley side, so the
+two meet at one level.
 
 `SegmentIndex` serves nearest-segment and signed-distance queries for front lines,
 rivers, coast and ridges. Buckets live in a dense grid over the occupied cell bounding

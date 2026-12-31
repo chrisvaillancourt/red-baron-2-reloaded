@@ -6,30 +6,21 @@
  * renderer.
  */
 import { Vector3 } from 'three';
-import { createAIController, releaseAIPilot } from '../ai';
+import { createAIController } from '../ai';
 import { aiControllerOptions } from './aiOptions';
 import type { AimTelemetry, GameEvent, MissionDefinition, MissionResult, RealismSettings } from '../core/types';
 import { DEFAULT_SETTINGS } from '../core/settings';
-import { bankAngle, createCombatSystem, createFlightEnvironment, createRng, pitchAngle, setGunnerTarget, sim } from '../sim';
+import { bankAngle, createCombatSystem, createRng, pitchAngle, setGunnerTarget } from '../sim';
 import { sideOfFrontAt } from '../world/frontline';
 import { terrainHeightAt } from '../world/terrain';
 import { humanPilotFromEnv, type HumanPilotParams } from '../ai/humanAim';
 import { AimTracker } from './aimStats';
 import { LossCauseTracker } from './lossCause';
 import { SIM_HZ, SimCore, type SimCoreModules } from './simCore';
+import { simModules } from './simModules';
 
-/** The headless subset of GameModules, bound to the real implementations. */
-export const headlessModules: SimCoreModules = {
-  sim,
-  createFlightEnvironment,
-  createCombatSystem: (bus, getRealism) => createCombatSystem(bus, getRealism),
-  createAIController: (ac, o) =>
-    createAIController(ac, aiControllerOptions(ac, o, setGunnerTarget)),
-  releaseAIPilot,
-  setGunnerTarget,
-  terrainHeightAt,
-  sideOfFrontAt,
-};
+/** What the game itself flies with. */
+export { simModules as headlessModules } from './simModules';
 
 /**
  * `headlessModules` with the chance draws (gun dispersion, damage rolls, AI decisions) reseeded,
@@ -37,9 +28,9 @@ export const headlessModules: SimCoreModules = {
  * `headlessModules` itself: the same seeds as the game.
  */
 export function seededHeadlessModules(variant: number): SimCoreModules {
-  if (!variant) return headlessModules;
+  if (!variant) return simModules;
   return {
-    ...headlessModules,
+    ...simModules,
     createCombatSystem: (bus, getRealism) => createCombatSystem(bus, getRealism, { rng: createRng(0xc0ffee + variant * 7717) }),
     // The controller's own default seed (controller.ts) offset per variant.
     createAIController: (ac, o) =>
@@ -132,7 +123,7 @@ export function runAutoplay(mission: MissionDefinition, opts: AutoplayOptions = 
   const maxTime = opts.maxTime ?? 2400;
   const contactRange = opts.contactRange ?? 3000;
   const human = opts.passivePlayer ? undefined : resolvePilot(opts.pilot);
-  const core = new SimCore(opts.modules ?? headlessModules, mission, () => realism, { aiPlayer: !opts.passivePlayer, humanPlayer: human });
+  const core = new SimCore(opts.modules ?? simModules, mission, () => realism, { aiPlayer: !opts.passivePlayer, humanPlayer: human });
   const { world, director, bus } = core;
   const player = world.player;
 

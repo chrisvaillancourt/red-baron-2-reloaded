@@ -17,7 +17,7 @@
  * is portable across flight models; only gains need retuning.
  */
 import { Quaternion, Vector3 } from 'three';
-import type { AircraftEntity } from '../core/types';
+import type { AircraftEntity, FlightState } from '../core/types';
 import type { WorldQuery } from '../core/interfaces';
 import { angleBetween, clamp, DEG, G, headingOf, WORLD_UP, wrapPi } from './math';
 import type { AircraftTraits } from './traits';
@@ -566,6 +566,31 @@ export class Autopilot {
     }
   }
 
+  /** Height lost pulling out of the current dive (`sinDive` = its steepness) at `nPull` g, m. */
+  private pullOutLoss(s: FlightState, V: number, sinDive: number, nPull: number): number {
+    if (sinDive <= 0) return 0;
+    // Before pulling, the lift vector must be rolled into the vertical plane: an aircraft
+    // banked steeply (or inverted) in a dive spends ~1-1.5 s rolling at ~1 g, sinking and
+    // accelerating. Estimate that time from the roll angle and the available roll rate.
+    const vhat = _gcV.copy(s.velocity).divideScalar(V);
+    const upPerp = _gcUp.set(0, 1, 0).addScaledVector(vhat, -vhat.y);
+    let rollOut = 0;
+    if (upPerp.lengthSq() > 0.02) {
+      const rr = _gcR.set(1, 0, 0).applyQuaternion(s.orientation);
+      const uu = _gcU.set(0, 1, 0).applyQuaternion(s.orientation);
+      rollOut = Math.abs(Math.atan2(upPerp.dot(rr), upPerp.dot(uu)));
+    }
+    const rollRate = this.co ? Math.min(3, (this.co.rollAuthority / (2 * this.co.rollDamping)) * V) : 2;
+    const tRoll = 0.35 + rollOut / Math.max(0.8, rollRate);
+    const sink = -s.velocity.y;
+    const vAfter = V + G * sinDive * tRoll;
+    // The pitch law lags in a sustained pull: plan on ~85% of the usable g.
+    const n = Math.max(1.5, nPull * 0.85);
+    const radius = (vAfter * vAfter) / ((n - 1) * G);
+    const cosDive = Math.sqrt(1 - sinDive * sinDive);
+    return radius * (1 - cosDive) + sink * tRoll + 0.5 * G * sinDive * sinDive * tRoll * tRoll;
+  }
+
   /**
    * Terrain protection. Returns a minimum climb component for the desired
    * direction, and an emergency flag for an immediate wings-level pull-up.
@@ -579,49 +604,25 @@ export class Autopilot {
     if (s.onGround) return { climb: 0, emergency: false };
     const margin = lowLevel ? Math.min(minAgl, 25) : minAgl;
     const V = Math.max(1, s.velocity.length());
-    let worst = Infinity;
-    let groundAhead = world.groundHeightAt(s.position.x, s.position.z);
+    const sinDive = clamp(-s.velocity.y / V, -1, 1);
+    const loss = this.pullOutLoss(s, V, sinDive, nPull);
     // Strafing/landing deliberately point at the ground: only look a short way ahead.
     const horizon = lowLevel ? 2.5 : 6;
+    // High enough over any ground there is, nothing below can ask for a climb or a pull-up.
+    const spare = s.position.y + Math.min(0, s.velocity.y * horizon) - (world.env.maxGroundHeight ?? Infinity);
+    if (spare >= margin && spare >= loss + margin * 0.3) return { climb: 0, emergency: false };
+    let worst = Infinity;
+    let groundAhead = world.groundHeightAt(s.position.x, s.position.z);
     for (const t of [0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6]) {
       if (t > horizon) break;
       _p.copy(s.position).addScaledVector(s.velocity, t);
       const gh = world.groundHeightAt(_p.x, _p.z);
-      if (t <= 3) {
-        // Terrain under the horizontal track (rising ground ahead).
-        const hx = s.position.x + s.velocity.x * t;
-        const hz = s.position.z + s.velocity.z * t;
-        groundAhead = Math.max(groundAhead, world.groundHeightAt(hx, hz));
-      }
+      if (t <= 3) groundAhead = Math.max(groundAhead, gh); // rising ground ahead
       const clearance = _p.y - gh;
       const need = margin * Math.min(1, 0.4 + t / 5);
       if (need - clearance > 0 && clearance < worst) worst = clearance;
     }
     const hEff = s.position.y - groundAhead;
-    const sinDive = clamp(-s.velocity.y / V, -1, 1);
-    let loss = 0;
-    if (sinDive > 0) {
-      // Before pulling, the lift vector must be rolled into the vertical plane: an aircraft
-      // banked steeply (or inverted) in a dive spends ~1-1.5 s rolling at ~1 g, sinking and
-      // accelerating. Estimate that time from the roll angle and the available roll rate.
-      const vhat = _gcV.copy(s.velocity).divideScalar(V);
-      const upPerp = _gcUp.set(0, 1, 0).addScaledVector(vhat, -vhat.y);
-      let rollOut = 0;
-      if (upPerp.lengthSq() > 0.02) {
-        const rr = _gcR.set(1, 0, 0).applyQuaternion(s.orientation);
-        const uu = _gcU.set(0, 1, 0).applyQuaternion(s.orientation);
-        rollOut = Math.abs(Math.atan2(upPerp.dot(rr), upPerp.dot(uu)));
-      }
-      const rollRate = this.co ? Math.min(3, (this.co.rollAuthority / (2 * this.co.rollDamping)) * V) : 2;
-      const tRoll = 0.35 + rollOut / Math.max(0.8, rollRate);
-      const sink = -s.velocity.y;
-      const vAfter = V + G * sinDive * tRoll;
-      // The pitch law lags in a sustained pull: plan on ~85% of the usable g.
-      const n = Math.max(1.5, nPull * 0.85);
-      const radius = (vAfter * vAfter) / ((n - 1) * G);
-      const cosDive = Math.sqrt(1 - sinDive * sinDive);
-      loss = radius * (1 - cosDive) + sink * tRoll + 0.5 * G * sinDive * sinDive * tRoll * tRoll;
-    }
     const emergency = sinDive > 0.03 && hEff < loss + margin * 0.3;
     let climb = 0;
     if (worst < Infinity) climb = clamp(0.1 + ((margin - worst) / Math.max(margin, 1)) * 0.5, 0.1, 0.6);

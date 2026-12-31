@@ -481,6 +481,8 @@ export type TimeOfDay = 'dawn' | 'morning' | 'midday' | 'afternoon' | 'dusk';
 /** Environment passed to the flight model each step. */
 export interface FlightEnvironment {
   groundHeightAt(x: number, z: number): number;
+  /** No ground stands higher than this, m. Above it a height lookup can be skipped; left out, nothing is. */
+  maxGroundHeight?: number;
   /** Air density kg/m^3 at altitude m (ISA). */
   airDensityAt(altitudeM: number): number;
   windAt(position: Vector3, out: Vector3): Vector3;

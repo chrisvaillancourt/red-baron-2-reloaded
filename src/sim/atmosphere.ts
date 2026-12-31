@@ -40,6 +40,7 @@ export interface SimFlightEnvironment extends FlightEnvironment {
 export function createFlightEnvironment(
   groundHeightAt: (x: number, z: number) => number,
   weather: Pick<Weather, 'wind' | 'turbulence'>,
+  maxGroundHeight?: number,
 ): SimFlightEnvironment {
   const [wx, wy, wz] = weather.wind;
   const turbulence = Math.max(0, Math.min(1, weather.turbulence));
@@ -47,6 +48,7 @@ export function createFlightEnvironment(
     time: 0,
     turbulence,
     groundHeightAt,
+    maxGroundHeight,
     airDensityAt,
     windAt(position: Vector3, out: Vector3): Vector3 {
       const h = Math.max(1, position.y - groundHeightAt(position.x, position.z));
