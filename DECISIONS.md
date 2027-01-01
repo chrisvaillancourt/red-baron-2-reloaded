@@ -687,7 +687,7 @@ when its text has changed, so repeated `get()` calls stay cheap.
 - **Repo:** public, `chrisvaillancourt/red-baron-2-reloaded`. Pages from a private repo would need a paid plan.
 - **Host:** GitHub Pages at https://chrisvaillancourt.github.io/red-baron-2-reloaded/, with the source set to "GitHub Actions". It is free, the deploy sits next to the code, and the relative base means no subpath configuration is needed.
 - **Workflow:** `.github/workflows/deploy.yml` runs on every push to `main` (and on demand). It installs with `pnpm install --frozen-lockfile`, then runs typecheck, unit tests and the build, uploads `dist`, and deploys. Actions are pinned by commit SHA, with the tag in a comment. Only one deploy runs at a time.
-- **Out of CI:** Playwright e2e stays out, because it needs a real GPU (Metal) and the installed Chrome (in CI since D-133). `pnpm prodcheck <url>` is the post-deploy check, run by hand against the live site.
+- **Out of CI:** Playwright e2e stayed out, because it needed a real GPU (Metal), until D-133. `pnpm prodcheck <url>` is the post-deploy check, run by hand against the live site.
 **Consequences.** Every push to `main` is a release, so a red test blocks the deploy. The first deploy passed prodcheck on a cold cache: the menus loaded in ~1.1 s, the flight chunk was prefetched, GLBs and all four workers loaded, and there were no failed requests or console errors. Rolling back means reverting on `main`. `ubuntu-latest` moves to Ubuntu 26 from 19 October 2026; pin the runner if that breaks the build.
 
 ## D-073 — Perception: sun glare, cloud and memory; the player's HUD plays by the same rules (perception, AI depth)

@@ -147,7 +147,7 @@ test('abandoning blocked model loading terminates the in-progress renderer worke
     await page.getByRole('button', { name: 'Abandon defense', exact: true }).click();
     await expect(page.locator('[data-screen="defense-report"]:not(.leaving)')).toBeVisible();
     // Requests remain blocked: cancellation, not successful readiness, must own teardown.
-    await expect.poll(() => page.workers().length, { timeout: 2000 }).toBe(workersBefore);
+    await expect.poll(() => page.workers().length).toBe(workersBefore);
   } finally {
     for (const finish of release) finish();
   }

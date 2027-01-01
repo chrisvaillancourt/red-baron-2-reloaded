@@ -1,4 +1,4 @@
-import { expect, test, waitFlightTime, waitForFlightReady, type Page } from './fixtures';
+import { expect, test, waitFlightClock, waitFlightTime, waitForFlightReady, type Page } from './fixtures';
 
 /**
  * Smoke test: the app boots, a quick mission launches through the
@@ -56,7 +56,7 @@ test('boots, flies a quick mission and ends cleanly', async ({ page }) => {
   await waitFlightTime(page, 0.5);
   await page.keyboard.up('Space');
   await page.keyboard.press('F2');
-  await page.waitForFunction(() => (window.__rb2?.session?.time ?? 0) >= 10, undefined, { timeout: 60_000 });
+  await waitFlightClock(page, 10);
   await page.keyboard.up('Equal');
 
   const stats = await page.evaluate(() => window.__rb2!.session!.samplePixels());

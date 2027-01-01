@@ -83,12 +83,17 @@ export async function waitFrames(page, frames = 4, ms = 0) {
   }), [frames, ms]);
 }
 
-const GAME_TIME_TIMEOUT_MS = 90_000;
+/** How long to wait for something the game's own time brings. Without a GPU that time runs slower than ours. */
+export const GAME_TIME_TIMEOUT_MS = process.env.E2E_SWIFTSHADER ? 240_000 : 90_000;
+
+/** Wait until the flight's clock reads `time` seconds. */
+export async function waitFlightClock(page, time) {
+  await page.waitForFunction((t) => (window.__rb2?.session?.time ?? 0) >= t, time, { timeout: GAME_TIME_TIMEOUT_MS });
+}
 
 /** Let the flight fly on for `seconds` of its own time, however long that takes to draw. */
 export async function waitFlightTime(page, seconds) {
-  const until = await page.evaluate((s) => window.__rb2.session.time + s, seconds);
-  await page.waitForFunction((t) => window.__rb2.session.time >= t, until, { timeout: GAME_TIME_TIMEOUT_MS });
+  await waitFlightClock(page, await page.evaluate((s) => window.__rb2.session.time + s, seconds));
 }
 
 /** The same for an airfield defense. */
