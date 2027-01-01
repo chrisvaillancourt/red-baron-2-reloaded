@@ -1986,10 +1986,11 @@ a browser has none. `?renderer=webgpu` and `?renderer=webgl` force one. It goes 
 - **Edges and see-through effects average as they look.** In linear light, a distant aircraft's thin dark parts nearly vanished against a bright sky, which made enemies harder to spot.
   So the scene is stored on a simple curve that averages almost exactly like display values, and is decoded before the tone map (`post/sceneEncoding.ts`).
 - **Cloud shadows dim the sun's own light,** not each material (`cloudShadowNodes.ts`). So aircraft get them too (H-33), and light from a fire won't be dimmed.
-- **Each flight still gets its own canvas and graphics device.** When the device is lost, the flight holds still, starts a new one and goes on.
-  It ends, with its result kept, only if that fails. Airfield Defense ends the battery, as before.
+- **Each flight still gets its own graphics device, and keeps its first canvas for input.** When the device is lost, the flight holds still, starts a new renderer on a canvas
+  beneath the first one and goes on, as often as it happens, up to four new renderers a flight. If none can be brought back, the flight ends there as if the player had ended it,
+  with its debrief, its career entry and its victories, and the debrief says why. Airfield Defense ends the battery, as before.
 - **Shared contracts:** `WorldRenderer.renderer` is a `WebGPURenderer`, `createWorldRenderer` returns a promise, and `onDeviceLost` is new and optional. `src/core` may import
-  three's WebGPU types, never its code.
+  three's WebGPU types, never its code. `WorldRenderer.lost` and `MissionResult.graphicsLost` are new and optional.
 
 ## D-145 — The ground is painted once
 

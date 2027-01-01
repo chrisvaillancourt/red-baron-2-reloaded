@@ -386,6 +386,9 @@ export async function createDefenseScene(
 
   const presentation: DefensePresentation = {
     camera,
+    get lost() {
+      return contextLost;
+    },
     world,
     origin,
     setView(yaw, pitch, focused, weapon, fuzeRange) {
@@ -575,6 +578,8 @@ export async function createDefenseScene(
       loadingTimer = undefined;
       await renderer.prewarm(camera);
       signal.throwIfAborted();
+      // Prewarm stops early on a lost device: that must not become a battery ready over a black picture.
+      if (contextLost) throw new Error('Graphics device lost while loading Airfield Defense');
       return presentation;
     };
     return await Promise.race([ready(), cancelled]);

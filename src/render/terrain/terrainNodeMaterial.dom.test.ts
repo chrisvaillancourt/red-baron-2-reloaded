@@ -1,6 +1,16 @@
 // In headless Chrome, on three's WebGL 2 fallback: the terrain material is settled (nodes/settled.ts), so nothing it
 // reads may change while sitting in three's default objectGroup, or a still chunk would keep the old value.
-import { BufferAttribute, DataTexture, Mesh, OrthographicCamera, PlaneGeometry, Scene, Vector4, type Material } from 'three';
+import {
+  BufferAttribute,
+  DataTexture,
+  DirectionalLight,
+  Mesh,
+  OrthographicCamera,
+  PlaneGeometry,
+  Scene,
+  Vector4,
+  type Material,
+} from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createGpuRenderer, releaseRenderer } from '../gpuRenderer';
@@ -9,8 +19,13 @@ import { createTerrainNodeMaterial, type TerrainNodeOptions } from './terrainNod
 const made: (() => void)[] = [];
 afterEach(() => made.splice(0).forEach((f) => f()));
 
+interface UniformNodeLike {
+  isUniformNode?: boolean;
+  updateType?: string;
+  nodeType?: string;
+}
 interface UniformLike {
-  nodeUniform?: { node?: { isUniformNode?: boolean; updateType?: string; nodeType?: string } };
+  nodeUniform?: { node?: UniformNodeLike };
 }
 interface RenderObjectLike {
   material: Material;
@@ -18,7 +33,7 @@ interface RenderObjectLike {
 }
 
 /** The uniforms that a small mesh of this material reads from objectGroup: three's own, and any of ours left there. */
-async function objectUniforms(options: Partial<TerrainNodeOptions> | null): Promise<string[]> {
+async function objectUniforms(options: Partial<TerrainNodeOptions> | null): Promise<UniformNodeLike[]> {
   const canvas = Object.assign(document.createElement('canvas'), { width: 8, height: 8 });
   const renderer = await createGpuRenderer(canvas, { antialias: false, backend: 'webgl' });
   made.push(() => releaseRenderer(renderer));
@@ -39,23 +54,26 @@ async function objectUniforms(options: Partial<TerrainNodeOptions> | null): Prom
     if (ro.material === material) drawn = ro;
     return inner.call(this, ro);
   };
-  renderer.render(new Scene().add(new Mesh(geometry, material)), camera);
-  const found: string[] = [];
+  // Lit, as the game is: without a light three builds no normal, and the ripples (and their clock) go unread.
+  renderer.render(new Scene().add(new Mesh(geometry, material), new DirectionalLight()), camera);
+  const found: UniformNodeLike[] = [];
   for (const group of drawn!.getBindings())
     for (const b of group.bindings)
       for (const { nodeUniform } of (b as { name?: string }).name === 'object' ? (b.uniforms ?? []) : []) {
         const node = nodeUniform?.node;
         // The rest say themselves when they update, as three's do.
-        if (node?.isUniformNode && node.updateType === 'none') found.push(node.nodeType ?? '?');
+        if (node?.isUniformNode && node.updateType === 'none') found.push(node);
       }
   return found;
 }
 
-/** Those a plain material of three's doesn't read. */
+/**
+ * Those a plain material of three's doesn't read, by identity: three's object uniforms are the same nodes in every
+ * material, so one of ours is never taken for one of theirs of the same type.
+ */
 async function ofOurs(options: Partial<TerrainNodeOptions>): Promise<string[]> {
-  const found = await objectUniforms(options);
-  for (const type of await objectUniforms(null)) if (found.includes(type)) found.splice(found.indexOf(type), 1);
-  return found;
+  const theirs = new Set(await objectUniforms(null));
+  return (await objectUniforms(options)).filter((n) => !theirs.has(n)).map((n) => n.nodeType ?? '?');
 }
 
 describe('the terrain material, settled', () => {

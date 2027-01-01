@@ -41,6 +41,11 @@ export interface PlanOptions {
   block?: number;
   /** Most tiles a frame for the budgeted work, beyond the new strips (default 4): each is a draw of the chunks. */
   maxDraws?: number;
+  /**
+   * Most texels of new strips painted at once in a frame (default no limit). A readable level whose strips would pass it
+   * (a camera cut) is repainted as after a jump instead, within the recovery budget, and read computed meanwhile.
+   */
+  stripCap?: number;
 }
 
 /** Metres from the camera within which level k can always be read (the ring it is trusted for). */
@@ -137,6 +142,8 @@ export class PaintPlan {
   readonly maxDraws: number;
   /** Texels of new strips a frame beyond which a level that may wait does (two strips of the finest level). */
   readonly stripBudget: number;
+  /** Most texels of new strips painted at once in a frame (PlanOptions.stripCap). */
+  readonly stripCap: number;
   private readonly L: Level[];
 
   constructor(o: PlanOptions) {
@@ -149,6 +156,7 @@ export class PaintPlan {
     if (o.size % this.block) throw new Error(`block ${this.block} must divide size ${o.size}`);
     this.maxDraws = o.maxDraws ?? 4;
     this.stripBudget = 2 * o.step * o.size;
+    this.stripCap = o.stripCap ?? Infinity;
     this.L = Array.from({ length: o.levels }, () => ({ at: null, ready: false, pending: [], stale: new Set<number>() }));
   }
 
@@ -221,6 +229,17 @@ export class PaintPlan {
     }
   }
 
+  /** Not readable until repainted: stale land in the part of the window kept is painted with the new strips. */
+  private staleToPending(l: Level): void {
+    const B = this.block;
+    for (const key of l.stale) {
+      const { bx, bz } = blockOf(key);
+      const c = clip({ x0: bx * B, z0: bz * B, x1: bx * B + B, z1: bz * B + B }, l.at!, this.size);
+      if (c) l.pending.push(c);
+    }
+    l.stale.clear();
+  }
+
   /**
    * Follow the camera at (x, z) metres and return what to paint this frame (`recovery`: the budget while a level is
    * not readable, default `budget`). New strips of a readable level are
@@ -252,7 +271,8 @@ export class PaintPlan {
       const a = strips.reduce((s, r) => s + area(r), 0);
       // A readable level may wait a frame or two, up to twice the step, while finer levels' strips take this one.
       if (l.ready && off < 2 * this.step && stripTexels > 0 && stripTexels + a > this.stripBudget) continue;
-      if (l.ready && a <= (n * n) / 4) stripTexels += a;
+      const atOnce = l.ready && a <= (n * n) / 4 && stripTexels + a <= this.stripCap;
+      if (atOnce) stripTexels += a;
       const at = ideal;
       l.pending = l.pending.map((r) => clip(r, at, n)).filter((r): r is TexelRect => r !== null);
       l.at = at;
@@ -262,11 +282,11 @@ export class PaintPlan {
         const { bx, bz } = blockOf(key);
         if (!clip({ x0: bx * B, z0: bz * B, x1: bx * B + B, z1: bz * B + B }, at, n)) l.stale.delete(key);
       }
-      if (l.ready && a <= (n * n) / 4) for (const r of strips) emit(k, r);
+      if (atOnce) for (const r of strips) emit(k, r);
       else {
-        if (a > (n * n) / 4) {
+        if (l.ready || a > (n * n) / 4) {
           l.ready = false;
-          l.stale.clear();
+          this.staleToPending(l);
         }
         l.pending.push(...strips);
       }

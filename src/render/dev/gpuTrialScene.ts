@@ -54,8 +54,9 @@ export function buildScenery(
   trees.name = 'trees';
   {
     const shapes = new TreeLayer(date, q).group.children as InstancedMesh[];
-    const near: BufferGeometry[] = shapes.slice(0, KINDS).map((m) => m.geometry);
-    const far = shapes[KINDS].geometry;
+    // The stand-ins SceneryBatches makes, in its order: each kind's near shape, with the shared far shape after the first.
+    const [broadleaf, far, poplar, stump] = shapes.map((m) => m.geometry);
+    const near: BufferGeometry[] = [broadleaf, poplar, stump];
     const mat = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
     mat.name = 'trees-nodes';
     const r = q.treeRadius;

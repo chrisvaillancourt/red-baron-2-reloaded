@@ -127,6 +127,10 @@ export class WorldRendererImpl implements WorldRenderer {
   readonly effects: EffectsSystem;
   private readonly pmrem: PMREMGenerator;
   private envTarget: CubeRenderTarget | null = null;
+  /** True once the device or context is lost. */
+  get lost(): boolean {
+    return this.deviceLost;
+  }
   /** Set when the device or context is lost; nothing is drawn after that (see onDeviceLost). */
   private deviceLost = false;
   /** Called once when the graphics device or context is lost (flights end or recover on it). */

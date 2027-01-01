@@ -1,4 +1,17 @@
-import { bootApp, drawing, expect, test, waitFlightClock, waitFlightTime, waitForFlightReady, waitFrames, type Page } from './fixtures';
+import {
+  bootApp,
+  drawing,
+  expect,
+  expectScreen,
+  passFlyingSchool,
+  test,
+  waitAnimations,
+  waitFlightClock,
+  waitFlightTime,
+  waitForFlightReady,
+  waitFrames,
+  type Page,
+} from './fixtures';
 
 /**
  * Failure handling in the real browser game (docs/game.md "Robustness"):
@@ -103,30 +116,131 @@ test('a mid-flight error launched from the menus shows only the interrupted card
   expect(await page.locator('.rb-toast').count()).toBe(0);
 });
 
-test('survives a lost graphics device by building a new renderer', async ({ page }) => {
-  const errors = collectErrors(page, [/CONTEXT_LOST_WEBGL/i, /context lost/i, /device lost/i]);
-  await bootApp(page);
-  await fly(page);
-  await page.evaluate(() => window.__rb2!.session!.simulateContextLoss(true));
+/** Scroll over the middle of the flight; the throttle moves if the mouse still reaches the game. */
+async function wheelMovesThrottle(page: Page): Promise<boolean> {
+  const before = await page.evaluate(() => window.__rb2!.session!.player!.controls.throttle);
+  const size = page.viewportSize()!;
+  await page.mouse.move(size.width / 2, size.height / 2);
+  await page.mouse.wheel(0, before > 0.5 ? 400 : -400);
+  await waitFrames(page, 4);
+  const after = await page.evaluate(() => window.__rb2!.session!.player!.controls.throttle);
+  return Math.abs(after - before) > 0.02;
+}
+
+/** Lose the device, and wait until the flight flies again and shows a real picture, with the mouse working. */
+async function loseAndRecover(page: Page, opts?: { loseNext?: number }): Promise<void> {
+  await page.evaluate((o) => window.__rb2!.session!.simulateContextLoss(true, o), opts);
   await waitFrames(page);
   const lostAt = await page.evaluate(() => window.__rb2!.session!.time);
   await waitFlightClock(page, lostAt + 1); // simulation resumed
   const px = await drawing(page, () => page.evaluate(() => window.__rb2!.session!.samplePixels()));
-  expect(px.nonBlack).toBeGreaterThan(px.total * 0.5); // and it draws again
+  expect(px.nonBlack).toBeGreaterThan(px.total * 0.5); // and it draws again, where it can be seen
+  expect(await wheelMovesThrottle(page)).toBe(true);
+}
+
+test('survives a lost graphics device twice, with the picture and the mouse back each time', async ({ page }) => {
+  const errors = collectErrors(page, [/CONTEXT_LOST_WEBGL/i, /context lost/i, /device lost/i]);
+  await bootApp(page);
+  await fly(page);
+  expect(await wheelMovesThrottle(page)).toBe(true);
+  await loseAndRecover(page);
+  await loseAndRecover(page);
+  expect(await page.evaluate(() => window.__rb2!.session!.rendererStarts)).toBe(2);
+  // One drawn canvas beneath the flight's own, which keeps the input and focus.
+  expect(await page.locator('.rb-flight canvas').count()).toBe(2);
   await page.evaluate(() => window.__rb2!.session!.abandon());
   expect((await settled(page)).result).toBeTruthy();
   expect(errors).toEqual([]);
 });
 
-test('ends the flight cleanly when no new renderer can start', async ({ page }) => {
+test('starts again when the new graphics device is lost while it loads', async ({ page }) => {
+  const errors = collectErrors(page, [/CONTEXT_LOST_WEBGL/i, /context lost/i, /device lost/i]);
+  await bootApp(page);
+  await fly(page);
+  await loseAndRecover(page, { loseNext: 1 });
+  expect(await page.evaluate(() => window.__rb2!.session!.rendererStarts)).toBe(2);
+  await page.evaluate(() => window.__rb2!.session!.abandon());
+  expect((await settled(page)).result).toBeTruthy();
+  expect(errors).toEqual([]);
+});
+
+test('when no new renderer can start, the flight ends there with its result and debrief', async ({ page }) => {
+  collectErrors(page);
+  await page.goto('/');
+  await expectScreen(page, 'title');
+  await page.click('text=Quick Mission');
+  await page.click('text=To the briefing');
+  await page.click('button:has-text("Take off")');
+  await passFlyingSchool(page);
+  await waitForFlightReady(page);
+  await waitFlightTime(page, 1);
+  await page.evaluate(() => window.__rb2!.session!.simulateContextLoss(false));
+  const debrief = page.locator('[data-screen="debrief"]:not(.leaving)');
+  await expect(debrief).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#rb-flight-error')).toHaveCount(0);
+  await expect(page.locator('.rb-flight')).toHaveCount(0);
+  // The debrief says why the flight stopped, on the page that reports it.
+  for (let i = 0; i < 6 && !(await debrief.locator('.graphics-lost').isVisible()); i++) {
+    await page.keyboard.press('Enter');
+    await waitAnimations(page);
+  }
+  await expect(debrief.locator('.graphics-lost')).toContainText('graphics device failed');
+});
+
+test('a flight that cannot bring its graphics back keeps what it scored', async ({ page }) => {
   collectErrors(page);
   await bootApp(page);
   await fly(page);
+  // A victory already in the log before the device goes.
+  await page.evaluate(() => {
+    const s = window.__rb2!.session!;
+    const enemy = s.world.aircraft.find((a) => a.side !== s.player!.side)!;
+    enemy.damage.lastAttackerId = s.player!.id;
+    enemy.outcome = 'shot-down';
+  });
+  await waitFrames(page, 4);
   await page.evaluate(() => window.__rb2!.session!.simulateContextLoss(false));
-  const r = await settled(page);
-  expect(r.error).toContain('graphics device');
-  await expect(page.locator('#rb-flight-error')).toBeVisible();
-  await expect(page.locator('.rb-flight')).toHaveCount(0);
+  const r = (await settled(page)).result as { graphicsLost?: boolean; claims: unknown[]; enemyLosses: number };
+  expect(r.graphicsLost).toBe(true);
+  expect(r.enemyLosses).toBe(1);
+  expect(r.claims.length).toBe(1);
+});
+
+test('Airfield Defense losing its device while it loads ends the battery, not a battery over black', async ({ page }) => {
+  collectErrors(page, [/CONTEXT_LOST_WEBGL/i, /context lost/i, /device lost/i, /Graphics/]);
+  await page.goto('/');
+  await expectScreen(page, 'title');
+  // Lose the device once the loading screen has begun building pipelines.
+  await page.evaluate(() => {
+    type R = { compileAsync(...a: unknown[]): Promise<unknown>; backend: { gl?: WebGL2RenderingContext; device?: { destroy(): void } } };
+    type L = R & { onDeviceLost(info: object): void; domElement: HTMLCanvasElement };
+    const t = setInterval(() => {
+      const w = (window as unknown as { __rb2render?: { renderer: L } }).__rb2render;
+      // The defense's own renderer, not one the menus may have made.
+      if (!w?.renderer.domElement.classList.contains('defense-canvas')) return;
+      clearInterval(t);
+      const r = w.renderer;
+      const compile = r.compileAsync.bind(r);
+      r.compileAsync = (...a) => {
+        r.compileAsync = compile;
+        const p = compile(...a);
+        (window as { __lostInLoad?: boolean }).__lostInLoad = true;
+        const ext = r.backend.gl?.getExtension('WEBGL_lose_context');
+        if (ext) ext.loseContext();
+        else {
+          r.onDeviceLost({ api: 'WebGPU', message: 'simulated', reason: null, originalEvent: null });
+          r.backend.device?.destroy();
+        }
+        return p;
+      };
+    }, 5);
+  });
+  await page.getByRole('button', { name: /Airfield Defense/ }).click();
+  await page.locator('[data-screen="defense-briefing"]:not(.leaving)').getByRole('button', { name: 'Man the guns', exact: true }).click();
+  await page.waitForFunction(() => (window as { __lostInLoad?: boolean }).__lostInLoad === true, undefined, { timeout: 60_000 });
+  // The battery goes away, with its canvas; at the reviewed commit it stayed, 'ready' over a black picture.
+  await page.waitForFunction(() => !document.querySelector('.rb-defense, .defense-canvas'), undefined, { timeout: 60_000 });
+  await expect(page.getByText('Battery ready. Man the guns.')).toHaveCount(0);
 });
 
 test('a missing aircraft model falls back to the procedural mesh', async ({ page }) => {
