@@ -164,14 +164,17 @@ overcast are ray-marched; Low keeps the sprite puffs and decks, the puffs roundi
 * **The march** (`cloudMarch.ts`): one ray per pixel of a target at half (High, Ultra) or 0.4 (Medium) of the canvas's
   resolution, 96, 128 or 72 steps, fine detail out to 8, 12 or 5 km. The ray ignores the scene's depth: it runs from the camera
   through the cloud band to the clouds' far edge. Each sample is lit by the sun through the cloud toward it (six growing
-  steps of the coarse density, which has the largest bulges but not the finer ones; three octaves of multiple scattering, a silver lining
+  steps of the coarse density, which has the largest bulges but not the finer ones, the first 16 m so a bulge's flank sees
+  the bulge, each read at a point jittered per pixel and frame (a fixed one drew vertical streaks at a high sun), with 1.7
+  times the view's extinction, since the view's, the AI's one optical depth in 80 m, lit a flank nearly as well as its top;
+  three octaves of multiple scattering, each with half the extinction of the last, a silver lining
   toward the sun, dark cores with bright edges), by the sky from above dimmed by the cloud over it (half the column's own dome and half the heap's tallest crown, so a crease between crowns is in blue-grey shade; the heap's top comes from
   the maps, so this needs no samples of its own), by sunlight diffused down through the cloud above (about
   1 / (1 + 0.11 τ) of it, brighter toward the sun's place; in a heap only where there is cloud above, as under a base: on a top
   or a side facing away from the sun it made the shade nearly as bright as the light; in the overcast the sample's own cell, half and half with the slab's mean, stands for the cloud above,
   so dense cells have dark bellies and thin places glow), and by grey bounce light from the ground; in a crease between
-  bulges (where they push the surface in, by up to 45 m) the sky and bounce light drop to 45 %, so the creases are soft
-  grey-blue between bright bulges. In linear high dynamic
+  bulges (where they push the surface in, fully at 30 m) the sky and bounce light drop to 45 %, so the creases are soft
+  grey-blue between bright bulges. Sky and bounce light count 0.75 (`AMBIENT`), the sun 4.2 times the phase. In linear high dynamic
   range. The sun's light is the light above the clouds (the overcast's dimming of the ground's sun is the clouds' own doing);
   its colour and the sky's give the time of day. It writes premultiplied radiance and opacity, and the opacity-weighted mean and spread of the distance
   along the ray. It also works out the shafts (below).
