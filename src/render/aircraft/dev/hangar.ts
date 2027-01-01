@@ -396,6 +396,14 @@ window.__hangar = {
   clearFog() {
     scene.fog = null;
   },
+  /** Move the sun (a direction toward it) and set its strength, to compare the same shot in another light. */
+  setSun(toward: [number, number, number], intensity = 2.6) {
+    sun.position
+      .set(...toward)
+      .normalize()
+      .multiplyScalar(24);
+    sun.intensity = intensity;
+  },
   async set(opts: Partial<typeof state>) {
     const oldQuality = state.quality;
     Object.assign(state, opts);
