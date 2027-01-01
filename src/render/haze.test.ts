@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { displayToLinear, HAZE_GAMMA, hazeMixCpu } from './haze';
+import { displayToLinear, HAZE_KNEE, hazeMixCpu } from './haze';
 import { linearToDisplay } from './sky';
 
 describe('displayToLinear', () => {
@@ -22,8 +22,9 @@ describe('displayToLinear', () => {
   });
 });
 
-// Today's WebGL game mixed haze after tone mapping: mix(display(c), fogDisplay, k). The new renderer mixes before
-// it, in the perceptual space hazeMix uses. The exponent is the one that comes closest over typical colors.
+// Today's WebGL game mixed haze after tone mapping: mix(display(c), fogDisplay, k). The new renderer mixes on
+// display values too, before the tone map, so the part-hazed distance is as light as it was.
+type Rgb = [number, number, number];
 const GROUND: Rgb[] = [
   [0.06, 0.08, 0.035], // pasture in sun
   [0.025, 0.035, 0.02], // woods
@@ -39,40 +40,43 @@ const FOG_DISPLAY: Rgb[] = [
   [0.66, 0.68, 0.7], // overcast
   [0.86, 0.78, 0.66], // low sun
 ];
-type Rgb = [number, number, number];
-
-/** Mean absolute display error (0..1 per channel) of hazing with exponent g, against today's mix. */
-function hazeError(g: number): number {
-  let sum = 0;
-  let n = 0;
-  for (const c of [...GROUND, ...CLOUD, ...SKY])
-    for (const fd of FOG_DISPLAY) {
-      const fl = displayToLinear(fd);
-      for (const k of [0.1, 0.25, 0.4, 0.55, 0.7, 0.85]) {
-        const cd = linearToDisplay(c, 1);
-        const today = cd.map((v, i) => v + (fd[i] - v) * k);
-        const now = linearToDisplay(hazeMixCpu(c, fl, k, g), 1);
-        for (let i = 0; i < 3; i++) sum += Math.abs(now[i] - today[i]);
-        n += 3;
-      }
-    }
-  return sum / n;
-}
 
 describe('hazeMix', () => {
-  it('uses the exponent that comes closest to the haze mixed after tone mapping', () => {
-    const grid = Array.from({ length: 77 }, (_, i) => 0.04 + i * 0.01);
-    const best = grid.reduce((a, b) => (hazeError(b) < hazeError(a) ? b : a));
-    // The error is flat from about 0.1 to 0.2 (0.0116 to 0.0121); 1/2.2 gives 0.0225 and a linear mix 0.053.
-    expect(Math.abs(HAZE_GAMMA - best)).toBeLessThanOrEqual(0.03);
-    // Far closer than a plain linear mix, which makes distant things too hazy.
-    expect(hazeError(HAZE_GAMMA)).toBeLessThan(hazeError(1) / 2);
-    expect(hazeError(HAZE_GAMMA)).toBeLessThan(0.013);
+  it('mixes exactly as the haze mixed after tone mapping, below the knee', () => {
+    let worst = 0;
+    for (const c of [...GROUND, ...CLOUD, ...SKY])
+      for (const fd of FOG_DISPLAY) {
+        const fl = displayToLinear(fd);
+        for (const k of [0, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1]) {
+          const cd = linearToDisplay(c, 1);
+          const now = linearToDisplay(hazeMixCpu(c, fl, k), 1);
+          for (let i = 0; i < 3; i++) worst = Math.max(worst, Math.abs(now[i] - (cd[i] + (fd[i] - cd[i]) * k)));
+        }
+      }
+    // Under a fifth of one 8-bit level.
+    expect(worst).toBeLessThan(0.0008);
   });
 
-  it('keeps fully hazed pixels at the fog color and unhazed ones unchanged', () => {
+  it('keeps fully hazed pixels at the fog color and unhazed ones unchanged, bright ones included', () => {
     const fl = displayToLinear([0.75, 0.8, 0.86]);
-    expect(hazeMixCpu([2, 1, 0.5], fl, 1)[0]).toBeCloseTo(fl[0], 6);
-    expect(hazeMixCpu([2, 1, 0.5], fl, 0)[0]).toBeCloseTo(2, 6);
+    expect(hazeMixCpu([2, 1, 0.5], fl, 1)[0]).toBeCloseTo(fl[0], 4);
+    expect(hazeMixCpu([2, 1, 0.5], fl, 0)[0]).toBeCloseTo(2, 4);
+    expect(hazeMixCpu([12, 11, 10], fl, 0)[0]).toBeCloseTo(12, 3);
+  });
+
+  it('fades something brighter than white smoothly, never darker than the haze over a dimmer one', () => {
+    const fl = displayToLinear([0.75, 0.8, 0.86]);
+    for (const k of [0.1, 0.4, 0.7]) {
+      let last = 0;
+      for (const v of [1, 2, HAZE_KNEE - 0.01, HAZE_KNEE + 0.01, 4, 8]) {
+        const h = hazeMixCpu([v, v, v], fl, k)[1];
+        expect(h).toBeGreaterThan(last);
+        last = h;
+      }
+      // No step at the knee.
+      const a = hazeMixCpu([HAZE_KNEE - 0.001, HAZE_KNEE - 0.001, HAZE_KNEE - 0.001], fl, k)[1];
+      const b = hazeMixCpu([HAZE_KNEE + 0.001, HAZE_KNEE + 0.001, HAZE_KNEE + 0.001], fl, k)[1];
+      expect(Math.abs(b - a)).toBeLessThan(0.01);
+    }
   });
 });

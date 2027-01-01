@@ -35,7 +35,8 @@ import {
   vec3,
 } from 'three/tsl';
 import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
-import { hazeColor as sceneHazeColor, hazeMix } from './haze';
+import { createCirrusUniforms, highCloudFn, type CirrusUniforms, type HighCloud } from './cirrus';
+import { hazeColorToward, hazeMix } from './haze';
 
 export const SKY_GAIN = 0.55;
 
@@ -77,7 +78,8 @@ const hgPhase = Fn(([cosTheta, g]: [F, F]) => {
  *   terrain's haze exactly whatever the caller copies here.
  * - `hazeBand` is how far above the horizon the haze reaches (direction.y); `overcast` 0..1 greys the sky.
  */
-export function createSkyMaterial(skyGain: number): SkyMaterial {
+export function createSkyMaterial(skyGain: number, cirrus: CirrusUniforms = createCirrusUniforms()): SkyMaterial {
+  const highCloud = highCloudFn(cirrus);
   const u = {
     sunPosition: uniform(new Vector3(0, 1, 0)),
     rayleigh: uniform(1.5),
@@ -131,11 +133,11 @@ export function createSkyMaterial(skyGain: number): SkyMaterial {
     // Overcast: desaturate and darken toward a flat grey.
     const lum = dot(ret, vec3(0.299, 0.587, 0.114));
     ret.assign(mix(ret, vec3(lum.mul(0.85)), u.overcast.mul(0.85)));
-    const linear: V3 = ret.mul(u.skyGain);
+    const linear: V3 = highCloud(direction, ret.mul(u.skyGain));
 
     // Haze toward the horizon and below it (ground beyond the far plane).
     const haze = float(1).sub(smoothstep(-0.01, u.hazeBand, direction.y));
-    const inView = hazeMix(linear, sceneHazeColor.rgb, haze);
+    const inView = hazeMix(linear, hazeColorToward(direction), haze);
     const inEnvironment = mix(linear, u.hazeColor.rgb, haze);
     return select(u.sunDisc.greaterThan(0.5), inView, inEnvironment);
   })();
@@ -152,8 +154,13 @@ export interface SkyParams {
 }
 
 export class SkyDome extends Mesh<SphereGeometry, SkyMaterial> {
-  constructor() {
-    super(new SphereGeometry(1000, 48, 24), createSkyMaterial(SKY_GAIN));
+  /** The high thin cloud's inputs (cirrus.ts). */
+  readonly cirrus: CirrusUniforms;
+  private highWind = 0;
+
+  constructor(cirrus: CirrusUniforms = createCirrusUniforms()) {
+    super(new SphereGeometry(1000, 48, 24), createSkyMaterial(SKY_GAIN, cirrus));
+    this.cirrus = cirrus;
     this.name = 'sky';
     this.renderOrder = -1000;
     this.frustumCulled = false;
@@ -167,6 +174,24 @@ export class SkyDome extends Mesh<SphereGeometry, SkyMaterial> {
     u.mieCoefficient.value = p.mieCoefficient;
     u.mieDirectionalG.value = p.mieDirectionalG;
     u.overcast.value = p.overcast;
+  }
+
+  /** The day's high cloud, lit by `sun` (linear, with intensity) and `sky` (linear). */
+  setHighCloud(hc: HighCloud, sunDirection: Vector3, sun: Color, sky: Color): void {
+    const c = this.cirrus;
+    c.cirrusCover.value = hc.cirrus;
+    c.altoCover.value = hc.altocumulus;
+    c.streak.value.set(hc.streak[0], hc.streak[1]);
+    c.sunDir.value.copy(sunDirection);
+    c.sun.value.copy(sun);
+    c.sky.value.copy(sky);
+    this.highWind = 18;
+  }
+
+  /** Mission time: the high layers drift slowly along their streaks. */
+  setTime(t: number): void {
+    const c = this.cirrus;
+    c.drift.value.set(c.streak.value.x, c.streak.value.y).multiplyScalar(this.highWind * t);
   }
 }
 

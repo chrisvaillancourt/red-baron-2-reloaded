@@ -31,6 +31,11 @@ export interface QualityPreset {
   bloom: boolean;
   /** The far shadow map of still scenery (sunShadows.ts): texels a side and metres of ground each way, or null for none. */
   farShadow: { size: number; reach: number } | null;
+  /**
+   * Ray-marched clouds (src/render/volumetric/): the march's resolution as a share of the canvas's, its most samples
+   * per ray, and how far the fine detail reaches (m). Null: the sprite clouds.
+   */
+  volumetricClouds: { scale: number; steps: number; detailM: number } | null;
   /** Texels a side of each level of the painted ground (terrain/paintedGround.ts); phones use 1024 whatever the preset. */
   paintedSize: number;
 }
@@ -59,6 +64,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     postFx: false,
     bloom: false,
     farShadow: null,
+    volumetricClouds: null,
     paintedSize: 1024,
   },
   medium: {
@@ -84,6 +90,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     postFx: true,
     bloom: false,
     farShadow: null,
+    volumetricClouds: { scale: 0.4, steps: 72, detailM: 5000 },
     paintedSize: 1536,
   },
   high: {
@@ -109,6 +116,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     postFx: true,
     bloom: true,
     farShadow: { size: 4096, reach: 4000 },
+    volumetricClouds: { scale: 0.5, steps: 96, detailM: 8000 },
     paintedSize: 1536,
   },
   ultra: {
@@ -134,6 +142,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     postFx: true,
     bloom: true,
     farShadow: { size: 4096, reach: 5000 },
+    volumetricClouds: { scale: 0.5, steps: 128, detailM: 12000 },
     paintedSize: 2048,
   },
 };

@@ -5,6 +5,9 @@
  * through a cloud becomes a fog white-out (see densityAt) rather than an
  * overdraw storm. Cloud placement and density come from src/world/clouds.ts,
  * which the AI also reads, so both see the same clouds at the same mission time.
+ *
+ * On presets with `volumetricClouds` (Medium and up) the sprites and decks stay hidden and the same bodies are
+ * ray-marched instead (src/render/volumetric/); this class keeps its interface for both.
  */
 import {
   Color,
@@ -41,7 +44,10 @@ import {
   varying,
   vec4,
 } from 'three/tsl';
-import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
+import { MeshBasicNodeMaterial, type Node, type WebGPURenderer } from 'three/webgpu';
+import type { CloudShadows } from './cloudShadows';
+import type { SkyParams } from './sky';
+import { VolumetricClouds } from './volumetric/volumetricClouds';
 import { hazeColor, hazeMix } from './haze';
 import { billboardLocal, fbm5, n2, withUniforms, type WithUniforms } from './nodes/shared';
 
@@ -189,9 +195,28 @@ export class CloudLayer {
   private lastBuild = new Vector3(1e9, 0, 0);
   private sortTimer = 0;
   private visible: Puff[] = [];
+  /** The ray-marched clouds, or null on presets that keep the sprites. */
+  readonly volumetric: VolumetricClouds | null;
+  /** 1 until the clouds can be drawn as they will look (tools that wait for streaming read it). */
+  pendingCount = 1;
+  /** Resolves when the clouds can be drawn as they will look (the volumetric noise is built). */
+  readonly ready: Promise<void>;
 
-  constructor(private readonly q: QualityPreset) {
+  constructor(
+    private readonly q: QualityPreset,
+    hazeFor?: (rgb: Node<'vec3'>, distance: Node<'float'>, dir: Node<'vec3'>) => Node<'vec3'>,
+    /** The ground cloud shadow (cloudShadowNodes.ts), for shafts of sunlight. */
+    shadow?: (xz: Node<'vec2'>) => Node<'float'>,
+    /** Ground cloud shadows to draw from the volumetric clouds (CloudShadows.useGpu), if any. */
+    shadows?: CloudShadows,
+  ) {
     this.group.name = 'clouds';
+    this.volumetric = q.volumetricClouds
+      ? new VolumetricClouds(q, q.volumetricClouds, this.weather, hazeFor ?? ((rgb) => rgb), shadow ?? null, shadows ?? null)
+      : null;
+    this.ready = this.volumetric?.ready ?? Promise.resolve();
+    void this.ready.then(() => (this.pendingCount = 0));
+    if (this.volumetric) this.group.add(this.volumetric.group);
     const quad = new PlaneGeometry(2, 2);
     this.geo = new InstancedBufferGeometry();
     this.geo.index = quad.index;
@@ -223,7 +248,12 @@ export class CloudLayer {
     this.deckTop = mkDeck(true);
   }
 
-  setWeather(w: Weather, sunDir: Vector3, overcast: number): void {
+  /**
+   * `light` (the sun's linear colour times its intensity, the sky's parameters and the ground's colour) lights the
+   * volumetric clouds; the sprites don't need it.
+   */
+  setWeather(w: Weather, sunDir: Vector3, overcast: number, light?: { sun: Vector3; sky: SkyParams; ground: Vector3 }): void {
+    if (this.volumetric && light) this.volumetric.setWeather(w, sunDir, light.sun, light.sky, light.ground);
     const changed =
       w.cloudCover !== this.weather.cloudCover || w.cloudBaseM !== this.weather.cloudBaseM || w.cloudTopM !== this.weather.cloudTopM;
     this.weather = w;
@@ -250,7 +280,7 @@ export class CloudLayer {
       du.uCover.value = Math.min(1, (w.cloudCover - 0.55) * 2.2);
       du.uFogDensity.value = u.uFogDensity.value;
       du.uCol.value.copy(top ? lit : u.uShadow.value.clone().multiplyScalar(1.15));
-      deck.visible = w.cloudCover > 0.6;
+      deck.visible = w.cloudCover > 0.6 && !this.volumetric;
     }
     if (changed) {
       this.cells.clear();
@@ -264,39 +294,38 @@ export class CloudLayer {
     if (list) return list;
     list = [];
     for (const body of this.field.bodiesInCell(ix, iz)) {
-      const { c, cx, cz, size, rx, rz, base, top } = body;
+      const { c, size, floor, crown, domes } = body;
       const puffs: Puff[] = [];
+      // As many puffs as the old heap had, shared among the AI's domes by their footprint (world/clouds.ts).
       const count = Math.round(8 + 22 * Math.min(1, size / 1600));
-      for (let p = 0; p < count; p++) {
-        const a = hash(ix * 31 + c, iz * 17 + p, 80) * Math.PI * 2;
-        const rr = Math.sqrt(hash(ix * 31 + c, iz * 17 + p, 81));
-        const hx = Math.cos(a) * rr * rx * 0.8;
-        const hz = Math.sin(a) * rr * rz * 0.8;
-        // Dome: taller in the middle.
-        const domeH = (top - base) * (1 - rr * rr * 0.75);
-        const hy = hash(ix * 31 + c, iz * 17 + p, 82) * domeH;
-        const r = (0.22 + 0.2 * hash(ix * 31 + c, iz * 17 + p, 83)) * Math.min(rx, rz) * (1 - 0.35 * (hy / Math.max(1, top - base)));
-        puffs.push({
-          x: cx + hx,
-          y: base + Math.max(r * 0.45, hy),
-          z: cz + hz,
-          r,
-          shade: hy / Math.max(1, top - base),
-          seed: hash(p, c, 84),
-        });
-      }
-      // Flat, darker base layer.
-      for (let p = 0; p < 5; p++) {
-        const a = (p / 5) * Math.PI * 2;
-        puffs.push({
-          x: cx + Math.cos(a) * rx * 0.35,
-          y: base + size * 0.12,
-          z: cz + Math.sin(a) * rz * 0.35,
-          r: size * 0.42,
-          shade: 0,
-          seed: hash(p, c, 85),
-        });
-      }
+      const heapH = Math.max(1, crown - floor);
+      let area = 0;
+      for (const d of domes) area += d.r * d.r;
+      domes.forEach((d, k) => {
+        const n = Math.max(1, Math.min(4, Math.round((count * d.r * d.r) / area)));
+        for (let p = 0; p < n; p++) {
+          const s = hash(ix * 31 + c, iz * 17 + k * 5 + p, 80);
+          const a = hash(ix * 31 + c, iz * 17 + k * 5 + p, 81) * Math.PI * 2;
+          const rr = n === 1 ? 0 : 0.25 + 0.3 * s;
+          // A puff rounds the dome: centred partway up it, as wide as the dome is tall or wide, whichever is less.
+          const r = Math.min(d.r * 0.8, d.h * 0.75) * (0.8 + 0.3 * hash(ix * 31 + c, iz * 17 + k * 5 + p, 83));
+          const hy = Math.max(r * 0.45, d.h * (0.3 + 0.25 * s) * Math.sqrt(1 - rr * rr));
+          puffs.push({
+            x: d.x + Math.cos(a) * rr * d.r,
+            y: floor + hy,
+            z: d.z + Math.sin(a) * rr * d.r,
+            r,
+            shade: Math.min(1, (hy + r * 0.5) / heapH),
+            seed: hash(p, c * 31 + k, 84),
+          });
+        }
+      });
+      // The flat, darker base under the largest domes.
+      const byArea = [...domes].sort((a, b) => b.r - a.r).slice(0, 5);
+      byArea.forEach((d, p) => {
+        const r = d.r * 0.85;
+        puffs.push({ x: d.x, y: floor + Math.min(r * 0.3, d.h * 0.3), z: d.z, r, shade: 0, seed: hash(p, c, 85) });
+      });
       list.push({ ...body, puffs });
     }
     this.cells.set(key, list);
@@ -322,7 +351,7 @@ export class CloudLayer {
     const above = cam.y > (this.deckBase.position.y + this.deckTop.position.y) / 2;
     this.deckBase.renderOrder = above ? DECK_ORDER : DECK_ORDER + 0.5;
     this.deckTop.renderOrder = above ? DECK_ORDER + 0.5 : DECK_ORDER;
-    if (w.cloudCover <= 0.02) {
+    if (w.cloudCover <= 0.02 || this.volumetric) {
       this.geo.instanceCount = 0;
       return;
     }
@@ -395,6 +424,12 @@ export class CloudLayer {
     }
   }
 
+  /** Volumetric clouds: march and accumulate for this frame's camera, before the scene is drawn. */
+  prepare(renderer: WebGPURenderer, camera: Camera): void {
+    // Hidden (perf:layers leaves the clouds out): no march either.
+    if (this.group.visible) this.volumetric?.render(renderer, camera, this.time);
+  }
+
   /** 0..1 cloud density at a world position (for in-cloud fog). */
   densityAt(p: Vector3): number {
     return this.field.densityAt(p.x, p.y, p.z, this.time);
@@ -403,5 +438,6 @@ export class CloudLayer {
   dispose(): void {
     this.geo.dispose();
     this.mat.dispose();
+    this.volumetric?.dispose();
   }
 }

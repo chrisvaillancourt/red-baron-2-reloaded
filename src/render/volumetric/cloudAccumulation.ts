@@ -1,0 +1,325 @@
+/**
+ * The accumulation and the composite: how a jittered, reduced-resolution march becomes a steady, sharp cloud in
+ * the scene (docs/world.md, "Clouds").
+ *
+ * 1. **Resolve** (reduced resolution): this frame's march blended with last frame's result, read where that
+ *    cloud was on screen last frame (reprojected by its mean distance and the wind's drift). Last frame's value is
+ *    first clamped to the range of this frame's 3×3 neighbours, so a cloud that moved or appeared can't leave a
+ *    ghost; a camera cut or weather change starts afresh.
+ * 2. **Slices** (full resolution, in the scene pass): the cloud is drawn as three see-through sheets, each a
+ *    third of its opacity, at depths spread over its opacity-weighted distance range. Each sheet is depth-tested
+ *    against the opaque scene, so an aircraft, a wire or a strut in front of the cloud is left clean at full
+ *    resolution, one in it is covered by the part in front, and one behind is covered fully.
+ * 3. **Veil**: see-through effects (smoke, fire, tracers) are drawn after the slices and dim themselves by
+ *    `cloudVeil(distance)`, the cloud's transmittance up to their own distance, so smoke in front of a cloud is drawn
+ *    over it and smoke behind fades by the cloud between.
+ */
+import {
+  DataTexture,
+  DataUtils,
+  HalfFloatType,
+  RGBAFormat,
+  LinearFilter,
+  Matrix4,
+  Mesh,
+  PlaneGeometry,
+  RenderTarget,
+  Vector2,
+  Vector3,
+  type Camera,
+} from 'three';
+import {
+  Fn,
+  If,
+  cameraFar,
+  cameraNear,
+  float,
+  max,
+  min,
+  mix,
+  outputStruct,
+  positionGeometry,
+  pow,
+  screenUV,
+  struct,
+  texture,
+  uniform,
+  vec2,
+  vec4,
+  viewZToLogarithmicDepth,
+  viewZToPerspectiveDepth,
+  viewZToReversedPerspectiveDepth,
+} from 'three/tsl';
+import { MeshBasicNodeMaterial, NodeMaterial, QuadMesh, type Node, type WebGPURenderer } from 'three/webgpu';
+import { airTransmittanceAlong, clearHazeShafts, hazeShafts } from '../haze';
+import { viewRay } from './cloudMarch';
+
+type F = Node<'float'>;
+
+const SLICES = 3;
+/** Nothing of the cloud is drawn nearer than this (m): the camera's own aircraft, cockpit and chase view. */
+export const NEAR_CLEAR_M = 24;
+/** Share of last frame's result kept each frame. */
+const HISTORY = 0.9;
+
+const makeTarget = (w: number, h: number) => {
+  const t = new RenderTarget(w, h, { depthBuffer: false, type: HalfFloatType, count: 2, minFilter: LinearFilter, magFilter: LinearFilter });
+  t.textures[0].name = 'output';
+  t.textures[1].name = 'moments';
+  return t;
+};
+
+/** A 1×1 placeholder: no cloud, at infinity (the veil reads it where there are no volumetric clouds). */
+function emptyTexture(v: [number, number, number, number]): DataTexture {
+  const t = new DataTexture(new Uint16Array(v.map((x) => DataUtils.toHalfFloat(Math.min(x, 6e4)))), 1, 1, RGBAFormat, HalfFloatType);
+  t.needsUpdate = true;
+  return t;
+}
+
+/** The resolved cloud, as the veil reads it (module-level, like haze.ts's uniforms: one world draws at a time). */
+const veilColor = texture(emptyTexture([0, 0, 0, 0]));
+const veilMoments = texture(emptyTexture([1e6, 0, 0, 1]));
+
+/**
+ * Whether the volumetric clouds are being drawn (their slices are in the scene): see-through things that clouds
+ * should cover from behind (the spotting dot) then draw after the slices, dimmed by `cloudVeil`.
+ */
+export const cloudVeilState = { active: false };
+
+/** Distances (m) where the cloud's opacity begins and ends along this pixel's ray. */
+function cloudRange(mom: Node<'vec4'>): { near: F; far: F } {
+  const half = mom.y.mul(1.732);
+  return { near: max(mom.x.sub(half), 0), far: mom.x.add(half).add(1) };
+}
+
+/**
+ * Transmittance of the cloud between the camera and `distance` (m) along this fragment's ray, for see-through
+ * effects: 1 in front of the cloud, its full transmittance behind it, in between across it.
+ */
+export function cloudVeil(distance: F): F {
+  const a = veilColor.sample(screenUV).w;
+  const r = cloudRange(veilMoments.sample(screenUV));
+  const f = distance.sub(r.near).div(r.far.sub(r.near)).clamp(0, 1);
+  return pow(max(float(1).sub(a), 1e-4), f);
+}
+
+export class CloudAccumulation {
+  readonly uniforms = {
+    invProj: uniform(new Matrix4()),
+    camWorld: uniform(new Matrix4()),
+    cam: uniform(new Vector3()),
+    prevViewProj: uniform(new Matrix4()),
+    /** Wind drift since last frame (m). */
+    driftDelta: uniform(new Vector3()),
+    texel: uniform(new Vector2(1, 1)),
+    keep: uniform(0),
+  };
+  private march: RenderTarget;
+  /**
+   * [0] last frame's result, read by the resolve; [1] this frame's, which everything else reads. Fixed roles with a
+   * copy back, not a ping-pong: a texture node given another texture makes three refresh every object that samples
+   * it in full (nodes/settled.ts), and the haze's shafts are sampled by the settled ground.
+   */
+  private history: [RenderTarget, RenderTarget];
+  private readonly quad: QuadMesh;
+  private readonly resolveMat: NodeMaterial;
+  private readonly copyMat: NodeMaterial;
+  private readonly cur = { col: texture(emptyTexture([0, 0, 0, 0])), mom: texture(emptyTexture([1e6, 0, 0, 1])) };
+  private readonly hist = { col: texture(emptyTexture([0, 0, 0, 0])), mom: texture(emptyTexture([1e6, 0, 0, 1])) };
+  /** What the slices read: the latest resolved result. */
+  private readonly out = { col: texture(emptyTexture([0, 0, 0, 0])), mom: texture(emptyTexture([1e6, 0, 0, 1])) };
+  readonly slices: Mesh[] = [];
+  private readonly prevViewProj = new Matrix4();
+  private reset = true;
+  width = 0;
+  height = 0;
+
+  constructor(
+    private readonly scale: number,
+    hazeFor: (rgb: Node<'vec3'>, distance: F, dir: Node<'vec3'>) => Node<'vec3'>,
+  ) {
+    this.march = makeTarget(1, 1);
+    this.history = [makeTarget(1, 1), makeTarget(1, 1)];
+    this.resolveMat = this.createResolve();
+    this.copyMat = this.createCopy();
+    this.quad = new QuadMesh(this.resolveMat);
+    for (let k = 0; k < SLICES; k++) this.slices.push(this.createSlice(k, hazeFor));
+  }
+
+  /** The target the march draws into, sized for the canvas. */
+  marchTarget(renderer: WebGPURenderer): RenderTarget {
+    const size = renderer.getDrawingBufferSize(new Vector2());
+    const w = Math.max(1, Math.ceil(size.x * this.scale));
+    const h = Math.max(1, Math.ceil(size.y * this.scale));
+    if (w !== this.width || h !== this.height) {
+      this.width = w;
+      this.height = h;
+      this.march.setSize(w, h);
+      this.history[0].setSize(w, h);
+      this.history[1].setSize(w, h);
+      this.uniforms.texel.value.set(1 / w, 1 / h);
+      this.reset = true;
+    }
+    return this.march;
+  }
+
+  /** Start afresh next frame (a camera cut, a weather change). */
+  invalidate(): void {
+    this.reset = true;
+  }
+
+  /** After the march: blend into the history and point the slices and the veil at the result. */
+  resolve(renderer: WebGPURenderer, camera: Camera, driftDelta: Vector3): void {
+    const src = this.history[0];
+    const dst = this.history[1];
+    const u = this.uniforms;
+    u.invProj.value.copy(camera.projectionMatrixInverse);
+    u.camWorld.value.copy(camera.matrixWorld);
+    camera.getWorldPosition(u.cam.value);
+    u.prevViewProj.value.copy(this.prevViewProj);
+    u.driftDelta.value.copy(driftDelta);
+    u.keep.value = this.reset ? 0 : HISTORY;
+    this.reset = false;
+    this.cur.col.value = this.march.textures[0];
+    this.cur.mom.value = this.march.textures[1];
+    this.hist.col.value = src.textures[0];
+    this.hist.mom.value = src.textures[1];
+    this.quad.material = this.resolveMat;
+    renderer.setRenderTarget(dst);
+    this.quad.render(renderer);
+    // Keep this frame's result as next frame's history.
+    this.quad.material = this.copyMat;
+    renderer.setRenderTarget(src);
+    this.quad.render(renderer);
+    renderer.setRenderTarget(null);
+    this.out.col.value = dst.textures[0];
+    this.out.mom.value = dst.textures[1];
+    cloudVeilState.active = true;
+    veilColor.value = dst.textures[0];
+    veilMoments.value = dst.textures[1];
+    hazeShafts.value = dst.textures[1];
+    this.prevViewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  }
+
+  private createCopy(): NodeMaterial {
+    const Out = struct({ col: 'vec4', mom: 'vec4' });
+    const a = texture(this.history[1].textures[0]);
+    const b = texture(this.history[1].textures[1]);
+    const r = Fn(() => Out(a.sample(screenUV), b.sample(screenUV)))();
+    const mat = new NodeMaterial();
+    mat.name = 'CloudHistoryCopy';
+    mat.fragmentNode = outputStruct(r.get('col'), r.get('mom'));
+    mat.depthTest = false;
+    mat.depthWrite = false;
+    return mat;
+  }
+
+  private createResolve(): NodeMaterial {
+    const u = this.uniforms;
+    const Out = struct({ col: 'vec4', mom: 'vec4' });
+    const fn = Fn(() => {
+      const uv = screenUV;
+      const c = this.cur.col.sample(uv).toVar();
+      const m = this.cur.mom.sample(uv).toVar();
+      const lo = c.toVar();
+      const hi = c.toVar();
+      for (let x = -1; x <= 1; x++)
+        for (let y = -1; y <= 1; y++) {
+          if (x === 0 && y === 0) continue;
+          const s = this.cur.col.sample(uv.add(vec2(x, y).mul(u.texel)));
+          lo.assign(min(lo, s));
+          hi.assign(max(hi, s));
+        }
+      // Where this pixel's cloud was last frame: its mean distance, less the wind's drift since.
+      const dir = viewRay(u, uv);
+      const dist = min(m.x, 60_000);
+      const world = u.cam.add(dir.mul(dist)).sub(u.driftDelta);
+      const clip = u.prevViewProj.mul(vec4(world, 1));
+      const ndc = clip.xy.div(clip.w);
+      const puv = vec2(ndc.x.mul(0.5).add(0.5), float(0.5).sub(ndc.y.mul(0.5)));
+      const k = float(u.keep).toVar();
+      If(clip.w.lessThanEqual(0).or(puv.x.lessThan(0)).or(puv.y.lessThan(0)).or(puv.x.greaterThan(1)).or(puv.y.greaterThan(1)), () => {
+        k.assign(0);
+      });
+      const margin = hi.sub(lo).mul(0.25).add(0.01);
+      const h = this.hist.col.sample(puv).clamp(lo.sub(margin), hi.add(margin));
+      const hm = this.hist.mom.sample(puv);
+      const col = mix(c, h, k);
+      // Depths blend by how much cloud each frame saw there (z holds the opacity they were measured at).
+      const wc = c.w.mul(float(1).sub(k));
+      const wh = hm.z.mul(k);
+      const sum = wc.add(wh).toVar();
+      const blend = (a: F, b: F): F => mix(a, a.mul(wc).add(b.mul(wh)).div(max(sum, 1e-5)), sum.greaterThan(1e-4).toFloat());
+      const mom = vec4(blend(m.x, hm.x), blend(m.y, hm.y), col.w, mix(m.w, hm.w, k));
+      return Out(col, mom);
+    });
+    const r = fn();
+    const mat = new NodeMaterial();
+    mat.name = 'CloudResolve';
+    mat.fragmentNode = outputStruct(r.get('col'), r.get('mom'));
+    mat.depthTest = false;
+    mat.depthWrite = false;
+    return mat;
+  }
+
+  /**
+   * Slice k of SLICES (0 nearest): a full-screen sheet at distance near + (far - near)(k + 0.5)/SLICES along each
+   * pixel's ray, with 1/SLICES of the cloud's optical depth, depth-tested against the opaque scene.
+   */
+  private createSlice(k: number, hazeFor: (rgb: Node<'vec3'>, distance: F, dir: Node<'vec3'>) => Node<'vec3'>): Mesh {
+    const u = this.uniforms;
+    const mat = new MeshBasicNodeMaterial({ name: `CloudSlice${k}`, transparent: true, depthWrite: false, depthTest: true, fog: false });
+    mat.vertexNode = vec4(positionGeometry.xy, 0, 1);
+    const col = this.out.col.sample(screenUV);
+    const mom = this.out.mom.sample(screenUV);
+    const r = cloudRange(mom);
+    const dist = max(mix(r.near, r.far, (k + 0.5) / SLICES), NEAR_CLEAR_M);
+    const dir = viewRay(u, screenUV);
+    const a = col.w.clamp(0, 1);
+    const alpha = float(1).sub(pow(max(float(1).sub(a), 1e-4), 1 / SLICES));
+    const rgb = col.rgb.div(max(a, 1e-4));
+    mat.colorNode = hazeFor(rgb, dist, dir);
+    // The clear air in front of the sheet: a distant cloud fades into the sky behind it, as the sky's own air would
+    // hide it (haze.ts airTransmittanceAlong), so at 25 km it is a pale shape in the horizon's light.
+    mat.opacityNode = alpha.mul(a.greaterThan(0.002).toFloat()).mul(airTransmittanceAlong(dist, dir));
+    // The sheet's depth: its distance along the ray as view z, in whichever depth mode the renderer uses.
+    const fwd = u.camWorld.mul(vec4(0, 0, -1, 0)).xyz;
+    const viewZ = max(dist.mul(dir.dot(fwd)).negate(), cameraFar.mul(-0.999));
+    const depthFn = Fn(({ renderer }: { renderer: WebGPURenderer }) => {
+      if (renderer.reversedDepthBuffer) return viewZToReversedPerspectiveDepth(viewZ, cameraNear, cameraFar);
+      if (renderer.logarithmicDepthBuffer) return viewZToLogarithmicDepth(viewZ, cameraNear, cameraFar);
+      return viewZToPerspectiveDepth(viewZ, cameraNear, cameraFar);
+    }) as unknown as () => F;
+    mat.depthNode = depthFn();
+    const mesh = new Mesh(new PlaneGeometry(2, 2), mat);
+    mesh.frustumCulled = false;
+    // Farthest first; after the sky (and the dots, renderOrder 3), before smoke and tracers (20+).
+    mesh.renderOrder = 10 + (SLICES - 1 - k);
+    mesh.name = mat.name;
+    return mesh;
+  }
+
+  /** The camera the slices are drawn with this frame (call before the scene pass). */
+  setCamera(camera: Camera): void {
+    const u = this.uniforms;
+    u.invProj.value.copy(camera.projectionMatrixInverse);
+    u.camWorld.value.copy(camera.matrixWorld);
+    camera.getWorldPosition(u.cam.value);
+  }
+
+  dispose(): void {
+    this.march.dispose();
+    this.history[0].dispose();
+    this.history[1].dispose();
+    this.resolveMat.dispose();
+    this.copyMat.dispose();
+    for (const s of this.slices) {
+      s.geometry.dispose();
+      (s.material as NodeMaterial).dispose();
+    }
+    cloudVeilState.active = false;
+    veilColor.value = emptyTexture([0, 0, 0, 0]);
+    veilMoments.value = emptyTexture([1e6, 0, 0, 1]);
+    clearHazeShafts();
+  }
+}

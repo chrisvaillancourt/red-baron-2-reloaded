@@ -8,7 +8,8 @@ const OVERCAST: Weather = { cloudCover: 1, cloudBaseM: 1900, cloudTopM: 2700, wi
 
 /** The two overcast sheets in the order they are drawn: by renderOrder alone, or the order hangs on the view. */
 function sheets(altitude: number, pitchDeg: number): { y: number; order: number }[] {
-  const clouds = new CloudLayer(QUALITY.high);
+  // The sprite clouds: the volumetric presets draw no sheets.
+  const clouds = new CloudLayer(QUALITY.low);
   clouds.setWeather(OVERCAST, new Vector3(0.9, 0.2, 0).normalize(), 1);
   const camera = new PerspectiveCamera(70, 2, 0.5, 60_000);
   camera.position.set(300, altitude, -200);

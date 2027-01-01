@@ -8,12 +8,19 @@
  * the texture is rebuilt only when the camera has travelled a few kilometres or the
  * weather or sun changes. Node materials read it through
  * cloudShadowNodes.ts, which dims only the sun's own light.
+ *
+ * With volumetric clouds (`useGpu`), the square is drawn on the graphics card from the clouds' own density
+ * instead (volumetric/cloudShadowPass.ts), so shadows have the shape of the clouds over them; this class still
+ * decides where the square is and how strong the shadows are, and `gpuDirty` says when to draw it again.
  */
 import {
   ClampToEdgeWrapping,
+  HalfFloatType,
+  RenderTarget,
   DataTexture,
   LinearFilter,
   RedFormat,
+  RGBAFormat,
   UnsignedByteType,
   Vector2,
   Vector3,
@@ -21,7 +28,7 @@ import {
   type IUniform,
 } from 'three';
 import type { Weather } from '../core/types';
-import { CLOUD_CELL, CloudField, cloudDrift, cloudHash } from '../world/clouds';
+import { CLOUD_CELL, CloudField, cloudDrift } from '../world/clouds';
 
 const SIZE = 256;
 /** Side of the covered square, metres. Beyond ~20 km the haze hides ground detail anyway. */
@@ -33,7 +40,9 @@ const RECENTER_M = 3000;
 export class CloudShadows {
   readonly texture: DataTexture;
   private readonly data = new Uint8Array(SIZE * SIZE);
-  readonly uniforms: Record<'uCloudShadow' | 'uCloudShadowRect' | 'uCloudDrift' | 'uCloudShadowK', IUniform>;
+  readonly uniforms: Record<'uCloudShadow' | 'uCloudShadowRect' | 'uCloudDrift' | 'uCloudShadowK', IUniform> & {
+    uCloudShadowRaw?: IUniform;
+  };
   private field: CloudField | null = null;
   private weather: Weather | null = null;
   private readonly sun = new Vector3(0, 1, 0);
@@ -42,6 +51,24 @@ export class CloudShadows {
   private dirty = true;
   /** Rebuilds so far (diagnostics and tests). */
   builds = 0;
+  /** The GPU-drawn square (useGpu), or null for the CPU splats. */
+  gpuTarget: RenderTarget | null = null;
+  /** Set when the GPU square must be drawn again (moved, or new weather or sun). */
+  gpuDirty = false;
+
+  /** Let the volumetric clouds draw the square. Call before any material reads the shadows. */
+  useGpu(size: number): RenderTarget {
+    this.gpuTarget = new RenderTarget(size, size, {
+      depthBuffer: false,
+      type: HalfFloatType,
+      format: RGBAFormat,
+      minFilter: LinearFilter,
+      magFilter: LinearFilter,
+    });
+    this.uniforms.uCloudShadow.value = this.gpuTarget.texture;
+    this.uniforms.uCloudShadowRaw = { value: true };
+    return this.gpuTarget;
+  }
 
   constructor() {
     this.texture = new DataTexture(this.data, SIZE, SIZE, RedFormat, UnsignedByteType);
@@ -95,6 +122,10 @@ export class CloudShadows {
     const x0 = cx - SPAN / 2;
     const z0 = cz - SPAN / 2;
     (this.uniforms.uCloudShadowRect.value as Vector4).set(x0, z0, 1 / SPAN, 1 / SPAN);
+    if (this.gpuTarget) {
+      this.gpuDirty = true;
+      return;
+    }
     this.data.fill(0);
     // A cloud at height h shades the ground displaced by -sun.xz / sun.y * h.
     const sy = Math.max(0.12, this.sun.y);
@@ -109,15 +140,11 @@ export class CloudShadows {
     for (let i = i0; i <= i1; i++)
       for (let j = j0; j <= j1; j++)
         for (const c of field.bodiesInCell(i, j)) {
-          const h = (c.base + c.top) / 2;
-          const depth = Math.min(1, 0.55 + (c.top - c.base) / 1400);
-          // A heap of lobes, like the puffs above it, rather than one ellipse.
-          const lobes = 3 + Math.floor(cloudHash(c.ix, c.iz, 400 + c.c) * 3);
-          for (let l = 0; l < lobes; l++) {
-            const a = cloudHash(c.ix, c.iz, 410 + c.c * 8 + l) * Math.PI * 2;
-            const r = l === 0 ? 0 : 0.25 + 0.3 * cloudHash(c.ix, c.iz, 420 + c.c * 8 + l);
-            const k = l === 0 ? 0.8 : 0.45 + 0.25 * cloudHash(c.ix, c.iz, 430 + c.c * 8 + l);
-            this.splat(c.cx + ox * h + Math.cos(a) * r * c.rx, c.cz + oz * h + Math.sin(a) * r * c.rz, c.rx * k, c.rz * k, depth, x0, z0);
+          // One soft blob per dome of the heap (world/clouds.ts), darker under the taller ones.
+          for (const d of c.domes) {
+            const h = c.floor + d.h * 0.4;
+            const depth = Math.min(1, 0.55 + d.h / 1400);
+            this.splat(d.x + ox * h, d.z + oz * h, d.r * 0.95, d.r * 0.95, depth, x0, z0);
           }
         }
     this.texture.needsUpdate = true;
@@ -156,6 +183,7 @@ export class CloudShadows {
   }
 
   dispose(): void {
+    this.gpuTarget?.dispose();
     this.texture.dispose();
   }
 }

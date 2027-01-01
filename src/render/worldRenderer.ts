@@ -24,12 +24,15 @@ import { PMREMGenerator, type CubeRenderTarget, type Node, type WebGPURenderer }
 import type { BombView, BulletView, WorldQuery, WorldRenderer } from '../core/interfaces';
 import type { BalloonEntity, RendererInfo, GameEvent, GraphicsQuality, GroundTargetType, Side, TimeOfDay, Weather } from '../core/types';
 import { AerodromeLayer } from './aerodromes';
+import { cirrusFor } from './cirrus';
 import { CloudLayer } from './clouds';
 import { CloudShadows } from './cloudShadows';
-import { shadeSunlight } from './cloudShadowNodes';
+import { SHADOW_N } from './volumetric/cloudShadowPass';
+import { cloudShadowNode, shadeSunlight } from './cloudShadowNodes';
 import { drawCalls } from './drawCalls';
 import { EffectsSystem } from './effects/effectsSystem';
-import { hourForTimeOfDay, seasonOf, sunPosition, turbidityFor } from './environment';
+import { atmosphereFor } from './atmosphere';
+import { seasonOf } from './environment';
 import { balloonBurnState, createBalloonVisual, syncBalloonVisual } from './objects/balloon';
 import { CraterGridLoader } from './terrain/craterGridLoader';
 import { createGroundTargetVisual, setGroundTargetDestroyed } from './objects/groundTargets';
@@ -42,7 +45,19 @@ import {
   type DepthMode,
   type RendererBackend,
 } from './gpuRenderer';
-import { displayToLinear, hazeColor, hazeDensity, hazeFogNode } from './haze';
+import {
+  applyHazeAlong,
+  displayToLinear,
+  hazeColor,
+  hazeDensity,
+  hazeAirMie,
+  hazeAirRayleigh,
+  hazeFogNode,
+  hazeLocalDensity,
+  hazeShaftDepth,
+  hazeSunDir,
+  hazeSunGlow,
+} from './haze';
 import { releaseGpuResources } from './releaseGpu';
 import { PostFx, type PostOverlay } from './post/postFx';
 import { revealEverything } from './prewarm';
@@ -51,7 +66,7 @@ import { isPhone, paintedGroundFor, presetFor, QUALITY, requestedGround, type Qu
 import { RiverRibbons } from './rivers';
 import { RoadRibbons } from './roadRibbons';
 import { Sea } from './sea';
-import { linearToDisplay, skyRadiance, SkyDome, type SkyParams } from './sky';
+import { skyRadiance, SkyDome, type SkyParams } from './sky';
 import { buildFeatureMask, type FeatureMask } from './terrain/featureMask';
 import { PALETTES } from './terrain/terrainMaterial';
 import { createTerrainNodeMaterial, type TerrainNodeMaterial } from './terrain/terrainNodeMaterial';
@@ -229,7 +244,9 @@ export class WorldRendererImpl implements WorldRenderer {
       ground: painted ? 'painted' : 'computed',
       ...(painted ? { painted } : {}),
     });
-    // Cloud shadows dim only the sun's own light, on every lit material (cloudShadowNodes.ts).
+    // Cloud shadows dim only the sun's own light, on every lit material (cloudShadowNodes.ts). With volumetric
+    // clouds they are drawn from the clouds' own density.
+    if (this.quality.volumetricClouds) this.cloudShadows.useGpu(SHADOW_N);
     shadeSunlight(this.sun, this.cloudShadows.uniforms);
     this.terrain = new TerrainSystem(this.terrainMaterial.material, this.date, {
       maxLevel: this.quality.terrainMaxLevel,
@@ -253,7 +270,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.scene.add(this.hedges.group);
     this.aerodromes = new AerodromeLayer(this.date);
     this.scene.add(this.aerodromes.group);
-    this.clouds = new CloudLayer(this.quality);
+    this.clouds = new CloudLayer(this.quality, applyHazeAlong, cloudShadowNode(this.cloudShadows.uniforms), this.cloudShadows);
     this.scene.add(this.clouds.group);
     this.effects = new EffectsSystem(this.quality.maxParticles, (x, z) => this.sideOfGround(x, z), {
       fireLights: this.quality.fireLights,
@@ -280,55 +297,49 @@ export class WorldRendererImpl implements WorldRenderer {
     const dateChanged = date !== this.date;
     this.date = date;
     this.weather = weather;
-    const hour = hourForTimeOfDay(date, timeOfDay);
-    const sun = sunPosition(date, hour);
-    this.sunDirection.set(...sun.direction);
+    const atm = atmosphereFor(date, timeOfDay, weather, this.renderer.toneMappingExposure);
+    const { overcast, warm } = atm;
+    this.sunDirection.copy(atm.sunDirection);
     this.sunShadows?.setSun(this.sunDirection);
-    this.sunShadows?.setOvercast(Math.max(0, (weather.cloudCover - 0.55) / 0.45));
-    const overcast = Math.max(0, (weather.cloudCover - 0.55) / 0.45);
+    this.sunShadows?.setOvercast(overcast);
     const p = this.skyParams;
-    p.sunDirection.copy(this.sunDirection);
-    p.turbidity = turbidityFor(weather);
-    p.rayleigh = 1.2 + 0.8 * Math.max(0, 1 - sun.elevationDeg / 25);
-    p.mieCoefficient = 0.004 + 0.003 * (1 - Math.min(1, weather.visibilityM / 40_000));
-    p.mieDirectionalG = 0.8;
-    p.overcast = overcast * 0.9;
+    Object.assign(p, atm.sky, { sunDirection: p.sunDirection.copy(atm.sunDirection) });
     this.sky.setParams(p);
 
     // Fog colour: the sky just above the horizon, averaged around the compass, display space.
-    const acc = [0, 0, 0];
-    const dir = new Vector3();
-    const tmp: [number, number, number] = [0, 0, 0];
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      dir.set(Math.cos(a), 0.035, Math.sin(a)).normalize();
-      skyRadiance(dir, p, tmp);
-      acc[0] += tmp[0] / 16;
-      acc[1] += tmp[1] / 16;
-      acc[2] += tmp[2] / 16;
-    }
-    const disp = linearToDisplay(acc as [number, number, number], this.renderer.toneMappingExposure);
-    // Haze is a little greyer/brighter than the clear-sky horizon.
-    const grey = (disp[0] + disp[1] + disp[2]) / 3;
-    const hz = 0.12 + 0.24 * Math.min(1, 25_000 / weather.visibilityM);
-    this.fogDisplay.setRGB(disp[0] + (grey - disp[0]) * hz, disp[1] + (grey - disp[1]) * hz, disp[2] + (grey - disp[2]) * hz);
+    this.fogDisplay.setRGB(...atm.fogDisplay);
     const fog = this.scene.fog as FogExp2;
     // three encodes fog.color (linear) to the output space before mixing; our display-space value must be decoded.
     fog.color.setRGB(this.fogDisplay.r, this.fogDisplay.g, this.fogDisplay.b, SRGBColorSpace);
     fog.density = 2.0 / Math.max(2000, weather.visibilityM);
     this.syncHaze();
-    this.sky.material.uniforms.hazeBand.value = 0.03 + 0.1 * Math.min(1, 20_000 / weather.visibilityM);
+    this.sky.material.uniforms.hazeBand.value = atm.hazeBand;
+    // The clear air in front of a distant cloud (the volumetric clouds fade into the sky behind by it).
+    hazeAirRayleigh.value = atm.airRayleigh;
+    hazeAirMie.value = atm.airMie;
 
     // Sun light: warm and weak near the horizon, dimmed by overcast.
-    const el = Math.max(0, sun.elevationDeg);
-    const warm = Math.max(0, 1 - el / 35);
-    this.sun.color.setRGB(1, 1 - 0.28 * warm, 1 - 0.55 * warm);
-    const lowSun = Math.min(1, el / 6);
-    const sunlight = (0.3 + 2.3 * lowSun) * (1 - 0.75 * overcast);
+    const el = Math.max(0, atm.elevationDeg);
+    this.sun.color.setRGB(...atm.sunColor);
+    // The sun's own light before the low-sun boost of the shadowed presets (goldenLight), which only the ground needs.
+    const sunlight = atm.sunIntensity;
     const golden = this.sunShadows ? goldenLight(el) : { sun: 1, sky: 1 };
     this.sun.intensity = sunlight * golden.sun;
     // Leaves lit from behind glow in the sun's light (treeShapes.ts): a uniform of the settled tree materials.
     setTreeSun(this.sunDirection, this.sun.color.clone().multiplyScalar(this.sun.intensity));
+
+    // Haze toward the sun: forward scattering, weaker under cloud; shafts deeper at low sun (volumetric presets).
+    hazeSunDir.value.copy(this.sunDirection);
+    hazeSunGlow.value.setRGB(...atm.sunGlow);
+    hazeShaftDepth.value = this.quality.volumetricClouds ? (0.09 + 0.2 * warm) * (1 - overcast) : 0;
+
+    // High thin cloud, lit like the sky around it.
+    {
+      const zen: [number, number, number] = [0, 0, 0];
+      skyRadiance(new Vector3(0, 1, 0), p, zen);
+      const sunLit = new Color(this.sun.color.r, this.sun.color.g, this.sun.color.b).multiplyScalar(sunlight / (1 - 0.75 * overcast));
+      this.sky.setHighCloud(cirrusFor(date, weather), this.sunDirection, sunLit, new Color(zen[0], zen[1], zen[2]).multiplyScalar(1.3));
+    }
 
     // Image-based ambient from the sky.
     this.renderEnvironment(sunlight);
@@ -351,7 +362,12 @@ export class WorldRendererImpl implements WorldRenderer {
     }
     this.trees.setSeason(seasonOf(date).name);
     this.hedges.setSeason(seasonOf(date).name);
-    this.clouds.setWeather(weather, this.sunDirection, overcast);
+    this.clouds.setWeather(weather, this.sunDirection, overcast, {
+      // Sunlight above the clouds: the overcast's dimming of the ground's sun is the clouds' own doing there.
+      sun: new Vector3(this.sun.color.r, this.sun.color.g, this.sun.color.b).multiplyScalar(sunlight / (1 - 0.75 * overcast)),
+      sky: p,
+      ground: (({ r, g, b }) => new Vector3(r, g, b).multiplyScalar(0.6))(new Color(PALETTES[seasonOf(date).name].pasture)),
+    });
     this.cloudShadows.setWeather(weather, this.sunDirection, overcast);
     this.effects.setWind(weather.wind);
     this.effects.setDate(date);
@@ -370,7 +386,7 @@ export class WorldRendererImpl implements WorldRenderer {
       sky,
       ground,
     );
-    if (this.post) Object.assign(this.post.grade, gradeFor(sun.elevationDeg, overcast, weather.visibilityM));
+    if (this.post) Object.assign(this.post.grade, gradeFor(atm.elevationDeg, overcast, weather.visibilityM));
   }
 
   private renderEnvironment(sunlight: number): void {
@@ -405,6 +421,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.sideOfGround = (x, z) => world.sideOfFrontAt(x, z);
     const cam = camera.getWorldPosition(new Vector3());
     this.sky.position.copy(cam);
+    this.sky.setTime(world.time);
     const T = (k: string, f: () => void) => {
       const t0 = performance.now();
       f();
@@ -451,6 +468,7 @@ export class WorldRendererImpl implements WorldRenderer {
     const fog = this.scene.fog as FogExp2;
     const base = 2.0 / Math.max(2000, this.weather.visibilityM);
     fog.density = base + inside * 0.012;
+    hazeLocalDensity.value = inside * 0.012;
     this.tmpColor.copy(this.fogDisplay).lerp(this.clouds.insideColor, Math.min(1, inside * 1.5));
     fog.color.setRGB(this.tmpColor.r, this.tmpColor.g, this.tmpColor.b, SRGBColorSpace);
     this.syncHaze(this.tmpColor);
@@ -462,7 +480,8 @@ export class WorldRendererImpl implements WorldRenderer {
    * color was a display value, mixed in after tone mapping). scene.fog keeps the display color sRGB-decoded.
    */
   private syncHaze(display: Color = this.fogDisplay): void {
-    hazeDensity.value = (this.scene.fog as FogExp2).density;
+    // The white-out inside a cloud is hazeLocalDensity, which doesn't thin with height.
+    hazeDensity.value = 2.0 / Math.max(2000, this.weather.visibilityM);
     if (display.equals(this.hazeDisplay)) return;
     this.hazeDisplay.copy(display);
     const lin = displayToLinear([display.r, display.g, display.b], this.renderer.toneMappingExposure);
@@ -524,6 +543,7 @@ export class WorldRendererImpl implements WorldRenderer {
       this.timings.paint = (this.timings.paint ?? 0) * 0.9 + this.lastCpu.paint * 0.1;
     }
     this.output.overlay = this.overlay;
+    this.clouds.prepare(this.renderer, camera);
     this.output.render(this.renderer, this.scene, camera, dt);
     this.lastCpu.render = performance.now() - t0;
     this.timings.render = (this.timings.render ?? 0) * 0.9 + this.lastCpu.render * 0.1;
@@ -555,6 +575,7 @@ export class WorldRendererImpl implements WorldRenderer {
   async whenReady(): Promise<void> {
     await this.terrain.whenReady();
     await this.craterGrids.whenReady();
+    await this.clouds.ready;
     await new Promise<void>((resolve) => {
       const t0 = performance.now();
       const check = () => {

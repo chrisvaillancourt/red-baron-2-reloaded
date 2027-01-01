@@ -39,6 +39,22 @@ export function cloudShadowNode(uniforms: Record<string, IUniform>): (worldXZ: V
   const strength = uniform(0)
     .setGroup(renderGroup)
     .onRenderUpdate(() => uniforms.uCloudShadowK.value as number);
+  // Drawn from the volumetric clouds (cloudShadows.ts useGpu): already the clouds' shape, read as it is.
+  if (uniforms.uCloudShadowRaw?.value) {
+    const raw = Fn(([worldXZ]: [V2]) => {
+      const out = float(0).toVar();
+      If(strength.greaterThan(0), () => {
+        const uv = worldXZ.sub(drift).sub(rect.xy).mul(rect.zw).toVar();
+        const edge = smoothstep(0, 0.06, uv.x)
+          .mul(smoothstep(0, 0.06, uv.y))
+          .mul(float(1).sub(smoothstep(0.94, 1, uv.x)))
+          .mul(float(1).sub(smoothstep(0.94, 1, uv.y)));
+        out.assign(texture(map, uv).level(float(0)).x.mul(edge).mul(strength));
+      });
+      return out;
+    }).setLayout({ name: 'cloudShadowRaw', type: 'float', inputs: [{ name: 'worldXZ', type: 'vec2' }] });
+    return (xz) => raw(xz);
+  }
   const fn = Fn(([worldXZ]: [V2]) => {
     const out = float(0).toVar();
     If(strength.greaterThan(0), () => {

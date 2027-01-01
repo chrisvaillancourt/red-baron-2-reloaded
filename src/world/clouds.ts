@@ -23,6 +23,18 @@ export function cloudHash(a: number, b: number, k: number): number {
   return (h >>> 0) / 4294967296;
 }
 
+/**
+ * One dome of a cumulus cloud (drifting frame): a turret standing on the cloud's flat base, centre x, z, horizontal
+ * radius r and height h above the base. Its density is DOME_GAIN (1 - ρ²/r² - s⁴/h⁴), s the height above the base,
+ * clamped to 0..1: steep sides and a rounded crown.
+ */
+export interface CloudDome {
+  x: number;
+  z: number;
+  r: number;
+  h: number;
+}
+
 /** One cumulus cloud in the drifting frame (world position = frame position + wind offset). */
 export interface CloudBody {
   /** Cell and index within the cell (seed for the renderer's puffs). */
@@ -31,11 +43,74 @@ export interface CloudBody {
   c: number;
   cx: number;
   cz: number;
+  /** The old ellipsoid's bottom and top (m), which set the heap's height. */
   base: number;
   top: number;
   rx: number;
   rz: number;
   size: number;
+  /** The flat base every dome stands on, near the condensation level (m), and the tallest crown's top. */
+  floor: number;
+  crown: number;
+  /** The heap: a tall crown near the middle, lower domes toward the ragged edge. */
+  domes: CloudDome[];
+  /** Horizontal distance from (cx, cz) beyond which every dome's density is 0. */
+  reach: number;
+}
+
+/**
+ * The heap of domes (docs/world.md, "Clouds"). `width` is a dome's radius as a share of its height (a dome is
+ * about as tall as it is wide); `most` caps the domes in one cloud (the AI reads each one); `fill` how much larger
+ * their footprints add up to than the old ellipse's, so that the heap covers as much sky and blocks as many
+ * lines of sight (docs/world.md gives the measured figures); `gap` the share of the middle ring left out of a large
+ * cloud; `spread` how far out the domes stand (share of the ellipse), `lift` how tall the crowns are (share of the old
+ * ellipsoid's height), `core` the core dome's radius (share of the ellipse's) and height.
+ */
+export const DOMES = { width: 0.6, most: 24, fill: 1.15, gap: 0.18, spread: 0.78, lift: 1.18, core: [0.8, 0.55] as const } as const;
+
+/** Density per unit of a dome's e = 1 - ρ²/r² - s⁴/h⁴ (clamped to 1): the old ellipsoid's 1.5, a little denser. */
+export const DOME_GAIN = 1.65;
+
+/** Thickness of the soft layer at the flat base (m): density rises from 0 to full over it. */
+export const BASE_RAMP_M = 30;
+
+function bodyDomes(
+  ix: number,
+  iz: number,
+  c: number,
+  cx: number,
+  cz: number,
+  ax: number,
+  az: number,
+  height: number,
+  ceiling: number,
+): CloudDome[] {
+  const seed = (k: number) => cloudHash(ix * 7 + c, iz * 13 + k, 500 + c);
+  // As many domes as fit at about their natural width, fewer when the layer is thin (they grow flatter).
+  const natural = Math.max(120, height * DOMES.width);
+  const n = Math.max(1, Math.min(DOMES.most, Math.round((DOMES.fill * ax * az) / (natural * natural))));
+  if (n === 1) return [{ x: cx, z: cz, r: Math.sqrt(ax * az), h: height }];
+  // The dome radius that gives the heap `fill` times the ellipse's area.
+  const rMean = Math.sqrt((DOMES.fill * ax * az) / n);
+  const phase = seed(1) * Math.PI * 2;
+  const out: CloudDome[] = [];
+  for (let k = 0; k < n; k++) {
+    // A sunflower spread over the ellipse: even, with some jitter, the first dome at the middle.
+    const rr = k === 0 ? 0.08 * seed(2) : DOMES.spread * Math.sqrt((k + 0.3 * seed(k * 4 + 3)) / n);
+    const a = phase + k * 2.39996 + 0.5 * (seed(k * 4 + 4) - 0.5);
+    // Leave a gap or two in the middle ring of a large cloud.
+    if (n >= 8 && k > 1 && rr > 0.35 && rr < 0.65 && seed(k * 4 + 5) < DOMES.gap) continue;
+    const mid = Math.sqrt(Math.max(0, 1 - rr * rr));
+    // Tallest near the middle, ragged and lower toward the edge; the crowns may rise above the old ellipsoid's top,
+    // up to the layer's. The first dome is the heap's core, wide and lower than the crowns that stand round and on
+    // it: the dense middle a pilot hides in.
+    const crown = Math.min(1 - 0.7 * rr * rr, (0.6 + 0.4 * mid) * (0.75 + 0.35 * seed(k * 4 + 6))) * DOMES.lift;
+    const h = Math.min(ceiling, height * (k === 0 ? DOMES.core[1] : crown));
+    const r =
+      k === 0 ? Math.max(rMean * 1.15, DOMES.core[0] * Math.sqrt(ax * az)) : rMean * (0.7 + 0.35 * mid) * (0.85 + 0.3 * seed(k * 4 + 7));
+    out.push({ x: cx + Math.cos(a) * rr * ax, z: cz + Math.sin(a) * rr * az, r, h: Math.max(60, h) });
+  }
+  return out;
 }
 
 /** The cumulus bodies in one drifting-frame cell. */
@@ -53,9 +128,34 @@ export function cloudBodiesInCell(w: Weather, ix: number, iz: number): CloudBody
     const rz = size * (0.8 + 0.4 * cloudHash(ix, iz, 50 + c));
     const base = w.cloudBaseM + (cloudHash(ix, iz, 60 + c) - 0.5) * 120;
     const top = base + thick * (0.35 + 0.65 * cloudHash(ix, iz, 70 + c)) * Math.min(1, size / 1200 + 0.3);
-    out.push({ ix, iz, c, cx, cz, base, top, rx, rz, size });
+    // One condensation level for the whole sky, within a few tens of metres.
+    const floor = w.cloudBaseM - 20 + (cloudHash(ix, iz, 80 + c) - 0.5) * 30;
+    const height = Math.max(80, top - floor);
+    const domes = bodyDomes(ix, iz, c, cx, cz, rx * 0.75, rz * 0.75, height, Math.max(height, w.cloudTopM - floor));
+    let reach = 0;
+    let crown = 0;
+    for (const d of domes) {
+      reach = Math.max(reach, Math.hypot(d.x - cx, d.z - cz) + d.r);
+      crown = Math.max(crown, floor + d.h);
+    }
+    out.push({ ix, iz, c, cx, cz, base, top, rx, rz, size, floor, crown, domes, reach });
   }
   return out;
+}
+
+/** 0..1 density of one body at drifting-frame (lx, y, lz), before the base ramp; 0 outside its domes. */
+export function bodyDensity(b: CloudBody, lx: number, y: number, lz: number): number {
+  const s = Math.max(0, y - b.floor);
+  let best = 0;
+  for (const d of b.domes) {
+    const dx = lx - d.x;
+    const dz = lz - d.z;
+    const sh = (s / d.h) * (s / d.h);
+    // s⁴, not s²: steep sides and a rounded crown, a turret rather than a bun.
+    const e = 1 - (dx * dx + dz * dz) / (d.r * d.r) - sh * sh;
+    if (e > best) best = e;
+  }
+  return best;
 }
 
 /**
@@ -110,16 +210,22 @@ export class CloudField {
     const ix = Math.floor(lx / CLOUD_CELL);
     const iz = Math.floor(lz / CLOUD_CELL);
     let best = 0;
+    let ramp = 0;
     for (let i = -1; i <= 1; i++)
       for (let j = -1; j <= 1; j++)
         for (const c of this.bodiesInCell(ix + i, iz + j)) {
-          const dx = (lx - c.cx) / (c.rx * 0.75);
-          const dz = (lz - c.cz) / (c.rz * 0.75);
-          const dy = (y - (c.base + c.top) / 2) / Math.max(80, (c.top - c.base) / 2);
-          const d2 = dx * dx + dz * dz + dy * dy;
-          if (d2 < 1) best = Math.max(best, 1 - d2);
+          // Below the flat base, above the tallest crown or beyond the heap's reach: nothing to read.
+          if (y < c.floor - BASE_RAMP_M / 2 || y > c.crown) continue;
+          const dx = lx - c.cx;
+          const dz = lz - c.cz;
+          if (dx * dx + dz * dz > c.reach * c.reach) continue;
+          const e = bodyDensity(c, lx, y, lz);
+          if (e > best) {
+            best = e;
+            ramp = Math.min(1, (y - c.floor) / BASE_RAMP_M + 0.5);
+          }
         }
-    return Math.min(1, best * 1.5);
+    return Math.min(1, best * DOME_GAIN) * ramp;
   }
 
   /**
@@ -152,9 +258,11 @@ export class CloudField {
     if (!best) return null;
     return {
       x: best.cx + w.wind[0] * t,
-      y: (best.base + best.top) / 2,
+      // Inside the tall crown in the middle, below its widest part.
+      y: best.floor + best.domes[0].h * 0.3,
       z: best.cz + w.wind[2] * t,
-      radius: Math.min(best.rx, best.rz) * 0.75,
+      // The core dome: a heap's crowns and ragged edge are too thin to circle in.
+      radius: Math.min(Math.min(best.rx, best.rz) * 0.75, best.domes[0].r),
     };
   }
 

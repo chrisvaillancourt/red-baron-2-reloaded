@@ -48,6 +48,7 @@ import {
 import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
 import { hazeColor, hazeMix } from '../haze';
 import { sceneDecode } from '../post/sceneEncoding';
+import { cloudVeil } from '../volumetric/cloudAccumulation';
 import { billboardLocal, cameraRight, cameraUp, n2, withUniforms, type WithUniforms } from '../nodes/shared';
 
 export interface ParticleSpawn {
@@ -379,6 +380,8 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
         rgb.assign(sceneDecode(flameRamp(t)));
       });
     a.mulAssign(col.w);
+    // Behind or inside a volumetric cloud, the cloud between dims the particle (cloudAccumulation.ts).
+    a.mulAssign(cloudVeil(positionView.length()));
     Discard(a.lessThan(0.003));
     const dist = positionView.z.negate();
     const f = float(1).sub(exp(u.uFogDensity.mul(u.uFogDensity).mul(dist).mul(dist).negate()));
