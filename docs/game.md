@@ -577,8 +577,11 @@ loops; all of it must go when the flight ends.
   `fly()` promise unsettled.
 - **Soak test**: `E2E_PORT=5323 pnpm e2e:soak` (`E2E_SOAK_FLIGHTS`, default
   20) flies consecutive quick and career flights in one page and asserts,
-  after every flight: 0 live WebGL contexts, 0 workers, no extra rAF loop,
-  no live audio source with music off, and bounded DOM/listener/heap growth.
+  after every flight: 0 live graphics devices (WebGL contexts or WebGPU devices,
+  seen by `tools/playtest/graphics-probe.mjs`), no WebGPU memory left held,
+  0 workers, no extra rAF loop, no live audio source with music off, and
+  bounded DOM/listener/heap growth. It fails if a flight made no graphics
+  device or the first built no shader, because the probe would then be blind.
   Historical D-055 leak-sweep evidence: each flight previously left its context
   alive (6 flights → 6 contexts); the sampled 20-flight sweep levelled near 26 MB
   heap and 1,200 DOM nodes. PR #14 skipped the gated soak; current heap acceptance

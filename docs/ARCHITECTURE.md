@@ -226,6 +226,13 @@ its own dev server. Limits are in `tools/playtest/perf-limits.json`; exit 0 is w
   overlapping passes, so its parts add up to more than the whole. How it waits for the GPU and where
   it reads draw calls are the only parts that depend on the renderer, in `measureLayers`.
 
+Both see shaders through `tools/playtest/graphics-probe.mjs`, which the leak soak also uses. It counts
+WebGL programs linked and WebGPU pipelines created, named by `SHADER_NAME` or `SHADER_TYPE` or by the
+pipeline's label, and the graphics devices made. Both modes print what it saw, and exit 2 if it saw no
+device, or no shader built while the flight loaded: a blind probe would find no late shader whatever
+the game did. `tests/e2e/graphics-probe.spec.ts` shows it catching a leak and a late shader on WebGL 2
+and on WebGPU; where WebGPU has no adapter, as when drawing in software, that half is skipped.
+
 Run `perf:counts` after changing anything drawn, and both after changing the frame loop, the
 effects or what a flight loads. To compare two versions' frame times, alternate several runs of
 each: single runs on a shared machine have pointed at the wrong cause (F-131).
