@@ -17,6 +17,7 @@ import {
 } from 'three';
 import {
   Discard,
+  abs,
   Fn,
   If,
   attribute,
@@ -76,7 +77,7 @@ export interface ParticleSpawn {
    * temperature, `heat` (FLAME_HOT, a yellow-white heart, cooling by `heatTau`), not from `color`.
    */
   shape?: number;
-  /** Stretch along velocity (sparks, flame tongues). */
+  /** Stretch along velocity (sparks, flame tongues); negative trails behind the particle instead of both ways. */
   stretch?: number;
   /** Fire inside a smoke billow: glow at birth, in the fire ramp's units (1 = a dull red core, 6 = white hot). */
   heat?: number;
@@ -207,11 +208,15 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
     const x = positionGeometry.x;
     const y = positionGeometry.y;
     const p = vec2(x.mul(c).sub(y.mul(sn)), x.mul(sn).add(y.mul(c))).toVar();
-    If(misc.z.greaterThan(0), () => {
+    If(misc.z.notEqual(0), () => {
       const vv = vec2(dot(vel, cameraRight), dot(vel, cameraUp));
       const dir = select(length(vv).greaterThan(1e-4), normalize(vv), vec2(1, 0));
       const perp = vec2(dir.y.negate(), dir.x);
-      p.assign(dir.mul(x).mul(misc.z.add(1)).add(perp.mul(y)));
+      // A negative stretch trails: the head stays where the particle is and the rest reaches back behind it
+      // (a burning aircraft's flame, which must not reach forward over the airframe).
+      const s = abs(misc.z);
+      const lead = select(misc.z.lessThan(0), s, float(0));
+      p.assign(dir.mul(x.mul(s.add(1)).sub(lead)).add(perp.mul(y)));
     });
     return p;
   })();

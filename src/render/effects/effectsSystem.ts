@@ -903,7 +903,8 @@ export class EffectsSystem {
   /**
    * A burning aircraft's flames: a few large puffs of flame (FLAME_SHAPE, drawn over the scene from a temperature
    * ramp in the alpha pool, sorted with the smoke), laid at uneven gaps (0.6 to 1.4 times FLAME_GAP) and each
-   * stretched along its motion, so they overlap into one licking flame some 8 to 15 m long. Each is born at the
+   * stretched back from its head along its motion (a negative stretch: nothing reaches forward over the airframe, which
+   * hid the target from a pursuer), so they overlap into one licking flame some 8 to 15 m long. Each is born at the
    * yellow-white heart and cools through orange to dark red as it falls behind, where the smoke takes over. About one
    * in five is a tongue that licks out sideways and up, cooler, and tears off. The gas keeps a third of the
    * aircraft's speed and loses it to drag, and a puff lives about FLAME_LENGTH's worth of the aircraft's flight, so
@@ -950,7 +951,7 @@ export class EffectsSystem {
           alpha1: 0.6,
           drag: 2.2,
           lift: 1.5,
-          stretch: 1.6 + Math.random() * 1.2,
+          stretch: -(1.6 + Math.random() * 1.2),
           shape: FLAME_SHAPE,
           heat: FLAME_HOT * (0.62 + Math.random() * 0.2),
           heatTau: l * 0.55,
@@ -973,7 +974,7 @@ export class EffectsSystem {
         drag: 2.5,
         lift: 2,
         spin: rnd(0.6),
-        stretch: speed < 8 ? 0.5 : 0.8 + Math.random() * 0.7,
+        stretch: speed < 8 ? 0.5 : -(0.8 + Math.random() * 0.7),
         shape: FLAME_SHAPE,
         heat: FLAME_HOT * (1.05 + Math.random() * 0.15),
         heatTau: life * 0.95,
