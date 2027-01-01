@@ -202,7 +202,8 @@ function lighten(g: BufferGeometry, k: number): BufferGeometry {
 /** A far broadleaf: an eight-sided crown. `leafy` (High and Ultra) as light as the leafy crown it replaces at the switch. */
 export function farTreeGeometry(leafy = false): BufferGeometry {
   const crown = paintCrown(new OctahedronGeometry(1, 0).scale(3.6, 4.3, 3.6).translate(0, 5.3, 0));
-  return lighten(ni(crown), leafy ? FAR_LEAFY_SHADE.broadleaf : 1);
+  const g = lighten(ni(crown), leafy ? FAR_LEAFY_SHADE.broadleaf : 1);
+  return leafy ? withBendBounds(g) : g;
 }
 
 /**
@@ -210,7 +211,9 @@ export function farTreeGeometry(leafy = false): BufferGeometry {
  * round trees at the switch, as light as the near poplar's column.
  */
 export function farPoplarGeometry(): BufferGeometry {
-  return lighten(ni(paintCrown(new OctahedronGeometry(1, 0).scale(1.5, 6.9, 1.5).translate(0, 8.7, 0))), FAR_LEAFY_SHADE.poplar);
+  return withBendBounds(
+    lighten(ni(paintCrown(new OctahedronGeometry(1, 0).scale(1.5, 6.9, 1.5).translate(0, 8.7, 0))), FAR_LEAFY_SHADE.poplar),
+  );
 }
 
 /**
@@ -551,7 +554,7 @@ export function leafyTreeGeometry(kind: TreeKind, style: CrownStyle = LEAFY_STYL
     }
   }
   for (const g of parts) if (!g.getAttribute('uv')) withUv(g);
-  return mergeGeometries(parts.map(ni));
+  return withBendBounds(mergeGeometries(parts.map(ni)));
 }
 
 /** What a leafy tree casts in the shadow maps: its masses as twenty-sided balls, a little smaller, on a four-sided trunk. */
@@ -560,7 +563,7 @@ export function leafyShadowGeometry(kind: TreeKind): BufferGeometry {
   const parts = [shadowTrunk(sp.trunk.r0, sp.trunk.r1, Math.min(sp.trunk.h, sp.masses[0].c[1]))];
   // The clumps stand out past the masses, so a shadow ball a little larger than its mass still fits inside the crown.
   for (const m of sp.masses) parts.push(flameShape(shadowBall(m.r[0] * 1.12, m.r[1] * 1.05, m.r[2] * 1.12, ...m.c), m, sp.flame));
-  return withUv(mergeGeometries(parts));
+  return withBendBounds(withUv(mergeGeometries(parts)));
 }
 
 /** The share of a bare winter crown's texels that cast a shadow. */
@@ -769,6 +772,24 @@ function treeVariety(): Node<'vec3'> {
     );
     return positionLocal.add(lean).add(tall).add(bulge);
   })();
+}
+
+/** The farthest `treeVariety` moves a point at height `y` of a shape at scale 1, m: its lean, height change and bulge. */
+function bendReach(y: number): number {
+  return (TREE_VARIETY.lean * y * y) / 10 + TREE_VARIETY.height * y + TREE_VARIETY.bulge;
+}
+
+/**
+ * Widen a leafy material's shape's bounding sphere by the farthest its bend moves a point (at its top), so that three,
+ * which culls a mesh by the sphere before the vertex shader bends it, never leaves out a tree bent into the view. Its
+ * instanced meshes' bounds grow from it (SceneryBatches' `boundsOf`, three's `InstancedMesh.computeBoundingSphere`),
+ * scaled with the instance as the bend is.
+ */
+function withBendBounds(g: BufferGeometry): BufferGeometry {
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  g.boundingSphere!.radius += bendReach(g.boundingBox!.max.y);
+  return g;
 }
 
 /** The tree material of High and Ultra: leaves keep their faint 4% reflection but lose the bright sheen at a grazing angle. */

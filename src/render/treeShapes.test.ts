@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Color, InstancedMesh, type Material } from 'three';
+import { Color, InstancedMesh, Vector3, type BufferGeometry, type Material } from 'three';
 import { HedgeLayer } from './hedgerows';
 import { QUALITY } from './quality';
 import { TownLayer } from './towns';
@@ -16,6 +16,7 @@ import {
   poplarGeometry,
   LEAFY_STYLE,
   TRIANGLE_BUDGET,
+  TREE_VARIETY,
   treeMaterial,
 } from './treeShapes';
 
@@ -180,5 +181,32 @@ describe('far trees', () => {
     expect(widthOf(far.box) / widthOf(near.box)).toBeGreaterThan(0.7);
     expect(widthOf(far.box) / widthOf(near.box)).toBeLessThan(1.15);
     expect(far.triangles).toBeLessThanOrEqual(8);
+  });
+});
+
+describe('the bounds of a leafy shape', () => {
+  // three leaves a mesh out of a view by its bounding sphere before the vertex shader bends its trees: an orchard tree
+  // bent over the edge of the screen vanished there (review, 812eae4).
+  const shapes: [string, BufferGeometry][] = [
+    ...(['broadleaf', 'poplar', 'pollard', 'orchard'] as const).flatMap((k): [string, BufferGeometry][] => [
+      [k, leafyTreeGeometry(k)],
+      [`${k} shadow`, leafyShadowGeometry(k)],
+    ]),
+    ['far oak', farTreeGeometry(true)],
+    ['far poplar', farPoplarGeometry()],
+  ];
+  it.each(shapes)('%s: hold every point as far as its bend may move it', (_, g) => {
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    const sphere = g.boundingSphere!;
+    // Lean, height change and bulge at scale 1 (treeShapes.ts `treeVariety`).
+    const reach = (y: number) => (TREE_VARIETY.lean * y * y) / 10 + TREE_VARIETY.height * y + TREE_VARIETY.bulge;
+    const p = g.getAttribute('position');
+    const v = new Vector3();
+    let worst = -Infinity;
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      worst = Math.max(worst, v.distanceTo(sphere.center) + reach(v.y) - sphere.radius);
+    }
+    expect(worst, 'm outside the sphere').toBeLessThanOrEqual(1e-6);
   });
 });
