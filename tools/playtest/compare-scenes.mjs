@@ -16,6 +16,7 @@
 //   move(t)        films only: runs in the page before each frame, t in seconds, to move the camera.
 //   filmSeconds    films only: default length.
 //   filmOnly       not part of the default picture set.
+//   optIn          pictures only when named by name or tag (the ground scenes of visuals step 6).
 //   subject        what the picture is of, judged closely (--max-subject over 4x4 blocks inside it):
 //                  [x0, y0, x1, y1] in fractions of the picture, or { helper, arg } naming a
 //                  function of PAGE_HELPERS that returns a box in pixels, run after the last step.
@@ -410,6 +411,70 @@ export const SCENES = [
     view: 'viewChase',
     filmSeconds: 10,
   },
+  // The ground of visuals plan step 6: fields, snow, thaw and wet ground (only when asked for: --scenes ground).
+  ...[
+    [
+      'g-summer-60',
+      'Summer fields near Doullens from 60 m',
+      { town: 'Doullens', alt: 60, pitch: -7, yaw: 90, date: '1917-07-10', tod: 'midday', cover: 0.3, back: 600 },
+    ],
+    [
+      'g-summer-300',
+      'Summer fields near Doullens from 300 m',
+      { town: 'Doullens', alt: 300, pitch: -18, yaw: 90, date: '1917-07-10', tod: 'midday', cover: 0.3, back: 1500 },
+    ],
+    [
+      'g-summer-1000',
+      'Summer fields near Doullens from 1,000 m',
+      { town: 'Doullens', alt: 1000, pitch: -25, yaw: 90, date: '1917-07-10', tod: 'midday', cover: 0.3, back: 2500 },
+    ],
+    [
+      'g-autumn-150',
+      'Autumn plow near Doullens from 150 m',
+      { town: 'Doullens', alt: 150, pitch: -12, yaw: 120, date: '1917-10-25', tod: 'morning', cover: 0.5, back: 1200 },
+    ],
+    [
+      'g-snow-fields',
+      'Snow on the fields near Doullens from 300 m, January 1917',
+      { town: 'Doullens', alt: 300, pitch: -16, yaw: 90, date: '1917-01-28', tod: 'morning', cover: 0.3, back: 1500 },
+    ],
+    [
+      'g-snow-front',
+      'Snow over Arras and the front from 450 m, January 1917',
+      { town: 'Arras', alt: 450, pitch: -16, yaw: 90, date: '1917-01-28', tod: 'midday', cover: 0.3, back: 0 },
+    ],
+    [
+      'g-thaw',
+      'Thaw near Doullens from 300 m, February 1917',
+      { town: 'Doullens', alt: 300, pitch: -16, yaw: 90, date: '1917-02-19', tod: 'midday', cover: 0.7, base: 1200, back: 1500 },
+    ],
+    [
+      'g-rain-front',
+      'Rain over the trench belt at Passchendaele, 100 m',
+      {
+        town: 'Passchendaele',
+        alt: 100,
+        pitch: -10,
+        yaw: 60,
+        date: '1917-10-25',
+        tod: 'midday',
+        cover: 1,
+        base: 450,
+        vis: 6000,
+        back: 800,
+      },
+    ],
+    [
+      'g-wet-lowsun',
+      'Wet fields west of Poperinghe at low sun, 80 m',
+      { x: -3800, z: -61000, alt: 80, pitch: -5, yaw: 220, date: '1917-11-10', tod: 'afternoon', cover: 0.6, base: 900, vis: 14000 },
+    ],
+    [
+      'g-frost',
+      'Frost on a clear December dawn near Doullens, 200 m',
+      { town: 'Doullens', alt: 200, pitch: -14, yaw: 90, date: '1916-12-20', tod: 'morning', cover: 0.1, back: 1500 },
+    ],
+  ].map(([name, title, query]) => ({ name, tags: ['ground'], optIn: true, title, page: 'world', query })),
 ];
 
 /** Installed in every page as globals, so scene functions can call them by name. */
