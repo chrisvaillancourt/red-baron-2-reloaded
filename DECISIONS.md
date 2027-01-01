@@ -2064,3 +2064,22 @@ Step 8 of the [visuals plan](docs/visuals.md#8-aircraft-up-close).
   They add nothing to the download and survive the move to WebGPU.
 - **Normals are stored as bytes,** which three reads without a decoder, and turned back into full numbers as a model loads. All models together are 17 MB, from 11 MB before this step; without it they would be 21.
 - **Instrument names, screws and sights follow general practice of the period,** not research for each type.
+
+## D-153 — Ground with character, snow and wet ground
+
+Step 6 of the [visuals plan](docs/visuals.md#6-ground).
+
+- **Medium and up draw each crop kind with its own procedural texture** in the painted ground pattern (`fieldsRich` in
+  `src/render/terrain/groundPattern.ts`): grain, roots, hay, plow, stubble and grazed pasture. The field layout is
+  unchanged (`fieldLayout`, tested against `src/world/fields.ts`).
+- **Every feature is box-filtered or faded by footprint,** so from above it turns into its mean instead of shimmering.
+- **Low keeps the earlier pattern,** chosen when the shader is built, and is pixel-identical.
+- **The day's snow, thaw, frost, wetness and standing water come from `groundStateFor(date, timeOfDay, weather)`**
+  (`src/render/groundState.ts`): the war's known cold spells, a week's thaw after each, frost on clear winter mornings,
+  and wetness from the month and the overcast. Only the renderer reads it. A thaw takes the snow field by field, dark
+  plowed soil first and pasture last, lingering in furrows, along hedges and on slopes away from the sun.
+- **Stepped crater walls (H-32):** the painted relief near the camera is lit from its slope in the world instead of
+  screen derivatives, read from level 0 only and fading out as level 1 comes in, weighting the relief's derivative
+  rather than its height, so no line of dots marks where one level gives way to the next.
+- **Rejected:** snow as a live overlay every frame (it costs every pixel every frame, while painted costs only the new
+  strips), and a rain field in the core Weather contract (a contract change; inferred from cloud instead).
