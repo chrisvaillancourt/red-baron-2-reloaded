@@ -85,8 +85,8 @@ avoid generating preview images as well.
   O/400 carries its sixteen 112 lb bombs inside (`INTERNAL_BOMBS`), so it has no bomb nodes.
 * `tools/blender/build_models.py` — builds and exports every type to `public/models/<id>.glb`
   and optionally renders EEVEE previews. `--stats` prints the largest parts by
-  triangle count. The current ceiling is 12,000 triangles per model (the Gotha, at 11,968,
-  is the closest); later cockpit evidence in this file records regenerated counts.
+  triangle count. The ceiling is 24,000 triangles per model, about three times the models of
+  2026 (Camel 7,832); with the close-up detail below the largest is the Gotha, at 14,636.
   Historical bomber-wave inventory at `ba65d43`: 33 types, 9.0 MB total;
   single-seaters 4.9–6.7k triangles (195–255 KB), two-seaters 6.9–7.7k (260–305 KB),
   Voisin/D.H.9/Breguet 7.5–9.3k, twins 10.3–10.8k (≈420–460 KB), about 1.45× the
@@ -197,6 +197,34 @@ These are refinements of the existing period-styled models, not newly researched
 historical panels. All 33 GLBs are regenerated without new mesh/material primitives
 or changes to gauge, eye, crew or muzzle transforms. Camel: 6,988 → 7,708 triangles;
 Gotha: 11,516 → 11,844, the largest model, below the unchanged 12,000 ceiling.
+
+**Close-up detail** (2027-01-01, visuals plan step 8). Shared builders add the small parts a
+player sees from the cockpit and from a few metres, to all 33 models:
+
+| Mesh | What | Where in the generator |
+|---|---|---|
+| `CockpitDetail` (under `Cockpit`) | four screws round each dial, placards under the big ones, a magneto switch, fuel and pressure taps with T handles, a pulsometer on rotaries; the stick's grip (two-handed bar on German types, spade grip on British, a knob on French and American); a throttle quadrant on the left wall (two levers on rotaries: throttle and fine adjustment); pedals with toe straps; cables from pedals and column aft; shoulder and lap belts with a buckle; longerons, posts and cross-bracing wires inside the cockpit; thongs bound round the padded coaming; a framed windscreen on Allied tractor types | `build_cockpit_detail()` |
+| `Guns` | Vickers: long cooling louvres; Spandau (LMG 08/15): rows of short slots; both: feed block (left), cocking handle (right); an Aldis tube on British types, a ring and bead sight on the others, on posts to the decking | `gun_mesh()`, `gun_sight()` |
+| `Wires` | flying wires doubled (3 cm apart), a turnbuckle near each wire's lower end, steel sockets where interplane struts meet the spars | `wire()`, `build_struts()` |
+| `RotaryDetail` (under `Propeller`, spins) | three cooling fins per cylinder, pushrods, induction pipes | `build_engine()` |
+| `EngineDetail` | on the exposed Mercedes-style heads (`EXPOSED_HEADS`): valve springs, rockers, the overhead camshaft housing and its drive, plug leads | `build_engine()` |
+| `GearDetail` | shock cord bound round axle at each vee, axle nuts, the skid's steel shoe | `build_gear()` |
+| `PropBlades` | hub plates and six hub bolts | `_propeller()` |
+
+`CockpitDetail`, `EngineDetail` and `GearDetail` are fixed parts (`FIXED` in `parts.ts`) and use only
+materials the fixed parts already had, except `Glass` (the windscreen): about one draw call more on
+Allied types. `RotaryDetail` spins with the propeller, so it is a draw call of its own. Every mesh whose
+name ends in `Detail` is left out of the distant version (`LEFT_OUT` in `distant.ts`, `SMALL_PARTS` in
+`testing/coverage.ts`), so its triangles don't change; `distant.test.ts` checks that. `Glass` is drawn at
+opacity 0.3, so the windscreen doesn't tint the view ahead. New parts must touch what holds them (the
+joints test) and stay inside what the distant version covers from outside, or the openings test fails.
+
+Not yet done: ribs and sag in the wing fabric, scalloped trailing edges, rib tapes, inspection rings,
+aileron horns and cables, spoked wheels, propeller laminations, inline engines' manifolds and radiator
+cores. Ribs need more wing triangles, which the distant version would also draw: they need a coarse copy
+for it, or a way for it to skip them.
+
+Download: all 33 GLBs were 11.3 MB, now 18.3 MB. Camel 7,832 → 11,644 triangles (312 → 567 KB).
 
 **Matched captures.** In `dev/hangar.html`, use
 `await window.__hangar.show('sopwith_camel', 'Default', {quality: 'high',
