@@ -163,6 +163,19 @@ export async function measureLayers({ batches, perBatch, singles, tinyRatio }) {
       };
     };
   }
+  // The painted ground's painting (paintedGround.ts), apart from drawing the ground: what it paints each drawing of a
+  // view held still, and what leaving it out saves.
+  const painted = world.terrainMaterial?.painted;
+  const paintedTexels = { count: 0, drawings: 0 };
+  if (painted) {
+    variants['ground painting'] = () => {
+      const update = painted.update;
+      painted.update = () => {};
+      return () => {
+        painted.update = update;
+      };
+    };
+  }
   const names = Object.keys(variants);
   /** Batch `b`'s order: the list rotated, spreading the starts evenly over the batches. */
   const order = (b, of) => {
@@ -196,6 +209,10 @@ export async function measureLayers({ batches, perBatch, singles, tinyRatio }) {
           for (let j = 0; j < perBatch; j++) {
             world.render(camera);
             if (j === mid) drawn = counts(); // one drawing's, read without waiting: each drawing resets them
+            if (painted && name === 'everything' && key === 'full') {
+              paintedTexels.count += painted.stats().texels;
+              paintedTexels.drawings++;
+            }
           }
           await waitForGpu();
           const ms = (performance.now() - t0) / perBatch;
@@ -238,5 +255,6 @@ export async function measureLayers({ batches, perBatch, singles, tinyRatio }) {
     window.requestAnimationFrame = raf;
     for (const callback of parked.splice(0)) raf(callback);
   }
-  return { drawn, isolated: window.crossOriginIsolated, midBurst: out.everything.counts, variants: out };
+  const texelsPerDrawing = paintedTexels.drawings ? Math.round(paintedTexels.count / paintedTexels.drawings) : null;
+  return { drawn, isolated: window.crossOriginIsolated, midBurst: out.everything.counts, variants: out, texelsPerDrawing };
 }

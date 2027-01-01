@@ -277,12 +277,14 @@ async function measureLayers(browser, url, { graphics, view, views, slow, shoot 
         const m = await page.evaluate(drawLayers, { batches: 7, perBatch: 24, singles: 10, tinyRatio: 0.05 });
         const partial = partialDrawing(m.midBurst, counted);
         if (partial) throw new Error(`${name}: ${partial}`);
-        out[name] = { drawn: m.drawn, isolated: m.isolated, counted, rows: layerRows(m.variants) };
+        out[name] = { drawn: m.drawn, isolated: m.isolated, counted, rows: layerRows(m.variants), texelsPerDrawing: m.texelsPerDrawing };
       } finally {
         await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 1 });
       }
       await assertStillFlying(page, errors);
       console.log(formatLayers({ name, graphics, slow, ...out[name] }, out[name].rows).join('\n'));
+      if (m.texelsPerDrawing !== null)
+        console.log(`ground painting: ${m.texelsPerDrawing.toLocaleString('en-US')} texels painted a drawing of the view held still`);
       console.log('');
     }
     return out;
