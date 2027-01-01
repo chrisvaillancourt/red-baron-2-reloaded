@@ -58,6 +58,17 @@ const material = new MeshStandardMaterial({ vertexColors: true });
 describe('when the distant version is drawn', () => {
   const camel = getAircraft('sopwith_camel').geometry.span;
   const camera = new PerspectiveCamera(70, 1.76, 1, 10000);
+
+  it('sees nothing past the far plane, with depth either way round', () => {
+    for (const reversed of [false, true]) {
+      const cam = new PerspectiveCamera(70, 1.76, 1, 10_000);
+      (cam as unknown as { _reversedDepth: boolean })._reversedDepth = reversed; // the renderer sets it on first use
+      cam.updateProjectionMatrix();
+      cam.updateMatrixWorld();
+      expect(spanPixels(camel, new Vector3(0, 0, -9_000), cam, 720), `reversed ${reversed}`).toBeGreaterThan(0);
+      expect(spanPixels(camel, new Vector3(0, 0, -11_000), cam, 720), `reversed ${reversed}`).toBeNaN();
+    }
+  });
   /** Straight ahead of the camera, which stays at the origin looking down -z. */
   const ahead = (d: number) => new Vector3(0, 0, -d);
   const look = (cam: PerspectiveCamera) => {
