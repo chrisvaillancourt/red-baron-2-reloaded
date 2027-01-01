@@ -4,7 +4,10 @@
  *
  * URL options:
  *   renderer=webgpu | fallback (forceWebGL)
- *   ground=computed (the ground pattern for every pixel) | textures (the five-read stand-in)
+ *   ground=computed (the ground pattern for every pixel) | painted (painted once, paintedGround.ts)
+ *          | textures (the five-read stand-in)
+ *   pg=<size>,<levels>    the painted levels (default 2048,8); debug=levels shows which level each pixel reads;
+ *   missing=coarser       after a jump, read the next coarser level until a finer one is painted (default: computed)
  *   town=<name> | x=&z=   the place; back=<m> puts the camera that far south of it (default 3000)
  *   alt, yaw, pitch, fov  the camera (alt above the ground, degrees); town also takes an aerodrome's name
  *   date, tod, cover      as on dev/world.html
@@ -32,7 +35,7 @@ import {
   Vector3,
   type Object3D,
 } from 'three';
-import { RenderPipeline, WebGPURenderer } from 'three/webgpu';
+import { GPUTimer, RenderPipeline, WebGPURenderer } from 'three/webgpu';
 import { pass } from 'three/tsl';
 import { AERODROMES } from '../../data/aerodromes';
 import { TOWNS_WORLD } from '../../world/landuse';
@@ -74,7 +77,9 @@ const hidden = new Set((params.get('hide') ?? '').split(',').filter(Boolean));
 const mode = params.get('renderer') === 'fallback' ? 'fallback' : 'webgpu';
 /** reversed (asked for; logarithmic if the browser can't), log, or standard: to see each mode's precision. */
 const depthAsked = params.get('depth') ?? 'reversed';
-const ground = params.get('ground') === 'textures' ? 'textures' : 'computed';
+const ground = (['textures', 'painted'] as const).find((g) => g === params.get('ground')) ?? 'computed';
+const [pgSize, pgLevels] = (params.get('pg') ?? '2048,8').split(',').map(Number);
+const debugLevels = params.get('debug') === 'levels';
 const q = QUALITY.high;
 const date = params.get('date') ?? '1917-06-01';
 const tod = (params.get('tod') ?? 'morning') as TimeOfDay;
@@ -124,7 +129,8 @@ const sun = new DirectionalLight(0xffffff, 3);
 const fogDisplay = hazeDisplayColor();
 const fogLinear = displayToLinear(fogDisplay);
 scene.fog = new FogExp2(new Color(...fogLinear), 2.0 / Math.max(2000, weather.visibilityM));
-scene.background = new Color(...fogLinear);
+// Black behind the ground when showing which level each pixel reads, so only the ground is counted.
+scene.background = debugLevels ? new Color(0, 0, 0) : new Color(...fogLinear);
 scene.environment = skyEnvironment();
 scene.environmentIntensity = 0.65 * (1 - 0.3 * overcast) + 0.15;
 
@@ -198,7 +204,10 @@ const terrainMaterial = createTerrainNodeMaterial({
   maskRect: mask.rect,
   grain: createDetailTexture(8),
   ground,
+  painted: { size: pgSize, levels: pgLevels, whileMissing: params.get('missing') === 'coarser' ? 'coarser' : 'computed' },
+  debugLevels,
 });
+const painted = terrainMaterial.painted;
 terrainMaterial.setPalette(PALETTES[seasonOf(date).name]);
 const terrain = new TerrainSystem(terrainMaterial.material, date, {
   maxLevel: q.terrainMaxLevel,
@@ -252,9 +261,20 @@ addEventListener('resize', () => {
 const clock = { time: 0, last: performance.now() };
 const frameMs: number[] = [];
 const renderMs: number[] = [];
-function update(): void {
+let started = false;
+/** Texels painted, all levels, and GPU-inclusive ms of the painting in the last update (when timed). */
+let paintLast = { texels: 0, tiles: 0, ms: 0, cpuMs: 0 };
+function update(budget?: number, paint = true): void {
   const cam = camera.position;
   terrain.update(camera);
+  if (painted && started && paint) {
+    camera.updateMatrixWorld();
+    const t0 = performance.now();
+    painted.update(renderer, camera, terrain.group, budget);
+    const cpuMs = performance.now() - t0;
+    const st = painted.stats();
+    paintLast = { texels: st.texels, tiles: st.tiles, ms: cpuMs, cpuMs };
+  }
   terrainMaterial.update(clock.time, camera, renderer.domElement.height);
   sun.position.copy(cam).addScaledVector(sunDirection, 2000);
   sun.target.position.copy(cam);
@@ -321,7 +341,7 @@ function showInfo(): void {
   lastInfo = now;
   const info = renderer.info.render as unknown as { drawCalls: number; triangles: number };
   statsEl.textContent = [
-    `backend ${backendName()}   depth ${depthMode()}   ground ${ground}`,
+    `backend ${backendName()}   depth ${depthMode()}   ground ${ground}${painted ? ` (finest ready ${painted.stats().finestReady})` : ''}`,
     `pixels ${renderer.domElement.width}×${renderer.domElement.height} (dpr ${dpr}, msaa ${samples})`,
     `frame ${median(frameMs).toFixed(2)} ms   render() ${median(renderMs).toFixed(2)} ms`,
     `draw calls ${info.drawCalls}   triangles ${(info.triangles / 1e6).toFixed(2)} M   chunks ${terrain.drawnCount} (+${terrain.pendingCount})`,
@@ -360,6 +380,73 @@ const trial = {
       await new Promise((r) => setTimeout(r, 20));
     }
     await scenery.ready();
+    // Behind a loading screen: finish the painting.
+    if (painted) for (let i = 0; i < 20 && !painted.idle; i++) update(Infinity);
+    await gpuDone();
+  },
+  /** The painted ground's state. */
+  painted: () => (painted ? { ...painted.stats(), last: paintLast } : null),
+  /** Put the camera somewhere (metres, degrees); alt is above the ground. */
+  place: (x: number, z: number, alt: number, yaw: number, pitch: number, roll = 0) => {
+    const g = terrainHeightAt(x, z);
+    camera.position.set(x, Math.max(g + 2, g + alt), z);
+    camera.rotation.set(MathUtils.degToRad(pitch), MathUtils.degToRad(-yaw), MathUtils.degToRad(roll), 'YXZ');
+    camera.updateMatrixWorld();
+  },
+  /**
+   * One frame by hand, rendering paused: the camera moves by (dx, dz) metres at altitude alt with the given angles,
+   * the scene updates (painting within its budget), draws, and the GPU finishes. Returns the painting's cost.
+   */
+  step: async (dx: number, dz: number, alt: number, yaw: number, pitch: number, roll = 0, budget?: number) => {
+    paused = true;
+    trial.place(camera.position.x + dx, camera.position.z + dz, alt, yaw, pitch, roll);
+    await gpuDone();
+    // The rest of the frame's update first (terrain streaming, scenery), then the painting alone, waited for.
+    const t0 = performance.now();
+    update(budget, false);
+    const updateMs = performance.now() - t0;
+    await gpuDone();
+    const t1 = performance.now();
+    // The GPU's own time, from the first painting pass to the end of the last (null without timestamp queries).
+    const timer = new GPUTimer(renderer);
+    timer.begin();
+    if (painted) {
+      painted.update(renderer, camera, terrain.group, budget);
+      paintLast.cpuMs = performance.now() - t1;
+    }
+    const gpu = await timer.end();
+    await gpuDone();
+    const paintMs = performance.now() - t1;
+    clock.time += 1 / 60;
+    draw(true);
+    await gpuDone();
+    return {
+      paintMs: +paintMs.toFixed(2),
+      cpuMs: +paintLast.cpuMs.toFixed(3),
+      updateMs: +updateMs.toFixed(2),
+      gpuMs: gpu ? +gpu.delta.toFixed(3) : null,
+      ...(painted ? painted.stats() : {}),
+    };
+  },
+  /**
+   * A still for comparing pictures: rendering paused, the camera placed, everything loaded and painted, and the
+   * clock set to the same time (ripples, drifting cloud shadows) on every page.
+   */
+  shot: async (x: number, z: number, alt: number, yaw: number, pitch: number, roll = 0) => {
+    paused = true;
+    trial.place(x, z, alt, yaw, pitch, roll);
+    for (let i = 0; i < 3000 && (terrain.pendingCount > 0 || i < 5 || (painted && !painted.idle)); i++) {
+      update(Infinity);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    clock.time = 100;
+    update(Infinity);
+    draw(true);
+    await gpuDone();
+    return painted ? painted.stats() : null;
+  },
+  resume: () => {
+    paused = false;
   },
   /** K renders back to back, then wait for the GPU. ms per frame, and main-thread ms inside render(). */
   burst: async (rounds = 6, K = 24) => {
@@ -385,6 +472,7 @@ const trial = {
     const r2 = (v: number) => +v.toFixed(2);
     return {
       med: r2(median(per)),
+      rounds: per.map(r2),
       min: r2(Math.min(...per)),
       max: r2(Math.max(...per)),
       renderCpu: r2(median(cpu)),
@@ -424,6 +512,7 @@ async function start(): Promise<void> {
   // depth by itself (visuals.md, "The port"). Choose after init(), before any material is built.
   if (!renderer.reversedDepthBuffer && depthAsked !== 'standard')
     (renderer as unknown as { logarithmicDepthBuffer: boolean }).logarithmicDepthBuffer = true;
+  started = true;
   update();
   for (let i = 0; i < 400 && terrain.drawnCount === 0; i++) {
     await new Promise((r) => setTimeout(r, 20));
