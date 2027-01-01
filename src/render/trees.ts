@@ -1,19 +1,16 @@
 /**
  * Instanced trees streamed in 500 m cells around the camera: woodland,
  * scattered field trees, poplar rows along roads, and shattered stumps in
- * the battle zone. Cells are generated in a worker (nearest first) and
- * their instance matrices cached; the visible set is packed into a handful
- * of large InstancedMeshes (near detailed / far simple).
+ * the battle zone. Cells are generated in a worker (nearest first) and handed
+ * to `SceneryBatches`, which draws each kind in each cell as its own batch:
+ * detailed trees near the camera, one simple crown far away.
  */
 import {
   BufferGeometry,
   Color,
   CylinderGeometry,
-  DynamicDrawUsage,
   Float32BufferAttribute,
-  Group,
   IcosahedronGeometry,
-  InstancedMesh,
   MeshStandardMaterial,
   OctahedronGeometry,
   Vector3,
@@ -21,8 +18,10 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { terrainHeightAt } from '../world/terrain';
-import { buildTreeCell, CELL, KIND_BROAD, KIND_STUMP, KINDS, type CellData, type Season, type TreeCellRequest } from './treeCells';
+import { buildTreeCell, CELL, KINDS, type CellData, type Season, type TreeCellRequest } from './treeCells';
 import type { QualityPreset } from './quality';
+import { SceneryBatches } from './sceneryBatches';
+import type { StillGroup } from './stillGroup';
 import { WorkerPool } from './workerPool';
 
 const NEAR_DIST = 1300;
@@ -152,33 +151,23 @@ interface MissingCell {
 }
 
 export class TreeLayer {
-  readonly group = new Group();
-  private readonly cells = new Map<string, CellData>();
-  private readonly meshes: InstancedMesh[] = [];
-  private readonly farMesh: InstancedMesh;
+  readonly group: StillGroup;
+  private readonly batches: SceneryBatches;
   private readonly material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
   /** 1 in winter: crowns become a see-through tangle of twigs (alpha-to-coverage, no sorting). */
   private readonly bareUniform = { value: 0 };
   private date: string;
   private season: Season = 'summer';
-  private lastPackPos = new Vector3(1e9, 0, 0);
   private readonly checkedAt = new Vector3(Infinity, 0, 0);
-  private lastPackTime = 0;
-  private agl = 0;
-  /** Trees are drawn this far out: the preset's radius, halved high up. */
-  private drawRadius = 0;
-  private dirty = true;
   private readonly pool: WorkerPool<MissingCell, TreeCellRequest, CellData>;
   /** Keys of the cells the pool is building. */
   private readonly inFlight = new Set<string>();
-  private readonly capacity: number;
 
   constructor(
     date: string,
     private readonly q: QualityPreset,
   ) {
     this.date = date;
-    this.group.name = 'trees';
     // Winter: crowns are a sparse tangle of bare twigs. Alpha-to-coverage (MSAA) gives
     // stable see-through canopies without transparency sorting; opaque when MSAA is off.
     this.material.alphaToCoverage = true;
@@ -210,25 +199,20 @@ export class TreeLayer {
       settle: (c, cell) => this.onCell(c.key, cell),
       skip: (c) => this.onCell(c.key, { key: c.key, cx: (c.ix + 0.5) * CELL, cz: (c.iz + 0.5) * CELL, kinds: Array(KINDS).fill(NO_TREES) }),
     });
-    this.capacity = Math.round(60_000 * q.treeDensity + 10_000);
-    const geos = [q.clusteredTreeCrowns ? clusteredBroadleaf() : broadleaf(true), poplar(true), stump()];
-    for (let k = 0; k < KINDS; k++) {
-      const m = new InstancedMesh(geos[k], this.material, k === KIND_BROAD ? this.capacity : Math.round(this.capacity / 3));
-      m.instanceMatrix.setUsage(DynamicDrawUsage);
-      m.count = 0;
-      m.frustumCulled = false;
-      m.receiveShadow = true;
-      this.meshes.push(m);
-      this.group.add(m);
-    }
-    this.farMesh = new InstancedMesh(farTree(), this.material, this.capacity * 2);
-    this.farMesh.instanceMatrix.setUsage(DynamicDrawUsage);
-    this.farMesh.count = 0;
-    this.farMesh.frustumCulled = false;
-    this.group.add(this.farMesh);
-    // All of them tinted from the start: they share a material, and one with tints beside one
-    // without makes three re-derive its shader for each, every frame.
-    for (const m of [...this.meshes, this.farMesh]) this.ensureColor(m);
+    // Near cells get detailed trees that receive shadows; far ones one simple crown for broadleaf
+    // and poplar alike. Stumps are small and cheap: they keep their shape at every distance.
+    const far = { geometry: farTree(), receiveShadow: false };
+    const near = (geometry: BufferGeometry) => ({ geometry, receiveShadow: true });
+    this.batches = new SceneryBatches(this.material, {
+      nearDistance: NEAR_DIST,
+      kinds: [
+        { near: near(q.clusteredTreeCrowns ? clusteredBroadleaf() : broadleaf(true)), far },
+        { near: near(poplar(true)), far },
+        { near: near(stump()), far: null },
+      ],
+    });
+    this.group = this.batches.group;
+    this.group.name = 'trees';
   }
 
   /** Lit materials, for renderer-wide shading such as cloud shadows. */
@@ -238,28 +222,26 @@ export class TreeLayer {
 
   setDate(date: string): void {
     this.date = date;
-    this.cells.clear();
+    this.batches.clear();
     this.invalidate();
-    this.dirty = true;
   }
 
   setSeason(s: Season): void {
     if (s === this.season) return;
     this.season = s;
     this.bareUniform.value = s === 'winter' ? 1 : 0;
-    this.cells.clear();
+    this.batches.clear();
     this.invalidate();
-    this.dirty = true;
   }
 
   /** Cells in range still waiting to be built (for loading screens). */
   pendingCount = 0;
-  /** Diagnostics: worst build/pack ms and counts since last read (see WorldRenderer.stats). */
-  readonly perf = { buildMax: 0, packMax: 0, packs: 0, built: 0 };
+  /** Diagnostics: worst build ms and counts since last read (see WorldRenderer.stats). */
+  readonly perf = { buildMax: 0, built: 0 };
 
   takePerf(): Record<string, number> {
-    const p = { ...this.perf, instances: this.meshes.reduce((n, m) => n + m.count, this.farMesh.count), cells: this.cells.size };
-    this.perf.buildMax = this.perf.packMax = this.perf.packs = this.perf.built = 0;
+    const p = { ...this.perf, instances: this.batches.shownCount, cells: this.batches.size };
+    this.perf.buildMax = this.perf.built = 0;
     return p;
   }
 
@@ -271,28 +253,22 @@ export class TreeLayer {
   private onCell(key: string, cell: CellData | null): void {
     this.inFlight.delete(key);
     if (!cell) return;
-    this.cells.set(key, cell);
-    this.dirty = true;
+    // Drawn at once, in the shape the last look around called for.
+    this.batches.add(cell);
     this.perf.built++;
   }
 
   dispose(): void {
     this.pool.dispose();
+    this.batches.dispose();
     this.pendingCount = 0;
   }
 
   update(cam: Vector3): void {
     if (this.pendingCount > 0 || cam.distanceToSquared(this.checkedAt) >= RECHECK_M * RECHECK_M) this.stream(cam);
-    const now = performance.now();
-    if ((this.dirty && now - this.lastPackTime > 300) || cam.distanceTo(this.lastPackPos) > 120) {
-      this.lastPackTime = now;
-      this.pack(cam, this.drawRadius);
-      this.perf.packMax = Math.max(this.perf.packMax, performance.now() - now);
-      this.perf.packs++;
-    }
   }
 
-  /** Ask for the cells in range that are missing, nearest first, and drop those far behind. */
+  /** Ask for the cells in range that are missing, nearest first, choose each cell's shapes, and drop those far behind. */
   private stream(cam: Vector3): void {
     this.checkedAt.copy(cam);
     const R = this.q.treeRadius;
@@ -301,11 +277,11 @@ export class TreeLayer {
     const cx = Math.floor(cam.x / CELL),
       cz = Math.floor(cam.z / CELL);
     const rc = Math.ceil(R / CELL);
-    const heightFade = cam.y - terrainHeightAt(cam.x, cam.z);
-    this.agl = heightFade;
+    const agl = cam.y - terrainHeightAt(cam.x, cam.z);
     // At high altitude individual trees are sub-pixel: shrink the radius.
-    const effR = heightFade > 2500 ? R * 0.5 : R;
-    this.drawRadius = effR;
+    const effR = agl > 2500 ? R * 0.5 : R;
+    // Which cells are drawn and which get the near shapes: height above 50 m counts as distance.
+    this.batches.view({ x: cam.x, z: cam.z, lift: Math.max(0, agl - 50), drawRadius: effR + CELL });
     for (let i = -rc; i <= rc; i++)
       for (let j = -rc; j <= rc; j++) {
         const x = (cx + i + 0.5) * CELL,
@@ -313,85 +289,26 @@ export class TreeLayer {
         const d = Math.hypot(x - cam.x, z - cam.z);
         if (d > effR + CELL) continue;
         const key = `${cx + i},${cz + j}`;
-        if (this.cells.has(key)) continue;
+        if (this.batches.has(key)) continue;
         missing++;
         if (!this.inFlight.has(key)) wanted.push({ key, ix: cx + i, iz: cz + j, distance: d });
       }
     wanted.sort((a, b) => a.distance - b.distance);
     const t0 = performance.now();
-    const built = this.cells.size;
+    const built = this.batches.size;
     this.pool.start(wanted);
-    this.pendingCount = missing - (this.cells.size - built); // Without a worker, some are there already.
+    this.pendingCount = missing - (this.batches.size - built); // Without a worker, some are there already.
     this.perf.buildMax = Math.max(this.perf.buildMax, performance.now() - t0);
     // Evict far cells.
-    if (this.cells.size > 1200) {
-      for (const [k, c] of this.cells) if (Math.hypot(c.cx - cam.x, c.cz - cam.z) > R * 2) this.cells.delete(k);
+    if (this.batches.size > 1200) {
+      const gone: string[] = [];
+      for (const [k, c] of this.batches.entries()) if (Math.hypot(c.cx - cam.x, c.cz - cam.z) > R * 2) gone.push(k);
+      for (const k of gone) this.batches.remove(k);
     }
   }
 
-  private pack(cam: Vector3, R: number): void {
-    this.dirty = false;
-    this.lastPackPos.copy(cam);
-    const counts = [0, 0, 0];
-    let far = 0;
-    const farArr = this.farMesh.instanceMatrix.array as Float32Array;
-    const farCol = this.farMesh.instanceColor;
-    for (const c of this.cells.values()) {
-      const d = Math.hypot(c.cx - cam.x, c.cz - cam.z, Math.max(0, this.agl - 50));
-      if (d > R + CELL) continue;
-      const near = d < NEAR_DIST;
-      for (let k = 0; k < KINDS; k++) {
-        const kd = c.kinds[k];
-        if (!kd.n) continue;
-        if (near || k === KIND_STUMP) {
-          const mesh = this.meshes[k];
-          const cap = mesh.instanceMatrix.count;
-          const take = Math.min(kd.n, cap - counts[k]);
-          if (take <= 0) continue;
-          (mesh.instanceMatrix.array as Float32Array).set(kd.m.subarray(0, take * 16), counts[k] * 16);
-          this.ensureColor(mesh).array.set(kd.c.subarray(0, take * 3), counts[k] * 3);
-          counts[k] += take;
-        } else {
-          const cap = this.farMesh.instanceMatrix.count;
-          const take = Math.min(kd.n, cap - far);
-          if (take <= 0) continue;
-          farArr.set(kd.m.subarray(0, take * 16), far * 16);
-          this.ensureColor(this.farMesh).array.set(kd.c.subarray(0, take * 3), far * 3);
-          far += take;
-        }
-      }
-    }
-    for (let k = 0; k < KINDS; k++) {
-      const mesh = this.meshes[k];
-      mesh.count = counts[k];
-      // Upload only the live range (the buffers are sized for the worst case).
-      mesh.instanceMatrix.clearUpdateRanges();
-      mesh.instanceMatrix.addUpdateRange(0, counts[k] * 16);
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) {
-        mesh.instanceColor.clearUpdateRanges();
-        mesh.instanceColor.addUpdateRange(0, counts[k] * 3);
-        mesh.instanceColor.needsUpdate = true;
-      }
-    }
-    this.farMesh.count = far;
-    this.farMesh.instanceMatrix.clearUpdateRanges();
-    this.farMesh.instanceMatrix.addUpdateRange(0, far * 16);
-    this.farMesh.instanceMatrix.needsUpdate = true;
-    if (farCol) {
-      farCol.clearUpdateRanges();
-      farCol.addUpdateRange(0, far * 3);
-      farCol.needsUpdate = true;
-    }
-    if (this.farMesh.instanceColor) this.farMesh.instanceColor.needsUpdate = true;
-  }
-
-  private ensureColor(mesh: InstancedMesh) {
-    if (!mesh.instanceColor) mesh.setColorAt(0, new Color(1, 1, 1));
-    return mesh.instanceColor!;
-  }
-
+  /** The trees drawn in range, before frustum culling. */
   get instanceCount(): number {
-    return this.meshes.reduce((a, m) => a + m.count, 0) + this.farMesh.count;
+    return this.batches.shownCount;
   }
 }
