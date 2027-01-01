@@ -209,6 +209,11 @@ overcast are ray-marched; Low keeps the sprite puffs and decks, the puffs roundi
   7.2 → 8.0, 5.4 → 6.9. Medium, WebGPU: 2.4 → 3.1, 4.1 → 3.9, 2.5 → 3.3. What brought it down from the first version's
   (up to 3.1 ms more than the sprites): the sky light reads the heap's top from the map instead of two density samples, the
   light toward the sun uses one shape octave, a density sample reads one map texel, and empty air only the distance.
+  The bulges (measured 2027-01-01 the same way, nine bursts of 24, against `5affa2e`, one run each on a shared machine, at
+  `bf07dc7`, before the stronger light extinction, the jittered light and the skip far outside every dome): High, WebGPU among cumulus
+  4.9 → 5.8, above broken cloud 4.5 → 4.7, over cumulus tops at 2,800 m 4.35 → 4.7, overcast at 500 m 5.7 → 6.7; WebGL 2
+  fallback 5.5 → 6.3, 5.2 → 5.5, 5.3 → 5.6, 6.1 → 6.6. The coarse density now reads the second map and one bulge octave,
+  and the light toward the sun has the coarse density six times a sample.
 * **Haze** (`haze.ts`, every preset): density falls by e every 1,100 m of height, and the amount is today's squared
   exponential over the distance times the mean density along the ray (`heightFactor`), so along the ground visibility means
   what the weather says, a level view at 2,000 m sees about six times as far and a view up clears. The white-out inside a cloud
