@@ -133,7 +133,7 @@ describe('a leafy crown in the sun', () => {
   ] as const)('a %s at the switch to its far shape, 1.3 km off, keeps its brightness', async (kind, farShape) => {
     const view = { sun: NOON, sunYaw: 120, eye: far(1300, 5), fov: 1.2, leafy: true };
     const near = measure(await shoot({ ...view, geometry: leafyTreeGeometry(kind) }));
-    const farOne = measure(await shoot({ ...view, geometry: farShape() }));
+    const farOne = measure(await shoot({ ...view, geometry: farShape(true) }));
     const said = `far ${farOne.mean.toFixed(4)} against near ${near.mean.toFixed(4)}`;
     expect(farOne.mean / near.mean, said).toBeGreaterThan(0.88);
     expect(farOne.mean / near.mean, said).toBeLessThan(1.12);
@@ -179,9 +179,9 @@ describe('a leafy crown in the sun', () => {
 });
 
 describe('a leaf card', () => {
-  /** One card of leaves 4 m square, facing +z, as `leafyTreeGeometry` makes them (uv in a leaf square, crown 1). */
+  /** One card of leaves 2 m square, the size of a broadleaf's, facing +z, as `leafyTreeGeometry` makes them (uv in a leaf square, crown 1). */
   const card = () => {
-    const g = new PlaneGeometry(4, 4).toNonIndexed().translate(0, 5, 0);
+    const g = new PlaneGeometry(2, 2).toNonIndexed().translate(0, 5, 0);
     const uv = g.getAttribute('uv');
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) + 3, uv.getY(i) + 2);
     const n = g.getAttribute('position').count;
@@ -191,7 +191,7 @@ describe('a leaf card', () => {
   };
   const seen = async (deg: number) => {
     const a = (deg * Math.PI) / 180;
-    const px = await shoot({ geometry: card(), leafy: true, sun: NOON, eye: new Vector3(Math.sin(a) * 20, 5, Math.cos(a) * 20), fov: 20 });
+    const px = await shoot({ geometry: card(), leafy: true, sun: NOON, eye: new Vector3(Math.sin(a) * 10, 5, Math.cos(a) * 10), fov: 20 });
     return measure(px).n;
   };
 
@@ -204,7 +204,7 @@ describe('a leaf card', () => {
   });
 
   it('is full of small leaves with sky between them, not one solid plate', async () => {
-    const px = await shoot({ geometry: card(), leafy: true, sun: NOON, eye: new Vector3(0, 5, 8), fov: 30 });
+    const px = await shoot({ geometry: card(), leafy: true, sun: NOON, eye: new Vector3(0, 5, 4.5), fov: 30 });
     // Inside the middle half of the card, where the old mask was solid, a good share is holes between leaves.
     let holes = 0,
       all = 0;

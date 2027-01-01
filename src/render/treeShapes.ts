@@ -38,7 +38,6 @@ import {
   length,
   max,
   mix,
-  mx_noise_float,
   normalFlat,
   normalLocal,
   normalViewGeometry,
@@ -185,7 +184,7 @@ export function stumpGeometry(): BufferGeometry {
 }
 
 /** How much lighter the far shapes of High and Ultra are than Low's, to match the leafy crowns they stand for as drawn. */
-export const FAR_LEAFY_SHADE = { broadleaf: 1.22, poplar: 1.3 };
+export const FAR_LEAFY_SHADE = { broadleaf: 1.2, poplar: 1.22 };
 
 function lighten(g: BufferGeometry, k: number): BufferGeometry {
   const c = g.getAttribute('color');
@@ -294,10 +293,10 @@ const SPECIES: Record<TreeKind, Species> = {
       { r0: 0.05, r1: 0.12, len: 3.0, tilt: 0.5, yaw: 4.4, at: [0, 3.4, 0] },
     ],
     masses: [
-      { r: [2.2, 2.4, 2.1], c: [0.1, 6.5, 0.0], clumps: 16, size: 0.46 },
-      { r: [1.8, 1.9, 1.7], c: [-1.4, 4.9, 0.4], clumps: 11, size: 0.48 },
-      { r: [1.7, 2.0, 1.7], c: [1.4, 5.3, 0.5], clumps: 11, size: 0.48 },
-      { r: [1.8, 1.8, 1.6], c: [0.2, 4.7, -1.3], clumps: 10, size: 0.5 },
+      { r: [2.2, 2.4, 2.1], c: [0.1, 6.5, 0.0], clumps: 13, size: 0.5 },
+      { r: [1.8, 1.9, 1.7], c: [-1.4, 4.9, 0.4], clumps: 9, size: 0.52 },
+      { r: [1.7, 2.0, 1.7], c: [1.4, 5.3, 0.5], clumps: 9, size: 0.52 },
+      { r: [1.8, 1.8, 1.6], c: [0.2, 4.7, -1.3], clumps: 7, size: 0.56 },
     ],
     seed: 11,
     low: -0.65,
@@ -595,13 +594,10 @@ export function leafMask(p: Node<'vec2'>, leaves: Node<'float'>): Node<'float'> 
       .mul(0.6)
       .add(0.5),
   );
-  // Single leaves: where two scales of leaf-sized noise are low there is a hole. Solid parts sit at uv 0.5 of a
+  // Single leaves: where a leaf-sized noise is low there is a hole. Solid parts sit at uv 0.5 of a
   // square, a lattice point of the noise, far above the holes' threshold.
   const q = p.mul(LEAVES_ACROSS);
-  const h = n2(q)
-    .mul(0.65)
-    .add(n2(q.mul(2.3).add(5.1)).mul(0.35));
-  const lv = h.sub(0.4);
+  const lv = n2(q).sub(0.4);
   const leaf = saturate(
     lv
       .div(max(fwidth(lv), 1e-4))
@@ -629,7 +625,7 @@ export const TREE_VARIETY = { lean: 0.05, height: 0.1, bulge: 0.7 };
 /**
  * Each tree of a batch bent a little its own way, in the vertex shader: leaning up to TREE_VARIETY.lean of its
  * height squared over 10 m (half a metre at the top of an oak), taller or shorter by up to `height`, and its crown
- * pushed out or in by up to `bulge` metres along its surface, by a noise the tree's number moves through, so the
+ * pushed out or in by up to `bulge` metres along its surface, by two crossed waves its number shifts, so the
  * clumps that stand out differ from tree to tree. The base stays put. Seeded by the instance's number in its batch,
  * which a tree keeps while its cell is drawn; its shadow stand-in shares the number and bends with it.
  */
@@ -650,7 +646,8 @@ function treeVariety(): Node<'vec3'> {
   );
   const crown = attribute<'float'>('crown', 'float');
   const bulge = normalLocal.mul(
-    mx_noise_float(positionGeometry.mul(0.45).add(vec3(c.mul(91), a.mul(53), b.mul(37))))
+    sin(dot(positionGeometry, vec3(0.26, 0.35, 0.2)).add(c.mul(6.283)))
+      .mul(sin(dot(positionGeometry, vec3(-0.3, 0.16, 0.28)).add(a.mul(6.283))))
       .mul(TREE_VARIETY.bulge)
       .mul(crown),
   );
