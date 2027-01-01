@@ -50,7 +50,11 @@ export function airExtinction(p: SkyParams): { rayleigh: number; mie: number } {
   };
 }
 
-export function atmosphereFor(date: string, timeOfDay: TimeOfDay, weather: Weather, exposure = 1): Atmosphere {
+/**
+ * The sky, haze and sunlight for a day and weather. `deckShade`: the volumetric clouds' deck shades the haze under it; the
+ * billboards' deck was drawn for the live game's haze, so without them the haze stays as it was.
+ */
+export function atmosphereFor(date: string, timeOfDay: TimeOfDay, weather: Weather, exposure = 1, deckShade = true): Atmosphere {
   const sun = sunPosition(date, hourForTimeOfDay(date, timeOfDay));
   const sunDirection = new Vector3(...sun.direction);
   const overcast = Math.max(0, (weather.cloudCover - 0.55) / 0.45);
@@ -78,7 +82,7 @@ export function atmosphereFor(date: string, timeOfDay: TimeOfDay, weather: Weath
   const grey = (disp[0] + disp[1] + disp[2]) / 3;
   const hz = 0.12 + 0.24 * Math.min(1, 25_000 / weather.visibilityM);
   // Under an overcast the haze is in the deck's shade: the sky's horizon colour made it a bright band below the deck.
-  const shade = 1 - 0.28 * overcast;
+  const shade = deckShade ? 1 - 0.28 * overcast : 1;
   const fogDisplay = disp.map((d) => (d + (grey - d) * hz) * shade) as RGB;
 
   // Sun light: warm and weak near the horizon, dimmed by overcast.

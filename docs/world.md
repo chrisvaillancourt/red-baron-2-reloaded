@@ -243,8 +243,8 @@ no shader reads anything of them: the veil and the haze's shafts are left out wh
 * **Haze** (`haze.ts`, every preset): density falls by e every 1,100 m of height, and the amount is today's squared
   exponential over the distance times the mean density along the ray (`heightFactor`), so along the ground visibility means
   what the weather says, a level view at 2,000 m sees about six times as far and a view up clears. The white-out inside a cloud
-  (`hazeLocalDensity`) doesn't thin. Under an overcast its colour loses up to 28 % of its brightness, being in the deck's shade
-  (the sky's horizon colour made a bright band under the deck). The haze is brighter toward the sun (`hazeSunGlow`), and the sky dome's horizon fades
+  (`hazeLocalDensity`) doesn't thin. Under a volumetric overcast its colour loses up to 28 % of its brightness, being in the deck's shade
+  (the sky's horizon colour made a bright band under the deck); under the billboards it stays as the live game had it (`atmosphereFor` `deckShade`). The haze is brighter toward the sun (`hazeSunGlow`), and the sky dome's horizon fades
   into the same colour. **Shafts** (with the volumetric clouds): twelve samples along each marched ray, out to the cloud or the ground,
   look up the ground shadow map under them along the sun, and the share in sunlight (`hazeShafts`) darkens the haze's light
   where cloud shades the air, more at low sun (`hazeShaftDepth`). **Clear air** (the volumetric clouds): the weather's haze

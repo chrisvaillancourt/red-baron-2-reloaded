@@ -300,7 +300,7 @@ export class WorldRendererImpl implements WorldRenderer {
     const dateChanged = date !== this.date;
     this.date = date;
     this.weather = weather;
-    const atm = atmosphereFor(date, timeOfDay, weather, this.renderer.toneMappingExposure);
+    const atm = atmosphereFor(date, timeOfDay, weather, this.renderer.toneMappingExposure, this.quality.volumetricClouds !== null);
     const { overcast, warm } = atm;
     this.sunDirection.copy(atm.sunDirection);
     this.sunShadows?.setSun(this.sunDirection);
