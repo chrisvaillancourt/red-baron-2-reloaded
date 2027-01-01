@@ -6,7 +6,6 @@
 import {
   AdditiveBlending,
   Color,
-  DynamicDrawUsage,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Mesh,
@@ -330,11 +329,8 @@ export class ParticlePool {
     this.geo = new InstancedBufferGeometry();
     this.geo.index = quad.index;
     this.geo.setAttribute('position', quad.getAttribute('position'));
-    const mk = (n: number) => {
-      const a = new InstancedBufferAttribute(new Float32Array(capacity * n), n);
-      a.setUsage(DynamicDrawUsage);
-      return a;
-    };
+    // Not DynamicDrawUsage: three r188 uploads such a buffer for every render() call, changed or not. update() sets needsUpdate.
+    const mk = (n: number) => new InstancedBufferAttribute(new Float32Array(capacity * n), n);
     this.aPos = mk(4);
     this.aCol = mk(4);
     this.aMisc = mk(4);

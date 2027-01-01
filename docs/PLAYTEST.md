@@ -77,6 +77,10 @@ its model and connection (USB or Bluetooth).
 - **iPhone:** the [live build](https://chrisvaillancourt.github.io/red-baron-2-reloaded/)
   in Safari, landscape. Reports don't save there: on each combat report press **Copy
   flight report** and paste it into a note to send later. Each report includes fps p50/p95.
+- **iPhone, a build that isn't live yet:** on the Mac, in that build's checkout, run `pnpm preview:phone` and open the
+  address it prints in Safari on the same Wi-Fi. It serves HTTPS, because Safari offers WebGPU only to secure pages; over plain
+  HTTP the phone falls back to WebGL 2. Safari warns that it doesn't know the certificate: **Show Details**, then
+  **visit this website**. Control-C on the Mac stops it.
 - **Xbox pad on the Mac:** `pnpm dev` in the main checkout, so reports save to
   `playtests/inbox/` by themselves. Repeat a short run on the live build in Safari.
 
@@ -92,6 +96,10 @@ its model and connection (USB or Bluetooth).
       and note the report's fps p50/p95 for each. High now adds bloom, grade and grain;
       Medium has grade and grain without bloom; Low has neither. Note anything that looks
       wrong: cloud shadows, house windows and roofs, grain or the color grade.
+- [ ] The WebGPU build (visuals plan, step 2), before it goes live, with `pnpm preview:phone`: fly the same Quick Mission
+      once at the first address and once at the `?renderer=webgl` one. Each report names the renderer under `backend`;
+      if the first says `webgl`, the phone has no WebGPU. To pass: p50 of 30 fps or better on the preset the phone picks,
+      enemies as easy to spot as on the live build, and nothing missing or flickering. Repeat in Safari on the Mac.
 
 **Xbox controller (Q-13)**
 - [ ] Menus with the pad only: title → Quick Mission → briefing → take off (A selects,
