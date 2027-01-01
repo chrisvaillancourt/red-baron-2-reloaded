@@ -605,7 +605,11 @@ visuals and the audio as a flight does, and feeds them through `WorldQuery` (`re
 `AircraftEntity` views and `handleEvent`. Nothing is simulated again. A jump back runs
 `ReplayScene.rewind()`: `WorldRenderer.clearEffects()` takes away smoke, fire and craters, and
 each aircraft visual that shows more damage than the new time had (bullet holes, a lost wing),
-each wrecked ground target and each burnt balloon is made again.
+each wrecked ground target and each burnt balloon is made again. A jump asked for during that
+waits, and the last one asked for wins. The replay registers as the flight in progress
+(`activeFlight.ts`), so error recovery ends it; a failing frame or a lost graphics card ends it
+too, and the player is back at the debrief with a note. It is silent while paused, at its end
+and in photo mode.
 
 **Cameras** (`replayCameras.ts`): orbit around any aircraft, the game's own chase and fly-by
 (`CameraRig`), the cockpit, and a free camera; a change glides over 0.8 s.
@@ -620,7 +624,10 @@ the replay the reach is 2 km and the lens 15°. "Save picture" draws one picture
 task, then puts the size back.
 
 **Controls.** The bar's buttons take Tab, the arrows and a controller's D-pad and A, as the
-game's other cards do (`src/ui/nav.ts`); Esc or B leaves photo mode, then the replay.
+game's other cards do (`src/ui/nav.ts`); Esc or B leaves photo mode, then the replay. With the
+controller switched off in Options, none of it reads the controller, and a flight stick never turns
+the camera. Photo mode takes the input while it is open, so the replay's camera is where it was
+when the player comes back. After the replay, the debrief's Continue has the focus.
 
 | Input | Replay | Photo mode |
 |---|---|---|

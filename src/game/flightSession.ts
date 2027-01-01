@@ -107,7 +107,6 @@ export function createFlightLauncher(modules: GameModules, audio: AudioEngine): 
       watch(settings, container) {
         const tape = lastTape();
         if (!tape) return Promise.reject(new Error('No flight to watch'));
-        if (getActiveFlight() || getActiveDefense()) return Promise.reject(new Error('A combat session is active'));
         return new ReplaySession(modules, audio, tape, settings, container).run();
       },
     },
@@ -553,6 +552,7 @@ export class FlightSession {
       combat: this.combat,
       camera: this.rig.camera,
       pad: () => this.input.getGamepad(),
+      gamepadEnabled: () => this.settings.controls.gamepadEnabled,
       onLeave: () => this.closePhoto(),
     });
     if (!this.photo) return this.setPaused(true);

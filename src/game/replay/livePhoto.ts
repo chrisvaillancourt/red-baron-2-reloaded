@@ -18,6 +18,7 @@ export interface LivePhotoOptions {
   /** The flight's camera as it is: where the picture starts. */
   camera: PerspectiveCamera;
   pad(): Gamepad | null;
+  gamepadEnabled(): boolean;
   onLeave(): void;
 }
 
@@ -43,6 +44,7 @@ export function openLivePhoto(o: LivePhotoOptions): PhotoMode | null {
       far: o.camera.far,
       live: true,
       pad: o.pad,
+      gamepadEnabled: o.gamepadEnabled,
       draw(camera) {
         renderer.update(0, camera, world, combat.bullets, combat.bombs);
         renderer.render(camera);

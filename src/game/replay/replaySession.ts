@@ -8,6 +8,8 @@ import type { AudioEngine, WorldQuery, WorldRenderer } from '../../core/interfac
 import type { AircraftEntity, GameSettings } from '../../core/types';
 import { connectedPad } from '../../ui/gamepad';
 import { createNav, type Nav } from '../../ui/nav';
+import { getActiveFlight, setActiveFlight } from '../activeFlight';
+import { getActiveDefense } from '../activeDefense';
 import { FlightAudio } from '../flightAudio';
 import type { GameModules } from '../moduleTypes';
 import { tapeMarks } from './marks';
@@ -65,7 +67,12 @@ export class ReplaySession {
   private raf = 0;
   private lastT = 0;
   private done = false;
+  /** The engines are sounding (audio.update ran since the last silence). */
+  private sounding = false;
+  /** A jump asked for while a jump back was being put right: the last one wins. */
+  private pendingSeek: number | null = null;
   private resolve!: () => void;
+  private reject!: (e: unknown) => void;
 
   constructor(
     private readonly modules: GameModules,
@@ -85,14 +92,31 @@ export class ReplaySession {
   }
 
   run(): Promise<void> {
+    if (getActiveFlight() || getActiveDefense()) return Promise.reject(new Error('A combat session is active'));
     return new Promise<void>((resolve, reject) => {
       this.resolve = resolve;
-      this.setup().catch((e) => {
-        this.teardown();
-        reject(e);
-      });
+      this.reject = reject;
+      // Registered as the flight in progress, so error recovery (app.restart) ends it too.
+      setActiveFlight(this);
+      this.setup().catch((e) => this.fail(e));
     });
   }
+
+  /** Stop the replay with an error (abortActiveFlight): it tears down and run() rejects. */
+  abort(e: unknown): void {
+    this.fail(e);
+  }
+
+  private fail(e: unknown): void {
+    if (this.done) return;
+    console.error('[replay] failed', e);
+    this.teardown();
+    this.reject(e);
+  }
+
+  /** Whether the controller counts (Options → Controls). */
+  private readonly pad = (): Gamepad | null => (this.settings.controls.gamepadEnabled ? connectedPad() : null);
+  private readonly gamepadEnabled = (): boolean => this.settings.controls.gamepadEnabled;
 
   private get focus(): AircraftEntity {
     return this.player.aircraft[this.focusIndex];
@@ -109,11 +133,12 @@ export class ReplaySession {
     await this.scene.load();
     if (this.done) return;
     this.cameras = new ReplayCameras(settings.fov, 1, this.renderer.near ?? 0.2, this.renderer.far ?? 60000);
-    this.input = new ReplayInput({ surface: this.canvas, pad: connectedPad, onButton: (b) => this.padButton(b) });
+    this.input = new ReplayInput({ surface: this.canvas, pad: this.pad, onButton: (b) => this.padButton(b) });
     this.input.attach();
     this.buildBar();
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKey);
+    this.canvas.addEventListener('webglcontextlost', this.onContextLost);
     document.addEventListener('visibilitychange', this.onVisibility);
     this.resize();
     this.player.seek(tape.startTime);
@@ -157,7 +182,7 @@ export class ReplaySession {
       scope: () => (this.photo ? null : this.bar.el),
       onBack: () => this.leave(),
       onTab: (d) => this.cycleFocus(d),
-      gamepadEnabled: () => this.settings.controls.gamepadEnabled,
+      gamepadEnabled: this.gamepadEnabled,
     });
     this.nav.setActive(true);
     requestAnimationFrame(() => this.nav.focusFirst(this.bar.el.querySelector<HTMLElement>('[data-replay="play"]')));
@@ -221,7 +246,10 @@ export class ReplaySession {
 
   /** Jump to `t`. Back in time, the scene is put back first (replayScene.ts). */
   private async seek(t: number): Promise<void> {
-    if (this.busy) return;
+    if (this.busy) {
+      this.pendingSeek = t;
+      return;
+    }
     const back = t < this.player.time;
     this.player.seek(t);
     if (!back) return;
@@ -231,6 +259,9 @@ export class ReplaySession {
     } finally {
       this.busy = false;
     }
+    const next = this.pendingSeek;
+    this.pendingSeek = null;
+    if (next !== null && !this.done) await this.seek(next);
   }
 
   private cycleFocus(dir: -1 | 1): void {
@@ -275,10 +306,12 @@ export class ReplaySession {
   }
 
   private openPhoto(): void {
-    if (this.photo) return;
+    if (this.photo || this.done) return;
     this.scene.sync(0, null);
     this.bar.el.hidden = true;
-    this.audio.pause();
+    this.silence();
+    // Photo mode has its own input: the replay's must not gather the same drag meanwhile.
+    this.input.detach();
     this.photo = new PhotoMode(
       this.root,
       {
@@ -291,7 +324,8 @@ export class ReplaySession {
         near: this.cameras.camera.near,
         far: this.cameras.camera.far,
         live: false,
-        pad: connectedPad,
+        pad: this.pad,
+        gamepadEnabled: this.gamepadEnabled,
         draw: (cam) => this.draw(cam, 0),
       },
       () => this.closePhoto(),
@@ -299,8 +333,11 @@ export class ReplaySession {
   }
 
   private closePhoto(): void {
-    this.photo?.dispose();
+    const photo = this.photo;
     this.photo = null;
+    photo?.dispose();
+    if (this.done) return;
+    this.input.attach();
     this.bar.el.hidden = false;
     if (this.playing) this.audio.resume();
     this.nav.focusFirst(this.bar.el.querySelector<HTMLElement>('[data-replay="photo"]'));
@@ -311,8 +348,8 @@ export class ReplaySession {
     try {
       this.tick(Math.min(MAX_FRAME_DT, Math.max(0, (now - this.lastT) / 1000)));
     } catch (e) {
-      console.error('[replay] frame failed', e);
-      this.leave();
+      // As a flight does: the replay ends, and the player is back at the screen he came from.
+      this.fail(e);
       return;
     }
     this.lastT = now;
@@ -339,8 +376,12 @@ export class ReplaySession {
     this.input.read(dt, this.cameraInput);
     this.cameras.update(dt, this.focus, this.world, this.eye(), this.cameraInput);
     this.draw(this.cameras.camera, step);
-    this.audio.update(this.cameras.camera, this.focus, this.world, step, this.cameras.view === 'cockpit');
-    if (step > 0) this.audio.updateBullets(this.player.tracers.bullets);
+    // Sound only while the film runs: paused, finished or jumping back, it is silent.
+    if (step > 0) {
+      this.audio.update(this.cameras.camera, this.focus, this.world, step, this.cameras.view === 'cockpit');
+      this.audio.updateBullets(this.player.tracers.bullets);
+      this.sounding = true;
+    } else this.silence();
     this.bar.update({
       time: this.player.time,
       playing: this.playing,
@@ -354,6 +395,17 @@ export class ReplaySession {
     this.renderer.update(dt, cam, this.world, this.player.tracers.bullets, this.player.bombTrack.bombs);
     this.renderer.render(cam);
   }
+
+  private silence(): void {
+    if (!this.sounding) return;
+    this.sounding = false;
+    this.audio.pause();
+  }
+
+  private readonly onContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.fail(new Error('The graphics device was lost.'));
+  };
 
   private readonly onResize = (): void => this.resize();
 
@@ -382,7 +434,9 @@ export class ReplaySession {
 
   private teardown(): void {
     this.done = true;
+    if (getActiveFlight() === this) setActiveFlight(null);
     cancelAnimationFrame(this.raf);
+    this.canvas?.removeEventListener('webglcontextlost', this.onContextLost);
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onKey);
     document.removeEventListener('visibilitychange', this.onVisibility);

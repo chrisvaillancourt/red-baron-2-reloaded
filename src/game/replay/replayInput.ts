@@ -32,11 +32,14 @@ export class ReplayInput {
   private readonly touches = new Map<number, { x: number; y: number }>();
   private pinch = 0;
   private held = { x: false, y: false };
+  /** A button held when the input was attached counts only once it has been let go. */
+  private armed = false;
   private dragging: number | null = null;
 
   constructor(private readonly o: ReplayInputOptions) {}
 
   attach(): void {
+    this.clear();
     const s = this.o.surface;
     s.addEventListener('pointerdown', this.onDown);
     window.addEventListener('pointermove', this.onMove);
@@ -58,6 +61,16 @@ export class ReplayInput {
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    this.clear();
+  }
+
+  /** Forget everything gathered and held. */
+  private clear(): void {
+    this.dx = this.dy = this.wheel = this.pinch = 0;
+    this.keys.clear();
+    this.touches.clear();
+    this.dragging = null;
+    this.armed = false;
   }
 
   /** This frame's input into `out`; what was gathered since the last frame is used up. */
@@ -74,7 +87,9 @@ export class ReplayInput {
 
   private readPad(dt: number, out: CameraInput): void {
     const gp = this.o.pad();
-    if (!gp) return;
+    // Only a standard-mapped controller has a right stick and triggers where these are (a flight
+    // stick's axes mean something else).
+    if (!gp || gp.mapping !== 'standard') return;
     out.yaw += dead(gp.axes[2] ?? 0) * STICK_RAD_PER_S * dt;
     out.pitch -= dead(gp.axes[3] ?? 0) * STICK_RAD_PER_S * dt;
     const trig = (gp.buttons[7]?.value ?? 0) - (gp.buttons[6]?.value ?? 0);
@@ -82,9 +97,10 @@ export class ReplayInput {
     out.move.z += trig;
     for (const [b, i] of [['x', 2] as const, ['y', 3] as const]) {
       const down = !!gp.buttons[i]?.pressed;
-      if (down && !this.held[b]) this.o.onButton(b);
+      if (down && !this.held[b] && this.armed) this.o.onButton(b);
       this.held[b] = down;
     }
+    this.armed = true;
   }
 
   private readonly onDown = (e: PointerEvent): void => {
