@@ -12,7 +12,8 @@
  *   src/ui        -> screens, HUD
  *   src/game      -> app bootstrap, FlightSession, input, cameras
  */
-import type { Camera, Object3D, Scene, Vector3, WebGLRenderer } from 'three';
+import type { Camera, Object3D, Scene, Vector3 } from 'three';
+import type { WebGPURenderer } from 'three/webgpu';
 import type { DefenseLauncher } from './defense';
 import type {
   AircraftEntity,
@@ -172,7 +173,13 @@ export interface AIController {
 
 export interface WorldRenderer {
   readonly scene: Scene;
-  readonly renderer: WebGLRenderer;
+  /** three's WebGPURenderer: native WebGPU or its WebGL 2 fallback (src/render/gpuRenderer.ts). */
+  readonly renderer: WebGPURenderer;
+  /**
+   * Called once if the graphics device or WebGL context is lost (optional). Nothing is drawn after
+   * that: three can't restore either backend, so a flight ends or starts a new renderer.
+   */
+  onDeviceLost?: ((message: string) => void) | null;
   /** Recommended camera clip planes (optional; defaults 0.2 / 60000). */
   readonly near?: number;
   readonly far?: number;

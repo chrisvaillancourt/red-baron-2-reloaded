@@ -67,7 +67,7 @@
         "eslint/no-restricted-imports": ["error", {
           "paths": [{ "name": "three", "allowImportNames": ["Vector3", "Quaternion", "Matrix4", "Euler", "MathUtils"], "allowTypeImports": true, "message": "Pure-logic modules use only three's math classes." }],
           "patterns": [
-            { "regex": "^three/", "message": "Pure-logic modules use only three's math classes." },
+            { "regex": "^three/", "allowTypeImports": true, "message": "Pure-logic modules use only three's math classes (types from three/webgpu are fine)." },
             { "regex": "/(render|audio|ui|game)(/|$)", "message": "Pure-logic modules can't import render, audio, ui or game." },
             { "regex": "\\.test(\\.ts)?$", "message": "Vitest would run its tests again here. Put shared fixtures in a testing/ module." }
           ]

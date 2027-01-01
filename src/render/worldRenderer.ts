@@ -1,7 +1,7 @@
 /**
  * WorldRenderer implementation (see src/core/interfaces.ts).
  *
- * Owns the WebGLRenderer, the scene, sky/sun/fog, streamed terrain, sea,
+ * Owns the WebGPURenderer (native WebGPU or its WebGL 2 fallback, gpuRenderer.ts), the scene, sky/sun/fog, streamed terrain, sea,
  * towns, trees, aerodromes, clouds and the effects system. Game code adds
  * aircraft visuals to `scene` and renders with its own camera.
  */
@@ -14,28 +14,29 @@ import {
   MathUtils,
   PCFShadowMap,
   PerspectiveCamera,
-  PMREMGenerator,
   Scene,
   SRGBColorSpace,
   Vector3,
-  WebGLRenderer,
   type Camera,
   type Object3D,
   type Texture,
-  type WebGLRenderTarget,
 } from 'three';
+import { PMREMGenerator, type CubeRenderTarget, type Node, type WebGPURenderer } from 'three/webgpu';
 import type { BombView, BulletView, WorldQuery, WorldRenderer } from '../core/interfaces';
 import type { BalloonEntity, GameEvent, GraphicsQuality, GroundTargetType, Side, TimeOfDay, Weather } from '../core/types';
 import { AerodromeLayer } from './aerodromes';
 import { CloudLayer } from './clouds';
 import { addCloudShadows, CloudShadows } from './cloudShadows';
+import { drawCalls } from './drawCalls';
 import { EffectsSystem } from './effects/effectsSystem';
 import { hourForTimeOfDay, seasonOf, sunPosition, turbidityFor } from './environment';
 import { balloonBurnState, createBalloonVisual, syncBalloonVisual } from './objects/balloon';
 import { CraterGridLoader } from './terrain/craterGridLoader';
 import { createGroundTargetVisual, setGroundTargetDestroyed } from './objects/groundTargets';
+import { backendOf, createGpuRenderer, depthModeOf, type DepthMode, type RendererBackend } from './gpuRenderer';
+import { hazeColor, hazeDensity, hazeFogNode } from './haze';
 import { releaseGpuResources } from './releaseGpu';
-import { PostFx } from './post/postFx';
+import { PostFx } from './port/post';
 import { drawEverythingOnce } from './prewarm';
 import { gradeFor } from './post/grade';
 import { QUALITY, type QualityPreset } from './quality';
@@ -66,18 +67,9 @@ export interface WorldRendererStats {
   particles: number;
   cpu: Record<string, number>;
   trees?: Record<string, number>;
-}
-
-function supportsClipControl(): boolean {
-  try {
-    const c = document.createElement('canvas');
-    const gl = c.getContext('webgl2');
-    const ok = !!gl?.getExtension('EXT_clip_control');
-    gl?.getExtension('WEBGL_lose_context')?.loseContext();
-    return ok;
-  } catch {
-    return false;
-  }
+  /** Which of WebGPURenderer's backends drew: native WebGPU, or the WebGL 2 fallback. */
+  backend: RendererBackend;
+  depth: DepthMode;
 }
 
 const DEFAULT_WEATHER: Weather = {
@@ -97,7 +89,8 @@ const SHADOW_BIAS_M = 0.1;
 
 export class WorldRendererImpl implements WorldRenderer {
   readonly scene = new Scene();
-  readonly renderer: WebGLRenderer;
+  readonly renderer: WebGPURenderer;
+  readonly backend: RendererBackend;
   readonly quality: QualityPreset;
   readonly sun = new DirectionalLight(0xffffff, 3);
   readonly sunDirection = new Vector3(0, 1, 0);
@@ -121,7 +114,11 @@ export class WorldRendererImpl implements WorldRenderer {
   readonly timings: Record<string, number> = {};
   readonly effects: EffectsSystem;
   private readonly pmrem: PMREMGenerator;
-  private envTarget: WebGLRenderTarget | null = null;
+  private envTarget: CubeRenderTarget | null = null;
+  /** Set when the device or context is lost; nothing is drawn after that (see onDeviceLost). */
+  private deviceLost = false;
+  /** Called once when the graphics device or context is lost (flights end or recover on it). */
+  onDeviceLost: ((message: string) => void) | null = null;
   private mask: FeatureMask;
   private date: string;
   private weather: Weather = DEFAULT_WEATHER;
@@ -141,20 +138,20 @@ export class WorldRendererImpl implements WorldRenderer {
   /** Display-space post effects, or null on presets without them. */
   readonly post: PostFx | null;
 
-  constructor(canvas: HTMLCanvasElement, opts: WorldRendererOptions) {
+  /** Use createWorldRenderer(): the renderer must have finished `init()`. */
+  constructor(renderer: WebGPURenderer, opts: WorldRendererOptions) {
     this.quality = QUALITY[opts.quality];
     this.far = this.quality.farPlane;
     this.date = opts.date;
+    this.renderer = renderer;
+    this.backend = backendOf(renderer);
+    renderer.onDeviceLost = (info) => {
+      if (this.deviceLost) return;
+      this.deviceLost = true;
+      console.warn(`[render] ${info.api} device lost: ${info.message}`);
+      this.onDeviceLost?.(info.message);
+    };
     void this.craterGrids.ensure(this.date); // whenReady() waits for it.
-    const reversed = supportsClipControl();
-    this.renderer = new WebGLRenderer({
-      canvas,
-      antialias: this.quality.antialias,
-      powerPreference: 'high-performance',
-      reversedDepthBuffer: reversed,
-      logarithmicDepthBuffer: !reversed,
-      stencil: false,
-    });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.pixelRatioCap));
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1;
@@ -170,6 +167,8 @@ export class WorldRendererImpl implements WorldRenderer {
 
     this.scene.add(this.sky);
     this.scene.fog = new FogExp2(0xb0b8c0, 0.00005);
+    // Haze for every material with fog on (haze.ts); scene.fog above keeps the values.
+    (this.scene as Scene & { fogNode?: Node }).fogNode = hazeFogNode();
 
     // Sun (+ shadows following the camera).
     this.sun.castShadow = this.quality.shadows;
@@ -191,7 +190,7 @@ export class WorldRendererImpl implements WorldRenderer {
       this.mask.rect,
       1,
       this.cloudShadows.uniforms,
-      createDetailTexture(Math.min(8, this.renderer.capabilities.getMaxAnisotropy())),
+      createDetailTexture(Math.min(8, this.renderer.getMaxAnisotropy())),
     );
     this.terrain = new TerrainSystem(this.terrainMaterial, this.date, {
       maxLevel: this.quality.terrainMaxLevel,
@@ -264,6 +263,7 @@ export class WorldRendererImpl implements WorldRenderer {
     // three encodes fog.color (linear) to the output space before mixing; our display-space value must be decoded.
     fog.color.setRGB(this.fogDisplay.r, this.fogDisplay.g, this.fogDisplay.b, SRGBColorSpace);
     fog.density = 2.0 / Math.max(2000, weather.visibilityM);
+    this.syncHaze();
     this.sky.material.uniforms.hazeColor.value.copy(this.fogDisplay);
     this.sky.material.uniforms.hazeBand.value = 0.03 + 0.1 * Math.min(1, 20_000 / weather.visibilityM);
 
@@ -314,9 +314,8 @@ export class WorldRendererImpl implements WorldRenderer {
     envScene.add(this.sky);
     this.sky.position.set(0, 0, 0);
     const prev = this.envTarget;
-    this.envTarget = this.pmrem.fromScene(envScene, 0, 1, 3000);
+    this.envTarget = this.pmrem.fromScene(envScene, 0, 1, 3000, prev ? { renderTarget: prev } : {});
     this.scene.environment = this.envTarget.texture;
-    prev?.dispose();
     u.sunDisc.value = 1;
     (u.hazeColor.value as Color).copy(prevHaze);
     this.scene.add(this.sky);
@@ -378,6 +377,14 @@ export class WorldRendererImpl implements WorldRenderer {
     fog.density = base + inside * 0.012;
     this.tmpColor.copy(this.fogDisplay).lerp(this.clouds.insideColor, Math.min(1, inside * 1.5));
     fog.color.setRGB(this.tmpColor.r, this.tmpColor.g, this.tmpColor.b, SRGBColorSpace);
+    this.syncHaze();
+  }
+
+  /** Copy scene.fog into haze.ts's uniforms. */
+  private syncHaze(): void {
+    const fog = this.scene.fog as FogExp2;
+    hazeColor.value.copy(fog.color);
+    hazeDensity.value = fog.density;
   }
 
   private syncBalloons(world: WorldQuery, dt: number): void {
@@ -411,10 +418,12 @@ export class WorldRendererImpl implements WorldRenderer {
       camera.far = this.far;
       camera.updateProjectionMatrix();
     }
+    if (this.deviceLost) return;
     const t0 = performance.now();
     this.renderer.info.reset();
-    this.renderer.render(this.scene, camera);
-    this.post?.render(this.renderer, Math.min(0.1, this.frameTimes[this.frameTimes.length - 1] / 1000));
+    const dt = Math.min(0.1, this.frameTimes[this.frameTimes.length - 1] / 1000);
+    if (this.post?.enabled) this.post.render(this.renderer, this.scene, camera, dt);
+    else this.renderer.render(this.scene, camera);
     this.lastCpu.render = performance.now() - t0;
     this.timings.render = (this.timings.render ?? 0) * 0.9 + this.lastCpu.render * 0.1;
   }
@@ -453,7 +462,7 @@ export class WorldRendererImpl implements WorldRenderer {
 
   /** Compile the shaders of everything now in `scene`, hidden or not (loading screens call it last; see prewarm.ts). */
   prewarm(camera: Camera): void {
-    if (this.renderer.getContext().isContextLost()) return;
+    if (this.deviceLost) return;
     drawEverythingOnce(this.scene, this.terrain.group, () => this.renderer.render(this.scene, camera));
     this.render(camera); // never leave that frame on the screen
   }
@@ -464,7 +473,7 @@ export class WorldRendererImpl implements WorldRenderer {
     return {
       fps: 1000 / avg,
       frameMs: avg,
-      drawCalls: info.calls,
+      drawCalls: drawCalls(this.renderer),
       triangles: info.triangles,
       terrainChunks: this.terrain.drawnCount,
       terrainPending: this.terrain.pendingCount,
@@ -475,6 +484,8 @@ export class WorldRendererImpl implements WorldRenderer {
         townBuildMax: this.towns.buildMaxMs,
         frameMax: this.frameTimes.length ? Math.max(...this.frameTimes) : 0,
       },
+      backend: this.backend,
+      depth: depthModeOf(this.renderer),
     };
   }
 
@@ -483,7 +494,7 @@ export class WorldRendererImpl implements WorldRenderer {
     const g = globalThis as unknown as { __rb2render?: WorldRendererImpl };
     if (g.__rb2render === this) g.__rb2render = undefined;
     // First, so shared/cached resources drop this renderer's dispose listeners (releaseGpu.ts).
-    releaseGpuResources(this.renderer, this.scene);
+    releaseGpuResources(this.scene);
     this.craterGrids.dispose();
     this.terrain.dispose();
     this.trees.dispose();
@@ -496,16 +507,34 @@ export class WorldRendererImpl implements WorldRenderer {
     this.effects.dispose();
     this.clouds.dispose();
     this.cloudShadows.dispose();
-    const lost = this.renderer.getContext().isContextLost();
-    this.renderer.dispose();
-    if (lost) return;
-    // Each flight gets a fresh canvas + context. Release the GPU context now rather than
-    // whenever the canvas is garbage-collected: browsers cap live contexts (~16) and
-    // evict the oldest with a warning, and the GPU memory is held meanwhile.
-    this.renderer.forceContextLoss();
+    this.renderer.onDeviceLost = () => {};
+    releaseRenderer(this.renderer);
   }
 }
 
-export function createWorldRenderer(canvas: HTMLCanvasElement, opts: WorldRendererOptions): WorldRendererImpl {
-  return new WorldRendererImpl(canvas, opts);
+/**
+ * Dispose a renderer and free its device now. Each flight gets a fresh canvas and device: release it
+ * now rather than when the canvas is garbage-collected, since browsers cap live WebGL contexts (about 16)
+ * and hold the GPU memory meanwhile. three destroys a WebGPU device it asked for itself, but loses a
+ * WebGL context only on a canvas it made, so the fallback's is lost here.
+ */
+export function releaseRenderer(renderer: WebGPURenderer): void {
+  const gl = (renderer.backend as { gl?: WebGL2RenderingContext }).gl;
+  void renderer
+    .dispose()
+    .catch((e: unknown) => console.warn('[render] renderer dispose failed', e))
+    .finally(() => {
+      if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
+    });
+}
+
+/** Start a renderer on `canvas` and build the world on it; rejects if the renderer can't start. */
+export async function createWorldRenderer(canvas: HTMLCanvasElement, opts: WorldRendererOptions): Promise<WorldRendererImpl> {
+  const renderer = await createGpuRenderer(canvas, { antialias: QUALITY[opts.quality].antialias });
+  try {
+    return new WorldRendererImpl(renderer, opts);
+  } catch (e) {
+    releaseRenderer(renderer);
+    throw e;
+  }
 }

@@ -61,6 +61,7 @@ float cloudShadow(vec2 worldXZ) {
  * Make a lit three material (Standard/Lambert/Phong, instanced or not) darken its
  * sunlight under cloud shadows. Chains any existing onBeforeCompile.
  */
+// PORT: src/render/port/cloudShadows.ts (WebGPURenderer ignores this hook).
 export function addCloudShadows(material: Material, uniforms: Record<string, IUniform>): void {
   const prev = material.onBeforeCompile;
   // Capture the key now: three's default key is onBeforeCompile.toString(), which

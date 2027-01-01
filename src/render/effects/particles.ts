@@ -4,18 +4,16 @@
  * pool (fire, flashes, sparks).
  */
 import {
-  AdditiveBlending,
   Color,
   DynamicDrawUsage,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Mesh,
-  NormalBlending,
   PlaneGeometry,
-  ShaderMaterial,
   Vector3,
   type Camera,
 } from 'three';
+import { createParticleMaterial, type ParticleMaterial } from '../port/particles';
 
 export interface ParticleSpawn {
   x: number;
@@ -43,7 +41,8 @@ export interface ParticleSpawn {
   stretch?: number;
 }
 
-const VERT = /* glsl */ `
+/** Today's WebGL shaders, kept until src/render/port/particles.ts is ported. */
+export const PARTICLE_VERT = /* glsl */ `
 attribute vec4 iPos;   // xyz, size
 attribute vec4 iCol;   // rgb, alpha
 attribute vec4 iMisc;  // rotation, shape, stretch, seed
@@ -77,7 +76,7 @@ void main() {
   #include <logdepthbuf_vertex>
 }`;
 
-const FRAG = /* glsl */ `
+export const PARTICLE_FRAG = /* glsl */ `
 uniform vec3 uFogColor;
 uniform float uFogDensity;
 uniform float uAdditive;
@@ -140,7 +139,7 @@ export class ParticlePool {
   private readonly aMisc: InstancedBufferAttribute;
   private readonly aVel: InstancedBufferAttribute;
   private readonly geo: InstancedBufferGeometry;
-  readonly material: ShaderMaterial;
+  readonly material: ParticleMaterial;
   private sortCounter = 0;
 
   constructor(capacity: number, additive: boolean) {
@@ -172,19 +171,7 @@ export class ParticlePool {
     this.geo.setAttribute('iMisc', this.aMisc);
     this.geo.setAttribute('iVel', this.aVel);
     this.geo.instanceCount = 0;
-    this.material = new ShaderMaterial({
-      uniforms: {
-        uFogColor: { value: new Color() },
-        uFogDensity: { value: 0.00005 },
-        uAdditive: { value: additive ? 1 : 0 },
-        uSunTint: { value: new Color(1, 1, 1) },
-      },
-      vertexShader: VERT,
-      fragmentShader: FRAG,
-      transparent: true,
-      depthWrite: false,
-      blending: additive ? AdditiveBlending : NormalBlending,
-    });
+    this.material = createParticleMaterial(additive);
     this.mesh = new Mesh(this.geo, this.material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = additive ? 21 : 20;

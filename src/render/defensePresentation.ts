@@ -19,5 +19,7 @@ export interface DefensePresentation {
   resize(width: number, height: number): void;
   /** Writes NDC coordinates of a local point; false if behind camera/out of view. */
   project(local: Vector3, out: Vector3): boolean;
+  /** Set by the session: called once if the graphics device is lost (nothing is drawn after). */
+  onDeviceLost?: (() => void) | null;
   dispose(): void;
 }

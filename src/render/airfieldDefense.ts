@@ -83,7 +83,12 @@ export async function createDefenseScene(
   const field = getAerodrome('bertangles');
   if (!field) throw new Error('Bertangles aerodrome is unavailable');
   const origin = new Vector3(field.x, terrainHeightAt(field.x, field.z), field.z);
-  const renderer = createWorldRenderer(canvas, { quality: settings.graphics, date: DATE });
+  // Starting the renderer is asynchronous; a battery canceled meanwhile releases it here.
+  const renderer = await createWorldRenderer(canvas, { quality: settings.graphics, date: DATE });
+  if (signal.aborted) {
+    renderer.dispose();
+    signal.throwIfAborted();
+  }
   renderer.setEnvironment(DATE, 'midday', WEATHER);
   const camera = new PerspectiveCamera(settings.fov, 1, renderer.near, renderer.far);
   camera.position.copy(origin);
@@ -372,15 +377,11 @@ export async function createDefenseScene(
     }
   }
 
-  const onContextLost = (event: Event) => {
-    event.preventDefault();
+  // three restores neither backend's device, so a lost one ends the battery (defenseSession.ts).
+  renderer.onDeviceLost = () => {
     contextLost = true;
+    presentation.onDeviceLost?.();
   };
-  const onContextRestored = () => {
-    contextLost = false;
-  };
-  canvas.addEventListener('webglcontextlost', onContextLost);
-  canvas.addEventListener('webglcontextrestored', onContextRestored);
 
   const presentation: DefensePresentation = {
     camera,
@@ -494,10 +495,8 @@ export async function createDefenseScene(
       gl.clearDepth();
       gl.render(foreground, foregroundCamera);
       gl.autoClear = autoClear;
-      if (post && postOn) {
-        post.enabled = true;
-        post.render(gl, 1 / 60);
-      }
+      // PORT: the post effects should apply over both passes (port/post.ts); until then there are none.
+      if (post && postOn) post.enabled = true;
     },
     resize(width, height) {
       if (disposed) return;
@@ -519,11 +518,10 @@ export async function createDefenseScene(
       disposed = true;
       signal.removeEventListener('abort', cancelLoading);
       clearInterval(loadingTimer);
-      canvas.removeEventListener('webglcontextlost', onContextLost);
-      canvas.removeEventListener('webglcontextrestored', onContextRestored);
+      renderer.onDeviceLost = null;
       // Cached/retired visuals stay attached (hidden), so shared GLB/livery GPU
       // resources are reachable by the production teardown before visual.dispose.
-      releaseGpuResources(renderer.renderer, foreground);
+      releaseGpuResources(foreground);
       renderer.dispose();
       for (const record of raiders.values()) record.plane?.dispose();
       for (const visual of spares.values()) visual.dispose();
@@ -580,7 +578,7 @@ export async function createDefenseScene(
       signal.throwIfAborted();
       await renderer.whenReady();
       signal.throwIfAborted(); // Disposing the renderer ends that wait too.
-      if (contextLost) throw new Error('WebGL context lost while loading Airfield Defense');
+      if (contextLost) throw new Error('Graphics device lost while loading Airfield Defense');
       renderer.prewarm(camera);
       return presentation;
     };

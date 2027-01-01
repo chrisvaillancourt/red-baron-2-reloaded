@@ -6,7 +6,9 @@
  * chalk or Flanders mud, craters with bump shading, zig-zag trench lines,
  * wire). Keeps three's lighting, shadows, fog and IBL.
  */
-import { Color, MeshStandardMaterial, Texture, Vector4, type IUniform } from 'three';
+import { Color, Texture, Vector4, type IUniform } from 'three';
+import type { MeshStandardNodeMaterial } from 'three/webgpu';
+import { terrainMaterial } from '../port/terrain';
 import { CLOUD_SHADOW_GLSL, CloudShadows } from '../cloudShadows';
 import { createDetailTexture } from './detailTexture';
 
@@ -518,8 +520,7 @@ export function createTerrainMaterial(
   /** CloudShadows.uniforms; without them the ground gets no cloud shadows. */
   cloudShadow: Record<string, IUniform> = new CloudShadows().uniforms,
   grain: Texture = createDetailTexture(4),
-): MeshStandardMaterial {
-  const mat = new MeshStandardMaterial({ roughness: 0.96, metalness: 0, color: 0xffffff });
+): MeshStandardNodeMaterial {
   const u: Record<string, IUniform> = {
     uMask: { value: mask },
     uGrainTex: { value: grain },
@@ -542,6 +543,8 @@ export function createTerrainMaterial(
     uPxAngle: { value: 0.0019 },
     ...cloudShadow,
   };
+  // PORT: src/render/port/terrain.ts draws a plain ground until this GLSL is ported (the hook below is ignored).
+  const mat = terrainMaterial(u);
   mat.userData.uniforms = u;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u);
@@ -606,7 +609,7 @@ export function createTerrainMaterial(
   return mat;
 }
 
-export function applyPalette(mat: MeshStandardMaterial, pal: TerrainPalette): void {
+export function applyPalette(mat: { userData: Record<string, unknown> }, pal: TerrainPalette): void {
   const u = mat.userData.uniforms as Record<string, IUniform>;
   (u.uFields.value as Color[]).forEach((c, i) => c.set(pal.fields[i]));
   (u.uPasture.value as Color).set(pal.pasture);

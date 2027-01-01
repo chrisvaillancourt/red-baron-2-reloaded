@@ -124,6 +124,7 @@ const ROOF_FRAG = /* glsl */ `
 }
 `;
 
+// PORT: src/render/port/facades.ts (WebGPURenderer ignores this hook).
 function patch(mat: MeshStandardMaterial, frag: string, key: string): void {
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {

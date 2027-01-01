@@ -24,6 +24,7 @@ import type { Weather } from '../core/types';
 import { aerodromesActiveOn, type AerodromeWorld } from '../data/aerodromes';
 import { terrainHeightAt } from '../world/terrain';
 import { bakeStatic } from './objects/bakeStatic';
+import { aerodromeGrassMaterial } from './port/aerodromes';
 
 /** Mown-grass stripes (tileable greyscale, tinted by material colour). */
 function mownTexture(): CanvasTexture {
@@ -279,6 +280,8 @@ export class AerodromeLayer {
         );
     };
     m.customProgramCacheKey = () => 'rb2-aero-grass-v1';
+    // PORT: WebGPURenderer ignores the hook above; this draws the plain grass.
+    aerodromeGrassMaterial(m);
   }
 
   /** Tint the mown grass to the season palette. */

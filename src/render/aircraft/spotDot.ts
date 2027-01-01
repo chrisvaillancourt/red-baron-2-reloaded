@@ -13,12 +13,12 @@ import {
   Float32BufferAttribute,
   PerspectiveCamera,
   Points,
-  PointsMaterial,
   Vector3,
   type Camera,
   type Texture,
-  type WebGLRenderer,
 } from 'three';
+import type { PointsNodeMaterial } from 'three/webgpu';
+import { createSpotDotMaterial } from '../port/spotDot';
 
 /** Screen size (px) of the dot and the span below which it takes over from the mesh. */
 export const DOT_PX = 2.6;
@@ -58,24 +58,15 @@ function dotTexture(): Texture {
   return dotTex;
 }
 
-export function createSpotDot(span: number): { points: Points; material: PointsMaterial } {
+export function createSpotDot(span: number): { points: Points; material: PointsNodeMaterial } {
   const geo = new BufferGeometry();
   geo.setAttribute('position', new Float32BufferAttribute([0, 0, 0], 3));
-  const material = new PointsMaterial({
-    color: 0x1a1612,
-    size: DOT_PX,
-    sizeAttenuation: false,
-    map: dotTexture(),
-    transparent: true,
-    depthWrite: false,
-    fog: false,
-    opacity: 0,
-  });
+  const material = createSpotDotMaterial(dotTexture(), DOT_PX);
   const points = new Points(geo, material);
   points.name = 'SpotDot';
   points.renderOrder = 3;
   points.frustumCulled = false;
-  points.onBeforeRender = (renderer: WebGLRenderer, _scene, camera: Camera) => {
+  points.onBeforeRender = (renderer: { domElement: HTMLCanvasElement; getPixelRatio(): number }, _scene, camera: Camera) => {
     const h = renderer.domElement.height / renderer.getPixelRatio(); // CSS pixels, like DOT_PX
     const fov = camera instanceof PerspectiveCamera ? camera.fov : 70;
     const pxPerRad = h / 2 / Math.tan((fov * Math.PI) / 180 / 2);

@@ -61,6 +61,7 @@ let bounceScene: Object3D | null = null;
 let bounceSun: DirectionalLight | null = null;
 let bounceStamp = -1;
 
+// PORT: src/render/port/groundBounce.ts (WebGPURenderer ignores this hook).
 function patchGroundBounce(m: MeshStandardMaterial): void {
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uGroundBounce = GROUND_BOUNCE;

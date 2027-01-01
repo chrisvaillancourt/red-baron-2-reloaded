@@ -4,11 +4,13 @@
  * a reversed depth buffer), no built-in clouds, horizon blends into the
  * scene fog, and a JS port of the model provides a matching fog colour.
  */
-import { BackSide, Color, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
+import { Mesh, SphereGeometry, type Vector3 } from 'three';
+import { createSkyMaterial, type SkyMaterial } from './port/sky';
 
 export const SKY_GAIN = 0.55;
 
-const VERT = /* glsl */ `
+/** Today's WebGL shaders, kept until src/render/port/sky.ts is ported. */
+export const SKY_VERT = /* glsl */ `
 uniform vec3 sunPosition;
 uniform float rayleigh;
 uniform float turbidity;
@@ -48,7 +50,7 @@ void main() {
   vBetaM = totalMie( turbidity ) * mieCoefficient;
 }`;
 
-const FRAG = /* glsl */ `
+export const SKY_FRAG = /* glsl */ `
 varying vec3 vWorldPosition;
 varying vec3 vSunDirection;
 varying float vSunfade;
@@ -115,30 +117,9 @@ export interface SkyParams {
   overcast: number;
 }
 
-export class SkyDome extends Mesh<SphereGeometry, ShaderMaterial> {
+export class SkyDome extends Mesh<SphereGeometry, SkyMaterial> {
   constructor() {
-    const mat = new ShaderMaterial({
-      name: 'SkyDome',
-      uniforms: {
-        sunPosition: { value: new Vector3(0, 1, 0) },
-        rayleigh: { value: 1.5 },
-        turbidity: { value: 4 },
-        mieCoefficient: { value: 0.005 },
-        mieDirectionalG: { value: 0.8 },
-        skyGain: { value: SKY_GAIN },
-        sunDisc: { value: 1 },
-        hazeColor: { value: new Color(0.7, 0.75, 0.8) },
-        hazeBand: { value: 0.08 },
-        overcast: { value: 0 },
-      },
-      vertexShader: VERT,
-      fragmentShader: FRAG,
-      side: BackSide,
-      depthWrite: false,
-      depthTest: false,
-      fog: false,
-    });
-    super(new SphereGeometry(1000, 48, 24), mat);
+    super(new SphereGeometry(1000, 48, 24), createSkyMaterial(SKY_GAIN));
     this.name = 'sky';
     this.renderOrder = -1000;
     this.frustumCulled = false;

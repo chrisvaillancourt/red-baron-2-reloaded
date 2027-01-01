@@ -5,7 +5,6 @@
  * camera's recent motion (see update()).
  */
 import {
-  NormalBlending,
   DynamicDrawUsage,
   Float32BufferAttribute,
   InstancedBufferAttribute,
@@ -13,13 +12,14 @@ import {
   Matrix4,
   Mesh,
   Quaternion,
-  ShaderMaterial,
   Vector3,
   type Camera,
 } from 'three';
 import type { BulletView } from '../../core/interfaces';
+import { createTracerMaterial } from '../port/tracers';
 
-const VERT = /* glsl */ `
+/** Today's WebGL shaders, kept until src/render/port/tracers.ts is ported. */
+export const TRACER_VERT = /* glsl */ `
 attribute vec3 iStart;
 attribute vec3 iEnd;
 attribute float iHeat;
@@ -53,7 +53,7 @@ void main() {
   #include <logdepthbuf_vertex>
 }`;
 
-const FRAG = /* glsl */ `
+export const TRACER_FRAG = /* glsl */ `
 varying float vAlong;
 varying float vSide;
 varying float vHeat;
@@ -103,15 +103,7 @@ export class Tracers {
     this.geo.setAttribute('iEnd', this.aEnd);
     this.geo.setAttribute('iHeat', this.aHeat);
     this.geo.instanceCount = 0;
-    const mat = new ShaderMaterial({
-      vertexShader: VERT,
-      fragmentShader: FRAG,
-      transparent: true,
-      depthWrite: false,
-      blending: NormalBlending,
-      premultipliedAlpha: true,
-      side: 2,
-    });
+    const mat = createTracerMaterial();
     this.mesh = new Mesh(this.geo, mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 22;
@@ -199,6 +191,6 @@ export class Tracers {
 
   dispose(): void {
     this.geo.dispose();
-    (this.mesh.material as ShaderMaterial).dispose();
+    (this.mesh.material as { dispose(): void }).dispose();
   }
 }

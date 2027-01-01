@@ -36,6 +36,7 @@ export class RiverRibbons {
     this.group.name = 'rivers';
     // Lift the water with distance (≈3 mm per metre, < 2 px on screen) so coarser
     // terrain LOD triangles between valley-floor vertices can't bite chunks out of it.
+    // PORT: src/render/port/rivers.ts (WebGPURenderer ignores this hook).
     this.material.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace(
         '#include <project_vertex>',

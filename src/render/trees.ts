@@ -183,6 +183,7 @@ export class TreeLayer {
     // stable see-through canopies without transparency sorting; opaque when MSAA is off.
     this.material.alphaToCoverage = true;
     const bare = this.bareUniform;
+    // PORT: src/render/port/winterTrees.ts (WebGPURenderer ignores this hook).
     this.material.onBeforeCompile = (sh) => {
       sh.uniforms.uBare = bare;
       sh.vertexShader =

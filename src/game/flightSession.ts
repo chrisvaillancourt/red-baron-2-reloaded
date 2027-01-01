@@ -174,22 +174,18 @@ export class FlightSession {
   private contextLostAt = 0;
   private throwOnNextFrame: string | null = null;
   private readonly audio: FlightAudio;
-  private onContextLost = (e: Event) => {
-    if (this.finished) return;
-    e.preventDefault(); // lets the browser restore the context
+  /**
+   * The graphics device (WebGPU) or WebGL context is gone. three restores neither, so the flight holds
+   * still with a message and ends after CONTEXT_RESTORE_TIMEOUT_MS unless a restore arrives.
+   */
+  private onContextLost = () => {
+    if (this.finished || this.contextLost) return;
     this.contextLost = true;
     this.contextLostAt = performance.now();
     this.cancelInputs();
     if (this.input) this.input.enabled = false;
     if (this.touch) this.updateTouch();
     this.hud?.showMessage('Graphics device reset: restoring…', { kind: 'warning', duration: 4 });
-  };
-  private onContextRestored = () => {
-    if (this.finished) return;
-    // three.js re-initialises its GL state on restore; every resource re-uploads lazily.
-    this.contextLost = false;
-    this.lastT = performance.now();
-    this.hud?.showMessage('Graphics restored.', { kind: 'info', duration: 2 });
   };
 
   constructor(
@@ -227,8 +223,6 @@ export class FlightSession {
     this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;outline:none';
     this.canvas.tabIndex = 0;
     this.root.appendChild(this.canvas);
-    this.canvas.addEventListener('webglcontextlost', this.onContextLost);
-    this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
 
     this.core = new SimCore(modules, mission, () => settings.realism, { bus: this.bus });
     void findBattery().then((battery) => (this.battery = battery));
@@ -236,7 +230,15 @@ export class FlightSession {
     this.world = this.core.world;
     this.combat = this.core.combat;
     this.director = this.core.director;
-    this.renderer = modules.createWorldRenderer(this.canvas, { quality: settings.graphics, date: mission.date });
+    // Starting the renderer is asynchronous: a flight canceled meanwhile releases it here, since
+    // teardown() ran before there was one to release.
+    const renderer = await modules.createWorldRenderer(this.canvas, { quality: settings.graphics, date: mission.date });
+    if (this.finished) {
+      renderer.dispose();
+      return;
+    }
+    this.renderer = renderer;
+    renderer.onDeviceLost = this.onContextLost;
     this.renderer.setEnvironment(mission.date, mission.timeOfDay, mission.weather);
     this.hud = modules.createHud(this.root, settings);
 
@@ -378,10 +380,17 @@ export class FlightSession {
       aiState: (id) => self.core.ai.get(id)?.debugState,
       placeAtHome: () => self.placeAtHome(),
       simulateContextLoss: (restoreAfterMs) => {
-        const ext = self.renderer.renderer.getContext().getExtension('WEBGL_lose_context');
-        if (!ext) return;
-        ext.loseContext();
-        if (restoreAfterMs !== null) setTimeout(() => ext.restoreContext(), restoreAfterMs);
+        const r = self.renderer.renderer;
+        const backend = r.backend as { gl?: WebGL2RenderingContext; device?: { destroy(): void } };
+        const ext = backend.gl?.getExtension('WEBGL_lose_context');
+        if (ext) {
+          ext.loseContext();
+          if (restoreAfterMs !== null) setTimeout(() => ext.restoreContext(), restoreAfterMs);
+          return;
+        }
+        // three ignores a device lost to destroy(), so report this one as a real loss would be.
+        r.onDeviceLost({ api: 'WebGPU', message: 'simulated', reason: null, originalEvent: null });
+        backend.device?.destroy();
       },
       throwNextFrame: (message) => {
         self.throwOnNextFrame = message;
@@ -858,10 +867,6 @@ export class FlightSession {
     window.removeEventListener('blur', this.onBlur);
     window.removeEventListener('keydown', this.onMapKey, true);
     step('touch controls', () => this.touch?.dispose());
-    step('canvas listeners', () => {
-      this.canvas?.removeEventListener('webglcontextlost', this.onContextLost);
-      this.canvas?.removeEventListener('webglcontextrestored', this.onContextRestored);
-    });
     step('event subscriptions', () => this.unsubs.forEach((u) => u()));
     this.unsubs = [];
     step('input', () => this.input?.detach());

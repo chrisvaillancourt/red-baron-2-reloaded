@@ -8,20 +8,18 @@
  */
 import {
   Color,
-  DoubleSide,
   DynamicDrawUsage,
   Group,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Mesh,
-  NormalBlending,
   PlaneGeometry,
-  ShaderMaterial,
   Vector3,
   type Camera,
 } from 'three';
 import type { Weather } from '../core/types';
 import { CLOUD_CELL as CELL, CloudField, cloudHash as hash, type CloudBody } from '../world/clouds';
+import { createDeckMaterial, createPuffMaterial, type CloudMaterial } from './port/clouds';
 import type { QualityPreset } from './quality';
 
 interface Puff {
@@ -37,7 +35,8 @@ interface Cloud extends CloudBody {
   puffs: Puff[];
 }
 
-const PUFF_VERT = /* glsl */ `
+/** Today's WebGL shaders, kept until src/render/port/clouds.ts is ported. */
+export const PUFF_VERT = /* glsl */ `
 attribute vec4 iPuff;   // xyz centre, w radius
 attribute vec2 iShade;  // shade (0 base..1 top), seed
 uniform vec3 uWindOffset;
@@ -66,7 +65,7 @@ void main() {
   #include <logdepthbuf_vertex>
 }`;
 
-const PUFF_FRAG = /* glsl */ `
+export const PUFF_FRAG = /* glsl */ `
 uniform vec3 uSunDir;
 uniform vec3 uLit;
 uniform vec3 uShadow;
@@ -120,7 +119,7 @@ void main() {
   gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogColor, f);
 }`;
 
-const DECK_VERT = /* glsl */ `
+export const DECK_VERT = /* glsl */ `
 uniform vec3 uWindOffset;
 varying vec3 vW;
 #include <common>
@@ -132,7 +131,7 @@ void main() {
   #include <logdepthbuf_vertex>
 }`;
 
-const DECK_FRAG = /* glsl */ `
+export const DECK_FRAG = /* glsl */ `
 uniform vec3 uCol;
 uniform float uCover;
 uniform vec3 uFogColor;
@@ -166,7 +165,7 @@ export class CloudLayer {
   private readonly geo: InstancedBufferGeometry;
   private readonly puffAttr: InstancedBufferAttribute;
   private readonly shadeAttr: InstancedBufferAttribute;
-  private readonly mat: ShaderMaterial;
+  private readonly mat: CloudMaterial;
   private readonly mesh: Mesh;
   private readonly deckBase: Mesh;
   private readonly deckTop: Mesh;
@@ -193,25 +192,7 @@ export class CloudLayer {
     this.geo.setAttribute('iPuff', this.puffAttr);
     this.geo.setAttribute('iShade', this.shadeAttr);
     this.geo.instanceCount = 0;
-    this.mat = new ShaderMaterial({
-      uniforms: {
-        uWindOffset: { value: this.windOffset },
-        uSunDir: { value: new Vector3(0, 1, 0) },
-        uLit: { value: new Color(1, 1, 1) },
-        uShadow: { value: new Color(0.5, 0.52, 0.58) },
-        uFogColor: { value: new Color() },
-        uFogDensity: { value: 0.00005 },
-        uFar: { value: q.cloudRadius },
-        uCamRight: { value: new Vector3() },
-        uCamUp: { value: new Vector3() },
-        uCamFwd: { value: new Vector3() },
-      },
-      vertexShader: PUFF_VERT,
-      fragmentShader: PUFF_FRAG,
-      transparent: true,
-      depthWrite: false,
-      blending: NormalBlending,
-    });
+    this.mat = createPuffMaterial(this.windOffset, q.cloudRadius);
     this.mesh = new Mesh(this.geo, this.mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 10;
@@ -220,21 +201,7 @@ export class CloudLayer {
     const mkDeck = (top: boolean) => {
       const m = new Mesh(
         new PlaneGeometry(2 * q.cloudRadius, 2 * q.cloudRadius, 1, 1).rotateX(top ? -Math.PI / 2 : Math.PI / 2),
-        new ShaderMaterial({
-          uniforms: {
-            uWindOffset: { value: this.windOffset },
-            uCol: { value: new Color() },
-            uCover: { value: 0.8 },
-            uFogColor: { value: new Color() },
-            uFogDensity: { value: 0.00005 },
-            uIsTop: { value: top ? 1 : 0 },
-          },
-          vertexShader: DECK_VERT,
-          fragmentShader: DECK_FRAG,
-          transparent: true,
-          depthWrite: false,
-          side: DoubleSide,
-        }),
+        createDeckMaterial(this.windOffset, top),
       );
       m.frustumCulled = false;
       m.renderOrder = 9;
@@ -270,7 +237,7 @@ export class CloudLayer {
       [this.deckBase, false],
       [this.deckTop, true],
     ] as const) {
-      const du = (deck.material as ShaderMaterial).uniforms;
+      const du = (deck.material as CloudMaterial).uniforms;
       du.uCover.value = Math.min(1, (w.cloudCover - 0.55) * 2.2);
       du.uFogColor.value.copy(fogDisplay);
       du.uFogDensity.value = u.uFogDensity.value;
