@@ -385,6 +385,10 @@ window.__hangar = {
     scene.background = new Color(0xff00ff);
     scene.fog = null;
   },
+  /** No haze, to look at an aircraft hundreds of metres away (the distant version, distant.ts). */
+  clearFog() {
+    scene.fog = null;
+  },
   async set(opts: Partial<typeof state>) {
     const oldQuality = state.quality;
     Object.assign(state, opts);
