@@ -89,12 +89,20 @@ export const test = base.extend<object, { browser: Browser }>({
     await disableGamepads(context);
     await use(context);
   },
+  // E2E_RENDERER=webgpu|webgl forces one of WebGPURenderer's backends (src/render/gpuRenderer.ts), however a spec
+  // opens the game: a spec that wrote goto('/') itself once passed for the fallback without ever running it.
+  page: async ({ page }, use) => {
+    const forced = process.env.E2E_RENDERER;
+    const goto = page.goto.bind(page);
+    if (forced)
+      page.goto = (url, options) => goto(/^\/(\?|$)/.test(url) ? `${url}${url.includes('?') ? '&' : '?'}renderer=${forced}` : url, options);
+    await use(page);
+  },
 });
 
 /** Boot the app for service-launched flights without depending on the menu layout. */
 export async function bootApp(page: Page): Promise<void> {
-  // E2E_RENDERER=webgpu|webgl forces one of WebGPURenderer's backends (src/render/gpuRenderer.ts).
-  await page.goto(process.env.E2E_RENDERER ? `/?renderer=${process.env.E2E_RENDERER}` : '/');
+  await page.goto('/');
   await page.waitForFunction(() => !!window.__rb2?.services, undefined, { timeout: 30_000 });
 }
 

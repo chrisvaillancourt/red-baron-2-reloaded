@@ -60,6 +60,8 @@ const PROBE = () => {
 
 interface Sample {
   flight: number;
+  /** What the flights drew with so far: 'webgpu', 'webgl', or both. */
+  drewWith: string;
   heapMB: number;
   nodes: number;
   listeners: number;
@@ -87,8 +89,10 @@ async function sample(page: Page, cdp: CDPSession, flight: number): Promise<Samp
     const raf = await p.rafPerSec();
     return { graphics: (window as unknown as Win).__graphics.snapshot(), raf, liveAudio: p.liveAudioSources };
   });
+  const { webgl, webgpu } = probe.graphics.devices;
   return {
     flight,
+    drewWith: [webgpu.ever && 'webgpu', webgl.ever && 'webgl'].filter(Boolean).join('+'),
     heapMB: Math.round((m('JSHeapUsedSize') / 1048576) * 10) / 10,
     nodes: m('Nodes'),
     listeners: m('JSEventListeners'),
@@ -182,6 +186,8 @@ test(`soak: ${FLIGHTS} consecutive flights release their resources`, async ({ pa
   const blind = 'the graphics probe is blind: the game draws through something it does not wrap';
   expect(base.devicesEver, `no graphics device was made in the first flight; ${blind}`).toBeGreaterThan(0);
   expect(base.shadersBuilt, `no shader was built in the first flight; ${blind}`).toBeGreaterThan(0);
+  // Asked for one backend, it must have been the one that flew: the test once ran WebGPU twice and passed for both.
+  if (process.env.E2E_RENDERER) expect(base.drewWith).toBe(process.env.E2E_RENDERER);
   const samples: Sample[] = [base];
   for (let i = 1; i < FLIGHTS; i++) {
     await flyOnce(page, i);
