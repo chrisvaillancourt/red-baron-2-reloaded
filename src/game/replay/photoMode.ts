@@ -65,6 +65,7 @@ export class PhotoMode {
     this.fov = Math.max(this.minFov, s.fov);
     this.cameras = new ReplayCameras(this.fov, s.canvas.clientWidth / Math.max(1, s.canvas.clientHeight), s.near, s.far);
     this.cameras.maxDistance = s.live ? LIVE_REACH_M : 2000;
+    this.cameras.confined = true;
     this.cameras.orbitFrom(s.from.position, s.focus);
     this.input = new ReplayInput({ surface: s.canvas, pad: s.pad, onButton: (b) => b === 'y' && this.toggleView() });
     this.input.attach();
