@@ -17,6 +17,7 @@
  * is placed, and one that doesn't fit is left out.
  */
 import { Color, Matrix4, Object3D, Quaternion, Vector3 } from 'three';
+import { aerodromesActiveOn } from '../data/aerodromes';
 import { seasonOf } from './environment';
 import { SEASON_LEAF } from './treeCells';
 import { frontOn, type FrontDay } from '../world/frontline';
@@ -248,7 +249,7 @@ function ruinChance(front: FrontDay, x: number, z: number): number {
 // --- footprints ---------------------------------------------------------------------------------
 
 /** An oriented rectangle: centre, unit axes (local x, local z) and half sizes. */
-interface Box {
+export interface Box {
   x: number;
   z: number;
   ux: number;
@@ -319,6 +320,20 @@ export function segmentBoxDistance(b: Box, ax: number, az: number, bx: number, b
 }
 
 const GRID = 40;
+
+/**
+ * Where nothing of a place may stand on `date`: for each aerodrome active then, its landing ground and camp (the
+ * 560 m mown field and the hangars beside it, aerodromes.ts), and the ground beyond each end of the strip that
+ * aircraft take off and land over. Rectangles as `boxOf` makes them.
+ */
+export function airfieldKeepOut(date: string): Box[] {
+  return aerodromesActiveOn(date).flatMap((a) => {
+    // aerodromes.ts turns its local frame by −heading about y: local x across the field, z along the strip.
+    const rot = -(a.runwayHeadingDeg * Math.PI) / 180;
+    const field = a.runwayLength + 120;
+    return [boxOf(a.x, a.z, rot, 620, field + 100), boxOf(a.x, a.z, rot, 300, field + 900)];
+  });
+}
 
 /** What is already placed in a tile: building footprints and street segments, found by a 40 m grid. */
 class Ground {
@@ -525,6 +540,18 @@ interface Ctx {
   north: number;
   /** Streets already lined with houses. */
   lined: Set<number>;
+  /** The aerodromes' keep-out near the tile (`airfieldKeepOut`). */
+  airfields: Box[];
+}
+
+/** Whether a point lies on an aerodrome's keep-out. */
+function onAirfield(c: Ctx, x: number, z: number): boolean {
+  for (const b of c.airfields) {
+    const dx = x - b.x,
+      dz = z - b.z;
+    if (Math.abs(dx * b.ux + dz * b.uz) < b.hu && Math.abs(dx * b.vx + dz * b.vz) < b.hv) return true;
+  }
+  return false;
 }
 
 function pick<T>(a: readonly T[], r: () => number): T {
@@ -841,7 +868,10 @@ function townArms(town: TownWorld, c: Ctx, r: () => number): { arms: number[]; a
   while (angles.length < 3) {
     const gapAng = (angles.length ? widestGap(angles) : r() * Math.PI * 2) + (r() - 0.5) * 0.4;
     const lane = bentLane(town.x, town.z, gapAng, R * (0.7 + r() * 0.35), r);
-    arms.push(addStreet(c, { pts: lane, width: village ? 4.5 : 7, network: false, paved: !village }));
+    // A lane ends where an aerodrome begins.
+    const cut = lane.findIndex((q) => onAirfield(c, q.x, q.z));
+    const pts = cut < 0 ? lane : lane.slice(0, cut);
+    if (pts.length >= 2) arms.push(addStreet(c, { pts, width: village ? 4.5 : 7, network: false, paved: !village }));
     angles.push(gapAng);
   }
   return { arms, angles };
@@ -1612,7 +1642,10 @@ export function planTownTile(cx: number, cz: number, date: string, buildingDista
     density: buildingDistance < 12_000 ? 0.45 : 1,
     north: 0,
     lined: new Set(),
+    airfields: airfieldKeepOut(date).filter((b) => Math.abs(b.x - cx) < TILE / 2 + 2000 && Math.abs(b.z - cz) < TILE / 2 + 2000),
   };
+  // Aerodromes first: no house, garden, hedge, tree or lane on a landing ground, its camp or its approaches.
+  for (const b of c.airfields) c.ground.addBox(b);
   // Towns whose centre lies in this tile; the larger first, so a village beside a town fits around it.
   const here = TOWNS_WORLD.filter((t) => t.x >= x0 && t.x < x0 + TILE && t.z >= z0 && t.z < z0 + TILE).sort((a, b) => b.radius - a.radius);
   const turns: number[] = [];
@@ -1644,6 +1677,19 @@ export function planTownTile(cx: number, cz: number, date: string, buildingDista
     c.ground.clear(boxOf(x, z, rot, w, d), 0.3, 0.5) && dryBox(x, z, rot, w, d, 1);
   plan.hedges = plan.hedges.filter((g) => g.len > 2 && clearOf(g.x, g.z, g.rot, g.t, g.len));
   plan.trees = plan.trees.filter((g) => clearOf(g.x, g.z, 0, 2.5, 2.5));
+  // A place's own streets and lanes stop at an aerodrome: each keeps its longest run off it (indices stay, as blocks
+  // and houses refer to them; a street with none left is not drawn).
+  for (const st of plan.streets) {
+    if (st.network || !st.pts.some((q) => onAirfield(c, q.x, q.z))) continue;
+    let best: Pt[] = [],
+      run: Pt[] = [];
+    for (const q of st.pts) {
+      if (onAirfield(c, q.x, q.z)) run = [];
+      else if ((run = [...run, q]).length > best.length) best = run;
+    }
+    if (best.length >= 2) st.pts = best;
+    else st.width = 0;
+  }
   return plan;
 }
 

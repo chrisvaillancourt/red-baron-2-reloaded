@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { TOWNS_WORLD, townDensityAt } from '../world/landuse';
 import { coastDistance, riverQuery, terrainHeightAt } from '../world/terrain';
-import { boxOf, buildTownTile, planTownTile, segmentBoxDistance, TILE, type Building, type Street, type TownPlan } from './townTiles';
+import { AERODROMES } from '../data/aerodromes';
+import {
+  airfieldKeepOut,
+  boxOf,
+  buildTownTile,
+  planTownTile,
+  segmentBoxDistance,
+  TILE,
+  type Building,
+  type Street,
+  type TownPlan,
+} from './townTiles';
 
 const DATE = '1917-06-01';
 const tileOf = (x: number, z: number) => [(Math.floor(x / TILE) + 0.5) * TILE, (Math.floor(z / TILE) + 0.5) * TILE] as const;
@@ -394,6 +405,41 @@ describe('town tiles', () => {
       }
       expect(above, `above the ground near ${x}, ${z}`).toBeLessThan(0.3);
       expect(below, `under the ground near ${x}, ${z}`).toBeLessThan(0.2);
+    }
+  });
+  it('leaves the landing grounds, camps and approaches of the aerodromes in use clear', () => {
+    // Where the review found a house 18 m in front of Jasta 10's aircraft at Douai, a garden hedge 16 m ahead at
+    // Bailleul, and a farm on Harlebeke's landing ground.
+    for (const [id, date] of [
+      ['douai', '1917-06-01'],
+      ['bailleul', '1917-07-01'],
+      ['harlebeke', '1917-06-01'],
+    ] as const) {
+      const a = AERODROMES.find((x) => x.id === id)!;
+      const boxes = airfieldKeepOut(date).filter((b) => Math.hypot(b.x - a.x, b.z - a.z) < 1);
+      expect(boxes.length).toBe(2);
+      const inside = (x: number, z: number) =>
+        boxes.some((b) => {
+          const u = (x - b.x) * b.ux + (z - b.z) * b.uz,
+            v = (x - b.x) * b.vx + (z - b.z) * b.vz;
+          return Math.abs(u) < b.hu && Math.abs(v) < b.hv;
+        });
+      const p = planTownTile(...tileOf(a.x, a.z), date, 14_000);
+      const things: [string, number, number][] = [
+        ...p.houses.flatMap((h) => corners(h).map(([x, z]) => ['house', x, z] as [string, number, number])),
+        ...p.plots.map((q) => ['plot', q.x, q.z] as [string, number, number]),
+        ...p.hedges.flatMap((g) =>
+          [-0.5, 0.5].map(
+            (e) => ['hedge', g.x + Math.sin(g.rot) * g.len * e, g.z + Math.cos(g.rot) * g.len * e] as [string, number, number],
+          ),
+        ),
+        ...p.trees.map((t) => ['tree', t.x, t.z] as [string, number, number]),
+        ...p.streets
+          .filter((s) => !s.network && s.width > 0)
+          .flatMap((s) => s.pts.map((q) => ['lane', q.x, q.z] as [string, number, number])),
+      ];
+      expect(things.length).toBeGreaterThan(50);
+      for (const [what, x, z] of things) expect(inside(x, z), `${what} at ${x.toFixed(0)},${z.toFixed(0)} on ${id}`).toBe(false);
     }
   });
 });

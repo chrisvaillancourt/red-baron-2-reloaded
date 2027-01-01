@@ -155,7 +155,9 @@ corners and ends as well as their centres; in tones chosen by comparing pictures
 take on more green and blue than the terrain's shading, so the tones are warmer than the pasture's).
 None are laid on cratered ground. Fruit trees are
 the tree layer's orchard tree in its material (`treeShapes.ts`), bare in winter. Roofs are dull
-orange-red pantiles and dark slate, walls weathered brick or limewash, in a narrow range. Every building is checked
+orange-red pantiles and dark slate, walls weathered brick or limewash, in a narrow range. Nothing of a place stands on
+the landing ground, camp or approaches of an aerodrome in use on the date (`airfieldKeepOut`: the 620 m field and
+300 m wide strips 450 m beyond its ends); a street or lane keeps its longest run off it. Every building is checked
 against the others, the streets and the water before it is placed (`Ground`), and one that doesn't fit
 is left out; `townTiles.test.ts` checks the result independently. Ruins follow the shelling history
 as before, and gardens by ruined houses are left out. Lanes, town streets and squares are flat quads
