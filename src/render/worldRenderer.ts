@@ -235,7 +235,10 @@ export class WorldRendererImpl implements WorldRenderer {
     this.scene.add(this.aerodromes.group);
     this.clouds = new CloudLayer(this.quality);
     this.scene.add(this.clouds.group);
-    this.effects = new EffectsSystem(this.quality.maxParticles, (x, z) => this.sideOfGround(x, z));
+    this.effects = new EffectsSystem(this.quality.maxParticles, (x, z) => this.sideOfGround(x, z), {
+      fireLights: this.quality.fireLights,
+      simple: this.quality.fireLights === 0,
+    });
     this.scene.add(this.effects.group);
 
     this.setEnvironment(this.date, 'morning', DEFAULT_WEATHER);
@@ -317,6 +320,11 @@ export class WorldRendererImpl implements WorldRenderer {
     this.effects.setDate(date);
     const lightK = Math.min(1, 0.35 + this.sun.intensity / 3);
     this.effects.setFog(fog.density, new Color(lightK, lightK * (1 - 0.1 * warm), lightK * (1 - 0.2 * warm)));
+    // Smoke is lit by the sun from its real direction, by the sky above and the ground below (effects/particles.ts).
+    const h = hazeColor.value;
+    const sky = new Color(h.r * 0.72, h.g * 0.76, h.b * 0.85).multiplyScalar(this.scene.environmentIntensity);
+    const ground = new Color(h.r * 0.26, h.g * 0.24, h.b * 0.19).multiplyScalar(this.scene.environmentIntensity);
+    this.effects.setLighting(this.sunDirection, this.sun.color.clone().multiplyScalar(this.sun.intensity * 0.34), sky, ground);
     if (this.post) Object.assign(this.post.grade, gradeFor(sun.elevationDeg, overcast, weather.visibilityM));
   }
 

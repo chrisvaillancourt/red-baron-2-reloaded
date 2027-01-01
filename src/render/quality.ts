@@ -16,6 +16,8 @@ export interface QualityPreset {
   buildingDistance: number;
   farPlane: number;
   maxParticles: number;
+  /** Point lights kept for fire, present from the start (effects/fireLights.ts); 0 = none and the simple smoke shader. */
+  fireLights: number;
   antialias: boolean;
   /** Display-space color grade, vignette and grain (src/render/post/postFx.ts). */
   postFx: boolean;
@@ -40,6 +42,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     buildingDistance: 9_000,
     farPlane: 90_000,
     maxParticles: 2500,
+    fireLights: 0,
     antialias: false,
     postFx: false,
     bloom: false,
@@ -60,6 +63,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     buildingDistance: 14_000,
     farPlane: 110_000,
     maxParticles: 4000,
+    fireLights: 2,
     antialias: true,
     postFx: true,
     bloom: false,
@@ -80,6 +84,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     buildingDistance: 20_000,
     farPlane: 130_000,
     maxParticles: 6000,
+    fireLights: 4,
     antialias: true,
     postFx: true,
     bloom: true,
@@ -100,6 +105,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     buildingDistance: 28_000,
     farPlane: 150_000,
     maxParticles: 9000,
+    fireLights: 4,
     antialias: true,
     postFx: true,
     bloom: true,
