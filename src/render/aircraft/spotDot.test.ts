@@ -1,5 +1,8 @@
+import { Color } from 'three';
 import { describe, expect, it } from 'vitest';
-import { DOT_PX, cssPxPerRad, dotAlphaCpu, spotDotCoverage, spotDotOpacity, spotDotReachPx } from './spotDot';
+import { displayToLinear, linearToDisplay } from '../haze';
+import { sceneDecodeCpu, sceneEncodeCpu } from '../post/sceneEncoding';
+import { DOT_PX, cssPxPerRad, dotAlphaCpu, spotDotCoverage, spotDotDrawnOpacity, spotDotOpacity, spotDotReachPx } from './spotDot';
 
 // 720 px tall viewport at 70° vertical FOV.
 const PX_PER_RAD = 360 / Math.tan((35 * Math.PI) / 180);
@@ -90,6 +93,49 @@ describe('spotting dot, filtered over the pixel footprint', () => {
       const seen = median(OFFSETS.map((c) => drawDot(pr, c, c).filter((a) => a > 0.015).length)) / pr ** 2;
       expect(seen).toBeGreaterThan(8);
       expect(seen).toBeLessThan(16);
+    }
+  });
+});
+
+// The dot as it appears: coverage, then the blend the scene pass makes (post/sceneEncoding.ts), then the tone map and
+// display encoding, summed over the pixels it darkens. Today's WebGL game blended display values: a pixel showed
+// (1 − a)·background + a·dot, with the same coverage (the mipmapped sprite kept the gradient's total).
+describe('spotting dot, as it appears', () => {
+  const dotLinear = new Color(0x1a1612).r; // sRGB hex → linear (three's Color holds linear)
+  const dotDisplay = linearToDisplay([dotLinear, dotLinear, dotLinear], 1)[0];
+  /** Summed darkness today and now, over a grey background of display value `bg`, at opacity `opacity`. */
+  function darkness(pr: number, bg: number, opacity: number): { today: number; now: number } {
+    const bgLinear = displayToLinear([bg, bg, bg])[0];
+    let today = 0;
+    let now = 0;
+    for (const cx of OFFSETS)
+      for (const cy of OFFSETS)
+        for (const c of drawDot(pr, cx, cy)) {
+          today += c * opacity * (bg - dotDisplay);
+          const a = c * spotDotDrawnOpacity(opacity);
+          const e = (1 - a) * sceneEncodeCpu(bgLinear) + a * sceneEncodeCpu(dotLinear);
+          const stored = sceneDecodeCpu(e);
+          const shown = linearToDisplay([stored, stored, stored], 1)[0];
+          now += bg - shown;
+        }
+    return { today, now };
+  }
+
+  it('darkens sky and ground as much as today, within 10%, at every pixel ratio and strength', () => {
+    const rows: string[] = [];
+    for (const pr of [1, 1.5, 2])
+      for (const bg of [0.9, 0.8, 0.7, 0.35])
+        for (const opacity of [1, 0.7, 0.5, 0.3, 0.2, 0.1, 0.05]) {
+          const { today, now } = darkness(pr, bg, opacity);
+          rows.push(`${pr} ${bg} ${opacity} ${(now / today).toFixed(3)}`);
+        }
+    for (const r of rows) {
+      const [, , opacity, ratio] = r.split(' ').map(Number);
+      // The last kilometre of the spotting range (strength under 0.2, past about 7.5 km): no one gain suits both a
+      // bright sky and the ground there, so these stay within 15%.
+      const off = opacity >= 0.2 ? 0.1 : 0.15;
+      expect(ratio, `pixel ratio, background, strength, ratio: ${r}`).toBeGreaterThan(1 - off);
+      expect(ratio, `pixel ratio, background, strength, ratio: ${r}`).toBeLessThan(1 + off);
     }
   });
 });

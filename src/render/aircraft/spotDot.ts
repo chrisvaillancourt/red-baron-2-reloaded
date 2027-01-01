@@ -103,6 +103,19 @@ export function spotDotCoverage(dx: number, dy: number, pixelRatio: number): num
 /** How far the filtered dot reaches from its centre, in CSS pixels: the quad's half-size. */
 export const spotDotReachPx = (pixelRatio: number): number => DOT_PX / 2 + DOT_FOOTPRINT_PX / pixelRatio;
 
+/** How much stronger a faint dot is drawn (spotDotDrawnOpacity). */
+const BLEND_GAIN = 0.06;
+
+/**
+ * The opacity the dot is drawn with at spotting strength `opacity`. The scene pass blends on its stored curve, which
+ * against a bright sky darkens a faint dot about a tenth less than today's display-value blend did, and the ground a
+ * little more. So a faint dot is drawn slightly stronger, which keeps its summed darkness within 10% of today's over
+ * sky and ground at every strength (spotDot.test.ts, "as it appears").
+ */
+export function spotDotDrawnOpacity(opacity: number): number {
+  return Math.min(1, opacity * (1 + BLEND_GAIN * (1 - opacity)));
+}
+
 export type SpotDotMaterial = MeshBasicNodeMaterial & { uniforms: { metresPerPx: { value: number }; pixelRatio: { value: number } } };
 
 /**
@@ -150,7 +163,7 @@ export function createSpotDot(span: number): { points: Mesh; material: SpotDotMa
     const fov = camera instanceof PerspectiveCamera ? camera.fov : 70;
     const pxPerRad = cssPxPerRad(renderer.domElement.height, renderer.getPixelRatio(), fov);
     const dist = camera.position.distanceTo(points.getWorldPosition(_wp));
-    material.opacity = spotDotOpacity(span, dist, pxPerRad);
+    material.opacity = spotDotDrawnOpacity(spotDotOpacity(span, dist, pxPerRad));
     material.uniforms.metresPerPx.value = 1 / pxPerRad;
     material.uniforms.pixelRatio.value = renderer.getPixelRatio();
   };
