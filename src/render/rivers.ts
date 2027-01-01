@@ -7,6 +7,7 @@ import { BufferGeometry, Float32BufferAttribute, Group, Mesh, Vector3 } from 'th
 import { cameraPosition, distance, min, modelWorldMatrix, positionGeometry, vec3, vec4 } from 'three/tsl';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { riverPolylines } from '../world/terrain';
+import { logDepthOffset } from './nodes/shared';
 
 const PIECE = 1500; // metres of river per mesh
 /** 3D distance within which the terrain LOD is fine enough to resolve the valley floor under the ribbon. */
@@ -25,14 +26,17 @@ export class RiverRibbons {
   readonly group = new Group();
   private readonly pieces: Piece[] = [];
   private readonly checkedAt = new Vector3(Infinity, 0, 0);
-  private readonly material = new MeshStandardNodeMaterial({
-    color: 0x28393d,
-    roughness: 0.06,
-    metalness: 0,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
+  private readonly material = logDepthOffset(
+    new MeshStandardNodeMaterial({
+      color: 0x28393d,
+      roughness: 0.06,
+      metalness: 0,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
+    0.001,
+  );
 
   constructor() {
     this.group.name = 'rivers';

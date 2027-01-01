@@ -24,6 +24,7 @@ import type { Weather } from '../core/types';
 import { aerodromesActiveOn, type AerodromeWorld } from '../data/aerodromes';
 import { terrainHeightAt } from '../world/terrain';
 import { bakeStatic } from './objects/bakeStatic';
+import { logDepthOffset } from './nodes/shared';
 import { MeshStandardNodeMaterial, type Node } from 'three/webgpu';
 import {
   Fn,
@@ -190,14 +191,17 @@ export class AerodromeLayer {
   private readonly tentMat = new MeshStandardMaterial({ color: 0xc4b894, roughness: 0.95 });
   private readonly whiteMat = new MeshStandardMaterial({ color: 0xe8e4d8, roughness: 0.9 });
   private readonly sockMat = new MeshStandardMaterial({ color: 0xe0dcd0, roughness: 0.8, side: DoubleSide });
-  private readonly grassMat = new MeshStandardNodeMaterial({
-    map: mownTexture(),
-    roughness: 0.95,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-    color: 0x6e8a44,
-  });
+  private readonly grassMat = logDepthOffset(
+    new MeshStandardNodeMaterial({
+      map: mownTexture(),
+      roughness: 0.95,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      color: 0x6e8a44,
+    }),
+    0.001,
+  );
   private readonly drumMat = new MeshStandardMaterial({ color: 0x3a3d33, roughness: 0.6, metalness: 0.3 });
 
   /** Lit materials, for renderer-wide shading such as cloud shadows. */

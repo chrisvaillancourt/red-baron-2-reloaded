@@ -18,13 +18,14 @@ import {
   Group,
   LatheGeometry,
   Mesh,
-  MeshLambertMaterial,
   MeshStandardMaterial,
   SRGBColorSpace,
   Vector2,
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { MeshLambertNodeMaterial } from 'three/webgpu';
+import { logDepthOffset } from '../nodes/shared';
 import type { BombView, WorldQuery } from '../../core/interfaces';
 import { AIRCRAFT_LIST, bombDimensions, type BombDimensions } from '../../data/aircraft';
 import type { GameEvent } from '../../core/types';
@@ -116,7 +117,7 @@ export class BombEffects {
   private readonly exploded: Exploded[] = [];
   private readonly bombMat = new MeshStandardMaterial({ color: 0x55583f, metalness: 0.35, roughness: 0.55 });
   private readonly craterGeo = new BufferGeometry();
-  private readonly craterMat: MeshLambertMaterial;
+  private readonly craterMat: MeshLambertNodeMaterial;
   private readonly craters: Mesh;
   private craterCount = 0;
   private craterNext = 0;
@@ -151,14 +152,17 @@ export class BombEffects {
     this.craterGeo.setAttribute('normal', new BufferAttribute(nrm, 3));
     this.craterGeo.setIndex(new BufferAttribute(idx, 1));
     this.craterGeo.setDrawRange(0, 0);
-    this.craterMat = new MeshLambertMaterial({
-      map: typeof document !== 'undefined' ? craterTexture() : null,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -4,
-      polygonOffsetUnits: -4,
-    });
+    this.craterMat = logDepthOffset(
+      new MeshLambertNodeMaterial({
+        map: typeof document !== 'undefined' ? craterTexture() : null,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
+      }),
+      0.002,
+    );
     this.craters = new Mesh(this.craterGeo, this.craterMat);
     this.craters.name = 'BombCraters';
     this.craters.frustumCulled = false;

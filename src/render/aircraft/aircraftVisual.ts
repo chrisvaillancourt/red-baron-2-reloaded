@@ -30,7 +30,8 @@ import {
   type Texture,
 } from 'three';
 import { clamp, float, normalWorld, uniform } from 'three/tsl';
-import type { Node } from 'three/webgpu';
+import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
+import { logDepthOffset } from '../nodes/shared';
 import type { AircraftVisual, AircraftVisualFactory } from '../../core/interfaces';
 import type { AircraftEntity, AircraftSpec, CrewStationId, FireArc, GraphicsQuality, Livery } from '../../core/types';
 import { crewStations } from '../../data/crew';
@@ -359,7 +360,7 @@ class AircraftVisualImpl implements AircraftVisual {
   private readonly muzzles: { node: Object3D; sprite: Sprite; last: GunLook; flash: number }[] = [];
   private readonly zoneMats = new Map<ZoneGroup, MeshStandardMaterial[]>();
   private readonly zoneMeshes = new Map<ZoneGroup, Mesh[]>();
-  private readonly holeMat: MeshBasicMaterial;
+  private readonly holeMat: MeshBasicNodeMaterial;
   private readonly holeMeshes = new Map<Mesh, Mesh>();
   private holeCount = 0;
   private readonly zoneHoleLevel: Record<ZoneGroup, number> = { leftWing: 0, rightWing: 0, tail: 0, fuselage: 0, engine: 0 };
@@ -555,13 +556,16 @@ class AircraftVisualImpl implements AircraftVisual {
     this.dotGeometry = dot.points.geometry;
 
     // Bullet-hole decals
-    this.holeMat = new MeshBasicMaterial({
-      color: 0x0d0b09,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-      side: DoubleSide,
-    });
+    this.holeMat = logDepthOffset(
+      new MeshBasicNodeMaterial({
+        color: 0x0d0b09,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+        side: DoubleSide,
+      }),
+      0.001,
+    );
     this.ownedMaterials.push(this.holeMat);
     // One decal mesh from the start, hidden until the first hit, so its shader is ready by then.
     const skin = this.zoneMeshes.get('fuselage')?.[0];

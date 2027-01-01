@@ -12,7 +12,10 @@ import { Matrix3, Vector3, type IUniform } from 'three';
 import {
   Fn,
   abs,
+  cameraFar,
+  cameraNear,
   clamp,
+  depth,
   dot,
   float,
   floor,
@@ -20,6 +23,7 @@ import {
   max,
   mix,
   modelWorldMatrixInverse,
+  positionView,
   pow,
   select,
   sqrt,
@@ -28,8 +32,9 @@ import {
   vec2,
   vec3,
   vec4,
+  viewZToLogarithmicDepth,
 } from 'three/tsl';
-import type { Node, NodeMaterial } from 'three/webgpu';
+import type { Node, NodeBuilder, NodeMaterial } from 'three/webgpu';
 
 type F = Node<'float'>;
 type V2 = Node<'vec2'>;
@@ -173,4 +178,26 @@ export function seeThrough(alpha: F, fg: V3, bg: V3, g = BLEND_GAMMA): F {
   const d = lf.sub(lb).toVar();
   const corrected = clamp(target.sub(lb).div(d), 0, 1);
   return select(abs(d).greaterThan(max(max(lf, lb), 1e-3).mul(1e-3)), corrected, alpha);
+}
+
+/**
+ * Keep a decal (crater, bullet hole, road, river, mown grass) in front of the surface it lies on where the renderer
+ * draws with logarithmic depth: the WebGL 2 fallback without EXT_clip_control (gpuRenderer.ts). The shader writes
+ * the depth there, and polygon offset, which moves only the rasterized depth, does nothing, so the decal flickers
+ * against the ground. This writes the logarithmic depth of a point `pull` of the way nearer the eye instead
+ * (`pull` is relative: 0.002 is 2 m at 1 km, 2 cm at 10 m). Everywhere else three's own depth and the polygon offset
+ * stay as they are: the material changes only when built for a logarithmic depth buffer.
+ */
+export function logDepthOffset<M extends NodeMaterial>(mat: M, pull: number): M {
+  const own = mat.setupDepth;
+  mat.setupDepth = function (this: M, builder: NodeBuilder) {
+    const { renderer, camera } = builder;
+    const perspective = (camera as { isOrthographicCamera?: boolean } | null)?.isOrthographicCamera !== true;
+    if (renderer.logarithmicDepthBuffer && perspective && this.depthNode === null && !renderer.getMRT()?.has('depth')) {
+      depth.assign(viewZToLogarithmicDepth(positionView.z.mul(1 - pull), cameraNear, cameraFar)).toStack();
+      return;
+    }
+    own.call(this, builder);
+  };
+  return mat;
 }
