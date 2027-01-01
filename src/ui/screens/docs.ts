@@ -5,6 +5,7 @@ import { screenShell, withHints } from '../components';
 import { showFlyingSchool } from '../flyingSchool';
 import { PAD_PROMPTS, stickPrompts } from '../../game/flightPrompts';
 import { stickButtons } from '../../game/stickButtons';
+import { REPLAY_KEYS } from '../../game/replay/replayKeys';
 
 /** The first key bound to an action, as the Manual prints it. */
 const keyOf = (b: Record<string, string[]>, action: string) => (b[action]?.[0] ? codeLabel(b[action][0]) : 'unbound');
@@ -160,6 +161,13 @@ export const controlsScreen: ScreenFactory = (ctx) => {
       { class: 'typed muted' },
       'Controls outside this list are on the pause card’s Flight actions. Text fields, names, custom seeds and key-binding capture use the keyboard; controller navigation can adjust native selects and ranges. Keyboard bindings remain the assignments shown above; controller labels do not imply pad remapping.',
     ),
+    h('h3', null, 'Replay and photo mode'),
+    h(
+      'p',
+      { class: 'typed muted' },
+      'Watch the flight on the debrief plays it again; Photo mode on the pause card or the replay stops the picture for a photograph, and Save picture downloads it. From a flight the camera stays near your own aircraft.',
+    ),
+    h('div', { class: 'key-grid' }, ...REPLAY_KEYS.map(([k, v]) => h('div', { class: 'k' }, h('span', null, v), h('kbd', null, k)))),
     h('h3', null, 'Joystick: Logitech Extreme 3D'),
     h(
       'div',

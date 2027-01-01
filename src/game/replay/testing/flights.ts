@@ -1,0 +1,69 @@
+/** Test fixture: a headless quick flight on tape, with the truth kept beside it to compare the playback with. */
+import { Quaternion, Vector3 } from 'three';
+import { buildQuickMission } from '../../../campaign';
+import type { QuickMissionOptions } from '../../../core/campaignTypes';
+import { DEFAULT_SETTINGS } from '../../../core/settings';
+import type { GameEvent } from '../../../core/types';
+import { QUICK_DEFAULTS } from '../../../data/quickDefaults';
+import { headlessModules } from '../../autoplay';
+import { SIM_HZ, SimCore } from '../../simCore';
+import { recordedEventType } from '../eventCodec';
+import type { TapeSizes } from '../tape';
+import { TapeRecorder } from '../tapeRecorder';
+
+export interface Truth {
+  t: number;
+  id: number;
+  position: Vector3;
+  orientation: Quaternion;
+  /** Still flying (no outcome yet): a wreck may stop dead between two samples. */
+  flying: boolean;
+}
+
+export interface TapedFlight {
+  core: SimCore;
+  recorder: TapeRecorder;
+  /** Poses every `every` steps, those between samples included. */
+  truth: Truth[];
+  /** The events the tape keeps, as the flight emitted them, with their times. */
+  events: { t: number; e: GameEvent }[];
+}
+
+export interface TapedFlightOptions {
+  seconds: number;
+  seed?: number;
+  /** Keep the truth every this many steps (0: none). */
+  every?: number;
+  sizes?: TapeSizes;
+  quick?: Partial<QuickMissionOptions>;
+}
+
+export function tapedQuickFlight(o: TapedFlightOptions): TapedFlight {
+  const mission = buildQuickMission({ ...QUICK_DEFAULTS, ...o.quick }, o.seed ?? 5000);
+  const core = new SimCore(headlessModules, mission, () => DEFAULT_SETTINGS.realism, { aiPlayer: true });
+  const events: TapedFlight['events'] = [];
+  core.bus.onAny((e) => {
+    if (recordedEventType(e)) events.push({ t: core.world.time, e });
+  });
+  const recorder = new TapeRecorder(core, o.sizes);
+  const truth: Truth[] = [];
+  const h = 1 / SIM_HZ;
+  const every = o.every ?? 0;
+  let n = 0;
+  while (!core.director.ended && core.world.time < o.seconds) {
+    core.step(h);
+    recorder.afterStep();
+    if (every > 0 && ++n % every === 0) {
+      for (const a of core.world.aircraft) {
+        truth.push({
+          t: core.world.time,
+          id: a.id,
+          position: a.state.position.clone(),
+          orientation: a.state.orientation.clone(),
+          flying: a.outcome === null,
+        });
+      }
+    }
+  }
+  return { core, recorder, truth, events };
+}

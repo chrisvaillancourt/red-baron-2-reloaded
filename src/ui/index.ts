@@ -254,6 +254,37 @@ export function createUi(root: HTMLElement, services: GameServices, opts: UiOpti
     }
   }
 
+  /** The replay of the last flight, over the screen that offered it (the debrief), which waits beneath. */
+  async function watch(): Promise<void> {
+    const replay = services.launcher.replay;
+    if (disposed || session || !replay?.available()) return;
+    session = 'flight';
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const host = h('div', { class: 'rb-flight-host', dataset: { session: 'replay' } });
+    (opts.flightHost ?? document.body).append(host);
+    layer.hidden = true;
+    nav.setActive(false);
+    services.audio.playMusic('none');
+    try {
+      await replay.watch(services.getSettings(), host);
+    } catch (err) {
+      console.error('[ui] replay failed', err);
+      toast('The replay could not be shown.');
+    } finally {
+      host.remove();
+      session = null;
+      if (!disposed) {
+        layer.hidden = !visible;
+        nav.setActive(visible);
+        services.audio.playMusic(screen?.music ?? 'menu');
+        requestAnimationFrame(() => {
+          if (disposed || session || !visible) return;
+          nav.focusFirst(previousFocus);
+        });
+      }
+    }
+  }
+
   async function defend(options: DefenseOptions): Promise<DefenseResult | null> {
     if (disposed || session) return null;
     const launcher = services.defense;
@@ -309,6 +340,8 @@ export function createUi(root: HTMLElement, services: GameServices, opts: UiOpti
     toast,
     fly,
     defend,
+    canWatch: () => !!services.launcher.replay?.available(),
+    watch,
   };
 
   // UI sounds + audio unlock on first gesture.

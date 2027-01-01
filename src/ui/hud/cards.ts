@@ -223,6 +223,9 @@ export function createHudCards(root: HTMLElement, settings: GameSettings): HudCa
           { class: 'menu' },
           h('button', { class: 'primary', onClick: () => (closeCard(), cb.onResume()) }, 'Resume flight'),
           controllerOptions ? h('button', { onClick: () => showActions(cb) }, 'Flight actions') : null,
+          cb.onPhotoMode
+            ? h('button', { dataset: { testid: 'photo-mode-button' }, onClick: () => (closeCard(), cb.onPhotoMode!()) }, 'Photo mode')
+            : null,
           cb.onRestart ? h('button', { onClick: () => (closeCard(), cb.onRestart!()) }, 'Restart mission') : null,
           h('button', { onClick: () => (closeCard(), cb.onEndFlight()) }, 'End flight'),
           h('button', { class: 'danger', onClick: () => confirmAbandon() }, 'Abandon mission'),

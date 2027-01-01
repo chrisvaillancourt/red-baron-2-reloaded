@@ -194,6 +194,11 @@ export interface WorldRenderer {
   update(dt: number, camera: Camera, world: WorldQuery, bullets: readonly BulletView[], bombs?: readonly BombView[]): void;
   /** Feed game events to the effects system (explosions, smoke, hits, flak). */
   handleEvent(e: GameEvent): void;
+  /**
+   * Take away every effect in flight and on the ground: smoke, fire, flashes, tracers' trails and
+   * bomb craters (optional). A replay that jumps back calls it, so nothing from later is left.
+   */
+  clearEffects?(): void;
   render(camera: Camera): void;
   /**
    * Display-space post effects applied by render() (optional; absent or null when the
@@ -292,6 +297,16 @@ export interface CampaignService {
 export interface FlightLauncher {
   /** Mount a flight in the container and resolve with the result when it ends. */
   fly(mission: MissionDefinition, settings: GameSettings, container: HTMLElement): Promise<MissionResult>;
+  /** The last flight that ended, on tape (optional: tools without it offer no replay). */
+  readonly replay?: ReplayLauncher;
+}
+
+/** Watching the last flight again (src/game/replay). */
+export interface ReplayLauncher {
+  /** Is there a flight to watch? */
+  available(): boolean;
+  /** Mount the replay in the container; resolves when the player leaves it. */
+  watch(settings: GameSettings, container: HTMLElement): Promise<void>;
 }
 
 /** Service locator handed to UI screens. */
