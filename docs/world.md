@@ -252,7 +252,9 @@ from the ends of its rows (`ends`), so hedges still stand on the painted edges.
   (`stripes`, `ridges`) or faded by the footprint, so it turns into its mean instead of shimmering from above, and
   each varies around the plain field color of `fields` with a mean of nothing: a feature that covers part of a field,
   such as a soil row, is weighed against its mean coverage. So a field has the same color from above on every
-  preset (`cropMean.dom.test.ts`: every kind within 3% of it; before, roots were 19% less green and hay 45% bluer).
+  preset (`cropMean.dom.test.ts`: every kind within 3% of it, and each single plowed field in Artois, whose chalk
+  streaks are weighed against their mean too; before, roots were 19% less green, hay 45% bluer and an Artois plowed
+  field up to 6% bluer).
   Past a 20 m footprint the crop textures are skipped (`coarseKind`).
 * The day's ground (`groundStateFor(date, timeOfDay, weather)`, pure, tested): snow lies on the war's known cold spells
   (late February 1916, the Ancre's first snow of 17–21 November 1916, the great frost of 19 January to 15 February

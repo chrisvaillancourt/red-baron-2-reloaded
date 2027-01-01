@@ -755,6 +755,12 @@ const ridges = (x: F, P: Num, px: F): F => {
   return mix(t.mul(t).mul(float(3).sub(t.mul(2))), float(0.5), smoothstep(Pf.mul(0.25), Pf.mul(0.7), px));
 };
 
+/**
+ * Mean over a plow land of the chalk streak on its crown, `smoothstep(0.62, 0.95, crown)` for the `ridges` profile
+ * (a smoothstep of a triangle wave): the integral over one period, worked out numerically.
+ */
+const FLINT_MEAN = 0.29554;
+
 /** Beyond a 20 m footprint every kind's texture has turned into its mean, which is nothing: only what the season's pass reads. */
 function coarseKind(ctx: Ctx, kind: F): void {
   const byKind = (grain: number, roots: number, hay: number, plow: number, stubble: number): F =>
@@ -948,11 +954,24 @@ function fieldsRich(ctx: Ctx): void {
       // Chalk shows on the crowns of the lands, as faint streaks along the plowing, in Artois only (north of the
       // Somme's loam, south of Flanders' clay): warm off-white, never a grey patch.
       const artois = smoothstep(50.18, 50.3, float(50.3).sub(p.y.div(111200))).mul(float(1).sub(flanders));
-      const flint = smoothstep(0.62, 0.95, crown)
+      // The streak is weighed against its mean over a land (FLINT_MEAN), so a field keeps its color: a little
+      // darker between the streaks. It is box-filtered as `ridges` is, turning into that mean, so into nothing.
+      const ct = triWave(a.add(landP.mul(0.5)).div(landP));
+      const streak = mix(
+        smoothstep(0.62, 0.95, ct.mul(ct).mul(float(3).sub(ct.mul(2)))),
+        float(FLINT_MEAN),
+        smoothstep(landP.mul(0.25), landP.mul(0.7), px),
+      )
+        .sub(FLINT_MEAN)
         .mul(smoothstep(0.45, 0.75, tblob(p.div(60).add(2))))
         .mul(artois)
         .mul(0.16);
-      fieldCol.assign(mix(fieldCol, chalk.mul(vec3(1.08, 1.02, 0.9)), flint));
+      fieldCol.addAssign(
+        chalk
+          .mul(vec3(1.08, 1.02, 0.9))
+          .sub(fieldCol)
+          .mul(streak),
+      );
       ctx.exposed.assign(slice.mul(0.5).add(crown.mul(0.5)).mul(float(1).sub(dead)));
     })
     .Else(() => {

@@ -2076,7 +2076,8 @@ Step 6 of the [visuals plan](docs/visuals.md#6-ground).
   unchanged (`fieldLayout`, tested against `src/world/fields.ts`).
 - **A texture varies around the field's color and never shifts it:** every feature has a mean of nothing, and one
   that covers part of a field (a soil row, a swath) is weighed against its mean coverage, so from above a field has
-  the color Low gives it (`cropMean.dom.test.ts`, every kind within 3%). The first version mixed soil, chalk and
+  the color Low gives it (`cropMean.dom.test.ts`, every kind within 3%, and so is each single plowed field with the
+  chalk streaks of Artois). The first version mixed soil, chalk and
   weeds into the crop, which left roots 19% less green and hay 45% bluer, the summer ground greyer than before.
 - **Every feature is box-filtered or faded by footprint,** so from above it turns into its mean instead of shimmering;
   beyond a 20 m footprint the crop textures are skipped, since their mean is nothing.
