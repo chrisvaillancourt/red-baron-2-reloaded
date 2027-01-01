@@ -167,14 +167,21 @@ export class PaintPlan {
     for (const l of this.L) if (l.at) l.pending = [{ x0: l.at.x, z0: l.at.z, x1: l.at.x + this.size, z1: l.at.z + this.size }];
   }
 
-  /** Repaint the ground in [x0, x1] × [z0, z1] (metres) in every level whose window it overlaps. */
-  invalidate(x0: number, z0: number, x1: number, z1: number): void {
-    for (let k = 0; k < this.levels; k++) {
+  /**
+   * Repaint the ground in [x0, x1] × [z0, z1] (metres) in each level from `finest` up whose window it overlaps
+   * (also a level being repainted: what it has painted may be stale). A level whose list grows past a window's worth
+   * repaints its window once instead.
+   */
+  invalidate(x0: number, z0: number, x1: number, z1: number, finest = 0): void {
+    const n = this.size;
+    for (let k = Math.max(0, finest); k < this.levels; k++) {
       const l = this.L[k];
       if (!l.at) continue;
       const T = this.texel * 2 ** k;
-      const r = clip({ x0: Math.floor(x0 / T), z0: Math.floor(z0 / T), x1: Math.ceil(x1 / T), z1: Math.ceil(z1 / T) }, l.at, this.size);
-      if (r) l.pending.push(r);
+      const r = clip({ x0: Math.floor(x0 / T), z0: Math.floor(z0 / T), x1: Math.ceil(x1 / T), z1: Math.ceil(z1 / T) }, l.at, n);
+      if (!r) continue;
+      l.pending.push(r);
+      if (l.pending.reduce((a, p) => a + area(p), 0) > n * n) l.pending = [{ x0: l.at.x, z0: l.at.z, x1: l.at.x + n, z1: l.at.z + n }];
     }
   }
 

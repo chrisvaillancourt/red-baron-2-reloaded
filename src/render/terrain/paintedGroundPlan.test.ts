@@ -179,6 +179,21 @@ describe('PaintPlan', () => {
     expect(plan.idle).toBe(true);
   });
 
+  it('an invalidated rectangle can be limited to the levels that are read there', () => {
+    const { plan, run } = recordPlan();
+    run(0, 0);
+    plan.invalidate(-10, -10, 10, 6, 2);
+    const d = run(0, 0, Infinity);
+    expect(new Set(d.map((t) => t.level))).toEqual(new Set([2, 3]));
+  });
+
+  it('repeated invalidation never queues more than a whole window per level', () => {
+    const { plan, run } = recordPlan();
+    run(0, 0);
+    for (let i = 0; i < 50; i++) plan.invalidate(-1000, -1000, 1000, 1000);
+    expect(plan.pendingTexels).toBeLessThanOrEqual(4 * 64 * 64);
+  });
+
   it('a limited budget spreads the repaint over frames, never exceeding it by more than one tile', () => {
     const { plan, run } = recordPlan(256, 2, 8);
     run(0, 0);
