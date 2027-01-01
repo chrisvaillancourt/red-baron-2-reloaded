@@ -474,6 +474,11 @@ export const SCENES = [
       'Frost on a clear December dawn near Doullens, 200 m',
       { town: 'Doullens', alt: 200, pitch: -14, yaw: 90, date: '1916-12-20', tod: 'morning', cover: 0.1, back: 1500 },
     ],
+    [
+      'g-craters-40',
+      'Shell holes at Passchendaele from 40 m (H-32: crater walls)',
+      { town: 'Passchendaele', alt: 40, pitch: -14, yaw: 60, date: '1917-10-25', tod: 'afternoon', cover: 0.3, back: 900 },
+    ],
   ].map(([name, title, query]) => ({ name, tags: ['ground'], optIn: true, title, page: 'world', query })),
 ];
 
