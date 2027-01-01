@@ -98,14 +98,14 @@ world.render(camera);
 * Scenery layers look at the world again only when the camera has moved (5 m for terrain, 20–40 m for ribbons, trees and towns) or a build has landed. Scanning every frame made 40 MB of garbage a second, and collecting it cost a 10 ms pause every 15–20 s. For the same reason the terrain keeps its quadtree between rescans, and a rescan that finds every chunk loaded allocates next to nothing.
 * Two traps that make three re-derive a material's shader for every draw: a transparent `DoubleSide` material without `forceSinglePass`, and one material shared by instanced meshes with and without instance colours.
 * Scenery that doesn't move sits in a `StillGroup` (`stillGroup.ts`): rivers, roads, towns, terrain chunks, aerodromes and tree batches. three otherwise works out every object's world matrix again in every frame. A still group does it once, when an object is added, and freezes its position, rotation and scale, so that moving it throws. A part that moves by itself (the windsock) is marked with `movesByItself`, and its layer calls `moved(part)` after moving it.
-* Anything placed in large numbers goes through `SceneryBatches` (`sceneryBatches.ts`): the layer hands over a cell of packed instance matrices and colours once, and each kind in each cell becomes an `InstancedMesh` drawn from the cell's own arrays, uploaded once and culled by three in every view, shadow maps included. The cell's distance chooses a near or a far shape. Far cells are drawn together, in squares of 2 km for trees, one mesh for each far shape, made again from copies of their arrays when one of their cells comes, goes or changes shape: a mesh for every far cell and kind cost the main thread more than it saved in the fight at 1,500 m, where every tree is far. Trees use it; towns and hedgerows can join.
+* Anything placed in large numbers goes through `SceneryBatches` (`sceneryBatches.ts`): the layer hands over a cell of packed instance matrices and colours once, and each kind in each cell becomes an `InstancedMesh` drawn from the cell's own arrays, uploaded once and culled by three in every view, shadow maps included. The cell's distance chooses a near or a far shape. Far cells are drawn together, in squares of 2 km for trees, one mesh for each far shape, made again from copies of their arrays when one of their cells comes, goes or changes shape: a mesh for every far cell and kind cost the main thread more than it saved in the fight at 1,500 m, where every tree is far. Trees and hedgerows use it; towns can join.
 
 ### Components
 Sky (`sky.ts`, Preetham with a CPU port for matching haze), terrain (`terrain/`: quadtree LOD built in a worker pool, land-use shader, feature mask for water/roads), sea, river & road ribbons (near camera), towns/farms/ruins (`towns.ts`, instanced per 8 km tile, released two tiles beyond building distance), trees (`trees.ts`, streamed 500 m cells, one batch per cell and kind: detailed trees within 1.3 km, counting height above 50 m as distance, and one simple crown beyond; stumps keep their shape), aerodromes, clouds (billboard cumulus + overcast deck, in-cloud whiteout), effects (`effects/`: particles, tracers, event handling, bombs).
 
 **Builds in workers** (`workerPool.ts`). Terrain chunks (up to four workers, two requests
-each), crater grids (one worker), tree cells (one, six requests) and town tiles (one, two
-requests) come from pure builders. Each has a worker script that hands its builder to
+each), crater grids (one worker), tree cells (one, six requests), hedgerow cells (one, three
+requests) and town tiles (one, two requests) come from pure builders. Each has a worker script that hands its builder to
 `serve`, and a `WorkerPool` in the layer that wants the results. The layer keeps the list of
 what is missing and offers it on each rescan, most urgent first; the pool takes what it has
 room for, and every job it takes ends exactly once.
@@ -147,6 +147,25 @@ Town tile build times, one worker, M3 Max, Node 26 under Vitest, first build of 
 | Poperinghe | ~4 | ~19 |
 | Lille | ~16 | ~60 |
 | a village (Beaumetz, Corbie) | ~1–3 | ~2–4 |
+
+**Hedgerows** (`hedgerows.ts`, placed by `hedgeCells.ts`). The field edges the terrain shader paints
+with a hedge get real ones: bushy stretches 3.6–5 m long (a 60-triangle shape near the camera, a
+12-triangle mound beyond 450 m), taller in Flanders, with gaps and gates, and a tree in the hedge
+now and then. The layout is the shader's own, ported to the processor in `world/fields.ts` (same
+hashes in 32-bit arithmetic with the card's fused multiply-adds). A 500 m cell is sampled on a 4 m grid;
+where neighbouring samples lie in different fields and either is hedged, the edge is found by halving
+and the stretch is moved along the gradient of the shader's distance to the edge into the middle of the
+painted band, turned along it. None stand near towns and lone farms, on aerodromes, within 700 m
+of the line, on churned ground, by the sea, on roads and rivers, or in woods. Seasons come through the
+instance colours (bare brown-grey in winter). At most 4,000 stretches and 150 trees a cell. Drawn to
+`hedgeRadius` (Low none, Medium 900 m, High 1,400 m, Ultra 2,000 m), counting height above 50 m as
+distance, and not at all above 1,800 m, where the painted lines carry the pattern. `tools/dev/fields-vs-shader.mjs`
+draws the shader's values in one GPU job and compares them with `fields.ts`: in Flanders' irregular
+fields every value matches; on the open strips of Artois and the Somme a strip's own hash differs in
+some places, so 3–17% of points there disagree on whether a strip is hedged (see `fields.ts`).
+
+Hedgerow cell build times (same machine, four cells each): Flanders 23–39 ms, with 800–900
+stretches; Artois and the Somme 12–23 ms, with 60–230. One worker builds them, nearest first.
 
 **Field materials** (`terrain/terrainMaterial.ts`). Neighboring crop colours are
 pulled toward the seasonal local average to reduce the quilt effect. Broad soil

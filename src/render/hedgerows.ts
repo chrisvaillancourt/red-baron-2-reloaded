@@ -1,0 +1,169 @@
+/**
+ * Hedgerows along the field edges the terrain paints with a hedge, streamed in 500 m cells around the
+ * camera. Cells are built in a worker (hedgeCells.ts, nearest first) and handed to `SceneryBatches`:
+ * bushy stretches near the camera, a simple mound farther out, and the occasional tree in the hedge.
+ * Seasons come through the instance colours, as for trees. The draw distance is the preset's
+ * `hedgeRadius`; with 0 (Low) the layer builds nothing.
+ */
+import { MeshStandardMaterial, Vector3, type Material } from 'three';
+import { terrainHeightAt } from '../world/terrain';
+import { buildHedgeCell, HEDGE_CELL, HEDGE_KINDS, type HedgeCellData, type HedgeCellRequest } from './hedgeCells';
+import { farHedgeGeometry, fruitTreeGeometry, hedgeGeometry } from './hedgeShapes';
+import type { QualityPreset } from './quality';
+import { SceneryBatches } from './sceneryBatches';
+import type { StillGroup } from './stillGroup';
+import type { Season } from './treeCells';
+import { WorkerPool } from './workerPool';
+
+/** Cells nearer than this get the bushy shape, m (height above 50 m counts as distance). */
+const NEAR_DIST = 450;
+/** Cells in range are looked at again once the camera has moved this far, m. */
+const RECHECK_M = 25;
+/** Above this height the hedges are a line of pixels the terrain already paints. */
+const MAX_AGL = 1800;
+
+const NONE = { m: new Float32Array(0), c: new Float32Array(0), n: 0 };
+
+interface MissingCell {
+  key: string;
+  ix: number;
+  iz: number;
+}
+
+export class HedgeLayer {
+  readonly group: StillGroup;
+  private readonly batches: SceneryBatches;
+  private readonly material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+  private date: string;
+  private season: Season = 'summer';
+  private readonly checkedAt = new Vector3(Infinity, 0, 0);
+  private readonly pool: WorkerPool<MissingCell, HedgeCellRequest, HedgeCellData>;
+  private readonly inFlight = new Set<string>();
+  /** Cells in range still waiting to be built. */
+  pendingCount = 0;
+  /** Diagnostics: cells built since last read. */
+  readonly perf = { built: 0 };
+
+  constructor(
+    date: string,
+    private readonly q: QualityPreset,
+  ) {
+    this.date = date;
+    this.pool = new WorkerPool({
+      name: 'hedges',
+      workers: 1,
+      perWorker: 3,
+      budgetMs: 4,
+      spawn: () => new Worker(new URL('./hedgeWorker.ts', import.meta.url), { type: 'module' }),
+      begin: (c, id) => {
+        this.inFlight.add(c.key);
+        return { id, ix: c.ix, iz: c.iz, date: this.date, season: this.season };
+      },
+      build: (r) => buildHedgeCell(r.ix, r.iz, r.date, r.season),
+      settle: (c, cell) => this.onCell(c.key, cell),
+      skip: (c) =>
+        this.onCell(c.key, {
+          key: c.key,
+          cx: (c.ix + 0.5) * HEDGE_CELL,
+          cz: (c.iz + 0.5) * HEDGE_CELL,
+          kinds: Array(HEDGE_KINDS).fill(NONE),
+        }),
+    });
+    const tree = fruitTreeGeometry();
+    this.batches = new SceneryBatches(this.material, {
+      nearDistance: NEAR_DIST,
+      farBlock: 4 * HEDGE_CELL,
+      kinds: [
+        { near: { geometry: hedgeGeometry(), receiveShadow: true }, far: { geometry: farHedgeGeometry(), receiveShadow: false } },
+        { near: { geometry: tree, receiveShadow: true }, far: null },
+      ],
+    });
+    this.group = this.batches.group;
+    this.group.name = 'hedges';
+  }
+
+  /** Lit materials, for renderer-wide shading such as cloud shadows. */
+  litMaterials(): Material[] {
+    return [this.material];
+  }
+
+  setDate(date: string): void {
+    if (date === this.date) return;
+    this.date = date;
+    this.batches.clear();
+    this.invalidate();
+  }
+
+  setSeason(s: Season): void {
+    if (s === this.season) return;
+    this.season = s;
+    this.batches.clear();
+    this.invalidate();
+  }
+
+  private invalidate(): void {
+    this.checkedAt.set(Infinity, 0, 0);
+    this.pool.abandon();
+  }
+
+  private onCell(key: string, cell: HedgeCellData | null): void {
+    this.inFlight.delete(key);
+    if (!cell) return;
+    this.batches.add(cell);
+    this.perf.built++;
+  }
+
+  takePerf(): Record<string, number> {
+    const p = { hedgeCellsBuilt: this.perf.built, hedges: this.batches.shownCount, hedgeCells: this.batches.size };
+    this.perf.built = 0;
+    return p;
+  }
+
+  update(cam: Vector3): void {
+    if (this.q.hedgeRadius <= 0) return;
+    if (this.pendingCount > 0 || cam.distanceToSquared(this.checkedAt) >= RECHECK_M * RECHECK_M) this.stream(cam);
+  }
+
+  private stream(cam: Vector3): void {
+    this.checkedAt.copy(cam);
+    const R = this.q.hedgeRadius;
+    const agl = cam.y - terrainHeightAt(cam.x, cam.z);
+    // Above MAX_AGL nothing is drawn or built; the painted lines carry the pattern.
+    const effR = agl > MAX_AGL ? 0 : R;
+    this.batches.view({ x: cam.x, z: cam.z, lift: Math.max(0, agl - 50), drawRadius: effR });
+    const wanted: (MissingCell & { d: number })[] = [];
+    let missing = 0;
+    if (effR > 0) {
+      const cx = Math.floor(cam.x / HEDGE_CELL),
+        cz = Math.floor(cam.z / HEDGE_CELL);
+      const rc = Math.ceil(R / HEDGE_CELL);
+      for (let i = -rc; i <= rc; i++)
+        for (let j = -rc; j <= rc; j++) {
+          const x = (cx + i + 0.5) * HEDGE_CELL,
+            z = (cz + j + 0.5) * HEDGE_CELL;
+          const d = Math.hypot(x - cam.x, z - cam.z, Math.max(0, agl - 50));
+          if (d > effR) continue;
+          const key = `${cx + i},${cz + j}`;
+          if (this.batches.has(key)) continue;
+          missing++;
+          if (!this.inFlight.has(key)) wanted.push({ key, ix: cx + i, iz: cz + j, d });
+        }
+    }
+    wanted.sort((a, b) => a.d - b.d);
+    const built = this.batches.size;
+    this.pool.start(wanted);
+    this.pendingCount = missing - (this.batches.size - built);
+    // Drop cells far behind.
+    if (this.batches.size > 200) {
+      const gone: string[] = [];
+      for (const [k, c] of this.batches.entries()) if (Math.hypot(c.cx - cam.x, c.cz - cam.z) > R * 2 + HEDGE_CELL) gone.push(k);
+      for (const k of gone) this.batches.remove(k);
+    }
+  }
+
+  dispose(): void {
+    this.pool.dispose();
+    this.batches.dispose();
+    this.pendingCount = 0;
+  }
+}

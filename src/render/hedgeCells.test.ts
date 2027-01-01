@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import { AERODROMES } from '../data/aerodromes';
+import { fieldAt, newFieldSample, sameField } from '../world/fields';
+import { frontOn } from '../world/frontline';
+import { aerodromeClearance, forestDensityAt, TOWNS_WORLD } from '../world/landuse';
+import { roadNetwork } from '../world/roads';
+import { riverQuery } from '../world/terrain';
+import { buildHedgeCell, HEDGE_CELL, MAX_BUSHES, MAX_HEDGE_TREES, planHedgeCell } from './hedgeCells';
+
+const DATE = '1917-06-01';
+const cellAt = (x: number, z: number) => [Math.floor(x / HEDGE_CELL), Math.floor(z / HEDGE_CELL)] as const;
+// Flanders west of Poperinghe and west of Ypres, the open fields of Artois and of the Somme by Corbie.
+const FLANDERS = [cellAt(-3800, -61000), cellAt(-1500, -58800)];
+const OPEN = [cellAt(-15000, 2000), cellAt(-19500, 42500)];
+
+describe('hedgerow cells', () => {
+  it.each([...FLANDERS, ...OPEN])('cell %i,%i: every stretch stands on a painted field edge, to half a metre', (ix, iz) => {
+    const { bushes } = planHedgeCell(ix, iz, DATE);
+    const here = newFieldSample();
+    const there = newFieldSample();
+    for (const b of bushes) {
+      fieldAt(b.x, b.z, here);
+      // On the edge, or in the middle of the hedged field's painted band.
+      expect(Math.abs(here.edge - b.offset), `stretch at ${b.x.toFixed(1)},${b.z.toFixed(1)}`).toBeLessThan(0.5);
+      if (b.offset > 0) expect(here.hedge).toBe(true);
+      // And another field lies near. The shader's distance to a Voronoi edge can run at a fifth of the
+      // metres across it (by corners), so the painted band, and this, is wider there.
+      let other = false;
+      for (let k = 0; k < 24 && !other; k++) {
+        const a = (k / 24) * Math.PI * 2;
+        const r = (b.offset + 0.5) * 5;
+        other = !sameField(here, fieldAt(b.x + Math.cos(a) * r, b.z + Math.sin(a) * r, there));
+      }
+      expect(other, `stretch at ${b.x.toFixed(1)},${b.z.toFixed(1)} is not by an edge`).toBe(true);
+    }
+  });
+
+  it('is dense in Flanders and sparse on the open fields, as the painted pattern is', () => {
+    const count = (cells: (readonly [number, number])[]) => cells.reduce((n, [ix, iz]) => n + planHedgeCell(ix, iz, DATE).bushes.length, 0);
+    const flanders = count(FLANDERS);
+    const open = count(OPEN);
+    expect(flanders).toBeGreaterThan(800);
+    expect(flanders).toBeGreaterThan(open * 4);
+  });
+
+  it('keeps out of towns, woods, aerodromes, the line, roads and rivers', () => {
+    const front = frontOn(DATE);
+    const cells: (readonly [number, number])[] = [...FLANDERS, ...OPEN];
+    // Across a road out of Poperinghe, by the Lys, and the ground the shader leaves unhedged.
+    const road = roadNetwork().find((r) => r.from === 'Poperinghe' || r.to === 'Poperinghe')!;
+    const mid = road.points[1];
+    cells.push(cellAt(mid.x, mid.z));
+    for (const [ix, iz] of cells)
+      for (const b of planHedgeCell(ix, iz, DATE).bushes) {
+        for (const t of TOWNS_WORLD) expect(Math.hypot(t.x - b.x, t.z - b.z)).toBeGreaterThan(t.radius);
+        expect(forestDensityAt(b.x, b.z)).toBeLessThan(0.5);
+        expect(aerodromeClearance(b.x, b.z)).toBe(1);
+        expect(Math.abs(front.signedDistance(b.x, b.z))).toBeGreaterThan(700);
+        expect(front.craterIntensity(b.x, b.z)).toBeLessThanOrEqual(0.2);
+        const rq = riverQuery(b.x, b.z, 50);
+        if (rq.river) expect(rq.distance).toBeGreaterThan(rq.river.width / 2);
+        for (const r of roadNetwork())
+          for (let i = 0; i < r.points.length - 1; i++) {
+            const p = r.points[i],
+              q = r.points[i + 1];
+            if (
+              Math.min(p.x, q.x) > b.x + 20 ||
+              Math.max(p.x, q.x) < b.x - 20 ||
+              Math.min(p.z, q.z) > b.z + 20 ||
+              Math.max(p.z, q.z) < b.z - 20
+            )
+              continue;
+            const l2 = (q.x - p.x) ** 2 + (q.z - p.z) ** 2;
+            const t = Math.min(1, Math.max(0, ((b.x - p.x) * (q.x - p.x) + (b.z - p.z) * (q.z - p.z)) / l2));
+            expect(Math.hypot(p.x + (q.x - p.x) * t - b.x, p.z + (q.z - p.z) * t - b.z)).toBeGreaterThan(r.width / 2);
+          }
+      }
+  });
+
+  it('builds nothing on the front, in a town centre or on an aerodrome', () => {
+    const ypres = TOWNS_WORLD.find((t) => t.name === 'Ypres')!;
+    // The point of the 1917 line nearest Ypres.
+    const line = [...frontOn(DATE).line.points].sort(
+      (a, b) => Math.hypot(a.x - ypres.x, a.z - ypres.z) - Math.hypot(b.x - ypres.x, b.z - ypres.z),
+    )[0];
+    const arras = TOWNS_WORLD.find((t) => t.name === 'Arras')!;
+    const aero = AERODROMES[0];
+    for (const [x, z] of [
+      [line.x, line.z],
+      [arras.x, arras.z],
+      [aero.x, aero.z],
+    ])
+      expect(planHedgeCell(...cellAt(x, z), DATE).bushes).toHaveLength(0);
+  });
+
+  it('stays within the limits on instances per cell', () => {
+    for (const [ix, iz] of [...FLANDERS, ...OPEN]) {
+      const cell = buildHedgeCell(ix, iz, DATE, 'summer');
+      expect(cell.kinds[0].n).toBeLessThanOrEqual(MAX_BUSHES);
+      expect(cell.kinds[1].n).toBeLessThanOrEqual(MAX_HEDGE_TREES);
+      expect(cell.kinds[0].m.length).toBe(cell.kinds[0].n * 16);
+      expect(cell.kinds[0].c.length).toBe(cell.kinds[0].n * 3);
+    }
+  });
+
+  it('is the same every time, and the seasons change only the colours', () => {
+    const [ix, iz] = FLANDERS[0];
+    const a = buildHedgeCell(ix, iz, DATE, 'summer');
+    const b = buildHedgeCell(ix, iz, DATE, 'summer');
+    const w = buildHedgeCell(ix, iz, DATE, 'winter');
+    for (let k = 0; k < a.kinds.length; k++) {
+      expect(b.kinds[k].m).toEqual(a.kinds[k].m);
+      expect(b.kinds[k].c).toEqual(a.kinds[k].c);
+      expect(w.kinds[k].m).toEqual(a.kinds[k].m);
+    }
+    expect(w.kinds[0].c).not.toEqual(a.kinds[0].c);
+  });
+});

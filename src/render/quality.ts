@@ -10,6 +10,8 @@ export interface QualityPreset {
   shadowMapSize: number;
   treeRadius: number;
   treeDensity: number;
+  /** Hedgerows along the field edges are drawn this far, m; 0 for none (hedgerows.ts). */
+  hedgeRadius: number;
   clusteredTreeCrowns: boolean;
   cloudRadius: number;
   cloudPuffBudget: number;
@@ -34,6 +36,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     shadowMapSize: 1024,
     treeRadius: 1800,
     treeDensity: 0.45,
+    hedgeRadius: 0,
     cloudRadius: 22_000,
     clusteredTreeCrowns: false,
     cloudPuffBudget: 1800,
@@ -54,6 +57,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     shadowMapSize: 1024,
     treeRadius: 2600,
     treeDensity: 0.7,
+    hedgeRadius: 900,
     cloudRadius: 30_000,
     clusteredTreeCrowns: false,
     cloudPuffBudget: 3000,
@@ -74,6 +78,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     shadowMapSize: 2048,
     treeRadius: 3600,
     treeDensity: 1,
+    hedgeRadius: 1400,
     cloudRadius: 38_000,
     clusteredTreeCrowns: true,
     cloudPuffBudget: 5000,
@@ -94,6 +99,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     shadowMapSize: 4096,
     treeRadius: 5000,
     treeDensity: 1.25,
+    hedgeRadius: 2000,
     cloudRadius: 45_000,
     clusteredTreeCrowns: true,
     cloudPuffBudget: 8000,

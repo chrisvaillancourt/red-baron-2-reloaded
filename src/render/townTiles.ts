@@ -914,8 +914,27 @@ function townGrid(town: TownWorld, c: Ctx, ang: number): number[] {
 }
 
 /** Farms (courtyard farmsteads) on a 1.4 km grid, each linked to the nearest road by a track. */
+const FC = 1400;
+
+/**
+ * Where a lone farm may stand in the box: the centres on its 1.4 km grid, before the checks that leave
+ * some out. Cheap (hashes only), for keeping hedgerows out of farmyards.
+ */
+export function farmSites(x0: number, z0: number, x1: number, z1: number): Pt[] {
+  const out: Pt[] = [];
+  for (let fx = Math.floor(x0 / FC); fx * FC < x1; fx++)
+    for (let fz = Math.floor(z0 / FC); fz * FC < z1; fz++) {
+      const h = hashXY(fx, fz, 77);
+      if (h % 100 > 55) continue;
+      const r = rng(h);
+      const x = (fx + 0.15 + r() * 0.7) * FC;
+      const z = (fz + 0.15 + r() * 0.7) * FC;
+      if (x >= x0 - 60 && x < x1 + 60 && z >= z0 - 60 && z < z1 + 60) out.push({ x, z });
+    }
+  return out;
+}
+
 function placeFarms(x0: number, z0: number, c: Ctx): void {
-  const FC = 1400;
   const roads = roadNetwork();
   for (let fx = Math.floor(x0 / FC); fx * FC < x0 + TILE; fx++)
     for (let fz = Math.floor(z0 / FC); fz * FC < z0 + TILE; fz++) {

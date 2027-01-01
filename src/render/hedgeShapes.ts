@@ -51,7 +51,7 @@ function lumpy(g: BufferGeometry, amount: number, seed: number): BufferGeometry 
 
 /**
  * A bushy stretch of hedge, 1 × 1 × 1 m: overlapping lumps along its length, so a row of them reads as a
- * living hedge rather than a wall. About 200 triangles.
+ * living hedge rather than a wall. 60 triangles.
  */
 export function hedgeGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
@@ -61,7 +61,7 @@ export function hedgeGeometry(): BufferGeometry {
     [0.34, 0.48, -0.04, 0.6, 0.58, 0.42, 11],
   ];
   for (const [z, y, x, sx, sy, sz, seed] of lumps) {
-    const g = lumpy(new IcosahedronGeometry(1, 1).toNonIndexed(), 0.35, seed);
+    const g = lumpy(new IcosahedronGeometry(1, 0).toNonIndexed(), 0.3, seed);
     g.scale(sx * 0.85, sy * 0.85, sz * 1.15).translate(x, y, z);
     parts.push(shadeByHeight(ni(g), 0.55, 1.05));
   }
