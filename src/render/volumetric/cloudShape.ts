@@ -448,9 +448,18 @@ export function auxAt(u: ShapeUniforms, fxz: Node<'vec2'>): Node<'vec4'> {
  * Carved density at drifting-frame point `q`, given its map texel `m` and second map texel `a` (the dome's radius,
  * and the downwind share for the wisps). `fine` adds the second bulge octave and the wisps (near the camera, not in
  * the light rays toward the sun); `near` is the third octave's weight (1 close by, 0 beyond NEAR_BULGES_M).
- * The same arithmetic as `densityCpu`.
+ * The same arithmetic as `densityCpu`. `crease`, when given, is set to how far the bulges push the surface here (m,
+ * negative in the creases between them; 0 where no bulge was read), for the light.
  */
-export function cloudDensity(u: ShapeUniforms, q: V3, m: Node<'vec4'>, a: Node<'vec4'>, fine: boolean, near: F | null = null): F {
+export function cloudDensity(
+  u: ShapeUniforms,
+  q: V3,
+  m: Node<'vec4'>,
+  a: Node<'vec4'>,
+  fine: boolean,
+  near: F | null = null,
+  crease: F | null = null,
+): F {
   const d = float(0).toVar();
   const s = q.y.sub(m.y).toVar();
   const dy = max(s, 0).div(m.z).toVar();
@@ -494,6 +503,7 @@ export function cloudDensity(u: ShapeUniforms, q: V3, m: Node<'vec4'>, a: Node<'
       });
     }
     const amp = smoothstep(0, SURFACE.baseFade, s).mul(0.75).add(0.25);
+    if (crease) crease.assign(push.mul(amp));
     const side = sd.add(push.mul(amp)).sub(wisp.mul(WISP.sink));
     const base = s.add(SURFACE.lift).add(sh.mul(SURFACE.baseVar)).add(rag.mul(SURFACE.baseRag));
     // The rounded foot: a smooth minimum of the side and the base.

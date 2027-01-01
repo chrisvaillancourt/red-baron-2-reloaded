@@ -55,6 +55,9 @@ type V3 = Node<'vec3'>;
 const SUN_GAIN = 5.6;
 /** How far sky light reaches down into a cloud, as a share of its extinction. */
 const SKY_REACH = 0.3;
+/** How deep a crease between bulges is fully in shade (m of inward push), and how much of the sky and bounce light it keeps there. */
+const CREASE_M = 45;
+const CREASE_SHADE = 0.45;
 
 export interface MarchOptions {
   /** Most samples along one ray. */
@@ -136,18 +139,35 @@ export function createMarchMaterial(
 ): NodeMaterial {
   const su: ShapeUniforms = { map: shape.map, aux: shape.aux, rect: u.rect, shape: shape.shape, detail: shape.detail, slab: u.slab };
   const sigma = EXTINCTION_GAIN / OPAQUE_PATH_M;
-  /** Density at a world point (drifting-frame lookups inside). */
+  /** Density at a world point (drifting-frame lookups inside), and how far the bulges push the surface there (m). */
   const densFine = Fn(([p, m, a, near]: [V3, Node<'vec4'>, Node<'vec4'>, F]) => {
     const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
-    return cloudDensity(su, q, m, a, true, near);
+    const crease = float(0).toVar();
+    const d = cloudDensity(su, q, m, a, true, near, crease);
+    return vec2(d, crease);
   }).setLayout({
     name: 'vcDensFine',
-    type: 'float',
+    type: 'vec2',
     inputs: [
       { name: 'p', type: 'vec3' },
       { name: 'm', type: 'vec4' },
       { name: 'a', type: 'vec4' },
       { name: 'near', type: 'float' },
+    ],
+  });
+  /** The coarse density where the ray has already read the maps, and the push. */
+  const densFar = Fn(([p, m, a]: [V3, Node<'vec4'>, Node<'vec4'>]) => {
+    const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
+    const crease = float(0).toVar();
+    const d = cloudDensity(su, q, m, a, false, null, crease);
+    return vec2(d, crease);
+  }).setLayout({
+    name: 'vcDensFar',
+    type: 'vec2',
+    inputs: [
+      { name: 'p', type: 'vec3' },
+      { name: 'm', type: 'vec4' },
+      { name: 'a', type: 'vec4' },
     ],
   });
   const densCoarse = Fn(([p]: [V3]) => {
@@ -219,12 +239,13 @@ export function createMarchMaterial(
           },
         ).Else(() => {
           const m = mapAt(su, q.xz).toVar();
-          const d = float(0).toVar();
+          const dc = vec2(0).toVar();
           If(t.lessThan(o.detailM), () => {
-            d.assign(densFine(p, m, a, float(1).sub(smoothstep(NEAR_BULGES_M[0], NEAR_BULGES_M[1], t))));
+            dc.assign(densFine(p, m, a, float(1).sub(smoothstep(NEAR_BULGES_M[0], NEAR_BULGES_M[1], t))));
           }).Else(() => {
-            d.assign(densCoarse(p));
+            dc.assign(densFar(p, m, a));
           });
+          const d = dc.x;
           If(d.greaterThan(0.003), () => {
             const st = d.mul(sigma).toVar();
             const tauS = sunDepth(p).toVar();
@@ -280,6 +301,16 @@ export function createMarchMaterial(
               .mul(pow(max(c, 0), 3).mul(1.2).add(0.6))
               .mul(mix(float(0.55), float(0.2), heap));
             amb.addAssign(u.sun.mul(filtered));
+            // In a crease between bulges (the surface pushed in) the bulges round it hide much of the sky and of the
+            // light scattered out of the cloud around: soft grey-blue creases between bright rounded bulges.
+            const open = mix(
+              float(1),
+              smoothstep(-CREASE_M, CREASE_M * 0.3, dc.y)
+                .mul(1 - CREASE_SHADE)
+                .add(CREASE_SHADE),
+              heap,
+            );
+            amb.mulAssign(open);
             // Sunlight scattered toward the eye: the phase integrates to 1 over the sphere, and a thick cloud
             // returns about as much as a white wall would (three's lights are irradiance), hence π rather than 4π.
             const S = u.sun.mul(ms.mul(SUN_GAIN).mul(powder)).add(amb);
