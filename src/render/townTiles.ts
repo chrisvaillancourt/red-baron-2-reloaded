@@ -148,21 +148,21 @@ const SLATE = ['#4a4c52', '#56585e', '#505257'].map((c) => new Color(c));
 const THATCH = ['#6d604a', '#615641', '#72644b'].map((c) => new Color(c));
 const BARN_WALLS = ['#8a7a5c', '#7d4a39', '#9a8d72', '#86523f'].map((c) => new Color(c));
 const RUIN = new Color('#5f5850');
-const LANE_EARTH = [new Color('#8f8672'), new Color('#877d69'), new Color('#948a74')];
+const LANE_EARTH = [new Color('#a0957c'), new Color('#988d74'), new Color('#a59a80')];
 const LANE_COBBLE = [new Color('#7a776e'), new Color('#716e66'), new Color('#807b70')];
 
 /** Garden hedge and fruit-tree tones by season. */
 const HEDGE_TONE: Record<string, string[]> = {
-  spring: ['#3c5a2c', '#456530', '#34502a'],
-  summer: ['#2f4727', '#36502b', '#2a4124'],
-  autumn: ['#4c4a2a', '#56502c', '#44462a'],
-  winter: ['#4a4636', '#524c3a', '#433f32'],
+  spring: ['#4d6e38', '#58783e', '#466634'],
+  summer: ['#426136', '#4a6a3a', '#3c5831'],
+  autumn: ['#5e5a34', '#6a6038', '#565834'],
+  winter: ['#5a5444', '#625a48', '#524d40'],
 };
 const FRUIT_TONE: Record<string, string[]> = {
   spring: ['#7c9a52', '#8aa25a', '#c9c4b0'],
   summer: ['#46652f', '#507036', '#3e5a2b'],
   autumn: ['#6e6a3a', '#7d6538', '#5e6634'],
-  winter: ['#5d5550', '#655b52', '#554e49'],
+  winter: ['#4a433d', '#514840', '#453f3a'],
 };
 
 /** Probability a building here lies in ruins: shelled within artillery range of the line, or fought over before. */
@@ -781,7 +781,7 @@ function squareSides(town: TownWorld, c: Ctx, sq: TownPlan['squares'][number], r
 /** Side lanes branching off the streets; their ground is kept before any house is placed. */
 function sideLanes(town: TownWorld, c: Ctx, arms: number[], r: () => number): void {
   const village = town.size === 'village';
-  const lanes = village ? 1 + Math.floor(r() * 3) : town.size === 'city' ? 10 : 6;
+  const lanes = village ? 2 + Math.floor(r() * 3) : town.size === 'city' ? 10 : 6;
   for (let k = 0; k < lanes; k++) {
     const arm = c.plan.streets[arms[Math.floor(r() * arms.length)]];
     const w = walker(arm.pts);
@@ -881,24 +881,33 @@ function townGrid(town: TownWorld, c: Ctx, ang: number): number[] {
     vz = ux;
   const n = Math.ceil(core / Math.min(bw, bd)) + 1;
   const jit = (k: number, s: number) => (hashXY(k, s, 31) / 4294967296 - 0.5) * 14;
+  // Old streets are neither straight-ruled nor parallel: each leans a little, and ends raggedly short of the core's edge.
+  const lean = (k: number, s: number) => (hashXY(k, s, 33) / 4294967296 - 0.5) * 0.14;
+  const reach = (k: number, s: number) => 0.75 + 0.3 * (hashXY(k, s, 35) / 4294967296);
   // Streets along u (at v = const) and along v (at u = const), cut to the core.
   const lines: Pt[][] = [];
   for (let j = -n; j <= n; j++) {
     const v = (j + 0.5) * bd + jit(j, 1);
     if (Math.abs(v) > core) continue;
     const half = Math.sqrt(core * core - v * v);
+    const a = half * reach(j, 1),
+      b = half * reach(j, 3),
+      l = lean(j, 1);
     lines.push([
-      { x: town.x - ux * half + vx * v, z: town.z - uz * half + vz * v },
-      { x: town.x + ux * half + vx * v, z: town.z + uz * half + vz * v },
+      { x: town.x - ux * a + vx * (v - l * a), z: town.z - uz * a + vz * (v - l * a) },
+      { x: town.x + ux * b + vx * (v + l * b), z: town.z + uz * b + vz * (v + l * b) },
     ]);
   }
   for (let i = -n; i <= n; i++) {
     const u = (i + 0.5) * bw + jit(i, 2);
     if (Math.abs(u) > core) continue;
     const half = Math.sqrt(core * core - u * u);
+    const a = half * reach(i, 2),
+      b = half * reach(i, 4),
+      l = lean(i, 2);
     lines.push([
-      { x: town.x + ux * u - vx * half, z: town.z + uz * u - vz * half },
-      { x: town.x + ux * u + vx * half, z: town.z + uz * u + vz * half },
+      { x: town.x + ux * (u - l * a) - vx * a, z: town.z + uz * (u - l * a) - vz * a },
+      { x: town.x + ux * (u + l * b) + vx * b, z: town.z + uz * (u + l * b) + vz * b },
     ]);
   }
   const idx: number[] = [];
