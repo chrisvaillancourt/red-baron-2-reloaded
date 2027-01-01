@@ -468,7 +468,7 @@ for (const [name, sc] of Object.entries(SCENARIOS)) {
                   .map(([k, v]) => [k, Math.round(v)]),
               )
             : null,
-          R ? R.renderer.info.programs.length : 0,
+          R ? R.renderer.info.memory.programs : 0, // shader programs so far: one more means a compile
         ]);
       }
       last = t;
