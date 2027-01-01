@@ -151,6 +151,9 @@ async function startFight(browser, url, { graphics, view: { width, height, pixel
       const host = document.createElement('div');
       host.style.cssText = 'position:fixed;inset:0;z-index:1000';
       document.body.appendChild(host);
+      const began = performance.now();
+      const wait = () => (window.__rb2.session ? (window.__loadMs = performance.now() - began) : setTimeout(wait, 5));
+      wait();
       s.launcher.fly(s.campaign.buildQuickMission(fight, seed), settings, host).catch((e) => {
         window.__flightError = String(e);
       });
@@ -158,6 +161,8 @@ async function startFight(browser, url, { graphics, view: { width, height, pixel
     { fight: FIGHT, seed: SEED, graphics },
   );
   await waitForFlightReady(page);
+  // No limit: it depends on the machine and on what else runs. An idle M3 Max takes 1.3 to 1.8 s (F-162).
+  console.log(`flight loaded in ${((await page.evaluate(() => window.__loadMs)) / 1000).toFixed(1)} s`);
   return { context, page, errors };
 }
 
