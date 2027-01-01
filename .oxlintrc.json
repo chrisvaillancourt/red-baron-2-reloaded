@@ -18,7 +18,7 @@
     "unicorn/no-abusive-eslint-disable": "error",
 
     // Errors and promises that go missing. Not eslint/preserve-caught-error: its --fix replaces a cause
-    // that was set on purpose (seen in 1.100.0, in tools/playtest/browser-automation.mjs).
+    // that was set on purpose (seen in 1.100.0, https://github.com/oxc-project/oxc/issues/32718).
     "eslint/no-empty": "error",
     "eslint/no-throw-literal": "error",
     // Not async functions given where nothing waits for them, such as event handlers.
