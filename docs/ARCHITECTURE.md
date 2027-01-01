@@ -225,7 +225,8 @@ be reused. Equal observations are evidence for these inputs, not a proof for eve
 `ai-equivalence.mjs` traces AI/sim combat (harness cases plus a SimCore quick mission)
 for refactor-only changes, and `flight-equivalence.mjs` compares digests of whole flights
 on missions of every type; see docs/ai.md "Tests" → "Refactor equivalence".
-`scenery-equivalence.mjs` compares digests of the height field, front line, land use, rivers,
+`flightmodel-equivalence.mjs` flies every aircraft at each flight model level, for changes to the
+flight model. `scenery-equivalence.mjs` compares digests of the height field, front line, land use, rivers,
 roads and crater grids across the sector and of finished terrain chunks, tree cells and town
 tiles: run it with `world-equivalence.mjs` for changes in `src/world` or in the builders the
 workers run. `sim-bench.mjs` times flights and those builders on both sides. Each

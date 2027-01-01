@@ -1877,7 +1877,8 @@ three over 100: the flight model's step, the autopilot and the career debrief.
   back once it isn't needed. Two developer scripts have one.
 - **All 16 in the game were split,** at seams the code already had: a comment heading, a case of a switch, a job with state of
   its own (`Guns`, `TargetAttack` and `BoomZoom` in `src/ai/`).
-- **The game is the same** (D-130's rule). The exact probes report `equal` for 39 missions, the AI and gunnery scenarios, and
-  312 careers (`debrief-equivalence`, new). One-off comparisons covered tactics that are off by default, cameras, input
+- **The game is the same** (D-130's rule). The exact probes report `equal` for 39 missions, the AI and gunnery scenarios, and two
+  new ones: every aircraft at all three flight model levels (`flightmodel-equivalence`), and 312 careers
+  (`debrief-equivalence`). One-off comparisons covered tactics that are off by default, cameras, input
   (a flight stick too), menus, sounds and the aircraft drawings. Simulation takes about 1% longer.
 - **A near miss can heal a wounded pilot.** Found on the way and kept as it was: H-46 in [DEFERRED-TODOS](docs/DEFERRED-TODOS.md).

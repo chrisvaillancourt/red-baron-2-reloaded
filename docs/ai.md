@@ -416,8 +416,11 @@ raid (about 30 s). `tools/dev/scenarios/flight-equivalence.mjs` with
 type, through `SimCore` (take-off, balloon, strafing and bomb runs, escort, landing, a player
 at a gun) in about two minutes and compares a digest of every step; `{"suite":"all"}` flies 39
 in five. A flight stops when its mission ends or after 3 to 30 minutes. When a digest differs,
-`{"cases":["<id>"],"detail":{"case":"<id>","from":s,"to":s}}` records that window in full. For
-a change to guns, bombs or damage, also run `tools/dev/scenarios/combat-equivalence.mjs`
+`{"cases":["<id>"],"detail":{"case":"<id>","from":s,"to":s}}` records that window in full.
+All of these fly the standard flight model. For a change to `src/sim/flightModel.ts`, also run
+`tools/dev/scenarios/flightmodel-equivalence.mjs`: every aircraft at all three levels, through stalls,
+spins, damage and crashes, in about ten seconds. For a change to guns, bombs or damage, also run
+`tools/dev/scenarios/combat-equivalence.mjs`
 (`--input '{"seeds":[3,7,11]}'`): strafers over flak and ground fire, and dense four-rank gun
 lines, with aircraft forced `impacted` mid-run, traced at 10 Hz. Equal output covers only the
 paths these cases exercise: a change in
@@ -433,9 +436,9 @@ files, such as a log written into the checkout during `pnpm test`, may change (F
 
 **Coverage minimums.** Two checkouts that both skip a path compare `equal` and prove
 nothing about it: a 16-aircraft grid with zero bullet hits says nothing about hits
-(F-115). So every equivalence scenario (`ai`, `combat`, `flight`, `mission`, `debrief`, `world`,
-`scenery`, `geo`) declares, per case or suite, a minimum count for each event its header says it covers,
-and returns the counts and minimums under `tally` (a key that sorts after the
+(F-115). So every equivalence scenario (`ai`, `combat`, `flight`, `flightmodel`, `mission`,
+`debrief`, `world`, `scenery`, `geo`) declares, per case or suite, a minimum count for each
+event its header says it covers, and returns the counts and minimums under `tally` (a key that sorts after the
 observations, so a real difference is still reported first). A run below a minimum
 throws in the scenario, and the probe reports `failed` on both sides with a message
 naming the case, event, count and minimum. Minimums sit well below current counts
