@@ -3,7 +3,15 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import type { AircraftId } from '../../core/types';
 
 interface ModelJson {
-  nodes: { name?: string; children?: number[]; translation?: number[]; rotation?: number[]; scale?: number[]; matrix?: number[]; mesh?: number }[];
+  nodes: {
+    name?: string;
+    children?: number[];
+    translation?: number[];
+    rotation?: number[];
+    scale?: number[];
+    matrix?: number[];
+    mesh?: number;
+  }[];
   meshes: { primitives: { material?: number; attributes: { POSITION: number } }[] }[];
   materials: { name?: string }[];
   accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number; type: string }[];
@@ -18,25 +26,32 @@ export function loadModelGeometry(id: AircraftId) {
   const gltf = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength))) as ModelJson;
   const binaryOffset = 28 + jsonLength;
   const transforms = new Map<number, Matrix4>();
-  const children = new Set(gltf.nodes.flatMap(n => n.children ?? []));
+  const children = new Set(gltf.nodes.flatMap((n) => n.children ?? []));
   const visit = (index: number, parent: Matrix4) => {
     const node = gltf.nodes[index];
-    const local = node.matrix ? new Matrix4().fromArray(node.matrix) : new Matrix4().compose(
-      new Vector3().fromArray(node.translation ?? [0, 0, 0]),
-      new Quaternion().fromArray(node.rotation ?? [0, 0, 0, 1]),
-      new Vector3().fromArray(node.scale ?? [1, 1, 1]),
-    );
+    const local = node.matrix
+      ? new Matrix4().fromArray(node.matrix)
+      : new Matrix4().compose(
+          new Vector3().fromArray(node.translation ?? [0, 0, 0]),
+          new Quaternion().fromArray(node.rotation ?? [0, 0, 0, 1]),
+          new Vector3().fromArray(node.scale ?? [1, 1, 1]),
+        );
     const world = parent.clone().multiply(local);
     transforms.set(index, world);
     for (const child of node.children ?? []) visit(child, world);
   };
-  gltf.nodes.forEach((_, index) => { if (!children.has(index)) visit(index, new Matrix4()); });
+  gltf.nodes.forEach((_, index) => {
+    if (!children.has(index)) visit(index, new Matrix4());
+  });
   const indexOf = (name: string) => {
-    const index = gltf.nodes.findIndex(n => n.name === name);
+    const index = gltf.nodes.findIndex((n) => n.name === name);
     if (index < 0) throw new Error(`${id}: missing model node ${name}`);
     return index;
   };
-  const toBody = transforms.get(indexOf(`Aircraft_${id}`))!.clone().invert();
+  const toBody = transforms
+    .get(indexOf(`Aircraft_${id}`))!
+    .clone()
+    .invert();
   const bodyMatrix = (index: number) => toBody.clone().multiply(transforms.get(index)!);
   const vertices = (name: string, material?: string) => {
     const index = indexOf(name);
@@ -63,7 +78,10 @@ export function loadModelGeometry(id: AircraftId) {
     bounds(name: string, material?: string) {
       const min = new Vector3(Infinity, Infinity, Infinity);
       const max = new Vector3(-Infinity, -Infinity, -Infinity);
-      for (const point of vertices(name, material)) { min.min(point); max.max(point); }
+      for (const point of vertices(name, material)) {
+        min.min(point);
+        max.max(point);
+      }
       return { min: min.toArray(), max: max.toArray() };
     },
   };

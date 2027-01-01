@@ -153,11 +153,20 @@ const DEFEAT: ScoreDef = {
   lengthBeats: 48,
   gain: 0.8,
   tracks: [
-    { instrument: 'horn', notes: 'G4:2 Ab4:1 G4:1 | C5:3 Bb4:1 | Ab4:2 G4:1 F4:1 | G4:4 | Eb5:2 D5:1 C5:1 | Ab4:2 C5:2 | B4:2 D5:1 B4:1 | C5:4 | R:16', gain: 0.45 },
-    { instrument: 'strings', notes: 'C3+Eb3+G3:4 | C3+Eb3+Ab3:4 | C3+F3+Ab3:4 | B2+D3+G3:4 | C3+Eb3+G3:4 | C3+F3+Ab3:4 | B2+D3+G3:4 | C3+Eb3+G3:4 | R:16', gain: 0.3 },
+    {
+      instrument: 'horn',
+      notes: 'G4:2 Ab4:1 G4:1 | C5:3 Bb4:1 | Ab4:2 G4:1 F4:1 | G4:4 | Eb5:2 D5:1 C5:1 | Ab4:2 C5:2 | B4:2 D5:1 B4:1 | C5:4 | R:16',
+      gain: 0.45,
+    },
+    {
+      instrument: 'strings',
+      notes: 'C3+Eb3+G3:4 | C3+Eb3+Ab3:4 | C3+F3+Ab3:4 | B2+D3+G3:4 | C3+Eb3+G3:4 | C3+F3+Ab3:4 | B2+D3+G3:4 | C3+Eb3+G3:4 | R:16',
+      gain: 0.3,
+    },
     {
       instrument: 'piano',
-      notes: 'C3:1 G3:1 Eb4:1 G3:1 | Ab2:1 Eb3:1 C4:1 Eb3:1 | F2:1 C3:1 Ab3:1 C3:1 | G2:1 D3:1 B3:1 D3:1 | C3:1 G3:1 Eb4:1 G3:1 | F2:1 C3:1 Ab3:1 C3:1 | G2:1 D3:1 B3:1 D3:1 | C3:1 G3:1 C4:2 | R:16',
+      notes:
+        'C3:1 G3:1 Eb4:1 G3:1 | Ab2:1 Eb3:1 C4:1 Eb3:1 | F2:1 C3:1 Ab3:1 C3:1 | G2:1 D3:1 B3:1 D3:1 | C3:1 G3:1 Eb4:1 G3:1 | F2:1 C3:1 Ab3:1 C3:1 | G2:1 D3:1 B3:1 D3:1 | C3:1 G3:1 C4:2 | R:16',
       gain: 0.3,
     },
     { instrument: 'kick', notes: 'X:4@0.5 R:44', gain: 0.4 },
@@ -166,8 +175,16 @@ const DEFEAT: ScoreDef = {
 
 // --- "Victory Roll" — triumphant fanfare (C written, played in D).
 const FANFARE_TRACKS = (lead: string): TrackDef[] => [
-  { instrument: 'brass', notes: `${lead}C5:0.5 E5:0.5 G5:0.5 C6:0.5 G5:1 E5:1 | F5:0.5 A5:0.5 C6:1 A5:1 F5:1 | G5:0.5 G5:0.5 G5:0.5 A5:0.5 B5:1 D6:1 | C6:4`, gain: 0.55 },
-  { instrument: 'horn', notes: `${lead}E4:0.5 G4:0.5 C5:0.5 E5:0.5 E5:1 C5:1 | C5:0.5 F5:0.5 A5:1 F5:1 C5:1 | D5:0.5 D5:0.5 D5:0.5 F5:0.5 G5:1 B5:1 | E5+G5:4`, gain: 0.35 },
+  {
+    instrument: 'brass',
+    notes: `${lead}C5:0.5 E5:0.5 G5:0.5 C6:0.5 G5:1 E5:1 | F5:0.5 A5:0.5 C6:1 A5:1 F5:1 | G5:0.5 G5:0.5 G5:0.5 A5:0.5 B5:1 D6:1 | C6:4`,
+    gain: 0.55,
+  },
+  {
+    instrument: 'horn',
+    notes: `${lead}E4:0.5 G4:0.5 C5:0.5 E5:0.5 E5:1 C5:1 | C5:0.5 F5:0.5 A5:1 F5:1 C5:1 | D5:0.5 D5:0.5 D5:0.5 F5:0.5 G5:1 B5:1 | E5+G5:4`,
+    gain: 0.35,
+  },
   { instrument: 'organ', notes: `${lead}C3+E3+G3+C4:4 F3+A3+C4:4 G3+B3+D4:4 C3+E3+G3+C4:4`, gain: 0.2 },
   { instrument: 'tuba', notes: `${lead}C2:1 C3:1 C2:1 G2:1 | F2:2 C3:2 | G2:2 G2:2 | C2:4`, gain: 0.5 },
   { instrument: 'timpani', notes: `${lead}C2:1 G2:1 C2:2 | F2:2 C2:2 | G2*12:4 | C2:4`, gain: 0.45 },
@@ -190,7 +207,10 @@ const MEDAL: ScoreDef = {
   ...VICTORY,
   name: 'Pour le Mérite',
   lengthBeats: 24,
-  tracks: [...FANFARE_TRACKS('R:8 '), { instrument: 'snare', notes: 'X*48:8@0.9 X:0.5 X:0.5 X:1 X:2 | R:4 | X*16:4@0.7 | X:4', gain: 0.25 }],
+  tracks: [
+    ...FANFARE_TRACKS('R:8 '),
+    { instrument: 'snare', notes: 'X*48:8@0.9 X:0.5 X:0.5 X:1 X:2 | R:4 | X*16:4@0.7 | X:4', gain: 0.25 },
+  ],
 };
 
 export const SCORES: Partial<Record<MusicCue, ScoreDef>> = {

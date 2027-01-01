@@ -110,7 +110,7 @@ export class Autopilot {
   groundEmergency = false;
   lastNDes = 1;
   lastRollErr = 0;
-  dbg = "";
+  dbg = '';
   /** Build the per-tick `dbg` string (tuning probes only; allocates every tick). */
   trace = false;
 
@@ -364,7 +364,14 @@ export class Autopilot {
     // dive for 1.35 Vs, and sitting in a wings-level 0.7 g recovery is what gets a scout
     // shot or flown into the ground, so accept a lower (still manoeuvrable) speed there.
     const exitSpeed = s.heightAboveGround < 400 ? 1.15 : 1.25;
-    if (this.recovering && !s.stalled && this.clock - this.recoverSince > 0.3 && V > this.traits.stallSpeed * exitSpeed && s.aoa < this.traits.stallAoa - this.stallMarginRad()) this.recovering = false;
+    if (
+      this.recovering &&
+      !s.stalled &&
+      this.clock - this.recoverSince > 0.3 &&
+      V > this.traits.stallSpeed * exitSpeed &&
+      s.aoa < this.traits.stallAoa - this.stallMarginRad()
+    )
+      this.recovering = false;
     // Touching down power-off is not a stall to recover from.
     if (cmd.lowLevel && cmd.speed === 0 && s.heightAboveGround < 4) this.recovering = false;
 
@@ -451,7 +458,8 @@ export class Autopilot {
       const aLatCap = sinkOk ? omegaMax * V : Math.max(aLatMax, 0.3 * G);
       if (a.length() > aLatCap) a.setLength(aLatCap);
       a.add(gComp);
-      if (this.trace) this.dbg = `th=${(theta * 57.3).toFixed(1)} om=${omega.toFixed(2)} perp=(${perp.dot(r).toFixed(2)},${perp.dot(u).toFixed(2)}) ff=(${(ffAcc.dot(r) / G).toFixed(2)},${(ffAcc.dot(u) / G).toFixed(2)}) cap=${(aLatCap / G).toFixed(2)} g=(${(gComp.dot(r) / G).toFixed(2)},${(gComp.dot(u) / G).toFixed(2)})`;
+      if (this.trace)
+        this.dbg = `th=${(theta * 57.3).toFixed(1)} om=${omega.toFixed(2)} perp=(${perp.dot(r).toFixed(2)},${perp.dot(u).toFixed(2)}) ff=(${(ffAcc.dot(r) / G).toFixed(2)},${(ffAcc.dot(u) / G).toFixed(2)}) cap=${(aLatCap / G).toFixed(2)} g=(${(gComp.dot(r) / G).toFixed(2)},${(gComp.dot(u) / G).toFixed(2)})`;
       const ax = a.dot(r);
       const ay = a.dot(u);
       const mag = Math.hypot(ax, ay);
@@ -599,7 +607,13 @@ export class Autopilot {
    * of the current dive at the g we can use, plus roll-out/reaction time,
    * compared against height over the highest terrain just ahead.
    */
-  private groundCheck(ac: AircraftEntity, world: WorldQuery, minAgl: number, lowLevel: boolean, nPull: number): { climb: number; emergency: boolean } {
+  private groundCheck(
+    ac: AircraftEntity,
+    world: WorldQuery,
+    minAgl: number,
+    lowLevel: boolean,
+    nPull: number,
+  ): { climb: number; emergency: boolean } {
     const s = ac.state;
     if (s.onGround) return { climb: 0, emergency: false };
     const margin = lowLevel ? Math.min(minAgl, 25) : minAgl;

@@ -102,7 +102,22 @@ export function createHud(container: HTMLElement, settings: GameSettings): Hud {
   const readout = createFlightReadout();
   const instruments = [crew, markers, tape, damage, guns, readout];
 
-  root.append(sunGlare, gFx, flash, ...crew.elements, ...markers.elements, ...tape.elements, padlockEl, alert, messages, status, ...damage.elements, ...guns.elements, ...readout.elements, hint);
+  root.append(
+    sunGlare,
+    gFx,
+    flash,
+    ...crew.elements,
+    ...markers.elements,
+    ...tape.elements,
+    padlockEl,
+    alert,
+    messages,
+    status,
+    ...damage.elements,
+    ...guns.elements,
+    ...readout.elements,
+    hint,
+  );
 
   const cards = createHudCards(root, settings);
 
@@ -119,7 +134,10 @@ export function createHud(container: HTMLElement, settings: GameSettings): Hud {
   let flashTimer = 0;
   const unsubPad = onPadChange((name, connected) => {
     if (!settings.controls.gamepadEnabled) return;
-    showMessage(connected ? `${name} connected.` : `${name} disconnected — back to keyboard and mouse.`, { kind: connected ? 'info' : 'warning', duration: 4 });
+    showMessage(connected ? `${name} connected.` : `${name} disconnected — back to keyboard and mouse.`, {
+      kind: connected ? 'info' : 'warning',
+      duration: 4,
+    });
   });
 
   return {

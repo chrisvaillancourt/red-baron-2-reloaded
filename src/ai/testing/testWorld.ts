@@ -45,7 +45,7 @@ export interface TestAircraftOpts {
 export function makeAircraft(o: TestAircraftOpts): AircraftEntity {
   const spec = getAircraft(o.aircraftId ?? (o.side === 'central' ? 'albatros_dv' : 'se5a'));
   const orientation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -o.heading);
-  const speed = o.speed ?? spec.performance.maxSpeedKmh / 3.6 * 0.8;
+  const speed = o.speed ?? (spec.performance.maxSpeedKmh / 3.6) * 0.8;
   const fwd = new Vector3(0, 0, -1).applyQuaternion(orientation);
   return {
     id: o.id ?? nextId++,
@@ -53,7 +53,15 @@ export function makeAircraft(o: TestAircraftOpts): AircraftEntity {
     spec,
     side: o.side,
     nation: o.side === 'central' ? 'germany' : 'britain',
-    livery: { fuselage: '#888', wingTop: '#888', wingBottom: '#aaa', tail: '#888', cowling: '#444', accent: '#f00', insignia: o.side === 'central' ? 'iron-cross-patee' : 'roundel-rfc' },
+    livery: {
+      fuselage: '#888',
+      wingTop: '#888',
+      wingBottom: '#aaa',
+      tail: '#888',
+      cowling: '#444',
+      accent: '#f00',
+      insignia: o.side === 'central' ? 'iron-cross-patee' : 'roundel-rfc',
+    },
     callsign: `${spec.shortName} #${o.id ?? nextId}`,
     skill: o.skill ?? 'regular',
     flightId: o.flightId ?? `${o.side}-1`,
@@ -75,7 +83,16 @@ export function makeAircraft(o: TestAircraftOpts): AircraftEntity {
       onGround: false,
       stalled: false,
     },
-    guns: spec.guns.map((g, i) => ({ mountIndex: i, roundsLeft: g.rounds, sparesLeft: g.spareDrums, jammed: false, jamClearProgress: 0, heat: 0, cooldown: 0, reloading: 0 })),
+    guns: spec.guns.map((g, i) => ({
+      mountIndex: i,
+      roundsLeft: g.rounds,
+      sparesLeft: g.spareDrums,
+      jammed: false,
+      jamClearProgress: 0,
+      heat: 0,
+      cooldown: 0,
+      reloading: 0,
+    })),
     damage: {
       zones: Object.fromEntries(ZONES.map((z) => [z, 0])) as Record<DamageZone, number>,
       onFire: false,

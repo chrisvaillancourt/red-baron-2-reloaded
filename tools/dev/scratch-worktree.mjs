@@ -13,7 +13,11 @@ const active = new Set();
 const signaled = new Set();
 
 const signalGroup = (pid, signal) => {
-  try { process.kill(-pid, signal); } catch { /* group already gone */ }
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    /* group already gone */
+  }
 };
 
 /**
@@ -22,15 +26,27 @@ const signalGroup = (pid, signal) => {
  * and the npm/pnpm variables a parent script run exports.
  */
 export function isolatedEnv(root, env = process.env) {
-  const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+  const real = (p) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return resolve(p);
+    }
+  };
   const top = real(root);
-  const inside = (p) => { const abs = real(p); return abs === top || abs.startsWith(`${top}/`); };
+  const inside = (p) => {
+    const abs = real(p);
+    return abs === top || abs.startsWith(`${top}/`);
+  };
   const clean = {};
   for (const [key, value] of Object.entries(env)) {
     if (/^(npm_|pnpm_|PNPM_)/i.test(key) || key === 'INIT_CWD') continue;
     clean[key] = value;
   }
-  clean.PATH = (env.PATH ?? '').split(':').filter((p) => p && !inside(p)).join(':');
+  clean.PATH = (env.PATH ?? '')
+    .split(':')
+    .filter((p) => p && !inside(p))
+    .join(':');
   return clean;
 }
 
@@ -62,13 +78,20 @@ export function run(command, args, { cwd, env = process.env, logFile } = {}) {
     const finish = () => {
       active.delete(child);
       const output = Buffer.concat(chunks).toString('utf8');
-      if (log) log.end(() => done({ ...result, output })); else done({ ...result, output });
+      if (log) log.end(() => done({ ...result, output }));
+      else done({ ...result, output });
     };
     active.add(child);
     for (const stream of [child.stdout, child.stderr]) {
-      stream.on('data', (data) => { chunks.push(data); log?.write(data); });
+      stream.on('data', (data) => {
+        chunks.push(data);
+        log?.write(data);
+      });
     }
-    child.on('error', (error) => { result ??= { code: null, signal: null, error: error.message }; finish(); });
+    child.on('error', (error) => {
+      result ??= { code: null, signal: null, error: error.message };
+      finish();
+    });
     child.on('exit', (code, signal) => {
       result ??= { code, signal, error: null };
       // The leader is gone; give its group a moment to finish writing, then clear it out.
@@ -92,7 +115,10 @@ export function run(command, args, { cwd, env = process.env, logFile } = {}) {
  * ignored, so a grandchild can outlive the signal.
  */
 export function stopAll(signal = 'SIGTERM') {
-  for (const child of active) { signaled.add(child.pid); signalGroup(child.pid, signal); }
+  for (const child of active) {
+    signaled.add(child.pid);
+    signalGroup(child.pid, signal);
+  }
   setTimeout(() => {
     for (const pid of signaled) signalGroup(pid, 'SIGKILL');
     signaled.clear();
@@ -109,13 +135,21 @@ export async function withScratchWorktree({ root, commit, prefix = 'rb2r-scratch
   const parent = await mkdtemp(join(tmpdir(), prefix));
   const directory = join(parent, 'tree');
   const git = (...args) => execFileSync('git', ['-C', root, ...args], { stdio: 'pipe', env: isolatedEnv(root) });
-  let value, failure, failed = false;
+  let value,
+    failure,
+    failed = false;
   try {
     git('worktree', 'add', '--detach', '--quiet', directory, commit);
     value = await action({ directory });
-  } catch (error) { failure = error; failed = true; }
+  } catch (error) {
+    failure = error;
+    failed = true;
+  }
   const cleanup = await removeScratch(root, parent, directory, git);
-  if (failed) { if (failure && typeof failure === 'object') failure.cleanup = cleanup; throw failure; }
+  if (failed) {
+    if (failure && typeof failure === 'object') failure.cleanup = cleanup;
+    throw failure;
+  }
   return { value, cleanup };
 }
 
@@ -130,9 +164,16 @@ async function removeScratch(root, parent, directory, git) {
       // Only ever delete a directory inside this repository's worktrees/ admin area.
       if (candidate.startsWith(`${join(common, 'worktrees')}/`)) admin = candidate;
     }
-  } catch { /* add failed before creating the tree */ }
+  } catch {
+    /* add failed before creating the tree */
+  }
   for (let attempt = 0; attempt < 2; attempt++) {
-    try { git('worktree', 'remove', '--force', directory); break; } catch { /* busy or unregistered */ }
+    try {
+      git('worktree', 'remove', '--force', directory);
+      break;
+    } catch {
+      /* busy or unregistered */
+    }
   }
   try {
     await rm(parent, { recursive: true, force: true });

@@ -120,15 +120,24 @@ function placeTown(town: TownWorld, front: FrontDay, buildingDistance: number, h
   const density = buildingDistance < 12_000 ? 0.45 : 1;
   const baseAng = r() * Math.PI;
   const cr = ruinChance(front, town.x, town.z);
-  churches.push({ x: town.x, z: town.z, y: terrainHeightAt(town.x, town.z), rot: baseAng, s: big ? 1.8 : town.size === 'town' ? 1.25 : 0.9, ruined: cr > 0.55 });
+  churches.push({
+    x: town.x,
+    z: town.z,
+    y: terrainHeightAt(town.x, town.z),
+    rot: baseAng,
+    s: big ? 1.8 : town.size === 'town' ? 1.25 : 0.9,
+    ruined: cr > 0.55,
+  });
   const R = town.radius;
   // Houses line both sides of each street, closely spaced near the centre.
   const lineStreet = (ax: number, az: number, bx: number, bz: number) => {
     const len = Math.hypot(bx - ax, bz - az);
-    const dx = (bx - ax) / len, dz = (bz - az) / len;
+    const dx = (bx - ax) / len,
+      dz = (bz - az) / len;
     const rot = Math.atan2(dx, dz);
     for (let s = 0; s < len; s += 9 + r() * 4) {
-      const cx = ax + dx * s, cz = az + dz * s;
+      const cx = ax + dx * s,
+        cz = az + dz * s;
       const dc = Math.hypot(cx - town.x, cz - town.z);
       if (dc < 35 || dc > R * 1.05) continue;
       const keep = (1 - Math.pow(dc / R, 2.2)) * density;
@@ -139,7 +148,7 @@ function placeTown(town: TownWorld, front: FrontDay, buildingDistance: number, h
       }
     }
   };
-  const streets = big ? 14 : town.size === "town" ? 9 : 4;
+  const streets = big ? 14 : town.size === 'town' ? 9 : 4;
   const radA: number[] = [];
   const radB: number[] = [];
   for (let k = 0; k < streets; k++) {
@@ -148,8 +157,10 @@ function placeTown(town: TownWorld, front: FrontDay, buildingDistance: number, h
     radA.push(a);
     radB.push(bend);
     const mid = R * 0.5;
-    const mx = town.x + Math.cos(a) * mid, mz = town.z + Math.sin(a) * mid;
-    const ex = town.x + Math.cos(a + bend) * R, ez = town.z + Math.sin(a + bend) * R;
+    const mx = town.x + Math.cos(a) * mid,
+      mz = town.z + Math.sin(a) * mid;
+    const ex = town.x + Math.cos(a + bend) * R,
+      ez = town.z + Math.sin(a + bend) * R;
     lineStreet(town.x, town.z, mx, mz);
     lineStreet(mx, mz, ex, ez);
   }
@@ -170,16 +181,18 @@ function placeTown(town: TownWorld, front: FrontDay, buildingDistance: number, h
         lineStreet(ax, az, bx, bz);
       }
   }
-  if (town.size !== "village") {
+  if (town.size !== 'village') {
     // Dense old town: a grid of blocks around the Grand-Place.
-    const c = Math.cos(baseAng), s = Math.sin(baseAng);
+    const c = Math.cos(baseAng),
+      s = Math.sin(baseAng);
     const half = R * (big ? 0.28 : 0.24);
     for (let gx = -half; gx <= half; gx += 11)
       for (let gz = -half; gz <= half; gz += 26) {
         if (Math.abs(gx) < 45 && Math.abs(gz) < 45) continue;
         if (r() > 0.8 * density) continue;
         for (const side of [-6.5, 6.5]) {
-          const lx = gx, lz = gz + side;
+          const lx = gx,
+            lz = gz + side;
           houses.push(makeHouse(front, town.x + lx * c - lz * s, town.z + lx * s + lz * c, baseAng, r, 1.3));
         }
       }
@@ -202,9 +215,15 @@ function placeFarms(x0: number, z0: number, front: FrontDay, houses: Building[])
       const rq = riverQuery(x, z, 150);
       if (rq.river && rq.distance < 120) continue;
       const rot = r() * Math.PI * 2;
-      const c = Math.cos(rot), s = Math.sin(rot);
+      const c = Math.cos(rot),
+        s = Math.sin(rot);
       const n = 2 + Math.floor(r() * 3);
-      const spots: [number, number, number][] = [[0, -14, 0], [-13, 2, Math.PI / 2], [13, 2, Math.PI / 2], [0, 16, 0]];
+      const spots: [number, number, number][] = [
+        [0, -14, 0],
+        [-13, 2, Math.PI / 2],
+        [13, 2, Math.PI / 2],
+        [0, 16, 0],
+      ];
       for (let k = 0; k < n; k++) {
         const [lx, lz, lr] = spots[k];
         houses.push(makeHouse(front, x + lx * c - lz * s, z + lx * s + lz * c, rot + lr, r, k === 0 ? 1.15 : 0.95, true));

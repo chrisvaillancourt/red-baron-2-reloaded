@@ -23,7 +23,15 @@ vi.mock('./terrain/chunkBuilder', async (original) => ({
   ...(await original<typeof import('./terrain/chunkBuilder')>()),
   buildChunk: (r: ChunkRequest) => {
     if (`${r.cx},${r.cz}` === broken.chunk) throw new Error('broken chunk');
-    return { id: r.id, positions: new Float32Array(3), normals: new Float32Array(3), land: new Float32Array(4), front: new Float32Array(2), minY: 0, maxY: 100 };
+    return {
+      id: r.id,
+      positions: new Float32Array(3),
+      normals: new Float32Array(3),
+      land: new Float32Array(4),
+      front: new Float32Array(2),
+      minY: 0,
+      maxY: 100,
+    };
   },
 }));
 vi.mock('./treeCells', async (original) => ({
@@ -31,7 +39,9 @@ vi.mock('./treeCells', async (original) => ({
   buildTreeCell: (ix: number, iz: number) => {
     if (`${ix},${iz}` === broken.cell) throw new Error('broken cell');
     return {
-      key: `${ix},${iz}`, cx: (ix + 0.5) * 500, cz: (iz + 0.5) * 500,
+      key: `${ix},${iz}`,
+      cx: (ix + 0.5) * 500,
+      cz: (iz + 0.5) * 500,
       kinds: [1, 0, 0].map((n) => ({ n, m: new Float32Array(n * 16), c: new Float32Array(n * 3) })),
     };
   },
@@ -41,7 +51,13 @@ vi.mock('./townTiles', async (original) => ({
   buildTownTile: (cx: number, cz: number) => {
     if (`${cx},${cz}` === broken.tile) throw new Error('broken tile');
     const none = () => ({ n: 0, m: new Float32Array(0), c: null });
-    return { walls: { n: 1, m: new Float32Array(16), c: new Float32Array(3) }, roofs: none(), ruins: none(), churches: none(), ruinedChurches: none() };
+    return {
+      walls: { n: 1, m: new Float32Array(16), c: new Float32Array(3) },
+      roofs: none(),
+      ruins: none(),
+      churches: none(),
+      ruinedChurches: none(),
+    };
   },
 }));
 
@@ -73,7 +89,8 @@ describe('terrain chunks from workers', () => {
   const camera = new PerspectiveCamera();
   camera.position.set(9000, 1500, -4000);
   camera.updateMatrixWorld();
-  const make = (workers: number) => new TerrainSystem(new MeshBasicMaterial(), DATE, { maxLevel: 6, splitFactor: 1.1, maxCached: 200, workers, farDistance: 40_000 });
+  const make = (workers: number) =>
+    new TerrainSystem(new MeshBasicMaterial(), DATE, { maxLevel: 6, splitFactor: 1.1, maxCached: 200, workers, farDistance: 40_000 });
 
   it('gives every worker two requests at a time, coarse chunks first and then the nearest', async () => {
     const workers = await installFakeWorkers<ChunkRequest>();
@@ -83,7 +100,8 @@ describe('terrain chunks from workers', () => {
     expect(workers.map((w) => w.inbox.length)).toEqual([2, 2, 2]);
     const first = workers.flatMap((w) => w.inbox);
     expect(first.every((r) => r.size === 65_536 && r.date === DATE)).toBe(true);
-    const gap = (r: ChunkRequest) => Math.hypot(...[camera.position.x - r.cx, camera.position.z - r.cz].map((d) => Math.max(0, Math.abs(d) - r.size / 2)));
+    const gap = (r: ChunkRequest) =>
+      Math.hypot(...[camera.position.x - r.cx, camera.position.z - r.cz].map((d) => Math.max(0, Math.abs(d) - r.size / 2)));
     ascending(first.map(gap));
 
     // Nothing more until an answer makes room, and then only for the worker that gave it.
@@ -105,7 +123,11 @@ describe('terrain chunks from workers', () => {
     for (let f = 0; f < 20; f++) terrain.update(camera);
     await Promise.resolve();
     expect(ready).toBe(false);
-    settle(terrain, () => terrain.update(camera), () => workers.forEach((w) => w.answer()));
+    settle(
+      terrain,
+      () => terrain.update(camera),
+      () => workers.forEach((w) => w.answer()),
+    );
     await Promise.resolve();
     expect(ready).toBe(true);
     expect(terrain.drawnCount).toBeGreaterThan(16);
@@ -135,7 +157,11 @@ describe('terrain chunks from workers', () => {
     const lost = workers[0].inbox.map((r) => `${r.cx},${r.cz}`);
     workers[0].fail();
     expect(workers[0].terminated).toBe(true);
-    settle(terrain, () => terrain.update(camera), () => workers[1].answer());
+    settle(
+      terrain,
+      () => terrain.update(camera),
+      () => workers[1].answer(),
+    );
     expect(workers[0].inbox).toHaveLength(2);
     const loaded = terrain.group.children.map((m) => `${m.position.x},${m.position.z}`);
     expect(loaded).toEqual(expect.arrayContaining(lost));
@@ -163,7 +189,11 @@ describe('terrain chunks from workers', () => {
     broken.chunk = '32768,-32768'; // The coarse one under the camera.
     let ready = false;
     void terrain.whenReady().then(() => (ready = true));
-    settle(terrain, () => terrain.update(camera), () => workers.forEach((w) => w.answer()));
+    settle(
+      terrain,
+      () => terrain.update(camera),
+      () => workers.forEach((w) => w.answer()),
+    );
     await Promise.resolve();
     expect(ready).toBe(true);
     const loaded = terrain.group.children.map((m) => `${m.position.x},${m.position.z}`);
@@ -204,7 +234,11 @@ describe('tree cells from a worker', () => {
     expect(worker.inbox).toHaveLength(6);
     ascending(worker.inbox.map(distance));
     expect(trees.pendingCount).toBe(pending - 2);
-    settle(trees, () => trees.update(cam), () => worker.answer());
+    settle(
+      trees,
+      () => trees.update(cam),
+      () => worker.answer(),
+    );
     expect(trees.takePerf()).toMatchObject({ built: pending, cells: pending });
     trees.dispose();
     expect(worker.terminated).toBe(true);
@@ -242,7 +276,11 @@ describe('tree cells from a worker', () => {
     workers[0].answer(1);
     workers[0].fail();
     expect(workers[0].terminated).toBe(true);
-    settle(trees, () => trees.update(cam), () => {});
+    settle(
+      trees,
+      () => trees.update(cam),
+      () => {},
+    );
     expect(trees.takePerf().cells).toBe(pending);
   });
 });
@@ -254,14 +292,21 @@ describe.each(['in the worker', 'on the main thread'])('a build that throws %s',
     const layer = make();
     if (where === 'on the main thread') workers[0].fail();
     vi.mocked(console.error).mockClear();
-    settle(layer, () => update(layer), () => workers[0].answer());
+    settle(
+      layer,
+      () => update(layer),
+      () => workers[0].answer(),
+    );
     return layer;
   }
 
   it('leaves that tree cell bare and builds the rest', async () => {
     const trees = async () => {
       const cam = new Vector3(120, 300, -80);
-      const layer = await build(() => new TreeLayer(DATE, { ...QUALITY.low }), (l) => l.update(cam));
+      const layer = await build(
+        () => new TreeLayer(DATE, { ...QUALITY.low }),
+        (l) => l.update(cam),
+      );
       cam.x += 150; // Far enough to draw them all again.
       layer.update(cam);
       return layer.instanceCount;
@@ -273,7 +318,13 @@ describe.each(['in the worker', 'on the main thread'])('a build that throws %s',
   });
 
   it('leaves that town tile empty and builds the rest', async () => {
-    const towns = async () => (await build(() => new TownLayer(DATE, { ...QUALITY.low }), (l) => l.update(new Vector3(1200, 300, -800)))).group.children.length;
+    const towns = async () =>
+      (
+        await build(
+          () => new TownLayer(DATE, { ...QUALITY.low }),
+          (l) => l.update(new Vector3(1200, 300, -800)),
+        )
+      ).group.children.length;
     const all = await towns();
     broken.tile = '4000,-4000';
     expect(await towns()).toBe(all - 1);
@@ -300,7 +351,11 @@ describe('town tiles from a worker', () => {
     expect(towns.pendingCount).toBe(pending - 1);
     asked.push(worker.inbox[1]);
     ascending(asked.map(distance));
-    settle(towns, () => towns.update(cam), () => worker.answer());
+    settle(
+      towns,
+      () => towns.update(cam),
+      () => worker.answer(),
+    );
     expect(towns.group.children).toHaveLength(pending);
     towns.dispose();
     expect(worker.terminated).toBe(true);
@@ -401,5 +456,10 @@ it('keeps the errors of workers it can do without from the fatal-error card', as
   new TerrainSystem(new MeshBasicMaterial(), DATE, { maxLevel: 6, splitFactor: 1.1, maxCached: 200, workers: 1, farDistance: 40_000 });
   new TreeLayer(DATE, { ...QUALITY.low });
   new TownLayer(DATE, { ...QUALITY.low });
-  expect(workers.map((w) => [w.script, w.fail()])).toEqual([['craterWorker.ts', true], ['chunkWorker.ts', true], ['treeWorker.ts', true], ['townWorker.ts', true]]);
+  expect(workers.map((w) => [w.script, w.fail()])).toEqual([
+    ['craterWorker.ts', true],
+    ['chunkWorker.ts', true],
+    ['treeWorker.ts', true],
+    ['townWorker.ts', true],
+  ]);
 });

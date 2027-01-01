@@ -16,7 +16,15 @@ vi.mock('./chunkBuilder', async (original) => ({
   buildChunk: (r: ChunkRequest) => {
     // Uneven ground: a chunk's height range counts towards its distance.
     const minY = Math.abs((r.cx * 7 + r.cz * 13) % 311);
-    return { id: r.id, positions: new Float32Array(3), normals: new Float32Array(3), land: new Float32Array(4), front: new Float32Array(2), minY, maxY: minY + r.size / 100 };
+    return {
+      id: r.id,
+      positions: new Float32Array(3),
+      normals: new Float32Array(3),
+      land: new Float32Array(4),
+      front: new Float32Array(2),
+      minY,
+      maxY: minY + r.size / 100,
+    };
   },
 }));
 
@@ -32,7 +40,13 @@ function digest(lines: string[]): string {
 describe('terrain chunk selection', () => {
   it('asks for, draws and unloads the same chunks along a recorded path', async () => {
     const workers = await installFakeWorkers<ChunkRequest>();
-    const terrain = new TerrainSystem(new MeshBasicMaterial(), '1917-04-01', { maxLevel: 8, splitFactor: 1.1, maxCached: 150, workers: 2, farDistance: 60_000 });
+    const terrain = new TerrainSystem(new MeshBasicMaterial(), '1917-04-01', {
+      maxLevel: 8,
+      splitFactor: 1.1,
+      maxCached: 150,
+      workers: 2,
+      farDistance: 60_000,
+    });
     const camera = new PerspectiveCamera();
     const at = camera.position.set(1000, 1500, 700);
 
@@ -48,13 +62,19 @@ describe('terrain chunk selection', () => {
         at.set(at.x + dx, at.y + dy, at.z + dz);
         camera.updateMatrixWorld();
         terrain.update(camera);
-        const requests = workers.flatMap((w) => w.inbox).filter((r) => r.id > last).sort((a, b) => a.id - b.id);
+        const requests = workers
+          .flatMap((w) => w.inbox)
+          .filter((r) => r.id > last)
+          .sort((a, b) => a.id - b.id);
         last = requests.at(-1)?.id ?? last;
         asked += requests.length;
         const chunks = terrain.group.children as Mesh[];
         const now = new Set<unknown>(chunks);
         for (const c of before) if (!now.has(c)) unloaded++;
-        const drawn = chunks.filter((c) => c.visible).map((c) => c.name).sort();
+        const drawn = chunks
+          .filter((c) => c.visible)
+          .map((c) => c.name)
+          .sort();
         expect(terrain.drawnCount).toBe(drawn.length);
         trace.push(requests.map((r) => `${r.size}:${r.cx}:${r.cz}`).join(), drawn.join(), chunks.map((c) => c.name).join());
         // One answer from each worker a frame, and none every fourth.

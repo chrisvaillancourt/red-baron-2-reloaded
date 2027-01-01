@@ -71,9 +71,7 @@ export interface ScreenParamMap {
 }
 
 /** Params are optional for screens whose params are all optional, required otherwise. */
-export type ScreenParamArgs<K extends ScreenId> = {} extends ScreenParamMap[K]
-  ? [params?: ScreenParamMap[K]]
-  : [params: ScreenParamMap[K]];
+export type ScreenParamArgs<K extends ScreenId> = {} extends ScreenParamMap[K] ? [params?: ScreenParamMap[K]] : [params: ScreenParamMap[K]];
 
 export interface Router {
   readonly current: ScreenId;

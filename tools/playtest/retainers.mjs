@@ -28,15 +28,26 @@ async function flyN(n) {
     await page.evaluate((idx) => {
       const s = window.__rb2.services;
       const m = s.campaign.buildQuickMission({
-        playerAircraft: idx % 2 ? 'fokker_dri' : 'sopwith_camel', enemyAircraft: idx % 2 ? 'se5a' : 'albatros_dv',
-        enemyCount: 2, wingmen: 1, enemySkill: 'regular', wingmanSkill: 'regular', altitudeM: 1500,
-        startPosition: 'head-on', timeOfDay: 'morning', cloudCover: 0.3, type: 'dogfight',
+        playerAircraft: idx % 2 ? 'fokker_dri' : 'sopwith_camel',
+        enemyAircraft: idx % 2 ? 'se5a' : 'albatros_dv',
+        enemyCount: 2,
+        wingmen: 1,
+        enemySkill: 'regular',
+        wingmanSkill: 'regular',
+        altitudeM: 1500,
+        startPosition: 'head-on',
+        timeOfDay: 'morning',
+        cloudCover: 0.3,
+        type: 'dogfight',
       });
       const host = document.createElement('div');
       host.style.cssText = 'position:fixed;inset:0;z-index:1000';
       document.body.appendChild(host);
       window.__done = false;
-      s.launcher.fly(m, s.getSettings(), host).finally(() => { host.remove(); window.__done = true; });
+      s.launcher.fly(m, s.getSettings(), host).finally(() => {
+        host.remove();
+        window.__done = true;
+      });
     }, flown);
     await waitForFlightReady(page);
     await page.keyboard.down('Space');
@@ -61,14 +72,24 @@ async function snapshot() {
 
 function parse(snap) {
   const { node_fields, edge_fields, node_types, edge_types } = snap.snapshot.meta;
-  const NF = node_fields.length, EF = edge_fields.length;
+  const NF = node_fields.length,
+    EF = edge_fields.length;
   const idx = (f, k) => f.indexOf(k);
-  const nType = idx(node_fields, 'type'), nName = idx(node_fields, 'name'), nEdges = idx(node_fields, 'edge_count'), nSize = idx(node_fields, 'self_size');
-  const eType = idx(edge_fields, 'type'), eName = idx(edge_fields, 'name_or_index'), eTo = idx(edge_fields, 'to_node');
+  const nType = idx(node_fields, 'type'),
+    nName = idx(node_fields, 'name'),
+    nEdges = idx(node_fields, 'edge_count'),
+    nSize = idx(node_fields, 'self_size');
+  const eType = idx(edge_fields, 'type'),
+    eName = idx(edge_fields, 'name_or_index'),
+    eTo = idx(edge_fields, 'to_node');
   const { nodes, edges, strings } = snap;
   const count = nodes.length / NF;
   const first = new Uint32Array(count + 1);
-  for (let i = 0, e = 0; i < count; i++) { first[i] = e; e += nodes[i * NF + nEdges] * EF; first[i + 1] = e; }
+  for (let i = 0, e = 0; i < count; i++) {
+    first[i] = e;
+    e += nodes[i * NF + nEdges] * EF;
+    first[i + 1] = e;
+  }
   return {
     count,
     name: (i) => strings[nodes[i * NF + nName]],
@@ -106,7 +127,8 @@ if (mode === 'diff') {
   const rows = [];
   for (const [k, v] of g2) {
     const o = g1.get(k) ?? { n: 0, bytes: 0 };
-    if (v.n - o.n > 0 || v.bytes - o.bytes > 4096) rows.push({ group: k, dCount: v.n - o.n, dKB: Math.round((v.bytes - o.bytes) / 1024), count: v.n });
+    if (v.n - o.n > 0 || v.bytes - o.bytes > 4096)
+      rows.push({ group: k, dCount: v.n - o.n, dKB: Math.round((v.bytes - o.bytes) / 1024), count: v.n });
   }
   rows.sort((x, y) => y.dKB - x.dKB);
   console.table(rows.slice(0, 40));
@@ -117,7 +139,9 @@ if (mode === 'diff') {
   const rev = Array.from({ length: h.count }, () => []);
   for (let i = 0; i < h.count; i++) for (const e of h.out(i)) if (!e.weak) rev[e.to].push([i, e.label]);
   const targets = [];
-  const match = target.startsWith('~') ? (i) => h.name(i).startsWith(target.slice(1)) : (i) => h.name(i) === target && h.type(i) === 'object';
+  const match = target.startsWith('~')
+    ? (i) => h.name(i).startsWith(target.slice(1))
+    : (i) => h.name(i) === target && h.type(i) === 'object';
   for (let i = 0; i < h.count; i++) if (match(i)) targets.push(i);
   console.log(`${targets.length} live '${target}' object(s)`);
   for (const t of targets.slice(0, 5)) {
@@ -127,9 +151,16 @@ if (mode === 'diff') {
     while (q.length) {
       const n = q.shift();
       if (n === 0) break;
-      for (const [from, label] of rev[n]) if (!next.has(from)) { next.set(from, [n, label]); q.push(from); }
+      for (const [from, label] of rev[n])
+        if (!next.has(from)) {
+          next.set(from, [n, label]);
+          q.push(from);
+        }
     }
-    if (!next.has(0)) { console.log('  (unreachable from root)'); continue; }
+    if (!next.has(0)) {
+      console.log('  (unreachable from root)');
+      continue;
+    }
     const path = [];
     for (let n = 0, guard = 0; n !== t && guard < 60; guard++) {
       const [child, label] = next.get(n);
@@ -137,7 +168,12 @@ if (mode === 'diff') {
       n = child;
     }
     console.log('\n--- path from root');
-    console.log(path.slice(1).map((s) => '  ' + s).join('\n') + `\n  => ${target}`);
+    console.log(
+      path
+        .slice(1)
+        .map((s) => '  ' + s)
+        .join('\n') + `\n  => ${target}`,
+    );
   }
 }
 await browser.close();

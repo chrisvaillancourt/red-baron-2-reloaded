@@ -75,7 +75,13 @@ export function isObstructed(ac: AircraftEntity, yaw: number, pitch: number): bo
   const ay = Math.abs(yaw);
   if (pitch < MathUtils.degToRad(-12) && ay < MathUtils.degToRad(70)) return true; // nose / lower wing
   const layout = ac.spec.geometry.layout;
-  if ((layout === 'biplane' || layout === 'sesquiplane' || layout === 'triplane' || layout === 'parasol') && pitch > MathUtils.degToRad(18) && pitch < MathUtils.degToRad(55) && ay < MathUtils.degToRad(75) && ay > MathUtils.degToRad(12))
+  if (
+    (layout === 'biplane' || layout === 'sesquiplane' || layout === 'triplane' || layout === 'parasol') &&
+    pitch > MathUtils.degToRad(18) &&
+    pitch < MathUtils.degToRad(55) &&
+    ay < MathUtils.degToRad(75) &&
+    ay > MathUtils.degToRad(12)
+  )
     return true; // upper wing (centre cut-out stays clear)
   if (ay > NECK_YAW_LIMIT) return true; // directly behind: tail/headrest
   return false;
@@ -247,7 +253,10 @@ export class CameraRig {
         const hdg = Math.atan2(fwd.x, -fwd.z);
         const dep = MathUtils.clamp(this.bombsightDepression, MathUtils.degToRad(15), Math.PI / 2);
         cam.quaternion.setFromEuler(new Euler(-dep, -hdg, 0, 'YXZ'));
-        cam.position.copy(this.station?.eye ?? eye).applyQuaternion(q).add(s.position);
+        cam.position
+          .copy(this.station?.eye ?? eye)
+          .applyQuaternion(q)
+          .add(s.position);
         break;
       }
       case 'cockpit':
@@ -306,7 +315,10 @@ export class CameraRig {
         this.chaseQuat.slerp(q, 1 - Math.exp(-5 * dt));
         if (input?.aimDirection) {
           const back = input.aimDirection.clone().multiplyScalar(-16);
-          cam.position.copy(s.position).add(back).add(new Vector3(0, 3.5, 0));
+          cam.position
+            .copy(s.position)
+            .add(back)
+            .add(new Vector3(0, 3.5, 0));
           cam.up.set(0, 1, 0);
           cam.lookAt(input.aimDirection.clone().multiplyScalar(200).add(s.position));
         } else {
@@ -321,7 +333,11 @@ export class CameraRig {
         const vel = s.velocity.lengthSq() > 1 ? s.velocity.clone().normalize() : new Vector3(0, 0, -1).applyQuaternion(q);
         if (!this.flybyPos || this.flybyPos.distanceTo(s.position) > 450) {
           const side = new Vector3().crossVectors(vel, new Vector3(0, 1, 0)).normalize();
-          this.flybyPos = s.position.clone().addScaledVector(vel, 260).addScaledVector(side, 25).add(new Vector3(0, 6, 0));
+          this.flybyPos = s.position
+            .clone()
+            .addScaledVector(vel, 260)
+            .addScaledVector(side, 25)
+            .add(new Vector3(0, 6, 0));
           const gh = world.groundHeightAt(this.flybyPos.x, this.flybyPos.z) + 3;
           if (this.flybyPos.y < gh) this.flybyPos.y = gh;
         }
@@ -338,7 +354,10 @@ export class CameraRig {
         }
         const tp = entityPosition(t);
         const dir = tp.clone().sub(s.position).normalize();
-        cam.position.copy(s.position).addScaledVector(dir, -20).add(new Vector3(0, 4, 0));
+        cam.position
+          .copy(s.position)
+          .addScaledVector(dir, -20)
+          .add(new Vector3(0, 4, 0));
         cam.up.set(0, 1, 0);
         cam.lookAt(tp);
         break;

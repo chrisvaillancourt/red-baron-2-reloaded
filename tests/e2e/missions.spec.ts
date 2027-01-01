@@ -42,21 +42,26 @@ async function flyQuick(page: Page, opts: Record<string, unknown>): Promise<void
  * holds at any frame rate because both count a frame as 0.1 s at most (MAX_FRAME_DT in
  * flightSession.ts). `keptUp`: frame time over real time, 1 when no frame is longer than that.
  */
-const pace = (page: Page, seconds: number) => page.evaluate((seconds) => new Promise<{ scale: number; keptUp: number }>((done) => {
-  const s = window.__rb2!.session!;
-  requestAnimationFrame((start) => {
-    const from = s.time;
-    let last = start;
-    let frames = 0;
-    const step = (now: number) => {
-      frames += Math.min(0.1, (now - last) / 1000);
-      last = now;
-      if (frames < seconds) requestAnimationFrame(step);
-      else done({ scale: (s.time - from) / frames, keptUp: frames / ((now - start) / 1000) });
-    };
-    requestAnimationFrame(step);
-  });
-}), seconds);
+const pace = (page: Page, seconds: number) =>
+  page.evaluate(
+    (seconds) =>
+      new Promise<{ scale: number; keptUp: number }>((done) => {
+        const s = window.__rb2!.session!;
+        requestAnimationFrame((start) => {
+          const from = s.time;
+          let last = start;
+          let frames = 0;
+          const step = (now: number) => {
+            frames += Math.min(0.1, (now - last) / 1000);
+            last = now;
+            if (frames < seconds) requestAnimationFrame(step);
+            else done({ scale: (s.time - from) / frames, keptUp: frames / ((now - start) / 1000) });
+          };
+          requestAnimationFrame(step);
+        });
+      }),
+    seconds,
+  );
 
 async function hudText(page: Page): Promise<string> {
   return page.locator('.rb-hud').innerText();
@@ -81,7 +86,15 @@ test('wingman orders, time compression and landing at home', async ({ page }) =>
   const errors = collectErrors(page);
   await bootApp(page);
   // Escort: the enemy flight spawns later, so the sky is clear at the start.
-  await flyQuick(page, { ...BASE, type: 'escort', playerAircraft: 'sopwith_camel', enemyAircraft: 'albatros_dv', enemyCount: 2, wingmen: 2, startPosition: 'random' });
+  await flyQuick(page, {
+    ...BASE,
+    type: 'escort',
+    playerAircraft: 'sopwith_camel',
+    enemyAircraft: 'albatros_dv',
+    enemyCount: 2,
+    wingmen: 2,
+    startPosition: 'random',
+  });
   await waitFlightClock(page, 3);
 
   // Time compression steps up while clear, and back down on request.
@@ -111,7 +124,15 @@ test('wingman orders, time compression and landing at home', async ({ page }) =>
 test('enemies near: no compression, no end flight; abandoning fails the mission', async ({ page }) => {
   const errors = collectErrors(page);
   await bootApp(page);
-  await flyQuick(page, { ...BASE, type: 'dogfight', playerAircraft: 'se5a', enemyAircraft: 'albatros_dv', enemyCount: 2, wingmen: 1, startPosition: 'head-on' });
+  await flyQuick(page, {
+    ...BASE,
+    type: 'dogfight',
+    playerAircraft: 'se5a',
+    enemyAircraft: 'albatros_dv',
+    enemyCount: 2,
+    wingmen: 1,
+    startPosition: 'head-on',
+  });
   // The wingman calls the bounce as soon as the enemy is within 5 km (messages fade after a while).
   await expect.poll(() => hudText(page), { timeout: GAME_TIME_TIMEOUT_MS }).toMatch(/Enemy aircraft!/);
   // Head-on start ~5 km apart: wait until they're inside the compression-safe range.
@@ -144,7 +165,14 @@ test('career balloon attack: balloons on the enemy side, flies at x8 without err
   const info = await page.evaluate(() => {
     const s = window.__rb2!.services!;
     // A scout squadron and a fixed seed: a random two-seater squadron rarely flies balloon attacks.
-    const p = s.campaign.createPilot({ firstName: 'Test', lastName: 'Balloonbuster', nation: 'britain', startDate: '1917-09-15', squadronId: 'rfc56', difficulty: 'pilot' });
+    const p = s.campaign.createPilot({
+      firstName: 'Test',
+      lastName: 'Balloonbuster',
+      nation: 'britain',
+      startDate: '1917-09-15',
+      squadronId: 'rfc56',
+      difficulty: 'pilot',
+    });
     p.rngSeed = 1917;
     let m = s.campaign.generateMission(p);
     for (let i = 0; i < 200 && m.type !== 'balloon-attack'; i++) {

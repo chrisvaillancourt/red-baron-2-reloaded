@@ -84,7 +84,10 @@ export class PointMassModel {
   readonly p: PointMassParams;
   private readonly stallAoa: number;
 
-  constructor(spec: AircraftSpec, private readonly variant: ModelVariant = {}) {
+  constructor(
+    spec: AircraftSpec,
+    private readonly variant: ModelVariant = {},
+  ) {
     this.p = paramsFor(spec);
     this.stallAoa = getCoefficients(spec).alphaStall;
   }

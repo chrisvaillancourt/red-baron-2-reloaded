@@ -3,13 +3,7 @@ import type { AircraftEntity, AircraftOutcome, PilotFate } from '../core/types';
 import { getAerodrome } from '../data/aerodromes';
 import type { SessionWorld } from './world';
 
-const DESTROYED_OUTCOMES: ReadonlySet<AircraftOutcome> = new Set([
-  'shot-down',
-  'crashed',
-  'collided',
-  'pilot-killed',
-  'ditched',
-]);
+const DESTROYED_OUTCOMES: ReadonlySet<AircraftOutcome> = new Set(['shot-down', 'crashed', 'collided', 'pilot-killed', 'ditched']);
 const HOME_RADIUS_M = 2500;
 const FATAL_IMPACT_SPEED = 45; // m/s
 

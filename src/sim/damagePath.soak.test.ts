@@ -129,12 +129,20 @@ describe.skipIf(!SOAK.includes('zones'))('engine block: zones by approach sector
     for (const id of ZONE_TYPES) {
       const r = zoneSurvey(id, sigma, per);
       const row = (label: string, share: (f: (t: ZoneTally) => number) => number, hitShare: number) => {
-        const cells = WATCH.map((z) => `${(100 * share((t) => t.today[z] ?? 0)).toFixed(1)} -> ${(100 * share((t) => t.path[z] ?? 0)).toFixed(1)}`);
-        lines.push(`${id} | ${label} | ${(100 * hitShare).toFixed(0)} | ${cells.join(' | ')} | ${(100 * share((t) => t.eventPilot)).toFixed(1)} | ${(100 * share((t) => t.crossed.pilot ?? 0)).toFixed(1)}`);
+        const cells = WATCH.map(
+          (z) => `${(100 * share((t) => t.today[z] ?? 0)).toFixed(1)} -> ${(100 * share((t) => t.path[z] ?? 0)).toFixed(1)}`,
+        );
+        lines.push(
+          `${id} | ${label} | ${(100 * hitShare).toFixed(0)} | ${cells.join(' | ')} | ${(100 * share((t) => t.eventPilot)).toFixed(1)} | ${(100 * share((t) => t.crossed.pilot ?? 0)).toFixed(1)}`,
+        );
       };
       for (const s of SECTORS) row(s, (f) => f(r[s]) / Math.max(1, r[s].hits), r[s].hits / per);
       // The mix: each sector's per-hit shares weighted by its share of hits in combat.
-      row('mix', (f) => SECTORS.reduce((a, s) => a + (w[s] * f(r[s])) / Math.max(1, r[s].hits), 0), SECTORS.reduce((a, s) => a + (w[s] * r[s].hits) / per, 0));
+      row(
+        'mix',
+        (f) => SECTORS.reduce((a, s) => a + (w[s] * f(r[s])) / Math.max(1, r[s].hits), 0),
+        SECTORS.reduce((a, s) => a + (w[s] * r[s].hits) / per, 0),
+      );
     }
     out(lines);
   }, 600_000);
@@ -255,15 +263,15 @@ function flyTapped(setup: Setup, seed: number, st: KillStats) {
           const a = world.getEntity(e.aircraftId);
           const fus = a?.kind === 'aircraft' && a.damage.zones.fuselage >= 1;
           broke.set(e.aircraftId, fus ? 'fuselage' : e.part);
-        }
-        else if (e.type === 'aircraft-destroyed') {
+        } else if (e.type === 'aircraft-destroyed') {
           down.add(e.victimId);
           if (e.victimId === playerId) st.playerDown++;
           if (e.killerId === null || e.outcome === 'collided') return;
           st.victories++;
           st.hitsToKill.push(hitsOn.get(e.victimId) ?? 0);
           const victim = world.getEntity(e.victimId);
-          if (victim?.kind === 'aircraft') for (const [k, x] of Object.entries(victim.damage.zones)) st.zonesAtDeath[k] = (st.zonesAtDeath[k] ?? 0) + x;
+          if (victim?.kind === 'aircraft')
+            for (const [k, x] of Object.entries(victim.damage.zones)) st.zonesAtDeath[k] = (st.zonesAtDeath[k] ?? 0) + x;
           const how =
             e.outcome === 'pilot-killed'
               ? 'pilot killed'
@@ -310,7 +318,9 @@ describe.skipIf(!SOAK.includes('kills'))('engine block: hits to kill', () => {
     const reps = positiveIntEnv('SIM_KILLS_REPS', process.env.SIM_KILLS_REPS, 24);
     const sets = (process.env.SIM_KILLS_SETS ?? 'default,camel,spad,dvii,bristol').split(',').filter((s) => s in KILL_SETS);
     const saved = SIM_FLAGS.damagePath;
-    const lines = [`kills reps=${reps} pilot=${process.env.AUTOPLAY_PILOT ?? 'ai'}; each setup flown with SIM_FLAGS.damagePath off, then on, same seeds`];
+    const lines = [
+      `kills reps=${reps} pilot=${process.env.AUTOPLAY_PILOT ?? 'ai'}; each setup flown with SIM_FLAGS.damagePath off, then on, same seeds`,
+    ];
     const total = { off: newStats(), on: newStats() };
     const report = (label: string, rule: string, s: KillStats) => {
       const how = Object.entries(s.how)

@@ -84,7 +84,18 @@ export class SimCore {
         if (ac.controller !== 'ai' && !(opts.aiPlayer && ac.controller === 'player')) return;
         const homeAerodromeId = flight.role === 'enemy' ? undefined : mission.homeAerodromeId;
         const human = ac.controller === 'player' ? opts.humanPlayer : undefined;
-        this.ai.set(ac.id, modules.createAIController(ac, { skill: ac.skill, flight, slot, leaderId, realism, homeAerodromeId, ...(human ? { human } : {}) }));
+        this.ai.set(
+          ac.id,
+          modules.createAIController(ac, {
+            skill: ac.skill,
+            flight,
+            slot,
+            leaderId,
+            realism,
+            homeAerodromeId,
+            ...(human ? { human } : {}),
+          }),
+        );
       });
     }
 
@@ -124,7 +135,13 @@ export class SimCore {
     this.station = station;
     if (!this.ai.has(p.id)) this.ai.set(p.id, this.createPlayerPilot(p, opts.fromWaypoint ?? 0));
     const aim = new StationAim(st.arcs);
-    p.stationInputs = stationInputsFor(st, aimBodyVector(aim.azimuthDeg, aim.elevationDeg, new Vector3()), p.state.orientation, { fire: false, releaseBomb: false, clearJam: false }, p.stationInputs);
+    p.stationInputs = stationInputsFor(
+      st,
+      aimBodyVector(aim.azimuthDeg, aim.elevationDeg, new Vector3()),
+      p.state.orientation,
+      { fire: false, releaseBomb: false, clearJam: false },
+      p.stationInputs,
+    );
     return true;
   }
 
@@ -165,11 +182,20 @@ export class SimCore {
     const route: MissionFlight = from > 0 ? { ...flight, waypoints: flight.waypoints.slice(from) } : flight;
     const members = this.world.flightMembers.get(p.flightId) ?? [p];
     const homeAerodromeId = flight.role === 'enemy' ? undefined : this.mission.homeAerodromeId;
-    const inner = this.modules.createAIController(p, { skill: p.skill, flight: route, slot: Math.max(0, members.indexOf(p)), leaderId: members[0].id, realism: this.getRealism(), homeAerodromeId });
+    const inner = this.modules.createAIController(p, {
+      skill: p.skill,
+      flight: route,
+      slot: Math.max(0, members.indexOf(p)),
+      leaderId: members[0].id,
+      realism: this.getRealism(),
+      homeAerodromeId,
+    });
     if (this.recalled) inner.command('return-home');
     if (route === flight) return inner;
     const world = this.world;
-    const view: WorldQuery = Object.create(world, { getFlight: { value: (id: string) => (id === p.flightId ? route : world.getFlight(id)) } });
+    const view: WorldQuery = Object.create(world, {
+      getFlight: { value: (id: string) => (id === p.flightId ? route : world.getFlight(id)) },
+    });
     return {
       entityId: inner.entityId,
       update: (self, _w, dt) => inner.update(self, view, dt),

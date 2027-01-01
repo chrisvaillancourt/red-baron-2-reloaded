@@ -14,7 +14,9 @@ const WOODS = FORESTS.map((f) => {
 const STREAMS = RIVERS.map((r) => ({ name: r.name, width: r.width, course: toWorld(r.points) }));
 const PLACES = TOWNS.map((t) => ({ name: t.name, size: t.size, ...latLonToWorld(t.lat, t.lon) }));
 /** Aerodromes named after a nearby town ("Bertincourt"), which needn't repeat the name. */
-const NAMED_BY_TOWN = new Set(AERODROMES.filter((a) => PLACES.some((p) => a.name.startsWith(p.name) && Math.hypot(p.x - a.x, p.z - a.z) < 5000)).map((a) => a.id));
+const NAMED_BY_TOWN = new Set(
+  AERODROMES.filter((a) => PLACES.some((p) => a.name.startsWith(p.name) && Math.hypot(p.x - a.x, p.z - a.z) < 5000)).map((a) => a.id),
+);
 
 export function drawSea({ ctx, u, sx, sy, trace }: Sheet): void {
   const first = COAST[0];
@@ -135,7 +137,11 @@ export function drawTowns({ ctx, u, span, sx, sy }: Sheet): void {
     ctx.fillStyle = INK;
     ctx.textAlign = 'left';
     ctx.font =
-      t.size === 'city' ? `bold ${13 * u}px Georgia, "Iowan Old Style", serif` : t.size === 'town' ? `${12 * u}px Georgia, serif` : `italic ${10 * u}px Georgia, serif`;
+      t.size === 'city'
+        ? `bold ${13 * u}px Georgia, "Iowan Old Style", serif`
+        : t.size === 'town'
+          ? `${12 * u}px Georgia, serif`
+          : `italic ${10 * u}px Georgia, serif`;
     ctx.fillText(t.size === 'city' ? t.name.toUpperCase() : t.name, x + r + 4 * u, y);
   }
 }

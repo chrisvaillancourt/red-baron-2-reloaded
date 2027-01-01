@@ -21,12 +21,17 @@ test('reports missing files and anchors, skips code and external links', async (
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'docs'));
   await writeFile(join(root, 'docs/a.md'), '# Alpha\n## Beta gamma\n');
-  await writeFile(join(root, 'README.md'), [
-    '[ok](docs/a.md#beta-gamma) [ok2](docs/a.md) [web](https://example.com/x#y)',
-    '[bad anchor](docs/a.md#nope) [bad file](docs/missing.md)',
-    '`[in code](docs/missing.md)`',
-    '```', '[fenced](docs/missing.md)', '```',
-  ].join('\n'));
+  await writeFile(
+    join(root, 'README.md'),
+    [
+      '[ok](docs/a.md#beta-gamma) [ok2](docs/a.md) [web](https://example.com/x#y)',
+      '[bad anchor](docs/a.md#nope) [bad file](docs/missing.md)',
+      '`[in code](docs/missing.md)`',
+      '```',
+      '[fenced](docs/missing.md)',
+      '```',
+    ].join('\n'),
+  );
   execFileSync('git', ['-C', root, 'init', '-q']);
   execFileSync('git', ['-C', root, 'add', '.']);
   const r = checkLinks(root);

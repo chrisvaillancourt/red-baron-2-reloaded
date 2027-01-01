@@ -12,8 +12,16 @@ export type CombatStyle = 'turn' | 'energy' | 'mixed';
 
 const ENERGY: AircraftId[] = ['spad_vii', 'spad_xiii', 'se5a', 'pfalz_diiia', 'fokker_dvii', 'bristol_f2b', 'dh4'];
 const TURN: AircraftId[] = [
-  'fokker_dri', 'sopwith_camel', 'sopwith_triplane', 'nieuport_11', 'nieuport_17', 'nieuport_28',
-  'sopwith_pup', 'fokker_dviii', 'airco_dh2', 'fokker_eiii',
+  'fokker_dri',
+  'sopwith_camel',
+  'sopwith_triplane',
+  'nieuport_11',
+  'nieuport_17',
+  'nieuport_28',
+  'sopwith_pup',
+  'fokker_dviii',
+  'airco_dh2',
+  'fokker_eiii',
 ];
 
 export interface AircraftTraits {

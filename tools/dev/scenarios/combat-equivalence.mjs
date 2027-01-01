@@ -26,7 +26,8 @@ export default async function combatEquivalence({ load, input }) {
   if (input !== null && (typeof input !== 'object' || Array.isArray(input))) throw new Error('Input must be an object or null');
   if (input && Object.keys(input).some((k) => !['seed', 'seeds'].includes(k))) throw new Error('Only seed or seeds is supported');
   const seeds = input?.seeds ?? (input?.seed !== undefined ? [input.seed] : [3, 7, 11]);
-  if (!Array.isArray(seeds) || !seeds.length || seeds.some((s) => !Number.isSafeInteger(s))) throw new Error('seeds must be a nonempty integer list');
+  if (!Array.isArray(seeds) || !seeds.length || seeds.some((s) => !Number.isSafeInteger(s)))
+    throw new Error('seeds must be a nonempty integer list');
 
   const SAMPLE_EVERY = Math.round(0.1 / SIM_DT); // 10 Hz
 
@@ -64,11 +65,15 @@ export default async function combatEquivalence({ load, input }) {
       });
       seen = s.events.length;
     };
-    s.step(seconds, () => {
-      if (steps > 0 && steps % SAMPLE_EVERY === 0) sample();
-      steps++;
-      each?.(steps);
-    }, fly);
+    s.step(
+      seconds,
+      () => {
+        if (steps > 0 && steps % SAMPLE_EVERY === 0) sample();
+        steps++;
+        each?.(steps);
+      },
+      fly,
+    );
     sample();
     return samples;
   }
@@ -101,12 +106,17 @@ export default async function combatEquivalence({ load, input }) {
         ac.controller = 'ai';
       }
       for (let g = 0; g < 40; g++) s.addGround(1000 + g, g % 3 ? 'truck' : 'aa-gun', (g % 8) * 30, -200 - Math.floor(g / 8) * 40);
-      const samples = trace(s, 20, (t) => {
-        for (const ac of s.aircraft) {
-          ac.controls.fireGuns = true;
-          if (t > 300 && (ac.id === 2 || ac.id === 9 || ac.id === 4)) getSimInternal(ac).impacted = true;
-        }
-      }, true);
+      const samples = trace(
+        s,
+        20,
+        (t) => {
+          for (const ac of s.aircraft) {
+            ac.controls.fireGuns = true;
+            if (t > 300 && (ac.id === 2 || ac.id === 9 || ac.id === 4)) getSimInternal(ac).impacted = true;
+          }
+        },
+        true,
+      );
       cases.push({ id: `strafe-flak/${seed}`, samples });
       scopes[`strafe-flak/${seed}`] = { counts: coverage(s, samples), minimums: MINIMUMS['strafe-flak'] };
     }
@@ -123,13 +133,18 @@ export default async function combatEquivalence({ load, input }) {
           grid.push({ ac, ahead: r ? c * 4 + r : null });
         }
       }
-      const samples = trace(s, 8, (t) => {
-        for (const { ac, ahead } of grid) {
-          ac.controls.fireGuns = ahead !== null;
-          if (ahead !== null) aimAt(ac, s.aircraft[ahead - 1]);
-          if (t === 360 && ac.id % 4 === 2) getSimInternal(ac).impacted = true;
-        }
-      }, 'kinematic');
+      const samples = trace(
+        s,
+        8,
+        (t) => {
+          for (const { ac, ahead } of grid) {
+            ac.controls.fireGuns = ahead !== null;
+            if (ahead !== null) aimAt(ac, s.aircraft[ahead - 1]);
+            if (t === 360 && ac.id % 4 === 2) getSimInternal(ac).impacted = true;
+          }
+        },
+        'kinematic',
+      );
       cases.push({ id: `columns-16/${seed}`, samples });
       scopes[`columns-16/${seed}`] = { counts: coverage(s, samples), minimums: MINIMUMS['columns-16'] };
     }

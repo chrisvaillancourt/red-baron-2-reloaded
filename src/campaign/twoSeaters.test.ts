@@ -49,10 +49,28 @@ describe('early-war two-seaters', () => {
 
   it('career bomber flights fly a bomb run over targets behind the enemy lines', () => {
     const s = createCampaignService(memoryStorage());
-    const p = s.createPilot({ firstName: 'Test', lastName: 'Bomb', nation: 'britain', startDate: '1917-09-15', squadronId: 'rfc56', difficulty: 'pilot' });
+    const p = s.createPilot({
+      firstName: 'Test',
+      lastName: 'Bomb',
+      nation: 'britain',
+      startDate: '1917-09-15',
+      squadronId: 'rfc56',
+      difficulty: 'pilot',
+    });
     let runs = 0;
     // Fixed careers, so a failure repeats. In the first four, the front bends through the target area.
-    for (const [rngSeed, mission] of [[4751400, 3], [5907574, 14], [28571752, 3], [40149330, 6], [7919, 0], [7919, 1], [7919, 2], [7919, 3], [7919, 4], [7919, 5]]) {
+    for (const [rngSeed, mission] of [
+      [4751400, 3],
+      [5907574, 14],
+      [28571752, 3],
+      [40149330, 6],
+      [7919, 0],
+      [7919, 1],
+      [7919, 2],
+      [7919, 3],
+      [7919, 4],
+      [7919, 5],
+    ]) {
       p.rngSeed = rngSeed;
       p.missionsFlown = mission;
       const m = s.generateMission(p);

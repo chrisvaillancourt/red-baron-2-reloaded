@@ -8,7 +8,11 @@ import type { GameModules } from './moduleTypes';
 import type { SessionWorld } from './world';
 
 /** Models for every aircraft of the mission, those still to appear included. */
-export async function loadAircraftVisuals(modules: Pick<GameModules, 'preloadAircraftModels' | 'createAircraftVisual'>, world: SessionWorld, quality: GraphicsQuality): Promise<Map<number, AircraftVisual>> {
+export async function loadAircraftVisuals(
+  modules: Pick<GameModules, 'preloadAircraftModels' | 'createAircraftVisual'>,
+  world: SessionWorld,
+  quality: GraphicsQuality,
+): Promise<Map<number, AircraftVisual>> {
   const all = world.allAircraft();
   await modules.preloadAircraftModels([...new Set(all.map((a) => a.spec.id))]);
   const visuals = await Promise.all(all.map((a) => modules.createAircraftVisual(a.spec, a.livery, quality)));

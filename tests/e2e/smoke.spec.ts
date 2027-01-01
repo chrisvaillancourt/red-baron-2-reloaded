@@ -74,7 +74,9 @@ test('boots, flies a quick mission and ends cleanly', async ({ page }) => {
   expect(state.alt).toBeGreaterThan(100);
 
   await page.evaluate(() => window.__rb2!.session!.abandon());
-  const result = (await page.waitForFunction(() => (window as unknown as { __done?: unknown }).__done, undefined, { timeout: 10_000 }).then((h) => h.jsonValue())) as {
+  const result = (await page
+    .waitForFunction(() => (window as unknown as { __done?: unknown }).__done, undefined, { timeout: 10_000 })
+    .then((h) => h.jsonValue())) as {
     playerFate: string;
     flightTimeS: number;
     roundsFired: number;

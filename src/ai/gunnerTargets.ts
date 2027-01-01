@@ -46,7 +46,9 @@ export class GunnerTargets {
    * A man killed (`crewWounds`) gets nothing.
    */
   private updateStations(self: AircraftEntity, world: WorldQuery, gunners: Map<number, CrewStation[]>): void {
-    const mates = world.aircraft.filter((a) => a !== self && a.side === self.side && isAlive(a) && a.state.position.distanceToSquared(self.state.position) < 400 * 400);
+    const mates = world.aircraft.filter(
+      (a) => a !== self && a.side === self.side && isAlive(a) && a.state.position.distanceToSquared(self.state.position) < 400 * 400,
+    );
     for (const [crew, stations] of gunners) {
       let pick: number | null = null;
       let at: CrewStationId | undefined;

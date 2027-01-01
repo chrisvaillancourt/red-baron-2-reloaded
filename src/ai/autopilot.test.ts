@@ -22,7 +22,8 @@ function fly(aircraftId: AircraftId, dirFn: (t: number) => Vector3, seconds: num
     model.step(ac, world.env, dt);
     t += dt;
     i++;
-    if (i % 60 === 0) trace.push({ t, y: ac.state.position.y, dirErr: angleBetween(ac.state.velocity, dirFn(t)), v: ac.state.velocity.length() });
+    if (i % 60 === 0)
+      trace.push({ t, y: ac.state.position.y, dirErr: angleBetween(ac.state.velocity, dirFn(t)), v: ac.state.velocity.length() });
   }
   return { ac, trace };
 }

@@ -21,7 +21,8 @@ page.on('response', (r) => {
   const type = r.headers()['content-type'] ?? '';
   if (r.status() >= 400) failed.push(`${u.pathname} -> ${r.status()}`);
   // SPA-style servers answer unknown paths with index.html: an asset that comes back as HTML is missing.
-  else if (/\.(jpe?g|png|glb|js|css|wasm)$/.test(u.pathname) && type.includes('text/html')) failed.push(`${u.pathname} -> served as HTML (missing asset)`);
+  else if (/\.(jpe?g|png|glb|js|css|wasm)$/.test(u.pathname) && type.includes('text/html'))
+    failed.push(`${u.pathname} -> served as HTML (missing asset)`);
   else fetched.add(u.pathname);
 });
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
@@ -35,21 +36,38 @@ await page.waitForFunction(() => !!window.__rb2?.services, undefined, { timeout:
 const menuMs = Date.now() - t0;
 // The flight chunk is fetched ahead once the menu is idle.
 const isFlightChunk = (path) => path.includes('flightModules');
-const prefetched = [...fetched].some(isFlightChunk)
-  || await page.waitForResponse((r) => isFlightChunk(r.url()), { timeout: 10_000 }).then(() => true, () => false);
+const prefetched =
+  [...fetched].some(isFlightChunk) ||
+  (await page
+    .waitForResponse((r) => isFlightChunk(r.url()), { timeout: 10_000 })
+    .then(
+      () => true,
+      () => false,
+    ));
 await page.screenshot({ path: 'test-results/prod-menu.png' });
 await page.evaluate(() => {
   const s = window.__rb2.services;
   const m = s.campaign.buildQuickMission({
-    playerAircraft: 'bristol_f2b', enemyAircraft: 'albatros_dv', enemyCount: 2, wingmen: 1,
-    enemySkill: 'regular', wingmanSkill: 'regular', altitudeM: 1200, startPosition: 'head-on',
-    timeOfDay: 'afternoon', cloudCover: 0.4, type: 'balloon-attack',
+    playerAircraft: 'bristol_f2b',
+    enemyAircraft: 'albatros_dv',
+    enemyCount: 2,
+    wingmen: 1,
+    enemySkill: 'regular',
+    wingmanSkill: 'regular',
+    altitudeM: 1200,
+    startPosition: 'head-on',
+    timeOfDay: 'afternoon',
+    cloudCover: 0.4,
+    type: 'balloon-attack',
   });
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;inset:0;z-index:1000';
   document.body.appendChild(host);
   window.__done = null;
-  s.launcher.fly(m, s.getSettings(), host).then((r) => (window.__done = r), (e) => (window.__done = { error: String(e) }));
+  s.launcher.fly(m, s.getSettings(), host).then(
+    (r) => (window.__done = r),
+    (e) => (window.__done = { error: String(e) }),
+  );
 });
 await waitForFlightReady(page, 30);
 const px = await page.evaluate(() => window.__rb2.session.samplePixels());
@@ -62,8 +80,27 @@ await browser.close();
 const glbs = [...fetched].filter((p) => p.endsWith('.glb'));
 const flightChunk = [...fetched].some((p) => p.includes('flightModules'));
 const art = [...fetched].filter((p) => p.includes('/art/'));
-const report = { url, menuMs, prefetched, flightChunk, workers: [...new Set(workers)], glbs, art, pixels: px, failed, errors, resultError: result?.error };
+const report = {
+  url,
+  menuMs,
+  prefetched,
+  flightChunk,
+  workers: [...new Set(workers)],
+  glbs,
+  art,
+  pixels: px,
+  failed,
+  errors,
+  resultError: result?.error,
+};
 console.log(JSON.stringify(report, null, 2));
-const ok = failed.length === 0 && errors.length === 0 && !result?.error && flightChunk && glbs.length > 0 && workers.length >= 3 && px.nonBlack > px.total * 0.5;
+const ok =
+  failed.length === 0 &&
+  errors.length === 0 &&
+  !result?.error &&
+  flightChunk &&
+  glbs.length > 0 &&
+  workers.length >= 3 &&
+  px.nonBlack > px.total * 0.5;
 console.log(ok ? 'PROD CHECK OK' : 'PROD CHECK FAILED');
 process.exit(ok ? 0 : 1);

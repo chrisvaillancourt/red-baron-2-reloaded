@@ -16,11 +16,41 @@ function createGauges(metric: boolean, maxRpm: number) {
       ? dial({ label: 'Speed', unit: 'km/h', max: 250, numerals: [50, 100, 150, 200, 250], minorStep: 10 })
       : dial({ label: 'Air speed', unit: 'm.p.h.', max: 160, numerals: [40, 80, 120, 160], minorStep: 10 }),
     altitude: metric
-      ? dial({ label: 'Höhe', unit: 'km', max: 7000, numerals: [0, 1000, 2000, 3000, 4000, 5000, 6000, 7000], fmt: (v) => String(v / 1000), minorStep: 250 })
-      : dial({ label: 'Altitude', unit: '× 1000 ft', max: 20000, numerals: [0, 5000, 10000, 15000, 20000], fmt: (v) => String(v / 1000), minorStep: 1000 }),
-    rpm: dial({ label: 'R.P.M.', unit: '× 100', max: rpmMax, numerals: nums, fmt: (v) => String(v / 100), minorStep: 100, redline: maxRpm * 1.05 }),
+      ? dial({
+          label: 'Höhe',
+          unit: 'km',
+          max: 7000,
+          numerals: [0, 1000, 2000, 3000, 4000, 5000, 6000, 7000],
+          fmt: (v) => String(v / 1000),
+          minorStep: 250,
+        })
+      : dial({
+          label: 'Altitude',
+          unit: '× 1000 ft',
+          max: 20000,
+          numerals: [0, 5000, 10000, 15000, 20000],
+          fmt: (v) => String(v / 1000),
+          minorStep: 1000,
+        }),
+    rpm: dial({
+      label: 'R.P.M.',
+      unit: '× 100',
+      max: rpmMax,
+      numerals: nums,
+      fmt: (v) => String(v / 100),
+      minorStep: 100,
+      redline: maxRpm * 1.05,
+    }),
     compass: compass(),
-    fuel: dial({ label: 'Fuel', max: 1, numerals: [0, 0.5, 1], fmt: (v) => (v === 0 ? 'E' : v === 1 ? 'F' : '½'), minorStep: 0.125, sweep: 180, small: true }),
+    fuel: dial({
+      label: 'Fuel',
+      max: 1,
+      numerals: [0, 0.5, 1],
+      fmt: (v) => (v === 0 ? 'E' : v === 1 ? 'F' : '½'),
+      minorStep: 0.125,
+      sweep: 180,
+      small: true,
+    }),
   };
 }
 
@@ -59,7 +89,11 @@ export function createFlightReadout(): Instrument {
     spdKey.textContent = `SPEED ${speedLabel(speed).toUpperCase()}`;
     altKey.textContent = `ALT ${altitudeLabel(system).toUpperCase()}`;
     gauges = createGauges(system === 'metric', maxRpm);
-    setChildren(cluster, h('div', { class: 'panel' }, gauges.speed.el, gauges.altitude.el, gauges.rpm.el), h('div', { class: 'panel' }, gauges.compass.el, gauges.fuel.el));
+    setChildren(
+      cluster,
+      h('div', { class: 'panel' }, gauges.speed.el, gauges.altitude.el, gauges.rpm.el),
+      h('div', { class: 'panel' }, gauges.compass.el, gauges.fuel.el),
+    );
   });
 
   return {

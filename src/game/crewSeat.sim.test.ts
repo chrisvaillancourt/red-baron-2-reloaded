@@ -73,7 +73,7 @@ describe('player crew seats in the sim core', () => {
     expect(core.ai.has(p.id)).toBe(true);
   });
 
-  it('the AI pilot takes up the route from the player\'s next waypoint, not the first', () => {
+  it("the AI pilot takes up the route from the player's next waypoint, not the first", () => {
     const distTo = (core: SimCore, i: number) => {
       const wp = playerMember(core.mission).flight.waypoints[i];
       const pos = core.world.player!.state.position;
@@ -92,7 +92,7 @@ describe('player crew seats in the sim core', () => {
   }, 30_000);
 });
 
-describe('the AI pilot\'s lifecycle', () => {
+describe("the AI pilot's lifecycle", () => {
   it('releases the AI pilot on hand-back, so no AI reads the player as AI-flown', () => {
     const core = new SimCore(headlessModules, bristolFight('observer'), realism);
     const p = core.world.player!;
@@ -122,7 +122,7 @@ describe('the AI pilot\'s lifecycle', () => {
 describe('bomb run pickup', () => {
   const bombIndex = (core: SimCore) => playerMember(core.mission).flight.waypoints.findIndex((w) => w.action === 'bomb');
 
-  it('keeps the bomb waypoint in the AI pilot\'s route when the HUD has already passed it', () => {
+  it("keeps the bomb waypoint in the AI pilot's route when the HUD has already passed it", () => {
     const core = new SimCore(headlessModules, dh4BombRun(), realism);
     const b = bombIndex(core);
     expect(b).toBeGreaterThanOrEqual(0);

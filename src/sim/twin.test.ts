@@ -37,7 +37,11 @@ const turned = (ac: AircraftEntity) => {
 
 describe('twin engines', () => {
   it('two engines split the power: healthy, the twin flies as a single-engined twin of the same power', () => {
-    const single: AircraftSpec = { ...TEST_TWIN, id: 'test_twin_single' as AircraftSpec['id'], performance: { ...TEST_TWIN.performance, engineCount: 1 } };
+    const single: AircraftSpec = {
+      ...TEST_TWIN,
+      id: 'test_twin_single' as AircraftSpec['id'],
+      performance: { ...TEST_TWIN.performance, engineCount: 1 },
+    };
     const a = twin();
     const b = twin(undefined, single);
     fly(a.ac, a.env, 40, 'height');

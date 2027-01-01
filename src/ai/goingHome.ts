@@ -53,7 +53,9 @@ export class GoingHome {
     const { opts, traits, now, hitAt } = this.pilot;
     this.pilot.phase = 'rtb';
     const s = self.state;
-    const home = (opts.homeAerodromeId ? getAerodrome(opts.homeAerodromeId) : undefined) ?? nearestFriendlyAerodrome(self.side, s.position.x, s.position.z, world.date);
+    const home =
+      (opts.homeAerodromeId ? getAerodrome(opts.homeAerodromeId) : undefined) ??
+      nearestFriendlyAerodrome(self.side, s.position.x, s.position.z, world.date);
     const gy = world.groundHeightAt(s.position.x, s.position.z);
     const threatened = now - hitAt < 10;
     if (self.damage.engineDead) {
@@ -96,7 +98,10 @@ export class GoingHome {
     const s = self.state;
     if (!this.refuge && now >= this.refugeCheck) {
       this.refugeCheck = now + 2;
-      const pursuer = world.aircraft.some((e) => e.side !== self.side && isAlive(e) && e.spec.role === 'fighter' && e.state.position.distanceToSquared(s.position) < 1800 * 1800);
+      const pursuer = world.aircraft.some(
+        (e) =>
+          e.side !== self.side && isAlive(e) && e.spec.role === 'fighter' && e.state.position.distanceToSquared(s.position) < 1800 * 1800,
+      );
       if (pursuer) {
         const c = world.nearestCloud(s.position, 3000);
         // Don't climb into it slowly with a scout on us: only clouds at or below our height, or a short climb.
@@ -132,7 +137,11 @@ export class GoingHome {
       else out.set(1, 0, 0);
       // Keep turning the way he entered (the side his velocity already carries him round).
       if (!rf.turn) rf.turn = WORLD_UP.dot(_side.copy(out).cross(s.velocity)) >= 0 ? 1 : -1;
-      steer.dir.copy(out).cross(WORLD_UP).multiplyScalar(-rf.turn).addScaledVector(out, clamp((orbitR - d) / orbitR, -1.5, 1));
+      steer.dir
+        .copy(out)
+        .cross(WORLD_UP)
+        .multiplyScalar(-rf.turn)
+        .addScaledVector(out, clamp((orbitR - d) / orbitR, -1.5, 1));
       steer.dir.y = 0;
     }
     steer.speed = Infinity;

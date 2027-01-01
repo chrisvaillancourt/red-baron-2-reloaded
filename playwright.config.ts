@@ -11,7 +11,10 @@ const AUTOMATION = automationLaunchOptions();
 const SOFTWARE = process.env.E2E_SWIFTSHADER
   ? {
       deviceScaleFactor: 0.25,
-      storageState: { cookies: [], origins: [{ origin: `http://localhost:${PORT}`, localStorage: [{ name: 'rb2r.settings.v1', value: '{"graphics":"low"}' }] }] },
+      storageState: {
+        cookies: [],
+        origins: [{ origin: `http://localhost:${PORT}`, localStorage: [{ name: 'rb2r.settings.v1', value: '{"graphics":"low"}' }] }],
+      },
     }
   : {};
 
@@ -35,7 +38,12 @@ export default defineConfig({
     launchOptions: { args: AUTOMATION.args },
   },
   // Uses the installed Google Chrome (no browser download needed); override with PW_CHANNEL=chromium.
-  projects: [{ name: 'chrome', use: { ...devices['Desktop Chrome'], channel: AUTOMATION.channel, viewport: { width: 1280, height: 720 }, ...SOFTWARE } }],
+  projects: [
+    {
+      name: 'chrome',
+      use: { ...devices['Desktop Chrome'], channel: AUTOMATION.channel, viewport: { width: 1280, height: 720 }, ...SOFTWARE },
+    },
+  ],
   webServer: {
     // Call the vite shim directly: `pnpm exec` does not forward SIGTERM, which hangs teardown.
     // --bypass-lock: Vite 8.4 otherwise exits when this checkout already runs a dev server, on any port.

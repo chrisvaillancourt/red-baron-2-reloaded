@@ -31,7 +31,20 @@ import {
   type GenCtx,
   type MissionPlan,
 } from './missionBuilder';
-import { add, centroid, clampToSector, describeLocation, dist, enemyDirection, frontAnchor, heading, pointOnSide, unit, type FrontPoint, type XZ } from './placement';
+import {
+  add,
+  centroid,
+  clampToSector,
+  describeLocation,
+  dist,
+  enemyDirection,
+  frontAnchor,
+  heading,
+  pointOnSide,
+  unit,
+  type FrontPoint,
+  type XZ,
+} from './placement';
 import { seedFrom } from './rng';
 import { aircraftPool, fliesType, nationForAircraft } from './squadronUtil';
 import { describeWeather } from './weather';
@@ -69,7 +82,10 @@ const RAID_SECOND_EXTRA_S = 30;
 const RAID_SIGHT_BACK_M = [1000, 2000, 3000];
 
 /** Flak round the target: metres along the run and to the right. */
-const RAID_AA: readonly (readonly [number, number])[] = [[-300, 350], [200, -400]];
+const RAID_AA: readonly (readonly [number, number])[] = [
+  [-300, 350],
+  [200, -400],
+];
 const RAID_COUNT_WORDS = ['none', 'one', 'two', 'three', 'four', 'five'];
 
 function escortLine(f: MissionFlight | undefined): string {
@@ -109,8 +125,17 @@ function quickWeather(ctx: GenCtx, o: QuickMissionOptions): Weather {
   return weather;
 }
 
-function members(ctx: GenCtx, n: number, aircraftId: AircraftId, nation: Nation, skill: MissionFlightMember['skill']): MissionFlightMember[] {
-  return Array.from({ length: n }, (_, i) => ({ skill, livery: composeLivery({ aircraftId, nation, date: ctx.date, marking: String(i + 1) }) }));
+function members(
+  ctx: GenCtx,
+  n: number,
+  aircraftId: AircraftId,
+  nation: Nation,
+  skill: MissionFlightMember['skill'],
+): MissionFlightMember[] {
+  return Array.from({ length: n }, (_, i) => ({
+    skill,
+    livery: composeLivery({ aircraftId, nation, date: ctx.date, marking: String(i + 1) }),
+  }));
 }
 
 /** `n` rounded and kept in the range the Quick Mission screen offers. */
@@ -203,7 +228,10 @@ interface DogfightStart {
 function headOnStart(ctx: GenCtx, fp: FrontPoint, alt: number): DogfightStart {
   const p = pointOnSide(fp, ctx.side, HEAD_ON_START_M, ctx.date);
   const e = pointOnSide(fp, ctx.enemySide, HEAD_ON_START_M, ctx.date);
-  return { player: { start: p, altitude: alt, startHeading: heading(p, e) }, enemy: { start: e, altitude: alt, startHeading: heading(e, p) } };
+  return {
+    player: { start: p, altitude: alt, startHeading: heading(p, e) },
+    enemy: { start: e, altitude: alt, startHeading: heading(e, p) },
+  };
 }
 
 /** Both flights along the lines, the hunter 1.6 km behind the other and 500 m above it. */
@@ -224,19 +252,33 @@ function planDogfight(ctx: GenCtx, q: QuickSetup): QuickPlan {
   // Instant action merges in ~25 s, so a head-on dogfight must not start with a cloud between
   // the flights: both would fly through it blind and wander apart (9 in 96 default fights went
   // more than 30 s with no sight of the enemy).
-  const clearLine = ({ player: p, enemy: e }: DogfightStart) => clouds.transmittance(p.start.x, p.altitude, p.start.z, e.start.x, e.altitude, e.start.z, 0) >= CLEAR_START_TRANSMITTANCE;
+  const clearLine = ({ player: p, enemy: e }: DogfightStart) =>
+    clouds.transmittance(p.start.x, p.altitude, p.start.z, e.start.x, e.altitude, e.start.z, 0) >= CLEAR_START_TRANSMITTANCE;
   const unmoved = startMode === 'head-on' ? headOn(q.fp) : chaseStart(q.fp, alt, startMode === 'advantage' ? 'player' : 'enemy');
   const { player, enemy } = startMode === 'head-on' ? slideUntilClear(ctx, q, headOn, clearLine) : unmoved;
   // Home stays the field nearest the unmoved start.
   const { homeId, land } = homeNear(ctx, unmoved.player.start);
 
   const foe = addEnemies(ctx, q, { ...enemy, waypoints: [wp(player.start, alt, 'patrol', { duration: 900 })], task: 'fighter-sweep' });
-  addObjective(ctx, { kind: 'destroy-aircraft', description: `Destroy all ${enemies.length} enemy aircraft.`, targetIds: [foe.id], count: enemies.length, primary: true });
+  addObjective(ctx, {
+    kind: 'destroy-aircraft',
+    description: `Destroy all ${enemies.length} enemy aircraft.`,
+    targetIds: [foe.id],
+    count: enemies.length,
+    primary: true,
+  });
   return {
     ...player,
     title: `Dogfight: ${AIRCRAFT[o.playerAircraft].shortName} vs ${enemies.length} ${AIRCRAFT[o.enemyAircraft].shortName}`,
-    orders: startMode === 'head-on' ? 'The enemy is closing head-on.' : startMode === 'advantage' ? 'You have the height and the enemy has not seen you. Dive!' : 'The enemy is above and behind you - break!',
-    task: 'fighter-sweep', homeId, weather,
+    orders:
+      startMode === 'head-on'
+        ? 'The enemy is closing head-on.'
+        : startMode === 'advantage'
+          ? 'You have the height and the enemy has not seen you. Dive!'
+          : 'The enemy is above and behind you - break!',
+    task: 'fighter-sweep',
+    homeId,
+    weather,
     waypoints: [wp(enemy.start, alt, 'patrol', { duration: 900, label: 'Engagement' }), ...land],
   };
 }
@@ -252,15 +294,37 @@ function planBalloonAttack(ctx: GenCtx, q: QuickSetup): QuickPlan {
   // Defenders scramble when the attack is seen: they take off behind the balloon line and
   // climb in to arrive ~40 s after you, rather than waiting above to bounce you.
   const dStart = add(c, enemyDirection(fp, side), 4000);
-  addEnemies(ctx, q, { start: dStart, altitude: terrainHeightAt(dStart.x, dStart.z) + 500, waypoints: [wp(c, ground + 1200, 'patrol', { duration: 900 })], task: 'defend', spawnDelay: meetDelay(ctx, [start], c, dStart, 40, [0, 30]) });
+  addEnemies(ctx, q, {
+    start: dStart,
+    altitude: terrainHeightAt(dStart.x, dStart.z) + 500,
+    waypoints: [wp(c, ground + 1200, 'patrol', { duration: 900 })],
+    task: 'defend',
+    spawnDelay: meetDelay(ctx, [start], c, dStart, 40, [0, 30]),
+  });
   const ids = balloons.map((b) => b.id);
-  addObjective(ctx, { kind: 'destroy-balloons', description: 'Flame at least one enemy balloon.', targetIds: ids, count: 1, primary: true });
-  addObjective(ctx, { kind: 'destroy-balloons', description: 'Destroy all three balloons.', targetIds: ids, count: ids.length, primary: false });
+  addObjective(ctx, {
+    kind: 'destroy-balloons',
+    description: 'Flame at least one enemy balloon.',
+    targetIds: ids,
+    count: 1,
+    primary: true,
+  });
+  addObjective(ctx, {
+    kind: 'destroy-balloons',
+    description: 'Destroy all three balloons.',
+    targetIds: ids,
+    count: ids.length,
+    primary: false,
+  });
   const { homeId, land } = homeNear(ctx, q.rear);
   return {
     title: `Balloon Attack ${describeLocation(c)}`,
     orders: 'Three observation balloons hang over the enemy lines. Flame them.',
-    start, altitude: q.alt, startHeading: heading(start, c), task: 'balloon-attack', homeId,
+    start,
+    altitude: q.alt,
+    startHeading: heading(start, c),
+    task: 'balloon-attack',
+    homeId,
     waypoints: [wp(c, ground + 1000, 'attack-balloon', { targetIds: ids, label: 'Balloons' }), ...land],
   };
 }
@@ -270,14 +334,38 @@ function planEscort(ctx: GenCtx, q: QuickSetup): QuickPlan {
   const eDir = enemyDirection(fp, ctx.side);
   const { homeId, land } = homeNear(ctx, rear);
   const target = pointOnSide(fp, ctx.enemySide, 7000, ctx.date);
-  const ts = twoSeaterFlight(ctx, { role: 'friendly', count: 3, start: add(rear, eDir, 300), altitude: alt - 200, waypoints: [wp(target, alt - 200, 'patrol', { duration: 90 }), ...land], task: 'recon' });
-  addEnemies(ctx, q, { start: add(target, eDir, 5000), altitude: alt + 300, waypoints: [wp(target, alt, 'patrol', { duration: 600 })], task: 'defend', spawnDelay: 60 });
-  addObjective(ctx, { kind: 'protect-flight', description: 'Bring at least two of the two-seaters home.', targetIds: [ts.id], count: 2, primary: true });
+  const ts = twoSeaterFlight(ctx, {
+    role: 'friendly',
+    count: 3,
+    start: add(rear, eDir, 300),
+    altitude: alt - 200,
+    waypoints: [wp(target, alt - 200, 'patrol', { duration: 90 }), ...land],
+    task: 'recon',
+  });
+  addEnemies(ctx, q, {
+    start: add(target, eDir, 5000),
+    altitude: alt + 300,
+    waypoints: [wp(target, alt, 'patrol', { duration: 600 })],
+    task: 'defend',
+    spawnDelay: 60,
+  });
+  addObjective(ctx, {
+    kind: 'protect-flight',
+    description: 'Bring at least two of the two-seaters home.',
+    targetIds: [ts.id],
+    count: 2,
+    primary: true,
+  });
   const start = add(rear, eDir, -800);
   return {
     title: `Escort ${describeLocation(target)}`,
     orders: `Escort three ${AIRCRAFT[ts.aircraftId].shortName}s to their objective and back.`,
-    start, altitude: alt, startHeading: heading(start, target), task: 'escort', escortFlightId: ts.id, homeId,
+    start,
+    altitude: alt,
+    startHeading: heading(start, target),
+    task: 'escort',
+    escortFlightId: ts.id,
+    homeId,
     waypoints: [wp(target, alt, 'fly', { label: 'Objective' }), ...land],
   };
 }
@@ -288,14 +376,29 @@ function planIntercept(ctx: GenCtx, q: QuickSetup): QuickPlan {
   // Both flights run about 4.5 km to the intercept point, so they meet there in a
   // minute and a half rather than the player orbiting for two minutes first.
   const tgt = pointOnSide(fp, side, 3000, date);
-  const intruders = addEnemies(ctx, q, { start: pointOnSide(fp, enemySide, 1500, date), altitude: alt, waypoints: [wp(tgt, alt, 'patrol', { duration: 300 })], task: AIRCRAFT[o.enemyAircraft].role === 'fighter' ? 'fighter-sweep' : 'recon' });
-  addObjective(ctx, { kind: 'destroy-aircraft', description: 'Intercept and destroy the intruders.', targetIds: [intruders.id], count: Math.ceil(enemies.length / 2), primary: true });
+  const intruders = addEnemies(ctx, q, {
+    start: pointOnSide(fp, enemySide, 1500, date),
+    altitude: alt,
+    waypoints: [wp(tgt, alt, 'patrol', { duration: 300 })],
+    task: AIRCRAFT[o.enemyAircraft].role === 'fighter' ? 'fighter-sweep' : 'recon',
+  });
+  addObjective(ctx, {
+    kind: 'destroy-aircraft',
+    description: 'Intercept and destroy the intruders.',
+    targetIds: [intruders.id],
+    count: Math.ceil(enemies.length / 2),
+    primary: true,
+  });
   const start = pointOnSide(fp, side, 7500, date);
   const { homeId, land } = homeNear(ctx, q.rear);
   return {
     title: `Interception ${describeLocation(tgt)}`,
     orders: `Enemy ${AIRCRAFT[o.enemyAircraft].shortName}s are crossing the lines. Stop them.`,
-    start, altitude: Math.max(300, alt - 300), startHeading: heading(start, tgt), task: 'fighter-sweep', homeId,
+    start,
+    altitude: Math.max(300, alt - 300),
+    startHeading: heading(start, tgt),
+    task: 'fighter-sweep',
+    homeId,
     waypoints: [wp(tgt, alt, 'patrol', { duration: 300, label: 'Intercept' }), ...land],
   };
 }
@@ -323,14 +426,35 @@ function planGroundAttack(ctx: GenCtx, q: QuickSetup): QuickPlan {
   inElements(q.enemies).forEach((pilots, i) => {
     const dStart = add(c, eDir, GA_DEFENDER_RANGE + i * 1500);
     const spawnDelay = meetDelay(ctx, [start], c, dStart, GA_FIRST_ARRIVAL + i * GA_ELEMENT_GAP, [0, 30]);
-    addEnemies(ctx, q, { start: add(dStart, along, (i ? -1 : 1) * 800), altitude: terrainHeightAt(dStart.x, dStart.z) + GA_DEFENDER_AGL, waypoints: [wp(c, ground + GA_DEFENDER_AGL, 'patrol', { duration: 600 })], task: 'fighter-sweep', spawnDelay }, pilots);
+    addEnemies(
+      ctx,
+      q,
+      {
+        start: add(dStart, along, (i ? -1 : 1) * 800),
+        altitude: terrainHeightAt(dStart.x, dStart.z) + GA_DEFENDER_AGL,
+        waypoints: [wp(c, ground + GA_DEFENDER_AGL, 'patrol', { duration: 600 })],
+        task: 'fighter-sweep',
+        spawnDelay,
+      },
+      pilots,
+    );
   });
-  addObjective(ctx, { kind: 'destroy-ground', description: 'Destroy at least three ground targets.', targetIds: ids, count: 3, primary: true });
+  addObjective(ctx, {
+    kind: 'destroy-ground',
+    description: 'Destroy at least three ground targets.',
+    targetIds: ids,
+    count: 3,
+    primary: true,
+  });
   const { homeId, land } = homeNear(ctx, q.rear);
   return {
     title: `Ground Attack ${describeLocation(c)}`,
     orders: 'Strafe the enemy battery and its transport.',
-    start, altitude: Math.min(q.alt, 1200), startHeading: heading(start, c), task: 'ground-attack', homeId,
+    start,
+    altitude: Math.min(q.alt, 1200),
+    startHeading: heading(start, c),
+    task: 'ground-attack',
+    homeId,
     waypoints: [wp(c, ground + 300, 'attack-ground', { targetIds: ids, label: 'Targets' }), ...land],
   };
 }
@@ -353,7 +477,9 @@ function raidRun(ctx: GenCtx, fp: FrontPoint): RaidRun {
 function planBombing(ctx: GenCtx, q: QuickSetup): QuickPlan {
   const { rng, date, side, enemySide } = ctx;
   const { o } = q;
-  const altitude = Math.round(Math.min(Math.max(o.altitudeM, RAID_MIN_ALT_M), AIRCRAFT[o.playerAircraft].performance.ceilingM * RAID_CEILING_FRACTION));
+  const altitude = Math.round(
+    Math.min(Math.max(o.altitudeM, RAID_MIN_ALT_M), AIRCRAFT[o.playerAircraft].performance.ceilingM * RAID_CEILING_FRACTION),
+  );
   const vBomber = cruiseSpeed(o.playerAircraft);
   const weather = quickWeather(ctx, o);
   const clouds = new CloudField(weather);
@@ -364,7 +490,10 @@ function planBombing(ctx: GenCtx, q: QuickSetup): QuickPlan {
     const gy = terrainHeightAt(r.target.x, r.target.z);
     return RAID_SIGHT_BACK_M.every((back) => {
       const p = add(r.target, r.dir, -back);
-      return clouds.transmittance(p.x, altitude, p.z, r.target.x, gy + 5, r.target.z, Math.max(0, n - back) / vBomber) >= CLEAR_START_TRANSMITTANCE;
+      return (
+        clouds.transmittance(p.x, altitude, p.z, r.target.x, gy + 5, r.target.z, Math.max(0, n - back) / vBomber) >=
+        CLEAR_START_TRANSMITTANCE
+      );
     });
   };
   const { fp, start, target: c, dir } = slideUntilClear(ctx, q, (front) => raidRun(ctx, front), clearRun);
@@ -388,7 +517,18 @@ function planBombing(ctx: GenCtx, q: QuickSetup): QuickPlan {
     const from = clampToSector(add(add(c, eDir, RAID_INTERCEPTOR_RANGE_M + i * 1500), fp.tangent, (i ? -1 : 1) * 1500));
     const tBombers = dist(start, meet) / vBomber;
     const spawnDelay = Math.round(Math.max(0, tBombers + i * RAID_SECOND_EXTRA_S - dist(from, meet) / vEnemy + rng.range(0, 30)));
-    addEnemies(ctx, q, { start: from, altitude: altitude + 200, waypoints: [wp(meet, altitude + 200, 'patrol', { duration: 600 })], task: 'defend', spawnDelay }, pilots);
+    addEnemies(
+      ctx,
+      q,
+      {
+        start: from,
+        altitude: altitude + 200,
+        waypoints: [wp(meet, altitude + 200, 'patrol', { duration: 600 })],
+        task: 'defend',
+        spawnDelay,
+      },
+      pilots,
+    );
   });
 
   const escorts = clampCount(o.escortCount ?? 0, 0, 4);
@@ -396,19 +536,43 @@ function planBombing(ctx: GenCtx, q: QuickSetup): QuickPlan {
     const aircraftId = o.escortAircraft && AIRCRAFT[o.escortAircraft]?.role === 'fighter' ? o.escortAircraft : escortFighter(ctx);
     const nation = nationForAircraft(aircraftId, side);
     addFlight(ctx, {
-      role: 'friendly', nation, aircraftId, members: members(ctx, escorts, aircraftId, nation, o.wingmanSkill),
-      start: add(add(start, dir, -450), right, 150), altitude: altitude + 300, startHeading: runHeading,
-      waypoints: land, task: 'escort', escortFlightId: PLAYER_FLIGHT_ID,
+      role: 'friendly',
+      nation,
+      aircraftId,
+      members: members(ctx, escorts, aircraftId, nation, o.wingmanSkill),
+      start: add(add(start, dir, -450), right, 150),
+      altitude: altitude + 300,
+      startHeading: runHeading,
+      waypoints: land,
+      task: 'escort',
+      escortFlightId: PLAYER_FLIGHT_ID,
     });
   }
   const enough = Math.min(ids.length, Math.max(1, Math.ceil((1 + q.wingmen) / 2)));
-  addObjective(ctx, { kind: 'destroy-ground', description: `Destroy at least ${RAID_COUNT_WORDS[enough]} of the ${layout.what}.`, targetIds: ids, count: enough, primary: true });
-  addObjective(ctx, { kind: 'destroy-ground', description: `Destroy all of the ${layout.what}.`, targetIds: ids, count: ids.length, primary: false });
+  addObjective(ctx, {
+    kind: 'destroy-ground',
+    description: `Destroy at least ${RAID_COUNT_WORDS[enough]} of the ${layout.what}.`,
+    targetIds: ids,
+    count: enough,
+    primary: true,
+  });
+  addObjective(ctx, {
+    kind: 'destroy-ground',
+    description: `Destroy all of the ${layout.what}.`,
+    targetIds: ids,
+    count: ids.length,
+    primary: false,
+  });
   const where = describeLocation(c);
   return {
     title: `Bombing Raid ${where}`,
     orders: `Bomb the enemy ${layout.name} ${where} and bring the formation home. Hold formation: enemy scouts will come up to meet you${escorts ? ', and your escort will try to keep them off' : ''}.`,
-    start, altitude, startHeading: runHeading, task: 'bomb', homeId, weather,
+    start,
+    altitude,
+    startHeading: runHeading,
+    task: 'bomb',
+    homeId,
+    weather,
     waypoints: [wp(c, altitude, 'bomb', { targetIds: ids, label: 'Target' }), wp(rally, altitude, 'fly', { label: 'Rally' }), ...land],
   };
 }

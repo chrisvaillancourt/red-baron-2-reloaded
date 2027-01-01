@@ -20,7 +20,16 @@ function overlap(a: Rect, b: Rect): number {
  * @param ax,ay anchor centre; r anchor radius; w,h label size; gap spacing.
  * Candidate order: right, left, above-right, below-right, above-left, below-left.
  */
-export function placeLabel(ax: number, ay: number, r: number, w: number, h: number, gap: number, taken: readonly Rect[], bounds: Rect): Rect {
+export function placeLabel(
+  ax: number,
+  ay: number,
+  r: number,
+  w: number,
+  h: number,
+  gap: number,
+  taken: readonly Rect[],
+  bounds: Rect,
+): Rect {
   const cands: Rect[] = [
     { x: ax + r + gap, y: ay - h / 2, w, h },
     { x: ax - r - gap - w, y: ay - h / 2, w, h },
@@ -33,7 +42,10 @@ export function placeLabel(ax: number, ay: number, r: number, w: number, h: numb
   let bestCost = Infinity;
   for (const c of cands) {
     const off =
-      Math.max(0, bounds.x - c.x) + Math.max(0, c.x + c.w - (bounds.x + bounds.w)) + Math.max(0, bounds.y - c.y) + Math.max(0, c.y + c.h - (bounds.y + bounds.h));
+      Math.max(0, bounds.x - c.x) +
+      Math.max(0, c.x + c.w - (bounds.x + bounds.w)) +
+      Math.max(0, bounds.y - c.y) +
+      Math.max(0, c.y + c.h - (bounds.y + bounds.h));
     let cost = off * c.h * 4;
     for (const t of taken) cost += overlap(c, t);
     if (cost === 0) return c;

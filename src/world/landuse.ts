@@ -75,7 +75,8 @@ export function townDensityAt(x: number, z: number): number {
 export function aerodromeClearance(x: number, z: number): number {
   let open = 1;
   for (const a of AERODROMES) {
-    const dx = x - a.x, dz = z - a.z;
+    const dx = x - a.x,
+      dz = z - a.z;
     if (dx > 900 || dx < -900 || dz > 900 || dz < -900) continue;
     open = Math.min(open, smoothstep(650, 900, Math.sqrt(dx * dx + dz * dz)));
   }

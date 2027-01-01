@@ -275,10 +275,14 @@ export class ParticlePool {
     // Back-to-front order for alpha pools (every few frames).
     let order: number[] | null = null;
     if (sort && this.n > 1 && this.sortCounter++ % 3 === 0) {
-      const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+      const cx = camera.position.x,
+        cy = camera.position.y,
+        cz = camera.position.z;
       const d = new Float32Array(this.n);
       for (let i = 0; i < this.n; i++) {
-        const dx = this.pos[i * 3] - cx, dy = this.pos[i * 3 + 1] - cy, dz = this.pos[i * 3 + 2] - cz;
+        const dx = this.pos[i * 3] - cx,
+          dy = this.pos[i * 3 + 1] - cy,
+          dz = this.pos[i * 3 + 2] - cz;
         d[i] = dx * dx + dy * dy + dz * dz;
       }
       order = Array.from({ length: this.n }, (_, i) => i).sort((a, b) => d[b] - d[a]);
@@ -292,7 +296,8 @@ export class ParticlePool {
       const i = order ? order[o] : o;
       const t = this.age[i] / this.life[i];
       const s = this.size[i * 2] + (this.size[i * 2 + 1] - this.size[i * 2]) * Math.sqrt(t);
-      const a0 = this.alpha[i * 2], a1 = this.alpha[i * 2 + 1];
+      const a0 = this.alpha[i * 2],
+        a1 = this.alpha[i * 2 + 1];
       // Fade in quickly, then toward a1.
       const a = Math.min(1, t * 12) * (a0 + (a1 - a0) * t);
       P[o * 4] = this.pos[i * 3];

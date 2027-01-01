@@ -22,7 +22,10 @@ export function zoneOf(obj: Object3D): ZoneGroup {
 
 /** Whether bullet holes may be put on a mesh. */
 export function takesHoles(mesh: Mesh): boolean {
-  return !/^(Aileron|Elevator|Rudder|Propeller|PropBlades|RotaryEngine|Bombs_|Gun_|Fixed_)/.test(mesh.name) && !/Gauge|Pilot|Gunner|Cockpit/.test(mesh.name);
+  return (
+    !/^(Aileron|Elevator|Rudder|Propeller|PropBlades|RotaryEngine|Bombs_|Gun_|Fixed_)/.test(mesh.name) &&
+    !/Gauge|Pilot|Gunner|Cockpit/.test(mesh.name)
+  );
 }
 
 /** Parts that never move, break off or get hidden on their own. Anything not named here is left alone. */

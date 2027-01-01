@@ -31,7 +31,8 @@ No project Vite config/.env, browser or worktree/config mutation. Default timeou
 
 /** Public module API; no closures or side-specific setup functions cross the boundary. */
 export async function compareRoots({ baseline, candidate, scenario, input = null, timeoutMs = 60000 }) {
-  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2147483647) throw new Error('timeoutMs must be an integer from 1 to 2147483647');
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2147483647)
+    throw new Error('timeoutMs must be an integer from 1 to 2147483647');
   validateValue(input);
   const inputSnapshot = structuredClone(input);
   const scenarioPath = realpathSync(resolve(scenario));
@@ -65,7 +66,8 @@ export async function compareRoots({ baseline, candidate, scenario, input = null
     verdict: !a.ok || !b.ok ? 'failed' : difference ? 'different' : 'equal',
     scenario: { path: scenarioPath, sha256: scenarioHash },
     input: inputSnapshot,
-    numberEncoding: 'Special numbers use reserved {$number:"NaN"|"Infinity"|"-Infinity"|"-0"} tags in CLI JSON; module results retain native numbers',
+    numberEncoding:
+      'Special numbers use reserved {$number:"NaN"|"Infinity"|"-Infinity"|"-0"} tags in CLI JSON; module results retain native numbers',
     runtime: { node: process.version, loader: 'Vite SSR (tool checkout dependencies)', nodeEnv: env.NODE_ENV },
     baseline: a,
     candidate: b,
@@ -81,9 +83,16 @@ export async function compareRoots({ baseline, candidate, scenario, input = null
  * (logs, test-results/, docs) cannot change an observation, so writing them is allowed.
  */
 export const EVIDENCE_PATHS = Object.freeze([
-  'src', 'public', 'tools/dev/scenarios', 'tools/dev/fixtures',
-  'tools/dev/differential-probe.mjs', 'tools/dev/differential-worker.mjs', 'tools/dev/differential-values.mjs',
-  'package.json', 'pnpm-lock.yaml', 'tsconfig.json',
+  'src',
+  'public',
+  'tools/dev/scenarios',
+  'tools/dev/fixtures',
+  'tools/dev/differential-probe.mjs',
+  'tools/dev/differential-worker.mjs',
+  'tools/dev/differential-values.mjs',
+  'package.json',
+  'pnpm-lock.yaml',
+  'tsconfig.json',
 ]);
 
 /**
@@ -98,8 +107,13 @@ export function checkoutEvidence(root) {
   const paths = nested ? [nested] : [...EVIDENCE_PATHS];
   const pathspecs = ['--', ...paths.map((p) => `:(top,literal)${p}`)];
   const status = git(['status', '--porcelain=v1', '--untracked-files=all', ...pathspecs], gitRoot).toString();
-  const trackedDiffSha256 = createHash('sha256').update(git(['diff', '--binary', 'HEAD', ...pathspecs], gitRoot)).digest('hex');
-  const untracked = git(['ls-files', '--others', '--exclude-standard', '-z', ...pathspecs], gitRoot).toString().split('\0').filter(Boolean);
+  const trackedDiffSha256 = createHash('sha256')
+    .update(git(['diff', '--binary', 'HEAD', ...pathspecs], gitRoot))
+    .digest('hex');
+  const untracked = git(['ls-files', '--others', '--exclude-standard', '-z', ...pathspecs], gitRoot)
+    .toString()
+    .split('\0')
+    .filter(Boolean);
   const hash = createHash('sha256');
   for (const file of untracked.sort()) {
     const bytes = readFileSync(join(gitRoot, file));
@@ -128,13 +142,19 @@ function runWorker(job, timeoutMs, env) {
       timedOut = true;
       child.kill('SIGKILL');
     }, timeoutMs);
-    child.stdout.on('data', (data) => { stdout = (stdout + data).slice(-16384); });
-    child.stderr.on('data', (data) => { stderr = (stderr + data).slice(-16384); });
+    child.stdout.on('data', (data) => {
+      stdout = (stdout + data).slice(-16384);
+    });
+    child.stderr.on('data', (data) => {
+      stderr = (stderr + data).slice(-16384);
+    });
     child.on('message', (message) => {
       if (packet) error = 'worker sent multiple results';
       packet = message;
     });
-    child.on('error', (cause) => { error = cause.stack ?? String(cause); });
+    child.on('error', (cause) => {
+      error = cause.stack ?? String(cause);
+    });
     child.on('close', (exitCode, signal) => {
       clearTimeout(timer);
       rmSync(cacheDir, { recursive: true, force: true });
@@ -142,7 +162,11 @@ function runWorker(job, timeoutMs, env) {
       else if (exitCode !== 0 || signal) error = `worker exited ${exitCode} (signal ${signal ?? 'none'})`;
       else if (!packet) error ??= 'worker exited without a result';
       if (!error && packet?.ok) {
-        try { validateValue(packet.result); } catch (cause) { error = cause.message; }
+        try {
+          validateValue(packet.result);
+        } catch (cause) {
+          error = cause.message;
+        }
       }
       if (!error && typeof packet?.ok !== 'boolean') error = 'invalid worker result';
       resolveRun({ ...(packet ?? {}), ...(error ? { ok: false, error } : {}), exitCode, signal, stdout, stderr });
@@ -158,13 +182,22 @@ function runWorker(job, timeoutMs, env) {
 
 async function main() {
   try {
-    const { values } = parseArgs({ options: {
-      baseline: { type: 'string' }, candidate: { type: 'string' }, scenario: { type: 'string' },
-      input: { type: 'string', default: 'null' }, 'timeout-ms': { type: 'string', default: '60000' },
-      help: { type: 'boolean', short: 'h' },
-    } });
-    if (values.help) { process.stdout.write(HELP); return; }
-    if (!values.baseline || !values.candidate || !values.scenario) throw new Error('--baseline, --candidate and --scenario are required (see --help)');
+    const { values } = parseArgs({
+      options: {
+        baseline: { type: 'string' },
+        candidate: { type: 'string' },
+        scenario: { type: 'string' },
+        input: { type: 'string', default: 'null' },
+        'timeout-ms': { type: 'string', default: '60000' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    });
+    if (values.help) {
+      process.stdout.write(HELP);
+      return;
+    }
+    if (!values.baseline || !values.candidate || !values.scenario)
+      throw new Error('--baseline, --candidate and --scenario are required (see --help)');
     const report = await compareRoots({ ...values, input: JSON.parse(values.input), timeoutMs: Number(values['timeout-ms']) });
     process.stdout.write(`${JSON.stringify(report, numberReplacer, 2)}\n`);
     process.exitCode = report.verdict === 'equal' ? 0 : report.verdict === 'different' ? 1 : 2;

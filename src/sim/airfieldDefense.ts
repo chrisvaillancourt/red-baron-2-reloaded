@@ -1,8 +1,19 @@
 import { Vector3 } from 'three';
 import type {
-  DefenseAsset, DefenseAssetId, DefenseBomb, DefenseEvent, DefenseInput, DefenseOptions,
-  DefenseProjectile, DefensePurchase, DefenseResult, DefenseSimulation, DefenseState,
-  DefenseThreat, DefenseWeapon, DefenseWeaponId,
+  DefenseAsset,
+  DefenseAssetId,
+  DefenseBomb,
+  DefenseEvent,
+  DefenseInput,
+  DefenseOptions,
+  DefenseProjectile,
+  DefensePurchase,
+  DefenseResult,
+  DefenseSimulation,
+  DefenseState,
+  DefenseThreat,
+  DefenseWeapon,
+  DefenseWeaponId,
 } from '../core/defense';
 import type { DefenseRole } from '../data/airfieldDefense';
 import { DEFENSE_FUZE, DEFENSE_GUNS, DEFENSE_RAIDERS, DEFENSE_RAIDS } from '../data/airfieldDefense';
@@ -14,7 +25,11 @@ const WEAPONS: readonly DefenseWeaponId[] = ['mg', 'cannon', 'flak'];
 const BOMB_BLAST = 45;
 
 type MutableState = { -readonly [K in keyof DefenseState]: DefenseState[K] };
-interface Moving { position: Vector3; previous: Vector3; active: boolean }
+interface Moving {
+  position: Vector3;
+  previous: Vector3;
+  active: boolean;
+}
 interface Raider extends DefenseThreat, Moving {
   role: DefenseRole;
   age: number;
@@ -22,8 +37,12 @@ interface Raider extends DefenseThreat, Moving {
   exitAt: number;
   bombsLeft: number;
 }
-interface Shell extends DefenseProjectile, Moving { damage: number }
-interface Bomb extends DefenseBomb, Moving { damage: number }
+interface Shell extends DefenseProjectile, Moving {
+  damage: number;
+}
+interface Bomb extends DefenseBomb, Moving {
+  damage: number;
+}
 type Contact =
   | { at: number; kind: 'hit-threat'; shell: Shell; target: Raider }
   | { at: number; kind: 'hit-bomb'; shell: Shell; target: Bomb }
@@ -69,8 +88,18 @@ export function createAirfieldDefense(options: DefenseOptions): DefenseSimulatio
   const assetById: Record<DefenseAssetId, DefenseAsset> = { hq: assets[0], ammo: assets[1], hospital: assets[2] };
   const makeWeapon = (id: DefenseWeaponId): DefenseWeapon => {
     const spec = DEFENSE_GUNS[id];
-    return { id, name: spec.name, muzzleSpeed: spec.muzzleSpeed, gravity: spec.gravity,
-      capacity: spec.capacity, ammo: spec.capacity, heat: 0, overheated: false, reloadLeft: 0, cooldown: 0 };
+    return {
+      id,
+      name: spec.name,
+      muzzleSpeed: spec.muzzleSpeed,
+      gravity: spec.gravity,
+      capacity: spec.capacity,
+      ammo: spec.capacity,
+      heat: 0,
+      overheated: false,
+      reloadLeft: 0,
+      cooldown: 0,
+    };
   };
   const weapons = { mg: makeWeapon('mg'), cannon: makeWeapon('cannon'), flak: makeWeapon('flak') };
   const upgrades = { power: 0, cooling: 0, reload: 0 };
@@ -82,9 +111,24 @@ export function createAirfieldDefense(options: DefenseOptions): DefenseSimulatio
   const point = new Vector3();
   const targetPoint = new Vector3();
   const state: MutableState = {
-    options: runOptions, phase: 'raid', raid: 1, raidTime: 0, time: 0,
-    selected: 'mg', fuzeRange: 600, credits: 0, score: 0, kills: 0,
-    bombsIntercepted: 0, raidsSurvived: 0, assets, weapons, upgrades, threats, projectiles, bombs,
+    options: runOptions,
+    phase: 'raid',
+    raid: 1,
+    raidTime: 0,
+    time: 0,
+    selected: 'mg',
+    fuzeRange: 600,
+    credits: 0,
+    score: 0,
+    kills: 0,
+    bombsIntercepted: 0,
+    raidsSurvived: 0,
+    assets,
+    weapons,
+    upgrades,
+    threats,
+    projectiles,
+    bombs,
   };
   let nextId = 1;
   let nextGroup = 0;
@@ -95,9 +139,14 @@ export function createAirfieldDefense(options: DefenseOptions): DefenseSimulatio
     if (terminalReport) return;
     state.phase = outcome;
     terminalReport = {
-      kind: 'airfield-defense', options: { ...runOptions }, outcome,
-      raidsSurvived: state.raidsSurvived, time: state.time, kills: state.kills,
-      bombsIntercepted: state.bombsIntercepted, score: state.score,
+      kind: 'airfield-defense',
+      options: { ...runOptions },
+      outcome,
+      raidsSurvived: state.raidsSurvived,
+      time: state.time,
+      kills: state.kills,
+      bombsIntercepted: state.bombsIntercepted,
+      score: state.score,
       assets: assets.map(({ id, name, health, maxHealth }) => ({ id, name, health, maxHealth })),
     };
   }
@@ -109,7 +158,7 @@ export function createAirfieldDefense(options: DefenseOptions): DefenseSimulatio
       const spec = DEFENSE_RAIDERS[group.role];
       const count = veteran ? group.veteranCount : group.count;
       let target = assetById[group.target];
-      if (target.health <= 0) target = assets.find(asset => asset.health > 0) ?? target;
+      if (target.health <= 0) target = assets.find((asset) => asset.health > 0) ?? target;
       const approach = spec.approach * coordination;
       const height = spec.height + (random() - 0.5) * 12;
       const vx = -group.lane * 12 + (random() - 0.5) * 3;
@@ -124,10 +173,22 @@ export function createAirfieldDefense(options: DefenseOptions): DefenseSimulatio
           target.position.z - spec.speed * (approach + fall),
         );
         threats.push({
-          id: nextId++, aircraftId: spec.aircraftId, position, previous: position.clone(),
-          velocity: new Vector3(vx, vy, spec.speed), health: spec.health, maxHealth: spec.health,
-          radius: spec.radius, targetId: target.id, attackIn: approach, role: group.role,
-          age: 0, releaseAt: approach, exitAt: approach + spec.departure, bombsLeft: spec.bombs, active: true,
+          id: nextId++,
+          aircraftId: spec.aircraftId,
+          position,
+          previous: position.clone(),
+          velocity: new Vector3(vx, vy, spec.speed),
+          health: spec.health,
+          maxHealth: spec.health,
+          radius: spec.radius,
+          targetId: target.id,
+          attackIn: approach,
+          role: group.role,
+          age: 0,
+          releaseAt: approach,
+          exitAt: approach + spec.departure,
+          bombsLeft: spec.bombs,
+          active: true,
         });
       }
     }
@@ -135,8 +196,7 @@ export function createAirfieldDefense(options: DefenseOptions): DefenseSimulatio
 
   function beginReload(weapon: DefenseWeapon): void {
     if (weapon.reloadLeft > 0 || weapon.ammo === weapon.capacity) return;
-    weapon.reloadLeft = DEFENSE_GUNS[weapon.id].reload
-      * (assetById.ammo.health > 0 ? 0.8 : 1) * Math.pow(0.82, upgrades.reload);
+    weapon.reloadLeft = DEFENSE_GUNS[weapon.id].reload * (assetById.ammo.health > 0 ? 0.8 : 1) * Math.pow(0.82, upgrades.reload);
   }
 
   function fire(input: DefenseInput): void {
@@ -148,10 +208,15 @@ export function createAirfieldDefense(options: DefenseOptions): DefenseSimulatio
     const spec = DEFENSE_GUNS[weapon.id];
     const position = input.origin.clone();
     projectiles.push({
-      id: nextId++, owner: 'battery', weapon: weapon.id, position, previous: position.clone(),
+      id: nextId++,
+      owner: 'battery',
+      weapon: weapon.id,
+      position,
+      previous: position.clone(),
       velocity: input.direction.clone().multiplyScalar(spec.muzzleSpeed / length),
       timeLeft: weapon.id === 'flak' ? state.fuzeRange / spec.muzzleSpeed : spec.life,
-      damage: spec.damage * (1 + 0.25 * upgrades.power), active: true,
+      damage: spec.damage * (1 + 0.25 * upgrades.power),
+      active: true,
     });
     weapon.ammo--;
     weapon.cooldown = spec.interval;
@@ -179,8 +244,12 @@ export function createAirfieldDefense(options: DefenseOptions): DefenseSimulatio
     bomb.active = false;
     state.bombsIntercepted++;
     state.score += 25;
-    events.push({ type: 'bomb-intercepted', owner: 'battery', bombId: bomb.id,
-      position: new Vector3().lerpVectors(bomb.previous, bomb.position, at) });
+    events.push({
+      type: 'bomb-intercepted',
+      owner: 'battery',
+      bombId: bomb.id,
+      position: new Vector3().lerpVectors(bomb.previous, bomb.position, at),
+    });
   }
 
   function burst(shell: Shell, at: number): void {
@@ -191,7 +260,7 @@ export function createAirfieldDefense(options: DefenseOptions): DefenseSimulatio
       if (!target.active) continue;
       targetPoint.lerpVectors(target.previous, target.position, at);
       const distance = Math.max(0, targetPoint.distanceTo(point) - target.radius);
-      if (distance <= radius) hitThreat(target, shell.damage * (1 - 0.65 * distance / radius), at);
+      if (distance <= radius) hitThreat(target, shell.damage * (1 - (0.65 * distance) / radius), at);
     }
     for (const bomb of bombs) {
       if (!bomb.active) continue;
@@ -208,7 +277,7 @@ export function createAirfieldDefense(options: DefenseOptions): DefenseSimulatio
       if (asset.health <= 0) continue;
       const distance = point.distanceTo(asset.position);
       if (distance > BOMB_BLAST) continue;
-      asset.health = Math.max(0, asset.health - bomb.damage * (1 - 0.65 * distance / BOMB_BLAST));
+      asset.health = Math.max(0, asset.health - bomb.damage * (1 - (0.65 * distance) / BOMB_BLAST));
       events.push({ type: 'asset-hit', ownerId: bomb.ownerId, assetId: asset.id, position: point.clone() });
     }
   }
@@ -219,9 +288,17 @@ export function createAirfieldDefense(options: DefenseOptions): DefenseSimulatio
       if (target.bombsLeft > 0 && target.age + 1e-9 >= target.releaseAt) {
         const spec = DEFENSE_RAIDERS[target.role];
         const position = target.position.clone();
-        bombs.push({ id: nextId++, ownerId: target.id, targetId: target.targetId,
-          position, previous: position.clone(), velocity: target.velocity.clone(), radius: 3,
-          damage: spec.bombDamage, active: true });
+        bombs.push({
+          id: nextId++,
+          ownerId: target.id,
+          targetId: target.targetId,
+          position,
+          previous: position.clone(),
+          velocity: target.velocity.clone(),
+          radius: 3,
+          damage: spec.bombDamage,
+          active: true,
+        });
         target.bombsLeft--;
         target.releaseAt += 0.4;
         if (target.role === 'diver') target.velocity.y = 15;
@@ -291,13 +368,16 @@ export function createAirfieldDefense(options: DefenseOptions): DefenseSimulatio
   }
 
   function settleRaid(): void {
-    if (!assets.some(asset => asset.health > 0)) { finish('lost'); return; }
+    if (!assets.some((asset) => asset.health > 0)) {
+      finish('lost');
+      return;
+    }
     if (nextGroup < DEFENSE_RAIDS[state.raid - 1].length || threats.length || bombs.length || projectiles.length) return;
     state.raidsSurvived++;
     const total = DEFENSE_RAIDS[state.raid - 1].reduce((sum, group) => sum + (veteran ? group.veteranCount : group.count), 0);
     // The same 30-credit performance ceiling on both difficulties prevents extra enemies
     // turning Veteran into an easier upgrade economy. HQ income is binary, not kill-based.
-    state.credits += 70 + (assetById.hq.health > 0 ? 30 : 0) + Math.floor(30 * raidKills / total);
+    state.credits += 70 + (assetById.hq.health > 0 ? 30 : 0) + Math.floor((30 * raidKills) / total);
     if (assetById.hospital.health > 0) {
       for (const asset of assets) if (asset.health > 0) asset.health = Math.min(asset.maxHealth, asset.health + 12);
     }
@@ -358,7 +438,8 @@ export function createAirfieldDefense(options: DefenseOptions): DefenseSimulatio
     },
     setFuzeRange(metres) {
       events.length = 0;
-      if (!terminalReport && Number.isFinite(metres)) state.fuzeRange = Math.max(DEFENSE_FUZE.minimum, Math.min(DEFENSE_FUZE.maximum, metres));
+      if (!terminalReport && Number.isFinite(metres))
+        state.fuzeRange = Math.max(DEFENSE_FUZE.minimum, Math.min(DEFENSE_FUZE.maximum, metres));
     },
     advance() {
       events.length = 0;
@@ -393,10 +474,13 @@ export function createAirfieldDefense(options: DefenseOptions): DefenseSimulatio
       if (!terminalReport) finish('aborted');
     },
     result() {
-      return terminalReport ? {
-        ...terminalReport, options: { ...terminalReport.options },
-        assets: terminalReport.assets.map(asset => ({ ...asset })),
-      } : null;
+      return terminalReport
+        ? {
+            ...terminalReport,
+            options: { ...terminalReport.options },
+            assets: terminalReport.assets.map((asset) => ({ ...asset })),
+          }
+        : null;
     },
   };
 }

@@ -53,20 +53,12 @@ export async function disableGamepads(context) {
 
 /** Wait for the real session to render, including cold dev-server flight-chunk compilation. */
 export async function waitForFlightReady(page, minFrames = 5) {
-  await page.waitForFunction(
-    (frames) => (window.__rb2?.session?.frames ?? 0) > frames,
-    minFrames,
-    { timeout: FLIGHT_READY_TIMEOUT_MS },
-  );
+  await page.waitForFunction((frames) => (window.__rb2?.session?.frames ?? 0) > frames, minFrames, { timeout: FLIGHT_READY_TIMEOUT_MS });
 }
 
 /** Ready remains paused until a trusted capture or keyboard-mode gesture. */
 export async function waitForDefenseReady(page) {
-  await page.waitForFunction(
-    () => !!window.__rb2Defense?.scene,
-    undefined,
-    { timeout: FLIGHT_READY_TIMEOUT_MS },
-  );
+  await page.waitForFunction(() => !!window.__rb2Defense?.scene, undefined, { timeout: FLIGHT_READY_TIMEOUT_MS });
 }
 
 /**
@@ -75,12 +67,16 @@ export async function waitForDefenseReady(page) {
  * it. Give `ms` only where the page itself counts time, as a held menu button does (400 ms).
  */
 export async function waitFrames(page, frames = 4, ms = 0) {
-  await page.evaluate(([frames, ms]) => new Promise((done) => {
-    const start = performance.now();
-    let drawn = 0;
-    const count = () => (++drawn >= frames && performance.now() - start >= ms ? done() : requestAnimationFrame(count));
-    requestAnimationFrame(count);
-  }), [frames, ms]);
+  await page.evaluate(
+    ([frames, ms]) =>
+      new Promise((done) => {
+        const start = performance.now();
+        let drawn = 0;
+        const count = () => (++drawn >= frames && performance.now() - start >= ms ? done() : requestAnimationFrame(count));
+        requestAnimationFrame(count);
+      }),
+    [frames, ms],
+  );
 }
 
 /** How long to wait for something the game's own time brings. Without a GPU that time runs slower than ours. */
@@ -105,6 +101,9 @@ export async function waitDefenseTime(page, seconds) {
 /** Wait for fades and slides to end, and for a screen that is leaving to be gone. */
 export async function waitAnimations(page) {
   await waitFrames(page, 2); // a change made just now starts its transition on the next frame
-  await page.waitForFunction(() => !document.querySelector('.rb-screen.leaving')
-    && !document.getAnimations().some((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime)));
+  await page.waitForFunction(
+    () =>
+      !document.querySelector('.rb-screen.leaving') &&
+      !document.getAnimations().some((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime)),
+  );
 }

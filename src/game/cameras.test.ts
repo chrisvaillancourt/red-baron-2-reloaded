@@ -105,7 +105,7 @@ describe('CameraRig crew views', () => {
     expect(look.x).toBeLessThan(-0.95); // left of a northbound aircraft is west
   });
 
-  it('a free look (right-drag, or the mouse with mouse aim off) turns the gunner\'s head until the gun swings', () => {
+  it("a free look (right-drag, or the mouse with mouse aim off) turns the gunner's head until the gun swings", () => {
     const { world, player, rig } = setup(); // heading north
     rig.station = { eye: STATION_EYE, aimBody: new Vector3(0, 0, 1) }; // over the tail
     rig.setMode('gunner');

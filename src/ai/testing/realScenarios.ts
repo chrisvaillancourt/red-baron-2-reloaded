@@ -21,7 +21,13 @@ export function mulberry(seed: number): () => number {
   };
 }
 
-export function routeFlight(id: string, side: 'allied' | 'central', aircraftId: AircraftId, waypoints: Waypoint[], extra: Partial<MissionFlight> = {}): MissionFlight {
+export function routeFlight(
+  id: string,
+  side: 'allied' | 'central',
+  aircraftId: AircraftId,
+  waypoints: Waypoint[],
+  extra: Partial<MissionFlight> = {},
+): MissionFlight {
   return {
     id,
     role: side === 'allied' ? 'friendly' : 'enemy',
@@ -98,9 +104,31 @@ export function combatRun(o: CombatRunOpts): CombatRunResult {
   const B: AircraftEntity[] = [];
   const rng = mulberry(o.seed);
   for (let i = 0; i < nA; i++)
-    A.push(world.addAircraft({ aircraftId: o.a, side: 'allied', x: (i - nA / 2) * 70 + rng() * 150, z: sep + i * 40 + rng() * 300, alt: alt + i * 15 + rng() * 250, heading: 0, flightId: 'A', skill: o.sa }));
+    A.push(
+      world.addAircraft({
+        aircraftId: o.a,
+        side: 'allied',
+        x: (i - nA / 2) * 70 + rng() * 150,
+        z: sep + i * 40 + rng() * 300,
+        alt: alt + i * 15 + rng() * 250,
+        heading: 0,
+        flightId: 'A',
+        skill: o.sa,
+      }),
+    );
   for (let i = 0; i < nB; i++)
-    B.push(world.addAircraft({ aircraftId: o.b, side: 'central', x: (i - nB / 2) * 70 + rng() * 150, z: -sep - i * 40 - rng() * 300, alt: alt + i * 15 + rng() * 250, heading: Math.PI, flightId: 'B', skill: o.sb }));
+    B.push(
+      world.addAircraft({
+        aircraftId: o.b,
+        side: 'central',
+        x: (i - nB / 2) * 70 + rng() * 150,
+        z: -sep - i * 40 - rng() * 300,
+        alt: alt + i * 15 + rng() * 250,
+        heading: Math.PI,
+        flightId: 'B',
+        skill: o.sb,
+      }),
+    );
   for (const ac of A) world.addAI(ac, o.sa, { seed: o.seed * 100 + ac.id });
   for (const ac of B) world.addAI(ac, o.sb, { seed: o.seed * 100 + ac.id });
   let firstKill: number | null = null;
@@ -109,7 +137,9 @@ export function combatRun(o: CombatRunOpts): CombatRunResult {
   runSim(world, seconds, {
     onStep: () => {
       o.tap?.(world);
-      for (const ac of world.aircraft) if (ac.damage.zones.leftWing > 0 || ac.damage.zones.rightWing > 0 || ac.damage.zones.tail > 0) if (!ac.damage.structuralFailure) combatWing.add(ac.id);
+      for (const ac of world.aircraft)
+        if (ac.damage.zones.leftWing > 0 || ac.damage.zones.rightWing > 0 || ac.damage.zones.tail > 0)
+          if (!ac.damage.structuralFailure) combatWing.add(ac.id);
       if (firstKill === null && world.eventsOf('aircraft-destroyed').length) firstKill = world.time;
       if (!firstShotTime && world.aircraft.some((x) => x.controls.fireGuns)) firstShotTime = world.time;
       return A.every((x) => x.outcome) || B.every((x) => x.outcome);
@@ -121,7 +151,9 @@ export function combatRun(o: CombatRunOpts): CombatRunResult {
   const structEvents = world.eventsOf('structural-failure');
   const outcomes: Record<string, number> = {};
   for (const ac of world.aircraft) {
-    const key = ac.outcome ?? `alive:${world.controllers.get(ac.id)?.phase ?? '?'}${world.controllers.get(ac.id)?.homeReason ? `(${world.controllers.get(ac.id)?.homeReason})` : ''}`;
+    const key =
+      ac.outcome ??
+      `alive:${world.controllers.get(ac.id)?.phase ?? '?'}${world.controllers.get(ac.id)?.homeReason ? `(${world.controllers.get(ac.id)?.homeReason})` : ''}`;
     outcomes[key] = (outcomes[key] ?? 0) + 1;
   }
   return {
@@ -166,7 +198,11 @@ export function historyTap(rows: string[], label: string): (w: SimWorld) => void
         );
       if (h.length > HIST + 5) h.shift();
       hist.set(ac.id, h);
-      const why = ac.damage.structuralFailure ? 'STRUCTURAL' : ac.outcome === 'crashed' && ac.damage.lastAttackerId === null ? 'CRASHED' : null;
+      const why = ac.damage.structuralFailure
+        ? 'STRUCTURAL'
+        : ac.outcome === 'crashed' && ac.damage.lastAttackerId === null
+          ? 'CRASHED'
+          : null;
       if (why) {
         seen.add(ac.id);
         rows.push(`--- ${label} ${ac.spec.id}#${ac.id} (${ac.skill}) ${why} attacker=${ac.damage.lastAttackerId}`, ...h.slice(-HIST));
@@ -233,7 +269,18 @@ export function lowLevelRun(o: LowLevelRunOpts): LowLevelRunResult {
   const A: AircraftEntity[] = [];
   const B: AircraftEntity[] = [];
   for (let i = 0; i < nA; i++)
-    A.push(world.addAircraft({ aircraftId: o.a, side: 'allied', x: (i - nA / 2) * 80 + rng() * 60, z: i * 50, alt: ground + agl + rng() * 30, heading: 0, flightId: 'A', skill: o.sa }));
+    A.push(
+      world.addAircraft({
+        aircraftId: o.a,
+        side: 'allied',
+        x: (i - nA / 2) * 80 + rng() * 60,
+        z: i * 50,
+        alt: ground + agl + rng() * 30,
+        heading: 0,
+        flightId: 'A',
+        skill: o.sa,
+      }),
+    );
   const bounce = (o.kind ?? 'bounce') === 'bounce';
   for (let i = 0; i < nB; i++)
     B.push(
@@ -269,7 +316,9 @@ export function lowLevelRun(o: LowLevelRunOpts): LowLevelRunResult {
     aLost: A.filter(lost).length,
     bLost: B.filter(lost).length,
     selfCrashes: world.aircraft.filter((x) => x.outcome === 'crashed' && x.damage.lastAttackerId === null).length,
-    groundImpacts: world.aircraft.filter((x) => (x.outcome === 'crashed' || x.outcome === 'shot-down') && !lostInAir.has(x.id) && x.state.heightAboveGround < 5).length,
+    groundImpacts: world.aircraft.filter(
+      (x) => (x.outcome === 'crashed' || x.outcome === 'shot-down') && !lostInAir.has(x.id) && x.state.heightAboveGround < 5,
+    ).length,
     statsA: sumStats(world, A),
     statsB: sumStats(world, B),
     endTime: world.time,

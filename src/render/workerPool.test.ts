@@ -2,7 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type PoolOptions, WorkerPool } from './workerPool';
 
-interface Doubling { id: number; n: number }
+interface Doubling {
+  id: number;
+  n: number;
+}
 
 class FakeWorker {
   static made: FakeWorker[] = [];
@@ -11,11 +14,21 @@ class FakeWorker {
   onmessageerror!: (e: unknown) => void;
   readonly inbox: Doubling[] = [];
   terminated = false;
-  constructor() { FakeWorker.made.push(this); }
-  postMessage(r: Doubling): void { this.inbox.push(r); }
-  terminate(): void { this.terminated = true; }
-  answer(r = this.inbox.shift()!): void { this.onmessage({ data: { id: r.id, reply: r.n * 2 } }); }
-  refuse(): void { this.onmessage({ data: { id: this.inbox.shift()!.id, error: new Error('odd') } }); }
+  constructor() {
+    FakeWorker.made.push(this);
+  }
+  postMessage(r: Doubling): void {
+    this.inbox.push(r);
+  }
+  terminate(): void {
+    this.terminated = true;
+  }
+  answer(r = this.inbox.shift()!): void {
+    this.onmessage({ data: { id: r.id, reply: r.n * 2 } });
+  }
+  refuse(): void {
+    this.onmessage({ data: { id: this.inbox.shift()!.id, error: new Error('odd') } });
+  }
 }
 
 /** A pool that doubles numbers, and a record of how each job ended. */
@@ -23,7 +36,10 @@ function doubler(opts: Partial<PoolOptions<number, Doubling, number>> = {}) {
   const settled: [number, number | null][] = [];
   const skipped: number[] = [];
   const pool = new WorkerPool<number, Doubling, number>({
-    name: 'doubling', workers: 2, perWorker: 2, budgetMs: 5,
+    name: 'doubling',
+    workers: 2,
+    perWorker: 2,
+    budgetMs: 5,
     spawn: () => new FakeWorker() as unknown as Worker,
     begin: (n, id) => ({ id, n }),
     build: (r) => r.n * 2,
@@ -49,11 +65,17 @@ describe('WorkerPool with workers', () => {
     const { pool, settled } = doubler();
     expect(pool.start([10, 11, 12, 13, 14])).toBe(4);
     const [a, b] = FakeWorker.made;
-    expect([a, b].map((w) => w.inbox.map((r) => r.n))).toEqual([[10, 11], [12, 13]]);
+    expect([a, b].map((w) => w.inbox.map((r) => r.n))).toEqual([
+      [10, 11],
+      [12, 13],
+    ]);
     expect(pool.start([14])).toBe(0);
     b.answer();
     a.answer();
-    expect(settled).toEqual([[12, 24], [10, 20]]);
+    expect(settled).toEqual([
+      [12, 24],
+      [10, 20],
+    ]);
     expect(pool.inFlight).toBe(2);
     expect(pool.start([14, 15, 16])).toBe(2);
   });
@@ -66,7 +88,10 @@ describe('WorkerPool with workers', () => {
     a[event](new Event('error'));
     expect(a.terminated).toBe(true);
     expect(console.error).toHaveBeenCalledTimes(1);
-    expect(settled).toEqual([[1, null], [2, null]]);
+    expect(settled).toEqual([
+      [1, null],
+      [2, null],
+    ]);
     // Whatever was already on its way from it changes nothing.
     a.onerror(new Event('error'));
     a.answer(late);
@@ -101,7 +126,10 @@ describe('WorkerPool with workers', () => {
     const { pool, settled } = doubler({ workers: 1 });
     pool.start([1, 2]);
     pool.abandon();
-    expect(settled).toEqual([[1, null], [2, null]]);
+    expect(settled).toEqual([
+      [1, null],
+      [2, null],
+    ]);
     expect(pool.inFlight).toBe(0);
     expect(pool.start([3])).toBe(0);
     FakeWorker.made[0].answer();
@@ -113,7 +141,11 @@ describe('WorkerPool with workers', () => {
     const { pool, settled } = doubler();
     pool.start([1, 2, 3]);
     pool.dispose();
-    expect(settled).toEqual([[1, null], [2, null], [3, null]]);
+    expect(settled).toEqual([
+      [1, null],
+      [2, null],
+      [3, null],
+    ]);
     expect(FakeWorker.made.every((w) => w.terminated)).toBe(true);
     expect(pool.start([4])).toBe(0);
     expect(settled).toHaveLength(3);
@@ -128,7 +160,11 @@ describe('WorkerPool without workers', () => {
     const build = (ms: number) => (r: Doubling) => ((clock += ms), r.n * 2);
     const quick = doubler({ build: build(2) });
     expect(quick.pool.start([1, 2, 3, 4, 5])).toBe(3); // 5 ms are up during the third.
-    expect(quick.settled).toEqual([[1, 2], [2, 4], [3, 6]]);
+    expect(quick.settled).toEqual([
+      [1, 2],
+      [2, 4],
+      [3, 6],
+    ]);
     const slow = doubler({ build: build(80), budgetMs: 0 });
     expect(slow.pool.start([1, 2])).toBe(1);
     expect(slow.pool.start([])).toBe(0);
@@ -136,23 +172,40 @@ describe('WorkerPool without workers', () => {
   });
 
   it('takes over when workers cannot be made, or when the last one has failed', () => {
-    const none = doubler({ spawn: () => { throw new Error('Blocked by policy'); } });
+    const none = doubler({
+      spawn: () => {
+        throw new Error('Blocked by policy');
+      },
+    });
     expect(none.pool.start([1])).toBe(1);
     expect(none.settled).toEqual([[1, 2]]);
     const lost = doubler({ workers: 1 });
     lost.pool.start([1]);
     FakeWorker.made[0].onerror(new Event('error'));
     expect(lost.pool.start([1])).toBe(1);
-    expect(lost.settled).toEqual([[1, null], [1, 2]]);
+    expect(lost.settled).toEqual([
+      [1, null],
+      [1, 2],
+    ]);
   });
 
   it('skips a job whose build throws and goes on with the next', () => {
     const { pool, settled, skipped } = doubler({
-      workers: 0, budgetMs: Infinity,
-      build: ({ n }) => { if (n === 2) throw new Error('odd'); return n * 2; },
+      workers: 0,
+      budgetMs: Infinity,
+      build: ({ n }) => {
+        if (n === 2) throw new Error('odd');
+        return n * 2;
+      },
     });
     expect(pool.start([1, 2, 3])).toBe(3);
-    expect([skipped, settled]).toEqual([[2], [[1, 2], [3, 6]]]);
+    expect([skipped, settled]).toEqual([
+      [2],
+      [
+        [1, 2],
+        [3, 6],
+      ],
+    ]);
     expect(console.error).toHaveBeenCalledTimes(1);
   });
 });

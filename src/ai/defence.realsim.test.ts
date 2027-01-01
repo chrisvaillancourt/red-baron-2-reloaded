@@ -58,7 +58,12 @@ function flyCase(c: Case, seed: number, human: HumanPilotParams | undefined): Fl
   const att = world.addAircraft({ aircraftId: c.attacker, side: 'allied', x: -fwd.x * 200, z: -fwd.z * 200, alt: c.alt + 10, heading });
   world.addAI(att, 'veteran', { seed: seed + 100, ...(human ? { human } : {}) });
   const acc = new Map<string, TailHoldAcc>();
-  const tr = new TailHoldTracker(() => world.aircraft, (a) => world.controllers.get(a.id)?.debugState ?? '', (a) => (a === def ? 'def' : null), acc);
+  const tr = new TailHoldTracker(
+    () => world.aircraft,
+    (a) => world.controllers.get(a.id)?.debugState ?? '',
+    (a) => (a === def ? 'def' : null),
+    acc,
+  );
   let n = 0;
   let nEv = 0;
   let attackingS = 0;
@@ -82,7 +87,10 @@ function flyCase(c: Case, seed: number, human: HumanPilotParams | undefined): Fl
   });
   tr.finish();
   const fixed = (i: number | undefined) => att.spec.guns[i ?? 0]?.mount !== 'flexible';
-  if (process.env.DEFENCE_TRACE) process.stdout.write(`  seed ${seed} ${c.defender}: t=${world.time.toFixed(0)} def=${def.outcome ?? 'flying'} att=${att.outcome ?? 'flying'} held=${(acc.get('def')?.held ?? 0).toFixed(0)} states=${[...(acc.get('def')?.states ?? [])].map(([k, v]) => `${k}:${v.toFixed(0)}`).join(',')}\n`);
+  if (process.env.DEFENCE_TRACE)
+    process.stdout.write(
+      `  seed ${seed} ${c.defender}: t=${world.time.toFixed(0)} def=${def.outcome ?? 'flying'} att=${att.outcome ?? 'flying'} held=${(acc.get('def')?.held ?? 0).toFixed(0)} states=${[...(acc.get('def')?.states ?? [])].map(([k, v]) => `${k}:${v.toFixed(0)}`).join(',')}\n`,
+    );
   return {
     g: acc.get('def') ?? zeroTailHold(),
     attackingS,
@@ -115,7 +123,20 @@ interface Survey {
 }
 
 function survey(c: Case, human = HUMAN): Survey {
-  const t: Survey = { attacking: 0, flown: 0, held: 0, circle: 0, hits: 0, rounds: 0, fixedHits: 0, down: 0, crashes: 0, episodes: 0, kinds: 0, longest: 0 };
+  const t: Survey = {
+    attacking: 0,
+    flown: 0,
+    held: 0,
+    circle: 0,
+    hits: 0,
+    rounds: 0,
+    fixedHits: 0,
+    down: 0,
+    crashes: 0,
+    episodes: 0,
+    kinds: 0,
+    longest: 0,
+  };
   for (const s of SEEDS) {
     const r = flyCase(c, s, human);
     t.held += r.g.held;
@@ -155,14 +176,22 @@ function setDefence(mode: string): void {
 }
 
 const CASES: [string, Case][] = [
-  ['veteran D.VII, Camel on its tail at 2,000 m', { defender: 'fokker_dvii', defenderSkill: 'veteran', attacker: 'sopwith_camel', alt: 2000, brakeTurn: true }],
-  ['ace D.VII, Bristol on its tail at 300 m (the playtest report)', { defender: 'fokker_dvii', defenderSkill: 'ace', attacker: 'bristol_f2b', alt: 300, brakeTurn: false }],
+  [
+    'veteran D.VII, Camel on its tail at 2,000 m',
+    { defender: 'fokker_dvii', defenderSkill: 'veteran', attacker: 'sopwith_camel', alt: 2000, brakeTurn: true },
+  ],
+  [
+    'ace D.VII, Bristol on its tail at 300 m (the playtest report)',
+    { defender: 'fokker_dvii', defenderSkill: 'ace', attacker: 'bristol_f2b', alt: 300, brakeTurn: false },
+  ],
 ];
 
 const byState = (tag: string) => {
   if (!process.env.DEFENCE_TRACE) return;
   const rows = [...HITS_BY_STATE].filter(([, v]) => v.s > 2).sort((a, b) => b[1].s - a[1].s);
-  process.stdout.write(`  ${tag} hits/s by state: ${rows.map(([k, v]) => `${k} ${v.s.toFixed(0)}s ${(v.hits / v.s).toFixed(2)}`).join(' | ')}\n`);
+  process.stdout.write(
+    `  ${tag} hits/s by state: ${rows.map(([k, v]) => `${k} ${v.s.toFixed(0)}s ${(v.hits / v.s).toFixed(2)}`).join(' | ')}\n`,
+  );
   HITS_BY_STATE.clear();
 };
 
@@ -186,7 +215,10 @@ describe.skipIf(AB.length > 0)('defence with an enemy on the tail (real sim)', (
   for (const [name, c] of CASES) {
     it(`${name}: the escalating defence breaks up the circle and gets him hit no more`, () => {
       const out = [`defence ${name}`];
-      for (const [who, human] of [['veteran', undefined], ['human-like', HUMAN_PILOT]] as const) {
+      for (const [who, human] of [
+        ['veteran', undefined],
+        ['human-like', HUMAN_PILOT],
+      ] as const) {
         setDefence('off');
         const off = survey(c, human);
         byState(`${who} off`);

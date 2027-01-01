@@ -14,7 +14,13 @@ export default async function ({ load, input }) {
   const { AERODROMES } = await load('src/data/aerodromes.ts');
   const dates = ['1916-09-01', '1917-06-01', '1918-04-10'];
   const points = [
-    ...[[50.851, 2.885], [50.372, 2.78], [49.894, 2.3], [50.9, 1.4], [50.629, 3.057]].map(([lat, lon]) => geo.latLonToWorld(lat, lon)),
+    ...[
+      [50.851, 2.885],
+      [50.372, 2.78],
+      [49.894, 2.3],
+      [50.9, 1.4],
+      [50.629, 3.057],
+    ].map(([lat, lon]) => geo.latLonToWorld(lat, lon)),
     ...AERODROMES.map(({ x, z }) => ({ x, z })),
   ];
   let state = (input?.seed ?? 42) >>> 0;
@@ -42,7 +48,10 @@ export default async function ({ load, input }) {
       const weights = { ...land.landWeights(x, z, date) };
       const river = terrain.riverQuery(x, z, Infinity);
       observations.push({
-        date, x, z, weights,
+        date,
+        x,
+        z,
+        weights,
         surface: land.landUseAt(x, z, date),
         coast: terrain.coastDistance(x, z),
         freshness: front.battleFreshnessAt(x, z, date),
@@ -67,8 +76,14 @@ export default async function ({ load, input }) {
   // Seed 42 gives 3 dates, 225 roads (2436 points), 42 near rivers, 9 near the coast,
   // 32 fresh, 21 cratered or trench and 15 town (2026-11-04). Dates are the input count.
   const minimums = {
-    'crater-grid-dates': dates.length, roads: 50, 'road-points': 500, 'near-river': 10,
-    'near-coast': 2, 'fresh-battlefield': 8, 'cratered-or-trench': 5, town: 3,
+    'crater-grid-dates': dates.length,
+    roads: 50,
+    'road-points': 500,
+    'near-river': 10,
+    'near-coast': 2,
+    'fresh-battlefield': 8,
+    'cratered-or-trench': 5,
+    town: 3,
   };
   return {
     setup: { cold, warm },

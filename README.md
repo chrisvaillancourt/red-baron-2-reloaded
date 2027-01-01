@@ -191,6 +191,7 @@ zsh tools/blender/render_art.sh
 | `pnpm test` | Vitest logic/regression tests, followed by Node tooling regressions |
 | `pnpm typecheck` | TypeScript check |
 | `pnpm lint` | Oxlint: likely mistakes, and which modules may import which |
+| `pnpm format` | Oxfmt: lays the code out the same way everywhere. `pnpm format:check` only reports |
 | `pnpm e2e` | Playwright browser tests (uses installed Chrome and the GPU; set `E2E_SWIFTSHADER=1` on machines without a GPU) |
 | `pnpm e2e:soak` | Long-session leak test: 20 consecutive flights in one page (`E2E_SOAK_FLIGHTS` to change) |
 | `pnpm perf:flight` | Stutter check: flies a fixed 60 s dogfight and fails on main-thread pauses, dropped frames, shaders compiled in flight or too much memory allocated. Needs a GPU and a quiet machine |

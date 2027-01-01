@@ -157,7 +157,8 @@ export class WebAudioEngine implements ReloadedAudioEngine {
   }
 
   playUi(sound: 'click' | 'hover' | 'confirm' | 'back' | 'typewriter' | 'stamp'): void {
-    const rate = sound === 'typewriter' ? 0.9 + Math.random() * 0.25 : sound === 'click' || sound === 'hover' ? 0.96 + Math.random() * 0.08 : 1;
+    const rate =
+      sound === 'typewriter' ? 0.9 + Math.random() * 0.25 : sound === 'click' || sound === 'hover' ? 0.96 + Math.random() * 0.08 : 1;
     this.oneShot(`ui:${sound}`, { bus: this.uiBus, rate, gain: UI_GAIN[sound] });
   }
 
@@ -209,16 +210,20 @@ export class WebAudioEngine implements ReloadedAudioEngine {
         doppler = dopplerFactor(s.position, s.velocity, this.listenerPos, this.listenerVel);
         cutoff = airAbsorptionCutoff(d) * 0.8;
       }
-      this.playerVoice!.update({
-        rpm: s.engineRpm,
-        throttle: player.controls.throttle,
-        blip: player.controls.blip && player.spec.performance.engineType === 'rotary',
-        damage: player.damage.zones.engine,
-        dead: player.damage.engineDead,
-        doppler,
-        cutoff,
-        level: cockpitView ? 0.95 : 0.8,
-      }, player.damage.engines, s.airspeed * 9);
+      this.playerVoice!.update(
+        {
+          rpm: s.engineRpm,
+          throttle: player.controls.throttle,
+          blip: player.controls.blip && player.spec.performance.engineType === 'rotary',
+          damage: player.damage.zones.engine,
+          dead: player.damage.engineDead,
+          doppler,
+          cutoff,
+          level: cockpitView ? 0.95 : 0.8,
+        },
+        player.damage.engines,
+        s.airspeed * 9,
+      );
       this.updatePlayerLoops(player, cockpitView);
 
       // Hammering a jammed gun (edge-triggered input).
@@ -260,23 +265,31 @@ export class WebAudioEngine implements ReloadedAudioEngine {
       const s = a.state;
       setPannerPos(r.panner, s.position, now);
       const d = s.position.distanceTo(this.listenerPos);
-      r.voice.update({
-        rpm: s.engineRpm,
-        throttle: a.controls.throttle,
-        blip: a.controls.blip && a.spec.performance.engineType === 'rotary',
-        damage: a.damage.zones.engine,
-        dead: a.damage.engineDead,
-        doppler: dopplerFactor(s.position, s.velocity, this.listenerPos, this.listenerVel),
-        cutoff: airAbsorptionCutoff(d),
-        level: a.spec.role === 'fighter' ? 0.8 : 1,
-      }, a.damage.engines, s.airspeed * 9);
+      r.voice.update(
+        {
+          rpm: s.engineRpm,
+          throttle: a.controls.throttle,
+          blip: a.controls.blip && a.spec.performance.engineType === 'rotary',
+          damage: a.damage.zones.engine,
+          dead: a.damage.engineDead,
+          doppler: dopplerFactor(s.position, s.velocity, this.listenerPos, this.listenerVel),
+          cutoff: airAbsorptionCutoff(d),
+          level: a.spec.role === 'fighter' ? 0.8 : 1,
+        },
+        a.damage.engines,
+        s.airspeed * 9,
+      );
     }
 
     // --- Falling wrecks hitting the ground.
     for (const a of world.aircraft) {
       if (this.crashed.has(a.id)) continue;
       const wrecked =
-        a.damage.destroyed || a.outcome === 'shot-down' || a.outcome === 'crashed' || a.outcome === 'collided' || a.outcome === 'pilot-killed';
+        a.damage.destroyed ||
+        a.outcome === 'shot-down' ||
+        a.outcome === 'crashed' ||
+        a.outcome === 'collided' ||
+        a.outcome === 'pilot-killed';
       if (wrecked && a.state.heightAboveGround < 3 && a.state.airspeed > 15) {
         this.crashed.add(a.id);
         this.crashAt(a.state.position, a.id === this.playerId);
@@ -288,7 +301,14 @@ export class WebAudioEngine implements ReloadedAudioEngine {
     // Falling-bomb whistles whose start has come (at most MAX_WHISTLES at once, nearest first).
     const tNow = this.context.currentTime;
     for (const w of this.whistles.due(tNow)) {
-      this.oneShot('bomb-whistle', { position: w.point, ref: 30, gain: 0.55, rate: w.rate, delay: Math.max(0, w.start - tNow), delayBySound: true });
+      this.oneShot('bomb-whistle', {
+        position: w.point,
+        ref: 30,
+        gain: 0.55,
+        rate: w.rate,
+        delay: Math.max(0, w.start - tNow),
+        delayBySound: true,
+      });
     }
   }
 
@@ -297,7 +317,12 @@ export class WebAudioEngine implements ReloadedAudioEngine {
     this.nearMisses.update(bullets, this.playerSide, this.listenerPos, (from, distance) => {
       if (this.whizzBudget < 1) return;
       this.whizzBudget -= 1;
-      this.oneShot('whizz', { position: from.clone().add(this.listenerPos), ref: 4, gain: 0.9 * (1 - distance / NEAR_MISS_RADIUS) + 0.2, rate: 0.9 + Math.random() * 0.2 });
+      this.oneShot('whizz', {
+        position: from.clone().add(this.listenerPos),
+        ref: 4,
+        gain: 0.9 * (1 - distance / NEAR_MISS_RADIUS) + 0.2,
+        rate: 0.9 + Math.random() * 0.2,
+      });
     });
   }
 
@@ -327,7 +352,14 @@ export class WebAudioEngine implements ReloadedAudioEngine {
         return;
       }
       case 'bullet-impact-ground':
-        if (near(e.position, 250)) this.oneShot('hit:wood', { position: e.position.clone(), ref: 5, gain: 0.35, rate: 0.4 + Math.random() * 0.2, delayBySound: true });
+        if (near(e.position, 250))
+          this.oneShot('hit:wood', {
+            position: e.position.clone(),
+            ref: 5,
+            gain: 0.35,
+            rate: 0.4 + Math.random() * 0.2,
+            delayBySound: true,
+          });
         return;
       case 'gun-jammed':
         if (isPlayer(e.aircraftId)) this.oneShot('jam', { gain: 0.9 });
@@ -398,7 +430,8 @@ export class WebAudioEngine implements ReloadedAudioEngine {
       case 'bomb-released': {
         const a = this.world?.getEntity(e.aircraftId);
         if (isPlayer(e.aircraftId)) this.oneShot('bomb-release', { gain: 0.75, rate: 0.95 + Math.random() * 0.1 });
-        else if (near(e.position, 250)) this.oneShot('bomb-release', { position: e.position.clone(), ref: 6, gain: 0.7, delayBySound: true });
+        else if (near(e.position, 250))
+          this.oneShot('bomb-release', { position: e.position.clone(), ref: 6, gain: 0.7, delayBySound: true });
         // The whistle, heard near where it will land: the sim's own prediction for that store
         // from the releasing aircraft (the bomb leaves the CG with its velocity; same
         // ballistics, drag and wind as the real fall), ending as the burst is heard: it is
@@ -565,7 +598,9 @@ export class WebAudioEngine implements ReloadedAudioEngine {
       lp.frequency.value = airAbsorptionCutoff(d);
       const panner = makePanner(c, d < 400 ? 'HRTF' : 'equalpower', o.ref ?? 15);
       setPannerPos(panner, o.position, c.currentTime);
-      g.connect(lp).connect(panner).connect(o.bus ?? this.fxBus);
+      g.connect(lp)
+        .connect(panner)
+        .connect(o.bus ?? this.fxBus);
       nodes.push(lp, panner);
     } else if (o.pan) {
       const sp = c.createStereoPanner();

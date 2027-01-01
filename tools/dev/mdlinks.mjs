@@ -28,7 +28,11 @@ function proseLines(text) {
       out.push('');
       continue;
     }
-    if (m) { fence = m[1]; out.push(''); continue; }
+    if (m) {
+      fence = m[1];
+      out.push('');
+      continue;
+    }
     out.push(line.replace(/`[^`]*`/g, (s) => ' '.repeat(s.length)));
   }
   return out;
@@ -36,7 +40,9 @@ function proseLines(text) {
 
 /** GitHub's heading slug: lowercase, drop punctuation, spaces to hyphens. */
 export function slug(text) {
-  return text.trim().toLowerCase()
+  return text
+    .trim()
+    .toLowerCase()
     .replace(/<[^>]+>/g, '')
     .replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, '')
     .replace(/ /g, '-');
@@ -49,8 +55,14 @@ export function anchorsOf(text) {
   let fence = null;
   for (const line of text.split('\n')) {
     const m = line.match(FENCE);
-    if (fence) { if (m && m[1][0] === fence[0] && m[1].length >= fence.length) fence = null; continue; }
-    if (m) { fence = m[1]; continue; }
+    if (fence) {
+      if (m && m[1][0] === fence[0] && m[1].length >= fence.length) fence = null;
+      continue;
+    }
+    if (m) {
+      fence = m[1];
+      continue;
+    }
     const h = line.match(/^#{1,6}\s+(.*?)\s*#*\s*$/);
     if (h) {
       const base = slug(h[1].replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/`/g, ''));
@@ -84,7 +96,10 @@ export function checkLinks(root) {
         checked++;
         const [p, frag] = t.split('#');
         const target = p ? resolve(dirname(abs), decodeURIComponent(p)) : abs;
-        if (!existsSync(target)) { broken.push(`${rel}:${i + 1}: missing file ${t}`); continue; }
+        if (!existsSync(target)) {
+          broken.push(`${rel}:${i + 1}: missing file ${t}`);
+          continue;
+        }
         if (!frag || !target.endsWith('.md') || statSync(target).isDirectory()) continue;
         if (!anchors(target).has(decodeURIComponent(frag).toLowerCase())) broken.push(`${rel}:${i + 1}: missing anchor ${t}`);
       }

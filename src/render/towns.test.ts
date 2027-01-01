@@ -5,7 +5,9 @@ import { gableRoof, spireGeometry } from './towns';
 describe('gableRoof', () => {
   it('faces every triangle outward, so the roof is visible from outside with front-face culling', () => {
     const pos = gableRoof().getAttribute('position');
-    const a = new Vector3(), b = new Vector3(), c = new Vector3();
+    const a = new Vector3(),
+      b = new Vector3(),
+      c = new Vector3();
     for (let t = 0; t < pos.count / 3; t++) {
       a.fromBufferAttribute(pos, t * 3);
       b.fromBufferAttribute(pos, t * 3 + 1);
@@ -24,7 +26,9 @@ describe('gableRoof', () => {
 describe('spireGeometry', () => {
   it('faces every triangle up and away from the spire axis', () => {
     const pos = spireGeometry().getAttribute('position');
-    const a = new Vector3(), b = new Vector3(), c = new Vector3();
+    const a = new Vector3(),
+      b = new Vector3(),
+      c = new Vector3();
     for (let t = 0; t < pos.count / 3; t++) {
       a.fromBufferAttribute(pos, t * 3);
       b.fromBufferAttribute(pos, t * 3 + 1);

@@ -32,6 +32,7 @@ jobs:
           node-version: 26.15.1
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
       - run: pnpm typecheck
       - run: pnpm lint
       # The ui-dom Vitest project drives the runner's preinstalled Google Chrome (D-120).

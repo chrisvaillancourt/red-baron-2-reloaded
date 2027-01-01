@@ -85,7 +85,12 @@ describe('CareerStore save safety', () => {
     const tabB = new CareerStore(s);
     tabA.put(pilot('fromA'));
     tabB.put(pilot('fromB'));
-    expect(new CareerStore(s).all().map((p) => p.id).sort()).toEqual(['fromA', 'fromB']);
+    expect(
+      new CareerStore(s)
+        .all()
+        .map((p) => p.id)
+        .sort(),
+    ).toEqual(['fromA', 'fromB']);
     // And each tab sees the other's pilot.
     expect(tabA.get('fromB')).not.toBeNull();
     tabB.delete('fromA');

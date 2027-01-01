@@ -18,9 +18,12 @@ export interface LiveryTextures {
 
 type Ctx = CanvasRenderingContext2D;
 
-const FUS_W = 1024, FUS_H = 512;
-const WING_W = 1024, WING_H = 512;
-const TAIL_W = 512, TAIL_H = 512;
+const FUS_W = 1024,
+  FUS_H = 512;
+const WING_W = 1024,
+  WING_H = 512;
+const TAIL_W = 512,
+  TAIL_H = 512;
 
 function canvas(w: number, h: number): [HTMLCanvasElement, Ctx] {
   const c = document.createElement('canvas');
@@ -130,7 +133,17 @@ function drawInsignia(ctx: Ctx, insignia: Livery['insignia']) {
 }
 
 /** Draw an insignia of `sizeM` metres at canvas pixel (cx, cy) with px/m scales. */
-function stamp(ctx: Ctx, cx: number, cy: number, sizeM: number, pxPerMu: number, pxPerMv: number, fn: (c: Ctx) => void, flipX = false, flipY = false) {
+function stamp(
+  ctx: Ctx,
+  cx: number,
+  cy: number,
+  sizeM: number,
+  pxPerMu: number,
+  pxPerMv: number,
+  fn: (c: Ctx) => void,
+  flipX = false,
+  flipY = false,
+) {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(sizeM * pxPerMu * (flipX ? -1 : 1), sizeM * pxPerMv * (flipY ? -1 : 1));
@@ -219,7 +232,8 @@ function paintStreaked(ctx: Ctx, x: number, y: number, w: number, h: number, bas
     ctx.globalAlpha = 0.35 + r() * 0.35;
     ctx.lineWidth = 6 + r() * 16;
     ctx.beginPath();
-    const sx = x + r() * w, sy = y + r() * h;
+    const sx = x + r() * w,
+      sy = y + r() * h;
     const len = 40 + r() * 140;
     const ang = (vertical ? Math.PI / 2 : 0) + (r() - 0.5) * 0.5;
     ctx.moveTo(sx, sy);
@@ -237,7 +251,9 @@ function weather(ctx: Ctx, x: number, y: number, w: number, h: number, seed: num
   ctx.rect(x, y, w, h);
   ctx.clip();
   for (let i = 0; i < 40 * amount; i++) {
-    const cx = x + r() * w, cy = y + r() * h, rad = 20 + r() * 90;
+    const cx = x + r() * w,
+      cy = y + r() * h,
+      rad = 20 + r() * 90;
     const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
     const dark = r() < 0.6;
     g.addColorStop(0, dark ? 'rgba(20,16,10,0.06)' : 'rgba(255,250,235,0.05)');
@@ -374,7 +390,10 @@ function paintFuselage(spec: AircraftSpec, liv: Livery, meta: AircraftMeta, seed
     ctx.fillStyle = liv.accent;
     ctx.fillRect((uIns - 0.12) * FUS_W, 0, 0.16 * pxU, FUS_H);
   }
-  for (const [v, flipX, flipY] of [[0.25, true, false], [0.75, false, true]] as const) {
+  for (const [v, flipX, flipY] of [
+    [0.25, true, false],
+    [0.75, false, true],
+  ] as const) {
     stamp(ctx, uIns * FUS_W, v * FUS_H, size, pxU, pxV, (k) => drawInsignia(k, liv.insignia), flipX, flipY);
     if (liv.marking) {
       const mSize = size * 1.15;
@@ -409,7 +428,8 @@ function paintTail(liv: Livery, meta: AircraftMeta, seed: number): HTMLCanvasEle
   ctx.fillStyle = liv.tail;
   ctx.fillRect(0, 0, TAIL_W, TAIL_H / 2);
   const stripes = rudderStripes(liv.insignia);
-  const rx0 = 0.4 * TAIL_W, rw = 0.6 * TAIL_W;
+  const rx0 = 0.4 * TAIL_W,
+    rw = 0.6 * TAIL_W;
   if (stripes) {
     stripes.forEach((col, i) => {
       ctx.fillStyle = col;
@@ -497,16 +517,70 @@ export function defaultLivery(spec: AircraftSpec, date = '1917-06-01'): Livery {
     case 'germany': {
       const insignia = date >= '1918-04-15' ? 'balkenkreuz' : 'iron-cross-patee';
       if (spec.geometry.fuselageShape === 'plywood-oval')
-        return { fuselage: '#b58c55', wingTop: '#6c7442', wingBottom: '#a9bccb', tail: '#b58c55', cowling: '#a3a39b', accent: '#b58c55', insignia, pattern: 'streaked' };
+        return {
+          fuselage: '#b58c55',
+          wingTop: '#6c7442',
+          wingBottom: '#a9bccb',
+          tail: '#b58c55',
+          cowling: '#a3a39b',
+          accent: '#b58c55',
+          insignia,
+          pattern: 'streaked',
+        };
       if (date >= '1917-11-01')
-        return { fuselage: '#556b3a', wingTop: '#3e4a2d', wingBottom: '#9fb0c0', tail: '#556b3a', cowling: '#556b3a', accent: '#556b3a', insignia, pattern: 'lozenge' };
-      return { fuselage: '#c9bd92', wingTop: '#7b7a4c', wingBottom: '#c7cdbd', tail: '#c9bd92', cowling: '#9d9d94', accent: '#7b7a4c', insignia, pattern: 'plain' };
+        return {
+          fuselage: '#556b3a',
+          wingTop: '#3e4a2d',
+          wingBottom: '#9fb0c0',
+          tail: '#556b3a',
+          cowling: '#556b3a',
+          accent: '#556b3a',
+          insignia,
+          pattern: 'lozenge',
+        };
+      return {
+        fuselage: '#c9bd92',
+        wingTop: '#7b7a4c',
+        wingBottom: '#c7cdbd',
+        tail: '#c9bd92',
+        cowling: '#9d9d94',
+        accent: '#7b7a4c',
+        insignia,
+        pattern: 'plain',
+      };
     }
     case 'france':
-      return { fuselage: '#b9b7a3', wingTop: '#b9b7a3', wingBottom: '#cfccb6', tail: '#b9b7a3', cowling: '#a7a9a4', accent: '#b9b7a3', insignia: 'roundel-france', pattern: 'plain' };
+      return {
+        fuselage: '#b9b7a3',
+        wingTop: '#b9b7a3',
+        wingBottom: '#cfccb6',
+        tail: '#b9b7a3',
+        cowling: '#a7a9a4',
+        accent: '#b9b7a3',
+        insignia: 'roundel-france',
+        pattern: 'plain',
+      };
     case 'usa':
-      return { fuselage: '#6d6446', wingTop: '#6d6446', wingBottom: '#d8cfae', tail: '#6d6446', cowling: '#a7a9a4', accent: '#6d6446', insignia: 'roundel-usa', pattern: 'plain' };
+      return {
+        fuselage: '#6d6446',
+        wingTop: '#6d6446',
+        wingBottom: '#d8cfae',
+        tail: '#6d6446',
+        cowling: '#a7a9a4',
+        accent: '#6d6446',
+        insignia: 'roundel-usa',
+        pattern: 'plain',
+      };
     default:
-      return { fuselage: '#5d563a', wingTop: '#5d563a', wingBottom: '#d8cfae', tail: '#5d563a', cowling: '#a7a9a4', accent: '#5d563a', insignia: 'roundel-rfc', pattern: 'pc10' };
+      return {
+        fuselage: '#5d563a',
+        wingTop: '#5d563a',
+        wingBottom: '#d8cfae',
+        tail: '#5d563a',
+        cowling: '#a7a9a4',
+        accent: '#5d563a',
+        insignia: 'roundel-rfc',
+        pattern: 'pc10',
+      };
   }
 }

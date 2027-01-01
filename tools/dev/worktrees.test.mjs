@@ -11,8 +11,9 @@ import { parseStatus } from './worktrees.mjs';
 const CLI = fileURLToPath(new URL('./worktrees.mjs', import.meta.url));
 
 function git(root, ...args) {
-  return execFileSync('git', ['-C', root, '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid', ...args],
-    { encoding: 'utf8' }).trim();
+  return execFileSync('git', ['-C', root, '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid', ...args], {
+    encoding: 'utf8',
+  }).trim();
 }
 
 async function tempDir(t, prefix, parent = tmpdir()) {
@@ -23,10 +24,16 @@ async function tempDir(t, prefix, parent = tmpdir()) {
 
 function runCli(cwd, args, tmp) {
   const result = spawnSync(process.execPath, [CLI, ...args], {
-    cwd, encoding: 'utf8', env: { ...process.env, TMPDIR: tmp },
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, TMPDIR: tmp },
   });
   let report = null;
-  try { report = JSON.parse(result.stdout); } catch { /* not JSON */ }
+  try {
+    report = JSON.parse(result.stdout);
+  } catch {
+    /* not JSON */
+  }
   return { code: result.status, stdout: result.stdout, stderr: result.stderr, report };
 }
 
@@ -44,7 +51,11 @@ async function fixture(t) {
   git(root, 'add', '-A');
   git(root, 'commit', '-qm', 'base');
   git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
-  const wt = (name, ...args) => { const p = join(home, name); git(root, 'worktree', 'add', '-q', ...args, p, 'HEAD'); return p; };
+  const wt = (name, ...args) => {
+    const p = join(home, name);
+    git(root, 'worktree', 'add', '-q', ...args, p, 'HEAD');
+    return p;
+  };
 
   const paths = {
     root,
@@ -78,7 +89,11 @@ async function fixture(t) {
 }
 
 // The tool always counts /tmp as temporary; on Linux the fixture itself lives there.
-const inSystemTmp = (p) => { const r = realpathSync(p); const t = realpathSync('/tmp'); return r === t || r.startsWith(`${t}/`); };
+const inSystemTmp = (p) => {
+  const r = realpathSync(p);
+  const t = realpathSync('/tmp');
+  return r === t || r.startsWith(`${t}/`);
+};
 const byPath = (report) => Object.fromEntries(report.worktrees.map((w) => [w.path, w]));
 
 test('reports each worktree state and names only merged, clean, unlocked, non-main candidates', async (t) => {
@@ -88,8 +103,10 @@ test('reports each worktree state and names only merged, clean, unlocked, non-ma
   const snapshot = async () => ({
     index: (await stat(index)).mtimeMs,
     list: git(root, 'worktree', 'list', '--porcelain'),
-    dirty: execFileSync('git', ['-C', paths.dirty, 'status', '--porcelain'],
-      { encoding: 'utf8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).trim(),
+    dirty: execFileSync('git', ['-C', paths.dirty, 'status', '--porcelain'], {
+      encoding: 'utf8',
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+    }).trim(),
     mergeHead: await readFile(resolve(paths.merging, git(paths.merging, 'rev-parse', '--git-path', 'MERGE_HEAD')), 'utf8'),
   });
   const before = await snapshot();
@@ -102,9 +119,29 @@ test('reports each worktree state and names only merged, clean, unlocked, non-ma
   assert.equal(rows[root].merged, true);
 
   assert.deepEqual(
-    (({ branch, merged, dirty, untracked, staged, mergeHead, ahead, prunable, underTmp }) =>
-      ({ branch, merged, dirty, untracked, staged, mergeHead, ahead, prunable, underTmp }))(rows[paths.merged]),
-    { branch: 'merged', merged: true, dirty: 0, untracked: 0, staged: false, mergeHead: false, ahead: 0, prunable: false, underTmp: inSystemTmp(paths.merged) });
+    (({ branch, merged, dirty, untracked, staged, mergeHead, ahead, prunable, underTmp }) => ({
+      branch,
+      merged,
+      dirty,
+      untracked,
+      staged,
+      mergeHead,
+      ahead,
+      prunable,
+      underTmp,
+    }))(rows[paths.merged]),
+    {
+      branch: 'merged',
+      merged: true,
+      dirty: 0,
+      untracked: 0,
+      staged: false,
+      mergeHead: false,
+      ahead: 0,
+      prunable: false,
+      underTmp: inSystemTmp(paths.merged),
+    },
+  );
   assert.equal(rows[paths.ahead].merged, false);
   assert.equal(rows[paths.ahead].ahead, 2);
   assert.match(rows[paths.ahead].lastCommit, /^\d{4}-\d\d-\d\dT/);
@@ -132,7 +169,12 @@ test('the table ends with the candidate summary and says nothing was removed', a
   assert.match(stdout, /Nothing was removed/);
   assert.match(stdout, /Look safe to remove .*: 3\n/);
   assert.match(stdout, new RegExp(`Prunable .*: 1\\n  ${paths.gone}`));
-  assert.equal(git(root, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).length, 10);
+  assert.equal(
+    git(root, 'worktree', 'list', '--porcelain')
+      .split('\n')
+      .filter((l) => l.startsWith('worktree ')).length,
+    10,
+  );
 });
 
 test('--base changes the merge target; bad arguments exit 2', async (t) => {

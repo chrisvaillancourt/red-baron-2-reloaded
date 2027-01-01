@@ -176,14 +176,21 @@ export function parseFlightReport(text: string): FlightReport {
   }
   const r = v as Partial<FlightReport> | null;
   if (!r || typeof r !== 'object') throw new Error('Not a flight report: expected a JSON object.');
-  if (r.kind !== FLIGHT_REPORT_KIND) throw new Error(`Not a flight report: kind is ${JSON.stringify(r.kind)}, expected "${FLIGHT_REPORT_KIND}".`);
-  if (r.schema !== FLIGHT_REPORT_SCHEMA) throw new Error(`Unsupported flight report schema ${JSON.stringify(r.schema)} (this build reads ${FLIGHT_REPORT_SCHEMA}).`);
+  if (r.kind !== FLIGHT_REPORT_KIND)
+    throw new Error(`Not a flight report: kind is ${JSON.stringify(r.kind)}, expected "${FLIGHT_REPORT_KIND}".`);
+  if (r.schema !== FLIGHT_REPORT_SCHEMA)
+    throw new Error(`Unsupported flight report schema ${JSON.stringify(r.schema)} (this build reads ${FLIGHT_REPORT_SCHEMA}).`);
   const m = r.mission as Partial<MissionDefinition> | undefined;
-  if (!m || typeof m !== 'object' || !Array.isArray(m.flights) || typeof m.date !== 'string') throw new Error('Flight report has no usable mission.');
+  if (!m || typeof m !== 'object' || !Array.isArray(m.flights) || typeof m.date !== 'string')
+    throw new Error('Flight report has no usable mission.');
   if (!isObject(r.settings) || !isObject(r.settings.realism)) throw new Error('Flight report has no realism settings.');
   if (!isObject(r.build) || typeof r.build.sha !== 'string') throw new Error('Flight report has no build (expected build.sha).');
   if (!isObject(r.outcome)) throw new Error('Flight report has no outcome.');
-  for (const [k, type] of [['fate', 'string'], ['missionSuccess', 'boolean'], ['flightTimeS', 'number']] as const) {
+  for (const [k, type] of [
+    ['fate', 'string'],
+    ['missionSuccess', 'boolean'],
+    ['flightTimeS', 'number'],
+  ] as const) {
     if (typeof r.outcome[k] !== type) throw new Error(`Flight report outcome has no ${k} (expected a ${type}).`);
   }
   if (!Array.isArray(r.outcome.objectives)) throw new Error('Flight report outcome has no objectives list.');

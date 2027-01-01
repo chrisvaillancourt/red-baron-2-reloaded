@@ -110,7 +110,8 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: max(2.2em, env(safe-area-inset-top)) max(3em, env(safe-area-inset-right)) max(1.6em, env(safe-area-inset-bottom)) max(3em, env(safe-area-inset-left));
+  padding: max(2.2em, env(safe-area-inset-top)) max(3em, env(safe-area-inset-right)) max(1.6em, env(safe-area-inset-bottom))
+    max(3em, env(safe-area-inset-left));
   gap: 1.2em;
 }
 
@@ -128,7 +129,9 @@
   font-weight: 600;
   font-size: 2.1em;
   letter-spacing: 0.04em;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5), 0 0 1.2em rgba(0, 0, 0, 0.6);
+  text-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.5),
+    0 0 1.2em rgba(0, 0, 0, 0.6);
 }
 .rb-header .kicker {
   font-family: var(--font-type);
@@ -249,7 +252,9 @@
 .btn.primary {
   background: var(--ink);
   color: var(--paper);
-  box-shadow: inset 0 0 0 2px var(--ink), inset 0 0 0 3px rgba(235, 224, 198, 0.35);
+  box-shadow:
+    inset 0 0 0 2px var(--ink),
+    inset 0 0 0 3px rgba(235, 224, 198, 0.35);
 }
 .btn.primary:hover {
   background: #3b2f22;
@@ -713,7 +718,8 @@ select.input option {
   inset: 0;
   z-index: 50;
   display: grid;
-  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom))
+    max(10px, env(safe-area-inset-left));
   place-items: center;
   background: rgba(10, 6, 3, 0.65);
   backdrop-filter: blur(3px) sepia(0.4);
@@ -1075,7 +1081,9 @@ select.input option {
   min-height: 11em;
   background: var(--noise), linear-gradient(170deg, #d9c190, #c9ad76);
   border-radius: 0 6px 4px 4px;
-  box-shadow: 0 0.5em 1.2em rgba(0, 0, 0, 0.5), inset 0 0 1.5em rgba(90, 60, 20, 0.35);
+  box-shadow:
+    0 0.5em 1.2em rgba(0, 0, 0, 0.5),
+    inset 0 0 1.5em rgba(90, 60, 20, 0.35);
   transition:
     transform 0.15s,
     box-shadow 0.15s;
@@ -1644,7 +1652,9 @@ select.input option {
   min-height: 0;
   padding: 0.7em;
   background: linear-gradient(135deg, #5a3a20, #2d1c10);
-  box-shadow: 0 0.6em 1.6em rgba(0, 0, 0, 0.6), inset 0 0 0 2px #7a5634;
+  box-shadow:
+    0 0.6em 1.6em rgba(0, 0, 0, 0.6),
+    inset 0 0 0 2px #7a5634;
   border-radius: 3px;
 }
 .map-frame canvas {
@@ -2641,51 +2651,131 @@ select.input option {
   .rb-content {
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom))
+      max(12px, env(safe-area-inset-left));
     gap: 12px;
   }
-  .rb-content > :not(.rb-header):not(.rb-hints) { flex-shrink: 0; }
-  .rb-header { flex-wrap: wrap; gap: 8px; }
-  .rb-header h1 { font-size: 1.6em; }
-  .rb-hints { flex-wrap: wrap; gap: 8px; }
-  .scr-title .rb-content { flex-direction: column; }
-  .title-left { flex: none; }
-  .title-menu { width: 100%; max-width: 30em; margin: 0; }
-  .logo .main { font-size: 3.2em; }
-  .logo .tagline { max-width: 100%; margin-top: .6em; }
-  .title-foot { margin-top: 1em; }
-  .title-quote { display: none; }
-  .quick, .enlist, .roster-wrap, .briefing, .hq, .fame {
+  .rb-content > :not(.rb-header):not(.rb-hints) {
+    flex-shrink: 0;
+  }
+  .rb-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .rb-header h1 {
+    font-size: 1.6em;
+  }
+  .rb-hints {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .scr-title .rb-content {
+    flex-direction: column;
+  }
+  .title-left {
+    flex: none;
+  }
+  .title-menu {
+    width: 100%;
+    max-width: 30em;
+    margin: 0;
+  }
+  .logo .main {
+    font-size: 3.2em;
+  }
+  .logo .tagline {
+    max-width: 100%;
+    margin-top: 0.6em;
+  }
+  .title-foot {
+    margin-top: 1em;
+  }
+  .title-quote {
+    display: none;
+  }
+  .quick,
+  .enlist,
+  .roster-wrap,
+  .briefing,
+  .hq,
+  .fame {
     flex: none;
     grid-template-columns: minmax(0, 1fr);
     overflow: visible;
   }
-  .quick > *, .enlist > *, .briefing > *, .hq > *, .roster-wrap > *, .fame > * {
+  .quick > *,
+  .enlist > *,
+  .briefing > *,
+  .hq > *,
+  .roster-wrap > *,
+  .fame > * {
     min-width: 0;
     max-height: none;
     overflow: visible;
   }
-  .paper.tilt-l, .paper.tilt-r { transform: none; }
-  .debrief { flex: none; justify-content: flex-start; }
-  .report { width: 100%; max-height: none; overflow: visible; padding: 1em; }
-  .report-body, .form-grid { grid-template-columns: minmax(0, 1fr); }
-  .brief-foot { flex-wrap: wrap; }
-  .doc-paper { flex: none; overflow: visible; padding: 1em; }
-  .key-grid { grid-template-columns: minmax(0, 1fr); }
-  .tabs { flex-wrap: wrap; padding-left: 0; }
-  .tab-panel { flex: none; overflow: visible; padding: 1em; }
-  .flying-school .fs-grid { grid-template-columns: minmax(0, 1fr); }
-  .rb-modal, .rb-modal.wide {
+  .paper.tilt-l,
+  .paper.tilt-r {
+    transform: none;
+  }
+  .debrief {
+    flex: none;
+    justify-content: flex-start;
+  }
+  .report {
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+    padding: 1em;
+  }
+  .report-body,
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .brief-foot {
+    flex-wrap: wrap;
+  }
+  .doc-paper {
+    flex: none;
+    overflow: visible;
+    padding: 1em;
+  }
+  .key-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tabs {
+    flex-wrap: wrap;
+    padding-left: 0;
+  }
+  .tab-panel {
+    flex: none;
+    overflow: visible;
+    padding: 1em;
+  }
+  .flying-school .fs-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rb-modal,
+  .rb-modal.wide {
     width: min(56em, 100%);
     max-height: 100%;
     overflow-y: auto;
     padding: 1em;
   }
-  .rb-modal .actions { flex-wrap: wrap; }
+  .rb-modal .actions {
+    flex-wrap: wrap;
+  }
 }
 @media (any-pointer: coarse) {
-  .rb-ui :where(button, input:not([type='checkbox']):not([type='radio']), select) { min-height: 44px; }
-  .rb-ui :where(button, select) { min-width: 44px; }
-  .rb-ui :where(input, select, textarea) { font-size: max(16px, 1em); }
-  .rb-hints { display: none; }
+  .rb-ui :where(button, input:not([type='checkbox']):not([type='radio']), select) {
+    min-height: 44px;
+  }
+  .rb-ui :where(button, select) {
+    min-width: 44px;
+  }
+  .rb-ui :where(input, select, textarea) {
+    font-size: max(16px, 1em);
+  }
+  .rb-hints {
+    display: none;
+  }
 }

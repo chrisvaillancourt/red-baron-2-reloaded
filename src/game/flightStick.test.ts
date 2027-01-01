@@ -8,7 +8,13 @@ import { InputManager } from './input';
  * The Logitech Extreme 3D through the whole input manager, from raw HID counts as Chromium
  * on macOS turns them into axes (value over the logical range, indexed by HID usage).
  */
-interface Raw { x: number; y: number; twist: number; lever: number; hat: number }
+interface Raw {
+  x: number;
+  y: number;
+  twist: number;
+  lever: number;
+  hat: number;
+}
 /** Read from the owner's stick, untouched on the desk: its middle is far off 512. */
 const REST: Raw = { x: 576, y: 393, twist: 126, lever: 0, hat: 8 };
 const norm = (v: number, max: number) => (2 * v) / max - 1;
@@ -23,16 +29,21 @@ function chromiumAxes(r: Raw): number[] {
 }
 
 const DT = 1 / 60;
-const player = () => ({
-  state: { orientation: new Quaternion(), velocity: new Vector3(0, 0, -50), angularVelocity: new Vector3(), heightAboveGround: 1000 },
-  controls: { pitch: 0, roll: 0, yaw: 0, throttle: 0.6, blip: false },
-}) as unknown as AircraftEntity;
+const player = () =>
+  ({
+    state: { orientation: new Quaternion(), velocity: new Vector3(0, 0, -50), angularVelocity: new Vector3(), heightAboveGround: 1000 },
+    controls: { pitch: 0, roll: 0, yaw: 0, throttle: 0.6, blip: false },
+  }) as unknown as AircraftEntity;
 
 function setup(over: Partial<ControlSettings> = {}, rest: Raw = REST) {
   const raw = { ...rest };
   const pad = {
-    index: 0, id: 'Logitech Extreme 3D (Vendor: 046d Product: c215)', mapping: '', connected: true,
-    axes: chromiumAxes(raw), buttons: Array.from({ length: 12 }, () => ({ pressed: false, value: 0 })),
+    index: 0,
+    id: 'Logitech Extreme 3D (Vendor: 046d Product: c215)',
+    mapping: '',
+    connected: true,
+    axes: chromiumAxes(raw),
+    buttons: Array.from({ length: 12 }, () => ({ pressed: false, value: 0 })),
   };
   vi.stubGlobal('navigator', { getGamepads: () => [pad] });
   const win = new EventTarget();
@@ -43,9 +54,13 @@ function setup(over: Partial<ControlSettings> = {}, rest: Raw = REST) {
   const input = new InputManager(canvas as HTMLElement, () => controls);
   input.attach();
   const ac = player();
-  const move = (change: Partial<Raw>) => { pad.axes = chromiumAxes(Object.assign(raw, change)); };
+  const move = (change: Partial<Raw>) => {
+    pad.axes = chromiumAxes(Object.assign(raw, change));
+  };
   /** `n` is the number printed on the stick. */
-  const press = (n: number, held = true) => { pad.buttons[n - 1] = { pressed: held, value: held ? 1 : 0 }; };
+  const press = (n: number, held = true) => {
+    pad.buttons[n - 1] = { pressed: held, value: held ? 1 : 0 };
+  };
   const frame = () => input.update(DT, ac, true);
   const run = (seconds: number) => {
     let f = frame();
@@ -182,7 +197,10 @@ describe('Logitech Extreme 3D in flight', () => {
   it('the hat looks in eight directions and is centred past the end of its range', () => {
     const t = setup();
     expect(t.run(1).snapLook).toBeNull();
-    const looks = [0, 1, 2, 3, 4, 5, 6, 7].map((hat) => { t.move({ hat }); return t.frame().snapLook!; });
+    const looks = [0, 1, 2, 3, 4, 5, 6, 7].map((hat) => {
+      t.move({ hat });
+      return t.frame().snapLook!;
+    });
     expect(looks[0].yaw).toBe(0);
     expect(looks[0].pitch).toBeGreaterThan(0);
     expect(looks[2].yaw).toBeCloseTo(-Math.PI / 2); // right
@@ -198,7 +216,15 @@ describe('Logitech Extreme 3D in flight', () => {
     const t = setup();
     t.run(1);
     const commands: Record<number, string> = {
-      2: 'viewToggle', 5: 'viewPadlock', 6: 'padlockNearest', 7: 'nextTarget', 8: 'viewChase', 9: 'map', 10: 'pause', 11: 'timeNormal', 12: 'timeCompress',
+      2: 'viewToggle',
+      5: 'viewPadlock',
+      6: 'padlockNearest',
+      7: 'nextTarget',
+      8: 'viewChase',
+      9: 'map',
+      10: 'pause',
+      11: 'timeNormal',
+      12: 'timeCompress',
     };
     for (const [n, command] of Object.entries(commands)) {
       t.press(Number(n));
@@ -256,7 +282,11 @@ describe('Logitech Extreme 3D in flight', () => {
     const f = t.frame();
     expect(f.stationAim!.azimuth).toBeGreaterThan(0);
     expect(f.controls).toMatchObject({ roll: 0, yaw: 0 });
-    for (const [n, command] of [[5, 'stationPrev'], [6, 'stationNext'], [8, 'stationPilot']] as const) {
+    for (const [n, command] of [
+      [5, 'stationPrev'],
+      [6, 'stationNext'],
+      [8, 'stationPilot'],
+    ] as const) {
       t.press(n);
       expect(t.frame().commands).toEqual([command]);
       t.press(n, false);

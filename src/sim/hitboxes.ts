@@ -148,9 +148,10 @@ function stationBoxes(spec: AircraftSpec, zones: ZoneBox[]) {
       if (k >= 0) zones[k] = box('pilot', x - 0.32, x + 0.32, y - 1.1, y + 0.1, z - 0.4, z + 0.45);
       continue;
     }
-    const body = st.posture === 'prone'
-      ? box('gunner', x - 0.35, x + 0.35, y - 0.05, y + 0.45, z - 1.2, z + 0.15)
-      : box('gunner', x - 0.35, x + 0.35, y - 1.2, y + 0.15, z - 0.45, z + 0.45);
+    const body =
+      st.posture === 'prone'
+        ? box('gunner', x - 0.35, x + 0.35, y - 0.05, y + 0.45, z - 1.2, z + 0.15)
+        : box('gunner', x - 0.35, x + 0.35, y - 1.2, y + 0.15, z - 0.45, z + 0.45);
     zones.push({ ...body, crewIndex: st.crewIndex, station: st.id });
   }
 }
@@ -166,7 +167,9 @@ function nacelleBoxes(spec: AircraftSpec, zones: ZoneBox[], zFront: number, zBac
   const nacelle = g.nacelle;
   const [z0, z1] = nacelle
     ? [nacelle.centerZ - nacelle.length / 2, nacelle.centerZ + nacelle.length / 2]
-    : g.pusher ? [zBack - 0.6, zBack + 1.4] : [zFront - 1.4, zFront + 0.6];
+    : g.pusher
+      ? [zBack - 0.6, zBack + 1.4]
+      : [zFront - 1.4, zFront + 0.6];
   const halfWidth = nacelle?.radius ?? 0.5;
   const y0 = nacelle ? nacelle.centerY - 1.12 * nacelle.radius : -0.65;
   const y1 = nacelle ? nacelle.centerY + 1.12 * nacelle.radius : 0.45;
@@ -214,7 +217,18 @@ export function segmentBox(ax: number, ay: number, az: number, bx: number, by: n
 }
 
 /** The zone a `bullet-hit` event names when a round crosses several boxes: the first of these. */
-export const HIT_PRIORITY: readonly DamageZone[] = ['pilot', 'engine', 'fuelTank', 'gunner', 'controls', 'guns', 'tail', 'leftWing', 'rightWing', 'fuselage'];
+export const HIT_PRIORITY: readonly DamageZone[] = [
+  'pilot',
+  'engine',
+  'fuelTank',
+  'gunner',
+  'controls',
+  'guns',
+  'tail',
+  'leftWing',
+  'rightWing',
+  'fuselage',
+];
 
 /** A zone box on a round's path: the crew or engine index, and the entry parameter along the path. */
 export interface PathHit {
@@ -245,7 +259,13 @@ type Point = { readonly x: number; readonly y: number; readonly z: number };
  * tractor the engine is listed first, so it shields everything else on the path
  * (docs/sim.md "Hit boxes").
  */
-export function traceRound(hm: AircraftHitModel, a: Point, b: Point, occupied: (zb: ZoneBox) => boolean, pathOrder: boolean): RoundTrace | null {
+export function traceRound(
+  hm: AircraftHitModel,
+  a: Point,
+  b: Point,
+  occupied: (zb: ZoneBox) => boolean,
+  pathOrder: boolean,
+): RoundTrace | null {
   let entry = 2;
   for (const zb of hm.zones) {
     if (!occupied(zb)) continue;
@@ -305,14 +325,24 @@ export function priorityZone(hits: readonly PathHit[]): DamageZone {
 
 /** Closest distance from point p to segment a-b (all world coords). */
 export function pointSegmentDistanceSq(
-  px: number, py: number, pz: number,
-  ax: number, ay: number, az: number,
-  bx: number, by: number, bz: number,
+  px: number,
+  py: number,
+  pz: number,
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
 ): number {
-  const abx = bx - ax, aby = by - ay, abz = bz - az;
+  const abx = bx - ax,
+    aby = by - ay,
+    abz = bz - az;
   const len2 = abx * abx + aby * aby + abz * abz;
   let t = len2 > 0 ? ((px - ax) * abx + (py - ay) * aby + (pz - az) * abz) / len2 : 0;
   t = t < 0 ? 0 : t > 1 ? 1 : t;
-  const cx = ax + abx * t - px, cy = ay + aby * t - py, cz = az + abz * t - pz;
+  const cx = ax + abx * t - px,
+    cy = ay + aby * t - py,
+    cz = az + abz * t - pz;
   return cx * cx + cy * cy + cz * cz;
 }

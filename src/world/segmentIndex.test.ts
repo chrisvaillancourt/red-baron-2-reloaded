@@ -5,8 +5,24 @@ const makeHit = (): NearestHit => ({ distance: 0, line: 0, segment: 0, t: 0, alo
 
 describe('SegmentIndex nearest queries', () => {
   it('answers repeated queries the same, whatever another index was asked in between', () => {
-    const index = new SegmentIndex([[{ x: -40, z: 0 }, { x: 40, z: 0 }]], 10);
-    const other = new SegmentIndex([[{ x: 0, z: -40 }, { x: 0, z: 40 }]], 10);
+    const index = new SegmentIndex(
+      [
+        [
+          { x: -40, z: 0 },
+          { x: 40, z: 0 },
+        ],
+      ],
+      10,
+    );
+    const other = new SegmentIndex(
+      [
+        [
+          { x: 0, z: -40 },
+          { x: 0, z: 40 },
+        ],
+      ],
+      10,
+    );
     const out = makeHit();
     for (let repeat = 0; repeat < 8; repeat++) {
       for (const coordinate of [-30, -10, 0, 10, 30]) {
@@ -18,7 +34,15 @@ describe('SegmentIndex nearest queries', () => {
   });
 
   it('excludes the exact distance bound and finds a segment after bounded misses', () => {
-    const index = new SegmentIndex([[{ x: -20, z: 0 }, { x: 20, z: 0 }]], 10);
+    const index = new SegmentIndex(
+      [
+        [
+          { x: -20, z: 0 },
+          { x: 20, z: 0 },
+        ],
+      ],
+      10,
+    );
     const out = makeHit();
     index.nearest(0, 5, 6, out);
     for (const bound of [0, 4, 5]) {
@@ -32,25 +56,60 @@ describe('SegmentIndex nearest queries', () => {
   });
 
   it('breaks equal-distance ties by ascending perimeter columns then rows', () => {
-    const columns = new SegmentIndex([
-      [{ x: 10, z: -1 }, { x: 10, z: 1 }],
-      [{ x: -10, z: -1 }, { x: -10, z: 1 }],
-    ], 10);
+    const columns = new SegmentIndex(
+      [
+        [
+          { x: 10, z: -1 },
+          { x: 10, z: 1 },
+        ],
+        [
+          { x: -10, z: -1 },
+          { x: -10, z: 1 },
+        ],
+      ],
+      10,
+    );
     expect(columns.nearest(0, 0).line).toBe(1);
-    const rows = new SegmentIndex([
-      [{ x: 1, z: 10 }, { x: 2, z: 10 }],
-      [{ x: 1, z: -10 }, { x: 2, z: -10 }],
-    ], 10);
+    const rows = new SegmentIndex(
+      [
+        [
+          { x: 1, z: 10 },
+          { x: 2, z: 10 },
+        ],
+        [
+          { x: 1, z: -10 },
+          { x: 2, z: -10 },
+        ],
+      ],
+      10,
+    );
     expect(rows.nearest(0, 0).line).toBe(1);
-    const sameBucket = new SegmentIndex([
-      [{ x: 1, z: 0 }, { x: 1, z: 9 }],
-      [{ x: 9, z: 0 }, { x: 9, z: 9 }],
-    ], 10);
+    const sameBucket = new SegmentIndex(
+      [
+        [
+          { x: 1, z: 0 },
+          { x: 1, z: 9 },
+        ],
+        [
+          { x: 9, z: 0 },
+          { x: 9, z: 9 },
+        ],
+      ],
+      10,
+    );
     expect(sameBucket.nearest(5, 5).line).toBe(0);
   });
 
   it('projects correctly at negative cell coordinates and exact bucket boundaries', () => {
-    const index = new SegmentIndex([[{ x: -20, z: -20 }, { x: -20, z: 20 }]], 10);
+    const index = new SegmentIndex(
+      [
+        [
+          { x: -20, z: -20 },
+          { x: -20, z: 20 },
+        ],
+      ],
+      10,
+    );
     for (const x of [-30, -20, -10, 0]) {
       const hit = index.nearest(x, -10);
       expect(hit).toEqual({ distance: Math.abs(x + 20), line: 0, segment: 0, t: 0.25, along: 10, side: x <= -20 ? 1 : -1 });
@@ -58,7 +117,16 @@ describe('SegmentIndex nearest queries', () => {
   });
 
   it('uses the shared corner pseudo-normal rather than the winning segment normal', () => {
-    const index = new SegmentIndex([[{ x: 0, z: 10 }, { x: 0, z: 0 }, { x: 10, z: 10 }]], 2);
+    const index = new SegmentIndex(
+      [
+        [
+          { x: 0, z: 10 },
+          { x: 0, z: 0 },
+          { x: 10, z: 10 },
+        ],
+      ],
+      2,
+    );
     const hit = index.nearest(1, -2);
     expect(hit.segment).toBe(0);
     expect(hit.t).toBe(1);
@@ -77,7 +145,10 @@ describe('SegmentIndex against a check of every segment', () => {
   const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
   const lines: Pt[][] = Array.from({ length: 7 }, (_, k) => {
     let p = { x: -60 + 15 * k, z: -80 };
-    return Array.from({ length: 5 + 12 * k }, () => (p = { x: p.x + Math.round(random() * 40 - 20) / 2, z: p.z + Math.round(random() * 24 - 6) / 2 }));
+    return Array.from(
+      { length: 5 + 12 * k },
+      () => (p = { x: p.x + Math.round(random() * 40 - 20) / 2, z: p.z + Math.round(random() * 24 - 6) / 2 }),
+    );
   });
   const index = new SegmentIndex(lines, CELL);
 
@@ -96,7 +167,15 @@ describe('SegmentIndex against a check of every segment', () => {
         const dx = a.x + (b.x - a.x) * t - x;
         const dz = a.z + (b.z - a.z) * t - z;
         const cell = (v: number) => Math.floor(v / CELL);
-        return [{ distance: Math.sqrt(dx * dx + dz * dz), line, segment, t, cells: [cell(Math.min(a.x, b.x)), cell(Math.max(a.x, b.x)), cell(Math.min(a.z, b.z)), cell(Math.max(a.z, b.z))] }];
+        return [
+          {
+            distance: Math.sqrt(dx * dx + dz * dz),
+            line,
+            segment,
+            t,
+            cells: [cell(Math.min(a.x, b.x)), cell(Math.max(a.x, b.x)), cell(Math.min(a.z, b.z)), cell(Math.max(a.z, b.z))],
+          },
+        ];
       }),
     );
   }
@@ -110,7 +189,9 @@ describe('SegmentIndex against a check of every segment', () => {
     });
   }
   const points = Array.from({ length: 4000 }, (_, i): Pt =>
-    i % 4 ? { x: Math.round(random() * 360 - 180) / 2, z: Math.round(random() * 400 - 200) / 2 } : { x: (random() - 0.5) * 900, z: (random() - 0.5) * 900 },
+    i % 4
+      ? { x: Math.round(random() * 360 - 180) / 2, z: Math.round(random() * 400 - 200) / 2 }
+      : { x: (random() - 0.5) * 900, z: (random() - 0.5) * 900 },
   );
 
   it('finds the nearest segment, ties going to the cell met first outward from the query', () => {

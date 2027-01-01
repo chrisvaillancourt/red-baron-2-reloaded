@@ -22,10 +22,12 @@ process.once('message', async ({ root, scenario, input, cacheDir }) => {
       optimizeDeps: { noDiscovery: true, include: [] },
     });
     const load = async (modulePath) => {
-      if (typeof modulePath !== 'string' || isAbsolute(modulePath) || /[?#\0]/.test(modulePath)) throw new Error('load expects a root-relative module path without query/hash');
+      if (typeof modulePath !== 'string' || isAbsolute(modulePath) || /[?#\0]/.test(modulePath))
+        throw new Error('load expects a root-relative module path without query/hash');
       const file = resolve(root, modulePath);
       const local = relative(root, file);
-      if (local === '..' || local.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`)) throw new Error(`load path leaves comparison root: ${modulePath}`);
+      if (local === '..' || local.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`))
+        throw new Error(`load path leaves comparison root: ${modulePath}`);
       return server.ssrLoadModule(`/@fs/${file}`);
     };
     const { default: run } = await import(pathToFileURL(scenario).href);

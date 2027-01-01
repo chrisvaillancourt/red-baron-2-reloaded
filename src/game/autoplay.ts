@@ -148,7 +148,9 @@ export function runAutoplay(mission: MissionDefinition, opts: AutoplayOptions = 
         const fa = new Vector3(0, 0, -1).applyQuaternion(a.state.orientation);
         const fb = new Vector3(0, 0, -1).applyQuaternion(b.state.orientation);
         const ang = Math.round((Math.acos(Math.max(-1, Math.min(1, fa.dot(fb)))) * 180) / Math.PI);
-        const st = (x: typeof a) => (x.id === player?.id ? 'P:' : '') + ((core.ai.get(x.id) as { debugState?: string } | undefined)?.debugState ?? '-').replace(/ /g, '_');
+        const st = (x: typeof a) =>
+          (x.id === player?.id ? 'P:' : '') +
+          ((core.ai.get(x.id) as { debugState?: string } | undefined)?.debugState ?? '-').replace(/ /g, '_');
         const wreck = a.damage.destroyed || b.damage.destroyed ? ' wreck' : '';
         collisions.push(`${withPlayer ? 'player' : 'ai'}-${rel}${wreck} ${ang}deg ${st(a)}/${st(b)} t=${world.time.toFixed(0)}`);
       }

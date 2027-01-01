@@ -13,14 +13,29 @@ import { createControls, createDamageState } from '../sim';
 
 function aircraft(heading = 0): AircraftEntity {
   const spec = getAircraft('sopwith_camel');
-  const env = stubCreateFlightEnvironment(terrainHeightAt, { cloudCover: 0, cloudBaseM: 0, cloudTopM: 0, wind: [0, 0, 0], visibilityM: 1e4, turbulence: 0 });
+  const env = stubCreateFlightEnvironment(terrainHeightAt, {
+    cloudCover: 0,
+    cloudBaseM: 0,
+    cloudTopM: 0,
+    wind: [0, 0, 0],
+    visibilityM: 1e4,
+    turbulence: 0,
+  });
   return {
     id: 1,
     kind: 'aircraft',
     spec,
     side: 'allied',
     nation: 'britain',
-    livery: { fuselage: '#000', wingTop: '#000', wingBottom: '#000', tail: '#000', cowling: '#000', accent: '#000', insignia: 'roundel-rfc' },
+    livery: {
+      fuselage: '#000',
+      wingTop: '#000',
+      wingBottom: '#000',
+      tail: '#000',
+      cowling: '#000',
+      accent: '#000',
+      insignia: 'roundel-rfc',
+    },
     callsign: 'test',
     skill: 'regular',
     flightId: 'f',
@@ -45,7 +60,11 @@ describe('gunner aim input', () => {
   });
 
   it('honours invert pitch and sensitivity', () => {
-    const d = stationAimDelta({ mouseDX: 0, mouseDY: -50, keyAz: 0, keyEl: 0, padAz: 0, padEl: 0 }, { ...cs, invertPitch: true, mouseSensitivity: 2 }, 1 / 60);
+    const d = stationAimDelta(
+      { mouseDX: 0, mouseDY: -50, keyAz: 0, keyEl: 0, padAz: 0, padEl: 0 },
+      { ...cs, invertPitch: true, mouseSensitivity: 2 },
+      1 / 60,
+    );
     expect(d.elevation).toBeCloseTo(-0.22, 6);
   });
 
@@ -66,7 +85,8 @@ describe('gunner aim input', () => {
   });
 
   it('crew-station keys are edge actions', () => {
-    for (const a of ['stationNext', 'stationPrev', 'stationPilot', 'releaseBomb', 'viewBombsight']) expect(EDGE_ACTIONS as readonly string[]).toContain(a);
+    for (const a of ['stationNext', 'stationPrev', 'stationPilot', 'releaseBomb', 'viewBombsight'])
+      expect(EDGE_ACTIONS as readonly string[]).toContain(a);
   });
 });
 
@@ -148,7 +168,14 @@ describe('mouse-aim instructor', () => {
 
   it('flies the stub aircraft onto a new heading', () => {
     const ac = aircraft();
-    const env = stubCreateFlightEnvironment(terrainHeightAt, { cloudCover: 0, cloudBaseM: 0, cloudTopM: 0, wind: [0, 0, 0], visibilityM: 1e4, turbulence: 0 });
+    const env = stubCreateFlightEnvironment(terrainHeightAt, {
+      cloudCover: 0,
+      cloudBaseM: 0,
+      cloudTopM: 0,
+      wind: [0, 0, 0],
+      visibilityM: 1e4,
+      turbulence: 0,
+    });
     const aim = new Vector3(1, 0, 0); // east
     const st = createMouseAimState();
     const out = { pitch: 0, roll: 0, yaw: 0 };
@@ -271,9 +298,19 @@ describe('touch input frames', () => {
     const input = touchInput();
     input.setThrottle(0.4);
     for (const transition of [
-      () => { input.stationMode = !input.stationMode; },
-      () => { input.enabled = false; input.setTouchState({ fire: true }); input.enabled = true; },
-      () => { input.touchActive = false; input.setTouchState({ fire: true }); input.touchActive = true; },
+      () => {
+        input.stationMode = !input.stationMode;
+      },
+      () => {
+        input.enabled = false;
+        input.setTouchState({ fire: true });
+        input.enabled = true;
+      },
+      () => {
+        input.touchActive = false;
+        input.setTouchState({ fire: true });
+        input.touchActive = true;
+      },
       () => input.detach(),
     ]) {
       input.setTouchState({ stickX: 1, stickY: -1, rudder: 1, lookX: 1, lookY: 1, fire: true, blip: true });
@@ -321,7 +358,12 @@ describe('touch input frames', () => {
     const cs = { ...DEFAULT_SETTINGS.controls, mouseMode: 'direct-stick' as const, gamepadEnabled: false };
     const input = new InputManager({} as HTMLElement, () => cs);
     const desktop = input as unknown as {
-      held: Set<string>; pressedQueue: string[]; mouseDX: number; mouseDY: number; mouseButtons: number; wheel: number;
+      held: Set<string>;
+      pressedQueue: string[];
+      mouseDX: number;
+      mouseDY: number;
+      mouseButtons: number;
+      wheel: number;
     };
     desktop.held.add('ArrowDown');
     desktop.held.add('Space');
@@ -355,7 +397,14 @@ describe('touch input frames', () => {
   });
 
   it('disabled input emits no flight state or stale commands, while gamepad Start can still unpause', () => {
-    const pad = { index: 0, id: 'standard pad', mapping: 'standard', connected: true, axes: [1, 1, 1, 1], buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })) };
+    const pad = {
+      index: 0,
+      id: 'standard pad',
+      mapping: 'standard',
+      connected: true,
+      axes: [1, 1, 1, 1],
+      buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })),
+    };
     vi.stubGlobal('navigator', { getGamepads: () => [pad] });
     try {
       const input = touchInput({ gamepadEnabled: true });
@@ -368,7 +417,16 @@ describe('touch input frames', () => {
       pad.buttons[12] = { pressed: true, value: 1 };
       pad.buttons[2] = { pressed: true, value: 1 };
       let frame = input.update(0.5, aircraft(), true);
-      expect(frame.controls).toMatchObject({ pitch: 0, roll: 0, yaw: 0, throttle: 0.33, fireGuns: false, blip: false, releaseBomb: false, clearJam: false });
+      expect(frame.controls).toMatchObject({
+        pitch: 0,
+        roll: 0,
+        yaw: 0,
+        throttle: 0.33,
+        fireGuns: false,
+        blip: false,
+        releaseBomb: false,
+        clearJam: false,
+      });
       expect(frame.commands).toEqual([]);
       expect(frame.lookDelta).toEqual({ yaw: 0, pitch: 0 });
       pad.buttons[9] = { pressed: true, value: 1 };

@@ -12,8 +12,7 @@ import { withScratchWorktree } from './scratch-worktree.mjs';
 const CLI = fileURLToPath(new URL('./checkcommits.mjs', import.meta.url));
 
 function git(root, ...args) {
-  return execFileSync('git', ['-C', root, '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid', ...args],
-    { encoding: 'utf8' });
+  return execFileSync('git', ['-C', root, '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid', ...args], { encoding: 'utf8' });
 }
 
 async function tempDir(t, prefix) {
@@ -32,7 +31,9 @@ async function tempDir(t, prefix) {
 async function fakeBin(t) {
   const bin = await tempDir(t, 'rb2r-checkcommits-bin-');
   await writeFile(join(bin, 'sfw'), '#!/bin/sh\nexec "$@"\n');
-  await writeFile(join(bin, 'pnpm'), `#!/bin/sh
+  await writeFile(
+    join(bin, 'pnpm'),
+    `#!/bin/sh
 gate="$1"; [ "$gate" = exec ] && gate="$2"
 echo "fake pnpm $gate"
 has() { grep -qx "$1-$gate" gates.txt 2>/dev/null; }
@@ -42,7 +43,8 @@ if has linger; then sleep 302 & echo $! > "$RB2R_CHILD_PID"; exit 0; fi
 if has tool; then fakelint || exit 1; fi
 if has fail; then echo "boom in $gate" >&2; exit 1; fi
 exit 0
-`);
+`,
+  );
   await chmod(join(bin, 'sfw'), 0o755);
   await chmod(join(bin, 'pnpm'), 0o755);
   return bin;
@@ -67,22 +69,35 @@ async function runCli(t, root, bin, args, { env = {}, pathPrefix = '', onStderr 
   const tmp = await tempDir(t, 'rb2r-checkcommits-tmp-');
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [CLI, ...args], {
-      cwd: root, env: { ...process.env, TMPDIR: tmp, PATH: `${pathPrefix}${bin}:${process.env.PATH}`, ...env },
+      cwd: root,
+      env: { ...process.env, TMPDIR: tmp, PATH: `${pathPrefix}${bin}:${process.env.PATH}`, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    let stdout = '', stderr = '';
-    child.stdout.on('data', (d) => { stdout += d; });
-    child.stderr.on('data', (d) => { stderr += d; onStderr?.(stderr, child); });
+    let stdout = '',
+      stderr = '';
+    child.stdout.on('data', (d) => {
+      stdout += d;
+    });
+    child.stderr.on('data', (d) => {
+      stderr += d;
+      onStderr?.(stderr, child);
+    });
     child.on('close', async (code, signal) => {
       let report = null;
-      try { report = JSON.parse(stdout); } catch { /* not JSON */ }
+      try {
+        report = JSON.parse(stdout);
+      } catch {
+        /* not JSON */
+      }
       resolve({ code, signal, stdout, stderr, report, leftovers: await readdir(tmp) });
     });
   });
 }
 
-const registered = (root) => git(root, 'worktree', 'list', '--porcelain')
-  .split('\n').filter((line) => line.startsWith('worktree ')).length;
+const registered = (root) =>
+  git(root, 'worktree', 'list', '--porcelain')
+    .split('\n')
+    .filter((line) => line.startsWith('worktree ')).length;
 /** Interrupt the CLI at the gate that prints `marker`, once that gate's child is running and has written its pid. */
 const interruptAt = (marker, pidFile) => {
   let sent = false;
@@ -101,18 +116,28 @@ test('reports each commit independently and leaves the caller checkout untouched
   git(root, 'add', 'gates.txt');
   await writeFile(join(root, 'gates.txt'), 'unstaged\n');
   await writeFile(join(root, 'untracked.txt'), 'caller data\n');
-  const snapshot = () => ({ status: git(root, 'status', '--porcelain'), refs: git(root, 'show-ref'),
-    index: git(root, 'ls-files', '--stage') + git(root, 'diff', '--cached'), trees: registered(root) });
+  const snapshot = () => ({
+    status: git(root, 'status', '--porcelain'),
+    refs: git(root, 'show-ref'),
+    index: git(root, 'ls-files', '--stage') + git(root, 'diff', '--cached'),
+    trees: registered(root),
+  });
   const before = snapshot();
 
   const { code, report, stderr, leftovers } = await runCli(t, root, bin, shas);
 
   assert.equal(code, 1, stderr);
   assert.equal(report.status, 'failed');
-  assert.deepEqual(report.results.map((r) => r.commit), shas);
+  assert.deepEqual(
+    report.results.map((r) => r.commit),
+    shas,
+  );
   const [good, bad] = report.results;
   assert.equal(good.status, 'passed');
-  assert.deepEqual(Object.values(good.gates).map((g) => g.status), ['passed', 'passed', 'passed']);
+  assert.deepEqual(
+    Object.values(good.gates).map((g) => g.status),
+    ['passed', 'passed', 'passed'],
+  );
   assert.equal(bad.status, 'failed');
   assert.equal(bad.gates.typecheck.status, 'failed');
   assert.equal(bad.gates.test.status, 'passed', 'a typecheck failure must not skip the test gate');
@@ -150,7 +175,10 @@ test('expands ranges oldest first and rejects bad refs before creating any workt
   const bin = await fakeBin(t);
   const { root, shas } = await fixture(t, [[], [], ['fail-test']]);
   const ranged = await runCli(t, root, bin, [`${shas[0]}..HEAD`]);
-  assert.deepEqual(ranged.report.results.map((r) => r.commit), shas.slice(1));
+  assert.deepEqual(
+    ranged.report.results.map((r) => r.commit),
+    shas.slice(1),
+  );
   assert.equal(ranged.report.results[1].status, 'failed');
 
   const trees = registered(root);
@@ -180,7 +208,8 @@ test('gates cannot see tools from the caller checkout node_modules', async (t) =
   await writeFile(join(callerBin, 'fakelint'), '#!/bin/sh\necho caller fakelint ran\n');
   await chmod(join(callerBin, 'fakelint'), 0o755);
   const { code, report } = await runCli(t, root, bin, ['HEAD'], {
-    pathPrefix: `${callerBin}:`, env: { npm_lifecycle_event: 'x', PNPM_SCRIPT_SRC_DIR: root, INIT_CWD: root },
+    pathPrefix: `${callerBin}:`,
+    env: { npm_lifecycle_event: 'x', PNPM_SCRIPT_SRC_DIR: root, INIT_CWD: root },
   });
   assert.equal(code, 1);
   assert.equal(report.results[0].gates.test.status, 'failed');
@@ -206,7 +235,8 @@ for (const mode of ['hang', 'detach']) {
     const { root, shas } = await fixture(t, [[`${mode}-test`], []]);
     const pidFile = join(await tempDir(t, 'rb2r-checkcommits-pid-'), 'child.pid');
     const { code, report, leftovers } = await runCli(t, root, bin, shas, {
-      env: { RB2R_CHILD_PID: pidFile }, onStderr: interruptAt('test ...', pidFile),
+      env: { RB2R_CHILD_PID: pidFile },
+      onStderr: interruptAt('test ...', pidFile),
     });
     assert.equal(code, 130);
     assert.equal(report.interrupted, 'SIGINT');
@@ -232,13 +262,16 @@ test('a gate that exits while its child still holds the output pipe does not han
 test('withScratchWorktree uses the caller prefix and removes the tree when the action throws', async (t) => {
   const { root, shas } = await fixture(t, [[]]);
   let seen;
-  await assert.rejects(withScratchWorktree({ root, commit: shas[0], prefix: 'rb2r-prefix-test-' }, async ({ directory }) => {
-    seen = directory;
-    assert.match(directory, /rb2r-prefix-test-/);
-    assert.equal(await readFile(join(directory, 'gates.txt'), 'utf8'), '\n');
-    await mkdir(join(directory, 'node_modules'));
-    throw new Error('consumer failed');
-  }), /consumer failed/);
+  await assert.rejects(
+    withScratchWorktree({ root, commit: shas[0], prefix: 'rb2r-prefix-test-' }, async ({ directory }) => {
+      seen = directory;
+      assert.match(directory, /rb2r-prefix-test-/);
+      assert.equal(await readFile(join(directory, 'gates.txt'), 'utf8'), '\n');
+      await mkdir(join(directory, 'node_modules'));
+      throw new Error('consumer failed');
+    }),
+    /consumer failed/,
+  );
   assert.ok(seen);
   assert.equal(registered(root), 1);
   await assert.rejects(access(dirname(seen)), { code: 'ENOENT' }, 'its own temp parent is removed');

@@ -159,7 +159,10 @@ function attempt<Request extends { id: number }, Reply>(build: (request: Request
  * The worker's end of a pool, called once by its script. `buffers` lists the memory of a reply that is
  * handed over rather than copied; the worker can't use it afterwards.
  */
-export function serve<Request extends { id: number }, Reply>(build: (request: Request) => Reply, buffers: (reply: Reply) => Transferable[]): void {
+export function serve<Request extends { id: number }, Reply>(
+  build: (request: Request) => Reply,
+  buffers: (reply: Reply) => Transferable[],
+): void {
   // Typed minimally to avoid pulling the WebWorker lib (conflicts with DOM lib).
   const scope = self as unknown as {
     onmessage: ((e: MessageEvent<Request>) => void) | null;

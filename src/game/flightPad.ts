@@ -5,7 +5,16 @@
  */
 import type { ControlSettings } from '../core/types';
 import { createStickAxes, isFlightPad, isFlightStick, LeverThrottle, readStickAxes, StickCentre, type PadScheme } from './flightStick';
-import { createPadFrame, isPressed, readFlightStick, readGamepad, STICK_DEADZONE_SCALE, type PadContext, type PadFrame, type PadLike } from './padMapping';
+import {
+  createPadFrame,
+  isPressed,
+  readFlightStick,
+  readGamepad,
+  STICK_DEADZONE_SCALE,
+  type PadContext,
+  type PadFrame,
+  type PadLike,
+} from './padMapping';
 import { stickAction, stickButtons } from './stickButtons';
 
 export type PadOwner = Readonly<{ index: number; id: string }>;
@@ -39,13 +48,19 @@ export class FlightPad {
     if (initial?.connected && initial.mapping === 'standard') this.adopt(initial);
   }
 
-  get owner(): PadOwner | null { return this._owner; }
+  get owner(): PadOwner | null {
+    return this._owner;
+  }
 
   /** Which control table the owner follows. */
-  get scheme(): PadScheme { return this._scheme; }
+  get scheme(): PadScheme {
+    return this._scheme;
+  }
 
   /** The owner has produced input since it armed (held launch controls don't count). */
-  get used(): boolean { return this._used; }
+  get used(): boolean {
+    return this._used;
+  }
 
   /** The owner itself, never another pad. */
   current(): Gamepad | null {
@@ -185,8 +200,15 @@ export class FlightPad {
     // At rest is learned from the raw axes, so settle before centring them.
     if (!this.armed) {
       const dz = cs.gamepadDeadzone;
-      atRest = live && this.stickAxes.hat === null
-        && this.stickCentre.settle(this.stickAxes, Math.max(dz * STICK_DEADZONE_SCALE, MIN_REST_TOLERANCE), Math.max(dz, MIN_REST_TOLERANCE), dt);
+      atRest =
+        live &&
+        this.stickAxes.hat === null &&
+        this.stickCentre.settle(
+          this.stickAxes,
+          Math.max(dz * STICK_DEADZONE_SCALE, MIN_REST_TOLERANCE),
+          Math.max(dz, MIN_REST_TOLERANCE),
+          dt,
+        );
     }
     this.stickCentre.apply(this.stickAxes);
     return atRest;

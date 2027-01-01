@@ -1,6 +1,16 @@
 import {
-  BoxGeometry, DirectionalLight, Group, HemisphereLight, Matrix4, Mesh,
-  MeshStandardMaterial, PerspectiveCamera, Quaternion, Scene, Vector3, type Object3D,
+  BoxGeometry,
+  DirectionalLight,
+  Group,
+  HemisphereLight,
+  Matrix4,
+  Mesh,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  Quaternion,
+  Scene,
+  Vector3,
+  type Object3D,
 } from 'three';
 import type { DefenseAssetId, DefenseEvent, DefenseState, DefenseThreat } from '../core/defense';
 import type { AircraftVisual, BombView, BulletView, WorldQuery } from '../core/interfaces';
@@ -49,14 +59,26 @@ interface AssetVisual {
   wreck: Object3D;
 }
 interface TracerSlot extends BulletView {
-  id: number; born: number; seen: number; age: number;
+  id: number;
+  born: number;
+  seen: number;
+  age: number;
 }
 interface BombSlot extends BombView {
-  id: number; born: number; seen: number; age: number; massKg: number; shooterId: number;
+  id: number;
+  born: number;
+  seen: number;
+  age: number;
+  massKg: number;
+  shooterId: number;
 }
 
 /** Defense-only adapter: no flight event bus, mission definition or player entity. */
-export async function createDefenseScene(canvas: HTMLCanvasElement, settings: GameSettings, signal: AbortSignal): Promise<DefensePresentation> {
+export async function createDefenseScene(
+  canvas: HTMLCanvasElement,
+  settings: GameSettings,
+  signal: AbortSignal,
+): Promise<DefensePresentation> {
   signal.throwIfAborted();
   const field = getAerodrome('bertangles');
   if (!field) throw new Error('Bertangles aerodrome is unavailable');
@@ -90,7 +112,9 @@ export async function createDefenseScene(canvas: HTMLCanvasElement, settings: Ga
   let visualError: unknown;
   let loadingTimer: number | undefined;
   const world: WorldQuery & { readonly player: null } = {
-    get time() { return time; },
+    get time() {
+      return time;
+    },
     date: DATE,
     player: null,
     aircraft,
@@ -115,10 +139,26 @@ export async function createDefenseScene(canvas: HTMLCanvasElement, settings: Ga
   const tracerSlots = new Map<number, TracerSlot>();
   const bombSlots = new Map<number, BombSlot>();
   const freeTracers: TracerSlot[] = Array.from({ length: MAX_PROJECTILES }, () => ({
-    id: 0, born: 0, seen: 0, position: new Vector3(), velocity: new Vector3(), tracer: true, side: 'allied', age: 0,
+    id: 0,
+    born: 0,
+    seen: 0,
+    position: new Vector3(),
+    velocity: new Vector3(),
+    tracer: true,
+    side: 'allied',
+    age: 0,
   }));
   const freeBombs: BombSlot[] = Array.from({ length: MAX_BOMBS }, () => ({
-    id: 0, born: 0, seen: 0, position: new Vector3(), velocity: new Vector3(), storeIndex: 0, massKg: 50, shooterId: 0, side: 'central', age: 0,
+    id: 0,
+    born: 0,
+    seen: 0,
+    position: new Vector3(),
+    velocity: new Vector3(),
+    storeIndex: 0,
+    massKg: 50,
+    shooterId: 0,
+    side: 'central',
+    age: 0,
   }));
   const look = new Vector3();
   const pose = new Matrix4();
@@ -129,7 +169,10 @@ export async function createDefenseScene(canvas: HTMLCanvasElement, settings: Ga
   const inverseView = new Quaternion();
 
   function attachPlane(record: RaiderVisual, visual: AircraftVisual): void {
-    if (disposed) { visual.dispose(); return; }
+    if (disposed) {
+      visual.dispose();
+      return;
+    }
     if (visual.object.userData.fallback) {
       visual.dispose();
       throw new Error(`Defense aircraft GLB unavailable: ${record.entity!.spec.id}`);
@@ -144,8 +187,15 @@ export async function createDefenseScene(canvas: HTMLCanvasElement, settings: Ga
     if (raiders.size >= MAX_RAIDERS) throw new Error('Airfield Defense raider visual capacity exceeded');
     const position = threat.position.clone().add(origin);
     const record: RaiderVisual = {
-      entity: null, plane: null, ship: null, position, velocity: threat.velocity.clone(),
-      seen: frame, active: true, deathLeft: 0, damage: 0,
+      entity: null,
+      plane: null,
+      ship: null,
+      position,
+      velocity: threat.velocity.clone(),
+      seen: frame,
+      active: true,
+      deathLeft: 0,
+      damage: 0,
     };
     raiders.set(threat.id, record);
     if (threat.aircraftId === 'airship') {
@@ -156,8 +206,20 @@ export async function createDefenseScene(canvas: HTMLCanvasElement, settings: Ga
       const spec = getAircraft(threat.aircraftId);
       const livery = composeLivery({ aircraftId: spec.id, nation: 'germany', date: DATE });
       record.entity = createAircraftEntity({
-        id: threat.id, spec, nation: 'germany', livery, controller: 'ai', flightId: 'airfield-raiders',
-        start: { x: position.x, z: position.z, altitude: position.y, heading: Math.atan2(threat.velocity.x, -threat.velocity.z), airspeed: threat.velocity.length() }, env,
+        id: threat.id,
+        spec,
+        nation: 'germany',
+        livery,
+        controller: 'ai',
+        flightId: 'airfield-raiders',
+        start: {
+          x: position.x,
+          z: position.z,
+          altitude: position.y,
+          heading: Math.atan2(threat.velocity.x, -threat.velocity.z),
+          airspeed: threat.velocity.length(),
+        },
+        env,
       });
       // The genuine entity's pose is the rendering/audio mirror of this enemy,
       // not a second flight simulation or an invented player aircraft.
@@ -170,7 +232,9 @@ export async function createDefenseScene(canvas: HTMLCanvasElement, settings: Ga
       } else {
         void createAircraftVisual(spec, livery, settings.graphics)
           .then((visual) => attachPlane(record, visual))
-          .catch((error: unknown) => { if (!disposed) visualError = error; });
+          .catch((error: unknown) => {
+            if (!disposed) visualError = error;
+          });
       }
     }
     return record;
@@ -196,7 +260,14 @@ export async function createDefenseScene(canvas: HTMLCanvasElement, settings: Ga
       intact.add(panel);
     }
     const entity: GroundTargetEntity = {
-      id: -(assets.size + 1), kind: 'ground', type, side: 'allied', position: new Vector3(), heading: 0, health: 1, destroyed: false,
+      id: -(assets.size + 1),
+      kind: 'ground',
+      type,
+      side: 'allied',
+      position: new Vector3(),
+      heading: 0,
+      health: 1,
+      destroyed: false,
     };
     groundTargets.push(entity);
     renderer.scene.add(intact, wreck);
@@ -223,10 +294,11 @@ export async function createDefenseScene(canvas: HTMLCanvasElement, settings: Ga
       slot.age = Math.max(1 / 60, time - slot.born);
       bullets.push(slot);
     }
-    for (const [id, slot] of tracerSlots) if (slot.seen !== frame) {
-      tracerSlots.delete(id);
-      freeTracers.push(slot);
-    }
+    for (const [id, slot] of tracerSlots)
+      if (slot.seen !== frame) {
+        tracerSlots.delete(id);
+        freeTracers.push(slot);
+      }
     for (const bomb of state.bombs) {
       let slot = bombSlots.get(bomb.id);
       if (!slot) {
@@ -244,10 +316,11 @@ export async function createDefenseScene(canvas: HTMLCanvasElement, settings: Ga
       slot.age = time - slot.born;
       bombs.push(slot);
     }
-    for (const [id, slot] of bombSlots) if (slot.seen !== frame) {
-      bombSlots.delete(id);
-      freeBombs.push(slot);
-    }
+    for (const [id, slot] of bombSlots)
+      if (slot.seen !== frame) {
+        bombSlots.delete(id);
+        freeBombs.push(slot);
+      }
   }
 
   function consumeEvent(event: DefenseEvent): void {
@@ -269,7 +342,13 @@ export async function createDefenseScene(canvas: HTMLCanvasElement, settings: Ga
         break;
       case 'asset-hit': {
         const explosiveKg = raiders.get(event.ownerId)?.entity?.spec.bombs?.[0]?.explosiveKg ?? 23;
-        renderer.handleEvent({ type: 'bomb-exploded', shooterId: event.ownerId, position: eventPosition.clone(), explosiveKg, damagedTargetIds: [] });
+        renderer.handleEvent({
+          type: 'bomb-exploded',
+          shooterId: event.ownerId,
+          position: eventPosition.clone(),
+          explosiveKg,
+          damagedTargetIds: [],
+        });
         break;
       }
       case 'kill': {
@@ -293,13 +372,20 @@ export async function createDefenseScene(canvas: HTMLCanvasElement, settings: Ga
     }
   }
 
-  const onContextLost = (event: Event) => { event.preventDefault(); contextLost = true; };
-  const onContextRestored = () => { contextLost = false; };
+  const onContextLost = (event: Event) => {
+    event.preventDefault();
+    contextLost = true;
+  };
+  const onContextRestored = () => {
+    contextLost = false;
+  };
   canvas.addEventListener('webglcontextlost', onContextLost);
   canvas.addEventListener('webglcontextrestored', onContextRestored);
 
   const presentation: DefensePresentation = {
-    camera, world, origin,
+    camera,
+    world,
+    origin,
     setView(yaw, pitch, focused, weapon, fuzeRange) {
       camera.rotation.set(pitch, yaw, 0, 'YXZ');
       const fov = focused ? settings.fov * 0.55 : settings.fov;
@@ -453,7 +539,9 @@ export async function createDefenseScene(canvas: HTMLCanvasElement, settings: Ga
   };
 
   let rejectCancellation!: (reason: unknown) => void;
-  const cancelled = new Promise<never>((_, reject) => { rejectCancellation = reject; });
+  const cancelled = new Promise<never>((_, reject) => {
+    rejectCancellation = reject;
+  });
   function cancelLoading(): void {
     presentation.dispose();
     rejectCancellation(signal.reason);
@@ -469,17 +557,26 @@ export async function createDefenseScene(canvas: HTMLCanvasElement, settings: Ga
     const ready = async () => {
       await preloadAircraftModels(AIRCRAFT);
       signal.throwIfAborted();
-      await Promise.all(AIRCRAFT.map(async (id) => {
-        const visual = await createAircraftVisual(getAircraft(id), composeLivery({ aircraftId: id, nation: 'germany', date: DATE }), settings.graphics);
-        if (disposed) { visual.dispose(); return; }
-        if (visual.object.userData.fallback) {
-          visual.dispose();
-          throw new Error(`Defense aircraft GLB unavailable: ${id}`);
-        }
-        visual.object.visible = false;
-        renderer.scene.add(visual.object);
-        spares.set(id, visual);
-      }));
+      await Promise.all(
+        AIRCRAFT.map(async (id) => {
+          const visual = await createAircraftVisual(
+            getAircraft(id),
+            composeLivery({ aircraftId: id, nation: 'germany', date: DATE }),
+            settings.graphics,
+          );
+          if (disposed) {
+            visual.dispose();
+            return;
+          }
+          if (visual.object.userData.fallback) {
+            visual.dispose();
+            throw new Error(`Defense aircraft GLB unavailable: ${id}`);
+          }
+          visual.object.visible = false;
+          renderer.scene.add(visual.object);
+          spares.set(id, visual);
+        }),
+      );
       signal.throwIfAborted();
       await renderer.whenReady();
       signal.throwIfAborted(); // Disposing the renderer ends that wait too.

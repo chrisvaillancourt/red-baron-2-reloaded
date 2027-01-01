@@ -53,7 +53,16 @@ export interface EntryAcc {
   combat: number;
 }
 
-export const zeroEntry = (): EntryAcc => ({ passes: 0, above: 0, upSun: 0, unseen: 0, aboveOrSun: 0, heightAdvSum: 0, flatTurn: 0, combat: 0 });
+export const zeroEntry = (): EntryAcc => ({
+  passes: 0,
+  above: 0,
+  upSun: 0,
+  unseen: 0,
+  aboveOrSun: 0,
+  heightAdvSum: 0,
+  flatTurn: 0,
+  combat: 0,
+});
 
 interface CtlView {
   targetId?: number | null;
@@ -137,10 +146,17 @@ export class EntryTracker {
       if (a.outcome) continue;
       const tgt = this.targetOf(a, Infinity);
       if (tgt && tgt.state.position.distanceTo(a.state.position) > 600) {
-        this.approach.set(a.id, { targetId: tgt.id, t: this.world.time, dh: a.state.position.y - tgt.state.position.y, upSun: this.upSun(a, tgt) });
+        this.approach.set(a.id, {
+          targetId: tgt.id,
+          t: this.world.time,
+          dh: a.state.position.y - tgt.state.position.y,
+          upSun: this.upSun(a, tgt),
+        });
       }
       if (this.opts.combatOf && !this.opts.combatOf(a)) continue;
-      const near = this.world.aircraft.some((e) => e.side !== a.side && !e.outcome && e.state.position.distanceToSquared(a.state.position) < 1500 * 1500);
+      const near = this.world.aircraft.some(
+        (e) => e.side !== a.side && !e.outcome && e.state.position.distanceToSquared(a.state.position) < 1500 * 1500,
+      );
       const g = this.get(this.key(a));
       if (near) g.combat += dt;
       const v = a.state.velocity;

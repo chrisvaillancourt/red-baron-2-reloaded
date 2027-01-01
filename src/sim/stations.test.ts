@@ -49,17 +49,21 @@ describe('crew stations: AI gunners', () => {
     const { s, enemies } = twinWith([AHEAD, BELOW_BEHIND, ABOVE_BEHIND]);
     const perStep: Set<number>[] = [];
     let seen = 0;
-    s.step(6, () => {
-      const now = new Set<number>();
-      for (const e of s.events.slice(seen)) if (e.type === 'gun-fired' && e.shooterId === 1) now.add(e.mountIndex!);
-      seen = s.events.length;
-      perStep.push(now);
-      // The tunnel target goes down at 3 s: the rear gunner must move up to the dorsal ring.
-      if (Math.abs(s.world.time - 3) < SIM_DT / 2) {
-        enemies[1].damage.destroyed = true;
-        enemies[1].outcome = 'shot-down';
-      }
-    }, 'kinematic');
+    s.step(
+      6,
+      () => {
+        const now = new Set<number>();
+        for (const e of s.events.slice(seen)) if (e.type === 'gun-fired' && e.shooterId === 1) now.add(e.mountIndex!);
+        seen = s.events.length;
+        perStep.push(now);
+        // The tunnel target goes down at 3 s: the rear gunner must move up to the dorsal ring.
+        if (Math.abs(s.world.time - 3) < SIM_DT / 2) {
+          enemies[1].damage.destroyed = true;
+          enemies[1].outcome = 'shot-down';
+        }
+      },
+      'kinematic',
+    );
     // Nose and rear gunner overlap in time.
     const windows = (m: number) => perStep.map((set, i) => (set.has(m) ? Math.floor(i / 60) : -1)).filter((w) => w >= 0);
     const noseW = new Set(windows(0));
@@ -196,7 +200,11 @@ describe('crew stations: AI gunners', () => {
     const from = twin.state.position;
     const at = enemies[0].state.position;
     // A Parabellum round covers the 215 m in about a quarter of a second, so the target crosses about 12 m meanwhile.
-    const ahead = (seconds: number) => at.clone().addScaledVector(new Vector3(50, 0, 0), seconds).sub(from);
+    const ahead = (seconds: number) =>
+      at
+        .clone()
+        .addScaledVector(new Vector3(50, 0, 0), seconds)
+        .sub(from);
     const bearing = (d: Vector3) => Math.atan2(d.x, d.z);
     expect(bearing(aim)).toBeGreaterThan(bearing(ahead(0.2)));
     expect(bearing(aim)).toBeLessThan(bearing(ahead(0.4)));

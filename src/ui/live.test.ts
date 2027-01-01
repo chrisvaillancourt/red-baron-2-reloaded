@@ -26,7 +26,11 @@ describe('live', () => {
     set('Lewis', 97);
     set('Lewis', 96);
     set('Vickers', 96);
-    expect(written).toEqual([['Lewis', 97], ['Lewis', 96], ['Vickers', 96]]);
+    expect(written).toEqual([
+      ['Lewis', 97],
+      ['Lewis', 96],
+      ['Vickers', 96],
+    ]);
   });
 
   it('does not take NaN for a change', () => {

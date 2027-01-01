@@ -23,7 +23,7 @@ export function dayOfYear(date: string): number {
 }
 
 function declination(doy: number): number {
-  return (-23.44 * Math.PI) / 180 * Math.cos(((2 * Math.PI) / 365) * (doy + 10));
+  return ((-23.44 * Math.PI) / 180) * Math.cos(((2 * Math.PI) / 365) * (doy + 10));
 }
 
 /** Local solar hours of sunrise and sunset. */

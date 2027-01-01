@@ -54,7 +54,10 @@ export interface PadFrame {
  * Flying School card (src/ui/flyingSchool.ts) in step with this table.
  */
 export function readGamepad(
-  pad: PadLike, prev: readonly boolean[], cs: ControlSettings, dt: number,
+  pad: PadLike,
+  prev: readonly boolean[],
+  cs: ControlSettings,
+  dt: number,
   context: PadContext = {},
   out: PadFrame = createPadFrame(),
 ): PadFrame {
@@ -101,8 +104,20 @@ export function readGamepad(
 
 export function createPadFrame(): PadFrame {
   return {
-    roll: 0, pitch: 0, yaw: 0, lookYaw: 0, lookPitch: 0, fire: false, blip: false,
-    releaseBomb: false, clearJam: false, throttleDelta: 0, lever: null, snapLook: null, commands: [], pressed: [],
+    roll: 0,
+    pitch: 0,
+    yaw: 0,
+    lookYaw: 0,
+    lookPitch: 0,
+    fire: false,
+    blip: false,
+    releaseBomb: false,
+    clearJam: false,
+    throttleDelta: 0,
+    lever: null,
+    snapLook: null,
+    commands: [],
+    pressed: [],
   };
 }
 
@@ -111,8 +126,14 @@ export const STICK_DEADZONE_SCALE = 0.5;
 
 /** The hat's eight directions as look keys, clockwise from forward. */
 const HAT_LOOK = [
-  ['lookUp'], ['lookUp', 'lookRight'], ['lookRight'], ['lookRight', 'lookBack'],
-  ['lookBack'], ['lookBack', 'lookLeft'], ['lookLeft'], ['lookLeft', 'lookUp'],
+  ['lookUp'],
+  ['lookUp', 'lookRight'],
+  ['lookRight'],
+  ['lookRight', 'lookBack'],
+  ['lookBack'],
+  ['lookBack', 'lookLeft'],
+  ['lookLeft'],
+  ['lookLeft', 'lookUp'],
 ].map((actions) => snapLookFrom(new Set(actions)));
 
 /**
@@ -122,7 +143,10 @@ const HAT_LOOK = [
  * describes the same.
  */
 export function readFlightStick(
-  pad: Pick<PadLike, 'buttons'>, axes: StickAxes, prev: readonly boolean[], cs: ControlSettings,
+  pad: Pick<PadLike, 'buttons'>,
+  axes: StickAxes,
+  prev: readonly boolean[],
+  cs: ControlSettings,
   context: PadContext = {},
   out: PadFrame = createPadFrame(),
 ): PadFrame {

@@ -24,12 +24,20 @@ export function bakeStatic(root: Object3D, groupOf: (mesh: Mesh) => string | nul
     if (name === null) return;
     const { castShadow, receiveShadow, renderOrder } = o;
     const material = o.material as Material;
-    let entry = looks.find(({ look: l }) => l.name === name && l.material === material && l.castShadow === castShadow && l.receiveShadow === receiveShadow && l.renderOrder === renderOrder);
+    let entry = looks.find(
+      ({ look: l }) =>
+        l.name === name &&
+        l.material === material &&
+        l.castShadow === castShadow &&
+        l.receiveShadow === receiveShadow &&
+        l.renderOrder === renderOrder,
+    );
     if (!entry) looks.push((entry = { look: { name, material, castShadow, receiveShadow, renderOrder }, parts: [] }));
     entry.parts.push(placed(o.geometry as BufferGeometry, toRoot.clone().multiply(o.matrixWorld)));
   });
   return looks.map(({ look, parts }) => {
-    if ('map' in look.material && look.material.map && parts.some((p) => !p.attributes.uv)) throw new Error('bakeStatic: a textured part has no uv');
+    if ('map' in look.material && look.material.map && parts.some((p) => !p.attributes.uv))
+      throw new Error('bakeStatic: a textured part has no uv');
     const mesh = new Mesh(merge(parts), look.material);
     mesh.name = look.name;
     mesh.castShadow = look.castShadow;
@@ -49,7 +57,8 @@ function merge(parts: BufferGeometry[]): BufferGeometry {
   const shared = Object.keys(parts[0].attributes).filter((k) => parts.every((p) => k in p.attributes));
   for (const p of parts) for (const k of Object.keys(p.attributes)) if (!shared.includes(k)) p.deleteAttribute(k);
   // Merging needs an index on all parts or on none.
-  if (parts.some((p) => p.index)) for (const p of parts) if (!p.index) p.setIndex(Array.from({ length: p.attributes.position.count }, (_, i) => i));
+  if (parts.some((p) => p.index))
+    for (const p of parts) if (!p.index) p.setIndex(Array.from({ length: p.attributes.position.count }, (_, i) => i));
   const g = parts.length > 1 ? mergeGeometries(parts) : parts[0];
   if (!g) throw new Error('bakeStatic: parts have different kinds of attribute');
   g.clearGroups();

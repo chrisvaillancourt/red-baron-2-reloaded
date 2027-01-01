@@ -34,7 +34,12 @@ describe('bomb load', () => {
   it('loadBombs fills the racks from the spec; a type without racks carries none', () => {
     const { ac } = bomber();
     expect(ac.bombs).toEqual([6, 1]);
-    const camel = createAircraftEntity({ id: 2, spec: getAircraft('sopwith_camel'), env: flatEnv(), start: { x: 0, z: 0, altitude: 1000, heading: 0, airspeed: 45 } });
+    const camel = createAircraftEntity({
+      id: 2,
+      spec: getAircraft('sopwith_camel'),
+      env: flatEnv(),
+      start: { x: 0, z: 0, altitude: 1000, heading: 0, airspeed: 45 },
+    });
     expect(loadBombs(camel)).toBeUndefined();
     expect(camel.bombs).toBeUndefined();
   });
@@ -67,14 +72,25 @@ describe('effective mass', () => {
     ac.bombs = [0, 0];
     expect(effectiveMass(ac)).toBe(TEST_TWIN.performance.massLoaded - 600);
     expect(effectiveWeight(ac) / effectiveMass(ac)).toBeCloseTo(9.81, 1);
-    const camel = createAircraftEntity({ id: 2, spec: getAircraft('sopwith_camel'), env: flatEnv(), start: { x: 0, z: 0, altitude: 1000, heading: 0, airspeed: 45 } });
+    const camel = createAircraftEntity({
+      id: 2,
+      spec: getAircraft('sopwith_camel'),
+      env: flatEnv(),
+      start: { x: 0, z: 0, altitude: 1000, heading: 0, airspeed: 45 },
+    });
     expect(effectiveMass(camel)).toBe(camel.spec.performance.massLoaded);
   });
 
   it('an aircraft built with its load is trimmed for that weight', () => {
     const riseAfter = (bombs: number[] | undefined) => {
       const env = flatEnv(50);
-      const ac = createAircraftEntity({ id: 1, spec: TEST_TWIN, env, bombs, start: { x: 0, z: 0, altitude: 1500, heading: 0, airspeed: 36 } });
+      const ac = createAircraftEntity({
+        id: 1,
+        spec: TEST_TWIN,
+        env,
+        bombs,
+        start: { x: 0, z: 0, altitude: 1500, heading: 0, airspeed: 36 },
+      });
       expect(ac.bombs).toEqual(bombs);
       ac.controls.throttle = 1;
       for (let t = 0; t < 0.25; t += SIM_DT) stepFlight(ac, env, realism(), SIM_DT);

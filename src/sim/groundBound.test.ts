@@ -53,13 +53,22 @@ describe('maxGroundHeight', () => {
     expect(fly('sopwith_camel', TOP, 900, 0, 2).perStep).toBe(2); // for the wind and the height above ground
   });
 
-  it.each([['a hillside', hills], ['the highest ground', plateau]] as const)('drops a bomb on the same spot of %s', (_where, ground) => {
+  it.each([
+    ['a hillside', hills],
+    ['the highest ground', plateau],
+  ] as const)('drops a bomb on the same spot of %s', (_where, ground) => {
     const drop = (bound: number | undefined) => {
       const { env, lookups } = world(bound, ground);
       const spec = getAircraft('gotha_gv');
       // From heights a metre apart, so that some prediction steps end just above the ground.
       const hits = Array.from({ length: 12 }, (_, i) => {
-        const ac = createAircraftEntity({ id: 1, spec, env, bombs: spec.bombs!.map((b) => b.count), start: { x: 0, z: 0, altitude: 1500 + i, heading: 0, airspeed: 35 } });
+        const ac = createAircraftEntity({
+          id: 1,
+          spec,
+          env,
+          bombs: spec.bombs!.map((b) => b.count),
+          start: { x: 0, z: 0, altitude: 1500 + i, heading: 0, airspeed: 35 },
+        });
         const hit = predictBombImpact(ac, env)!;
         return [...hit.point.toArray(), hit.time];
       });

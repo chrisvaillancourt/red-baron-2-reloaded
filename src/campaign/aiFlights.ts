@@ -13,9 +13,23 @@ import { dist, type XZ } from './placement';
 import { aircraftPool, fliesType, nationForAircraft, squadronAircraftOn, squadronBaseOn, squadronsOfSide } from './squadronUtil';
 
 const ENEMY_SKILL: Record<CareerDifficulty, readonly (readonly [SkillLevel, number])[]> = {
-  recruit: [['novice', 6], ['regular', 3.5], ['veteran', 0.5]],
-  pilot: [['novice', 3], ['regular', 5], ['veteran', 2], ['ace', 0.2]],
-  ace: [['novice', 1.5], ['regular', 4], ['veteran', 3.5], ['ace', 1]],
+  recruit: [
+    ['novice', 6],
+    ['regular', 3.5],
+    ['veteran', 0.5],
+  ],
+  pilot: [
+    ['novice', 3],
+    ['regular', 5],
+    ['veteran', 2],
+    ['ace', 0.2],
+  ],
+  ace: [
+    ['novice', 1.5],
+    ['regular', 4],
+    ['veteran', 3.5],
+    ['ace', 1],
+  ],
 };
 
 function aceAircraft(ace: Ace, date: string, allowed: AircraftId[]): AircraftId | undefined {
@@ -49,11 +63,17 @@ function pickAces(ctx: GenCtx, squadron: SquadronInfo, count: number, aceChance?
   const { rng } = ctx;
   const diffScale = ctx.difficulty === 'recruit' ? 0.5 : ctx.difficulty === 'ace' ? 1.3 : 1;
   const chance = (aceChance ?? Math.min(0.4, 0.22 * (ctx.event?.intensity ?? 1))) * diffScale;
-  return rng.shuffle(acesWith(ctx, squadron.id)).filter(() => rng.chance(chance)).slice(0, count > 4 ? 2 : 1);
+  return rng
+    .shuffle(acesWith(ctx, squadron.id))
+    .filter(() => rng.chance(chance))
+    .slice(0, count > 4 ? 2 : 1);
 }
 
 /** Enemy (or friendly AI) fighter flight drawn from a squadron near `near`, possibly led by a historical ace. */
-export function fighterFlight(ctx: GenCtx, opts: FlightRoute & { role: AiRole; near: XZ; count: number; aceChance?: number }): MissionFlight {
+export function fighterFlight(
+  ctx: GenCtx,
+  opts: FlightRoute & { role: AiRole; near: XZ; count: number; aceChance?: number },
+): MissionFlight {
   const { near, count, aceChance, ...route } = opts;
   const { rng, date } = ctx;
   const side = sideOfRole(ctx, opts.role);
@@ -78,7 +98,10 @@ export function fighterFlight(ctx: GenCtx, opts: FlightRoute & { role: AiRole; n
     nation,
     aircraftId,
     squadronId,
-    members: [...aces.map((a) => aceMember(a, { aircraftId, nation, date, squadronId })), ...genericMembers(ctx, count - aces.length, aircraftId, nation, squadronId)],
+    members: [
+      ...aces.map((a) => aceMember(a, { aircraftId, nation, date, squadronId })),
+      ...genericMembers(ctx, count - aces.length, aircraftId, nation, squadronId),
+    ],
   });
 }
 

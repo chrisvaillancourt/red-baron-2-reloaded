@@ -9,8 +9,18 @@ import type { QuickMissionOptions } from '../core/campaignTypes';
 import type { AircraftId, MissionDefinition } from '../core/types';
 
 describe('quick missions', () => {
-  it('dates a matchup inside the shared service, or by the player\'s type when they never met', () => {
-    const opts = { enemyCount: 1, wingmen: 0, enemySkill: 'regular', wingmanSkill: 'regular', altitudeM: 2500, startPosition: 'head-on', timeOfDay: 'afternoon', cloudCover: 0.4, type: 'dogfight' } as const;
+  it("dates a matchup inside the shared service, or by the player's type when they never met", () => {
+    const opts = {
+      enemyCount: 1,
+      wingmen: 0,
+      enemySkill: 'regular',
+      wingmanSkill: 'regular',
+      altitudeM: 2500,
+      startPosition: 'head-on',
+      timeOfDay: 'afternoon',
+      cloudCover: 0.4,
+      type: 'dogfight',
+    } as const;
     // Camel and D.V served together (from May 1917): dated inside both windows.
     expect(servedTogether(AIRCRAFT.sopwith_camel, AIRCRAFT.albatros_dv)).toBe(true);
     const met = buildQuickMission({ ...opts, playerAircraft: 'sopwith_camel', enemyAircraft: 'albatros_dv' }, 1).date;
@@ -63,7 +73,19 @@ describe('quick missions', () => {
   it('quick ground attack: defenders scramble low in two elements, the second later', () => {
     for (let seed = 1; seed <= 6; seed++) {
       const m = buildQuickMission(
-        { playerAircraft: 'sopwith_camel', enemyAircraft: 'albatros_dv', enemyCount: 3, wingmen: 1, enemySkill: 'regular', wingmanSkill: 'regular', altitudeM: 2500, startPosition: 'head-on', timeOfDay: 'afternoon', cloudCover: 0.4, type: 'ground-attack' },
+        {
+          playerAircraft: 'sopwith_camel',
+          enemyAircraft: 'albatros_dv',
+          enemyCount: 3,
+          wingmen: 1,
+          enemySkill: 'regular',
+          wingmanSkill: 'regular',
+          altitudeM: 2500,
+          startPosition: 'head-on',
+          timeOfDay: 'afternoon',
+          cloudCover: 0.4,
+          type: 'ground-attack',
+        },
         seed,
       );
       const els = m.flights.filter((f) => f.role === 'enemy');
@@ -147,7 +169,10 @@ describe('quick missions', () => {
       for (const spec of carriers) {
         const central = spec.nation === 'germany';
         for (let seed = 1; seed <= 3; seed++) {
-          const m = buildQuickMission(raid({ playerAircraft: spec.id, enemyAircraft: central ? 'sopwith_camel' : 'albatros_dv', escortCount: 2 }), seed);
+          const m = buildQuickMission(
+            raid({ playerAircraft: spec.id, enemyAircraft: central ? 'sopwith_camel' : 'albatros_dv', escortCount: 2 }),
+            seed,
+          );
           const pf = m.flights.find((f) => f.role === 'player-flight')!;
           expect(pf.aircraftId, spec.id).toBe(spec.id);
           expect(pf.side).toBe(central ? 'central' : 'allied');
@@ -162,7 +187,7 @@ describe('quick missions', () => {
       }
     });
 
-    it('wingmen fly the player\'s bomber, and the player starts at his chosen station', () => {
+    it("wingmen fly the player's bomber, and the player starts at his chosen station", () => {
       const m = buildQuickMission(raid({ playerStation: 'observer' }), 3);
       const pf = m.flights.find((f) => f.role === 'player-flight')!;
       expect(pf.aircraftId).toBe('dh4');
@@ -197,7 +222,7 @@ describe('quick missions', () => {
       }
     });
 
-    it('an optional escort of fighters of the player\'s side, of the chosen type or one in service', () => {
+    it("an optional escort of fighters of the player's side, of the chosen type or one in service", () => {
       expect(buildQuickMission(raid(), 5).flights.filter((f) => f.role === 'friendly')).toHaveLength(0);
       expect(buildQuickMission(raid({ escortCount: 0 }), 5).flights.filter((f) => f.role === 'friendly')).toHaveLength(0);
       for (let seed = 1; seed <= 6; seed++) {
@@ -249,10 +274,26 @@ describe('quick missions', () => {
   });
 
   it('quick intercept: the intruders and the player converge on the intercept point together', () => {
-    for (const [player, enemy] of [['fokker_eiii', 'fe2b'], ['albatros_dv', 'sopwith_camel'], ['sopwith_camel', 'rumpler_civ']] as const) {
+    for (const [player, enemy] of [
+      ['fokker_eiii', 'fe2b'],
+      ['albatros_dv', 'sopwith_camel'],
+      ['sopwith_camel', 'rumpler_civ'],
+    ] as const) {
       for (let seed = 1; seed <= 4; seed++) {
         const m = buildQuickMission(
-          { playerAircraft: player, enemyAircraft: enemy, enemyCount: 2, wingmen: 1, enemySkill: 'regular', wingmanSkill: 'regular', altitudeM: 2500, startPosition: 'head-on', timeOfDay: 'afternoon', cloudCover: 0.4, type: 'intercept' },
+          {
+            playerAircraft: player,
+            enemyAircraft: enemy,
+            enemyCount: 2,
+            wingmen: 1,
+            enemySkill: 'regular',
+            wingmanSkill: 'regular',
+            altitudeM: 2500,
+            startPosition: 'head-on',
+            timeOfDay: 'afternoon',
+            cloudCover: 0.4,
+            type: 'intercept',
+          },
           seed,
         );
         const pf = m.flights.find((f) => f.role === 'player-flight')!;

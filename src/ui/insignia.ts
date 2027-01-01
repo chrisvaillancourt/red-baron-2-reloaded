@@ -225,12 +225,20 @@ export function aircraftProfile(spec: AircraftSpec, opts: ProfileOptions = {}): 
   // --- Fuselage / nacelle
   if (g.pusher) {
     const nacEnd = 2.6;
-    parts.push(`<path d="M${pt(0.05, 0.45)} Q${pt(0, 0.6)} ${pt(0.3, depth)} L${pt(nacEnd, depth * 0.95)} L${pt(nacEnd, 0.05)} L${pt(0.4, 0.05)} Z" fill="${paper}" stroke="${ink}" stroke-width="${sw}"/>`);
+    parts.push(
+      `<path d="M${pt(0.05, 0.45)} Q${pt(0, 0.6)} ${pt(0.3, depth)} L${pt(nacEnd, depth * 0.95)} L${pt(nacEnd, 0.05)} L${pt(0.4, 0.05)} Z" fill="${paper}" stroke="${ink}" stroke-width="${sw}"/>`,
+    );
     // engine + prop behind nacelle
-    parts.push(`<rect x="${X(nacEnd + 0.45)}" y="${Y(depth * 0.85)}" width="0.45" height="${depth * 0.75}" fill="${cowlFill}" stroke="${ink}" stroke-width="${sw}"/>`);
-    parts.push(`<ellipse cx="${X(nacEnd + 0.55)}" cy="${Y(depth * 0.5)}" rx="0.06" ry="1.2" fill="rgba(60,40,20,.25)" stroke="${ink}" stroke-width="${sw * 0.6}"/>`);
+    parts.push(
+      `<rect x="${X(nacEnd + 0.45)}" y="${Y(depth * 0.85)}" width="0.45" height="${depth * 0.75}" fill="${cowlFill}" stroke="${ink}" stroke-width="${sw}"/>`,
+    );
+    parts.push(
+      `<ellipse cx="${X(nacEnd + 0.55)}" cy="${Y(depth * 0.5)}" rx="0.06" ry="1.2" fill="rgba(60,40,20,.25)" stroke="${ink}" stroke-width="${sw * 0.6}"/>`,
+    );
     // tail booms
-    parts.push(`<path d="M${pt(2.2, 1.9)} L${pt(L - 0.6, 0.7)} M${pt(2.2, -0.15)} L${pt(L - 0.6, 0.45)}" stroke="${ink}" stroke-width="${sw * 1.2}" fill="none"/>`);
+    parts.push(
+      `<path d="M${pt(2.2, 1.9)} L${pt(L - 0.6, 0.7)} M${pt(2.2, -0.15)} L${pt(L - 0.6, 0.45)}" stroke="${ink}" stroke-width="${sw * 1.2}" fill="none"/>`,
+    );
   } else {
     const top: string[] = [];
     top.push(pt(noseLen * 0.15, depth * 0.62));
@@ -239,29 +247,60 @@ export function aircraftProfile(spec: AircraftSpec, opts: ProfileOptions = {}): 
     top.push(pt(cockpitX + 0.45, fusTop * 0.96));
     top.push(pt(L - 0.35, depth * 0.55));
     top.push(pt(L, depth * 0.45));
-    const bot = [pt(L, depth * 0.3), pt(L - 0.5, depth * 0.28), pt(noseLen + 0.9, fusBottom), pt(noseLen, fusBottom + 0.02), pt(noseLen * 0.15, depth * 0.2)];
-    parts.push(`<path d="M${top.join(' L')} L${bot.join(' L')} Z" fill="${paper}" stroke="${ink}" stroke-width="${sw}" stroke-linejoin="round"/>`);
+    const bot = [
+      pt(L, depth * 0.3),
+      pt(L - 0.5, depth * 0.28),
+      pt(noseLen + 0.9, fusBottom),
+      pt(noseLen, fusBottom + 0.02),
+      pt(noseLen * 0.15, depth * 0.2),
+    ];
+    parts.push(
+      `<path d="M${top.join(' L')} L${bot.join(' L')} Z" fill="${paper}" stroke="${ink}" stroke-width="${sw}" stroke-linejoin="round"/>`,
+    );
     // cockpit cut-out and pilot head
-    parts.push(`<path d="M${pt(cockpitX - 0.3, fusTop)} Q${pt(cockpitX, fusTop - 0.12)} ${pt(cockpitX + 0.35, fusTop * 0.97)}" stroke="${ink}" stroke-width="${sw}" fill="#3a2d1e"/>`);
-    parts.push(`<circle cx="${X(cockpitX + 0.05)}" cy="${Y(fusTop + 0.16)}" r="0.16" fill="#4a3826" stroke="${ink}" stroke-width="${sw * 0.7}"/>`);
+    parts.push(
+      `<path d="M${pt(cockpitX - 0.3, fusTop)} Q${pt(cockpitX, fusTop - 0.12)} ${pt(cockpitX + 0.35, fusTop * 0.97)}" stroke="${ink}" stroke-width="${sw}" fill="#3a2d1e"/>`,
+    );
+    parts.push(
+      `<circle cx="${X(cockpitX + 0.05)}" cy="${Y(fusTop + 0.16)}" r="0.16" fill="#4a3826" stroke="${ink}" stroke-width="${sw * 0.7}"/>`,
+    );
     if (g.crew >= 2) {
-      parts.push(`<circle cx="${X(cockpitX + 1.05)}" cy="${Y(fusTop * 0.93 + 0.14)}" r="0.15" fill="#4a3826" stroke="${ink}" stroke-width="${sw * 0.7}"/>`);
-      parts.push(`<path d="M${pt(cockpitX + 1.05, fusTop + 0.2)} L${pt(cockpitX + 0.55, fusTop + 0.42)}" stroke="${ink}" stroke-width="${sw * 1.4}"/>`);
+      parts.push(
+        `<circle cx="${X(cockpitX + 1.05)}" cy="${Y(fusTop * 0.93 + 0.14)}" r="0.15" fill="#4a3826" stroke="${ink}" stroke-width="${sw * 0.7}"/>`,
+      );
+      parts.push(
+        `<path d="M${pt(cockpitX + 1.05, fusTop + 0.2)} L${pt(cockpitX + 0.55, fusTop + 0.42)}" stroke="${ink}" stroke-width="${sw * 1.4}"/>`,
+      );
     }
     // engine
     if (spec.performance.engineType === 'rotary') {
-      parts.push(`<path d="M${pt(noseLen, depth * 0.98)} L${pt(0.12, depth * 0.95)} Q${pt(-0.02, depth * 0.5)} ${pt(0.12, 0.04)} L${pt(noseLen, 0.02)} Z" fill="${cowlFill}" stroke="${ink}" stroke-width="${sw}"/>`);
-      parts.push(`<path d="M${pt(noseLen * 0.55, depth * 0.95)} L${pt(noseLen * 0.55, 0.04)}" stroke="${ink}" stroke-width="${sw * 0.5}" opacity=".6"/>`);
+      parts.push(
+        `<path d="M${pt(noseLen, depth * 0.98)} L${pt(0.12, depth * 0.95)} Q${pt(-0.02, depth * 0.5)} ${pt(0.12, 0.04)} L${pt(noseLen, 0.02)} Z" fill="${cowlFill}" stroke="${ink}" stroke-width="${sw}"/>`,
+      );
+      parts.push(
+        `<path d="M${pt(noseLen * 0.55, depth * 0.95)} L${pt(noseLen * 0.55, 0.04)}" stroke="${ink}" stroke-width="${sw * 0.5}" opacity=".6"/>`,
+      );
     } else {
-      parts.push(`<path d="M${pt(noseLen, depth * 0.98)} L${pt(0.25, depth * 0.72)} L${pt(0.25, depth * 0.25)} L${pt(noseLen, 0.02)} Z" fill="${cowlFill}" stroke="${ink}" stroke-width="${sw}"/>`);
-      for (let i = 0; i < 3; i++) parts.push(`<rect x="${X(noseLen - 0.05 - i * 0.22)}" y="${Y(depth + 0.1)}" width="0.14" height="0.14" fill="${cowlFill}" stroke="${ink}" stroke-width="${sw * 0.6}"/>`);
-      parts.push(`<path d="M${pt(0.25, depth * 0.62)} Q${pt(0.02, depth * 0.5)} ${pt(0.25, depth * 0.35)} Z" fill="${cowlFill}" stroke="${ink}" stroke-width="${sw}"/>`);
+      parts.push(
+        `<path d="M${pt(noseLen, depth * 0.98)} L${pt(0.25, depth * 0.72)} L${pt(0.25, depth * 0.25)} L${pt(noseLen, 0.02)} Z" fill="${cowlFill}" stroke="${ink}" stroke-width="${sw}"/>`,
+      );
+      for (let i = 0; i < 3; i++)
+        parts.push(
+          `<rect x="${X(noseLen - 0.05 - i * 0.22)}" y="${Y(depth + 0.1)}" width="0.14" height="0.14" fill="${cowlFill}" stroke="${ink}" stroke-width="${sw * 0.6}"/>`,
+        );
+      parts.push(
+        `<path d="M${pt(0.25, depth * 0.62)} Q${pt(0.02, depth * 0.5)} ${pt(0.25, depth * 0.35)} Z" fill="${cowlFill}" stroke="${ink}" stroke-width="${sw}"/>`,
+      );
     }
     // propeller (edge-on)
-    parts.push(`<ellipse cx="${X(0.1)}" cy="${Y(depth * 0.48)}" rx="0.07" ry="1.3" fill="rgba(90,60,30,.35)" stroke="${ink}" stroke-width="${sw * 0.6}"/>`);
+    parts.push(
+      `<ellipse cx="${X(0.1)}" cy="${Y(depth * 0.48)}" rx="0.07" ry="1.3" fill="rgba(90,60,30,.35)" stroke="${ink}" stroke-width="${sw * 0.6}"/>`,
+    );
     // synchronised gun(s)
     if (spec.guns.some((m) => m.mount === 'fixed-synchronized'))
-      parts.push(`<path d="M${pt(noseLen - 0.2, depth + 0.06)} L${pt(cockpitX - 0.45, depth + 0.06)}" stroke="${ink}" stroke-width="${sw * 2.4}" stroke-linecap="round"/>`);
+      parts.push(
+        `<path d="M${pt(noseLen - 0.2, depth + 0.06)} L${pt(cockpitX - 0.45, depth + 0.06)}" stroke="${ink}" stroke-width="${sw * 2.4}" stroke-linecap="round"/>`,
+      );
   }
 
   // --- Wings (sections, stacked)
@@ -295,24 +334,32 @@ export function aircraftProfile(spec: AircraftSpec, opts: ProfileOptions = {}): 
     parts.push(`<path d="M${pt(a, lo.y + 0.05)} L${pt(d, hi.y)}" stroke="${ink}" stroke-width="${sw * 0.4}" opacity=".7"/>`);
   } else if (g.layout === 'parasol') {
     const w = levels[0];
-    parts.push(`<path d="M${pt(w.lead + 0.2, w.y)} L${pt(noseLen + 0.3, depth)} M${pt(w.lead + w.chord * 0.8, w.y)} L${pt(noseLen + 1.0, depth)}" stroke="${ink}" stroke-width="${sw * 1.3}"/>`);
+    parts.push(
+      `<path d="M${pt(w.lead + 0.2, w.y)} L${pt(noseLen + 0.3, depth)} M${pt(w.lead + w.chord * 0.8, w.y)} L${pt(noseLen + 1.0, depth)}" stroke="${ink}" stroke-width="${sw * 1.3}"/>`,
+    );
   }
   for (const w of levels) parts.push(wing(w.lead, w.y, w.chord, thick));
   if (g.layout === 'monoplane') {
     // wing-warping pylon and wires
-    parts.push(`<path d="M${pt(wingX + 0.3, depth + 0.7)} L${pt(wingX + 0.3, depth)} M${pt(wingX + 0.3, depth + 0.7)} L${pt(wingX + g.chord, depth * 0.6)} M${pt(wingX + 0.3, -0.6)} L${pt(wingX + g.chord, depth * 0.55)}" stroke="${ink}" stroke-width="${sw * 0.6}"/>`);
+    parts.push(
+      `<path d="M${pt(wingX + 0.3, depth + 0.7)} L${pt(wingX + 0.3, depth)} M${pt(wingX + 0.3, depth + 0.7)} L${pt(wingX + g.chord, depth * 0.6)} M${pt(wingX + 0.3, -0.6)} L${pt(wingX + g.chord, depth * 0.55)}" stroke="${ink}" stroke-width="${sw * 0.6}"/>`,
+    );
   }
   // Over-wing Lewis
   if (spec.guns.some((m) => m.mount === 'fixed-overwing')) {
     const top = levels[levels.length - 1];
-    parts.push(`<path d="M${pt(top.lead - 0.25, top.y + 0.18)} L${pt(top.lead + 0.9, top.y + 0.18)}" stroke="${ink}" stroke-width="${sw * 2.2}" stroke-linecap="round"/>`);
+    parts.push(
+      `<path d="M${pt(top.lead - 0.25, top.y + 0.18)} L${pt(top.lead + 0.9, top.y + 0.18)}" stroke="${ink}" stroke-width="${sw * 2.2}" stroke-linecap="round"/>`,
+    );
     parts.push(`<ellipse cx="${X(top.lead + 0.55)}" cy="${Y(top.y + 0.3)}" rx="0.18" ry="0.06" fill="${ink}"/>`);
   }
 
   // --- Undercarriage
   const gearX = g.pusher ? 1.3 : noseLen + 0.5;
   const wheelR = 0.33;
-  parts.push(`<path d="M${pt(gearX - 0.25, fusBottom + 0.02)} L${pt(gearX, groundY + wheelR)} L${pt(gearX + 0.55, fusBottom + 0.02)}" stroke="${ink}" stroke-width="${sw * 1.2}" fill="none"/>`);
+  parts.push(
+    `<path d="M${pt(gearX - 0.25, fusBottom + 0.02)} L${pt(gearX, groundY + wheelR)} L${pt(gearX + 0.55, fusBottom + 0.02)}" stroke="${ink}" stroke-width="${sw * 1.2}" fill="none"/>`,
+  );
   parts.push(`<circle cx="${X(gearX)}" cy="${Y(groundY + wheelR)}" r="${wheelR}" fill="#3a2d1e" stroke="${ink}" stroke-width="${sw}"/>`);
   parts.push(`<circle cx="${X(gearX)}" cy="${Y(groundY + wheelR)}" r="${wheelR * 0.3}" fill="${paper}"/>`);
   // tailskid
@@ -337,8 +384,12 @@ export function aircraftProfile(spec: AircraftSpec, opts: ProfileOptions = {}): 
       fin = `M${pt(tx - 0.8, ty + 0.05)} Q${pt(tx - 0.4, ty + fh)} ${pt(tx + 0.05, ty + fh * 0.95)} Q${pt(tx + 0.35, ty + fh * 0.6)} ${pt(tx + 0.25, ty - 0.2)} L${pt(tx - 0.05, ty - 0.25)} Z`;
   }
   parts.push(`<path d="${fin}" fill="${tailFill}" stroke="${ink}" stroke-width="${sw}" stroke-linejoin="round"/>`);
-  parts.push(`<path d="M${pt(tx - 0.2, ty + fh * 0.9)} L${pt(tx - 0.1, ty - 0.2)}" stroke="${ink}" stroke-width="${sw * 0.5}" opacity=".6"/>`);
-  parts.push(`<path d="M${pt(tx - 1.3, ty + 0.02)} L${pt(tx + 0.1, ty + 0.02)}" stroke="${ink}" stroke-width="${sw * 2}" stroke-linecap="round"/>`);
+  parts.push(
+    `<path d="M${pt(tx - 0.2, ty + fh * 0.9)} L${pt(tx - 0.1, ty - 0.2)}" stroke="${ink}" stroke-width="${sw * 0.5}" opacity=".6"/>`,
+  );
+  parts.push(
+    `<path d="M${pt(tx - 1.3, ty + 0.02)} L${pt(tx + 0.1, ty + 0.02)}" stroke="${ink}" stroke-width="${sw * 2}" stroke-linecap="round"/>`,
+  );
 
   // Insignia on fuselage/rudder (livery mode)
   if (mode === 'livery' && opts.livery) {
@@ -346,11 +397,20 @@ export function aircraftProfile(spec: AircraftSpec, opts: ProfileOptions = {}): 
     const cx = X(L - 1.4);
     const cy = Y(depth * 0.5);
     if (ins.startsWith('roundel')) {
-      const [o, m, i] = ins === 'roundel-rfc' ? ['#2b3f8f', '#f2ede0', '#b3202a'] : ins === 'roundel-france' ? ['#b3202a', '#f2ede0', '#2b3f8f'] : ['#b3202a', '#2b3f8f', '#f2ede0'];
-      parts.push(`<circle cx="${cx}" cy="${cy}" r="${depth * 0.4}" fill="${o}"/><circle cx="${cx}" cy="${cy}" r="${depth * 0.27}" fill="${m}"/><circle cx="${cx}" cy="${cy}" r="${depth * 0.13}" fill="${i}"/>`);
+      const [o, m, i] =
+        ins === 'roundel-rfc'
+          ? ['#2b3f8f', '#f2ede0', '#b3202a']
+          : ins === 'roundel-france'
+            ? ['#b3202a', '#f2ede0', '#2b3f8f']
+            : ['#b3202a', '#2b3f8f', '#f2ede0'];
+      parts.push(
+        `<circle cx="${cx}" cy="${cy}" r="${depth * 0.4}" fill="${o}"/><circle cx="${cx}" cy="${cy}" r="${depth * 0.27}" fill="${m}"/><circle cx="${cx}" cy="${cy}" r="${depth * 0.13}" fill="${i}"/>`,
+      );
     } else {
       const r = depth * 0.38;
-      parts.push(`<rect x="${cx - r}" y="${cy - r}" width="${2 * r}" height="${2 * r}" fill="#f2ede0" opacity=".9"/><path d="M${cx - r * 0.3},${cy - r} h${r * 0.6} v${r * 0.7} h${r * 0.7} v${r * 0.6} h-${r * 0.7} v${r * 0.7} h-${r * 0.6} v-${r * 0.7} h-${r * 0.7} v-${r * 0.6} h${r * 0.7} Z" fill="#141210"/>`);
+      parts.push(
+        `<rect x="${cx - r}" y="${cy - r}" width="${2 * r}" height="${2 * r}" fill="#f2ede0" opacity=".9"/><path d="M${cx - r * 0.3},${cy - r} h${r * 0.6} v${r * 0.7} h${r * 0.7} v${r * 0.6} h-${r * 0.7} v${r * 0.7} h-${r * 0.6} v-${r * 0.7} h-${r * 0.7} v-${r * 0.6} h${r * 0.7} Z" fill="#141210"/>`,
+      );
     }
   }
 
