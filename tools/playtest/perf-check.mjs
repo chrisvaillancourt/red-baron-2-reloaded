@@ -21,6 +21,8 @@
 //     Hold the same fight still and say what each part of the scene costs to draw, from the same
 //     cameras. Draws in bursts, waiting for the GPU once a burst: "everything" twice, the second
 //     as the noise floor, and "everything but one part", in a new order each batch.
+//     "ground painting" leaves out the painted ground's update (a view held still paints nothing), and "ground
+//     repainted" marks every level stale before each drawing, so each paints a budget of texels: its cost.
 //     Default size 1512x860 at 1.5, a real window. Needs a real GPU and a quiet machine. --slow slows
 //     the main thread that many times, to stand in for a weak processor.
 //
