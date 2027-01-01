@@ -19,7 +19,7 @@
  * Read exactly at each pixel centre, the gradient put almost all of it into one
  * pixel (0.97). So the gradient is filtered over each pixel's footprint, a tent
  * DOT_FOOTPRINT_PX device pixels in radius (`spotDotCoverage`), which gives 0.68
- * and 0.94 with the same total, and blended as `DOT_BLEND_GAMMA` says.
+ * and 0.94 with the same total. The scene pass blends nearly as the WebGL game did (post/sceneEncoding.ts).
  */
 import { Color, Mesh, PerspectiveCamera, PlaneGeometry, Vector3, type Camera } from 'three';
 import {
@@ -38,8 +38,7 @@ import {
   vec3,
 } from 'three/tsl';
 import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
-import { hazeColor } from '../haze';
-import { billboardLocal, seeThrough } from '../nodes/shared';
+import { billboardLocal } from '../nodes/shared';
 
 /** Screen size (px) of the dot and the span below which it takes over from the mesh. */
 export const DOT_PX = 2.6;
@@ -50,15 +49,6 @@ export const SPOT_NEAR = 3500;
 export const SPOT_FAR = 9000;
 /** The dot's colour (sRGB), a dark speck against sky and ground. */
 const DOT_COLOR = 0x1a1612;
-/**
- * Exponent of the dot's blend correction (nodes/shared.ts `seeThrough`). The renderer blends in linear light, and a
- * dark speck over a bright sky sits where the tone map flattens, so its soft rim loses darkness however the alpha is
- * corrected without the real background. Measured over a clear sky (display 0.85 to 0.93) at 2,500 m, as a share of
- * the old game's summed darkness: the usual 1/2.2 kept 60%, the exact tone curve at the haze colour gave 122% (and
- * would give up to 1.4 times over darker ground), 0.3 gives 60 to 88% with the darkest pixel as the old game's at
- * pixel ratio 2 and somewhat darker at 1. Over a darker background every correction darkens the dot a little more.
- */
-export const DOT_BLEND_GAMMA = 0.3;
 /** Radius of the tent each pixel filters the dot's gradient with, in device pixels. */
 export const DOT_FOOTPRINT_PX = 1.2;
 /** The filter's sample grid: offsets along one axis (× DOT_FOOTPRINT_PX) and their tent weights, summing to 2. */
@@ -142,7 +132,7 @@ function createSpotDotMaterial(): SpotDotMaterial {
     }
   const a = cover.mul(materialOpacity).toVar();
   Discard(a.lessThan(0.002));
-  mat.opacityNode = seeThrough(a, rgb, hazeColor.rgb, DOT_BLEND_GAMMA);
+  mat.opacityNode = a;
   return Object.assign(mat, { uniforms: { metresPerPx, pixelRatio } });
 }
 

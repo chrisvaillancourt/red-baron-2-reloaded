@@ -1983,6 +1983,8 @@ a browser has none. `?renderer=webgpu` and `?renderer=webgl` force one. It goes 
 - **A trial came first** and said go. The ported ground shader gives the same colors as the old one to one part in 100,000, and depth holds at 20 km on both paths.
 - **The scene is drawn in high dynamic range and tone-mapped at the end.** Haze used to be mixed after tone mapping, so it is now mixed in a space close to
   display values (`haze.ts`; the exponent 1/7 has the smallest measured error). The glow still judges brightness by display values. Without that, the whole bright sky glowed.
+- **Edges and see-through effects average as they look.** In linear light, a distant aircraft's thin dark parts nearly vanished against a bright sky, which made enemies harder to spot.
+  So the scene is stored on a simple curve that averages almost exactly like display values, and is decoded before the tone map (`post/sceneEncoding.ts`).
 - **Cloud shadows dim the sun's own light,** not each material (`cloudShadowNodes.ts`). So aircraft get them too (H-33), and light from a fire won't be dimmed.
 - **Each flight still gets its own canvas and graphics device.** When the device is lost, the flight holds still, starts a new one and goes on.
   It ends, with its result kept, only if that fails. Airfield Defense ends the battery, as before.
@@ -1998,3 +2000,15 @@ Step 3 of the plan. The ground pattern is painted into nested square textures ar
 - **Work in each frame is limited:** 96,000 texels and 4 tiles in flight, 360,000 after a jump. Without the limit, single frames of a dive took 25 ms.
 - **Where a level isn't painted yet, the pattern is computed as before.** Reading a coarser level instead was visibly blurred for half a second after a camera cut.
 - **Memory:** about 201 MB on Ultra, 127 MB on High and Medium, 57 MB on Low and phones. `?ground=computed` switches back, for comparison.
+
+## D-146 — Still things are refreshed only when they change
+
+The first version of the port spent about three times as much main-thread time on a drawing as the old renderer, for two reasons inside three r188. Nothing in the picture was the cause.
+
+- **Any node on a material makes three check and upload everything about an object in every drawing.** `settle(material)` (`src/render/nodes/settled.ts`) gives the terrain,
+  trees, rivers and airfield grass the rule that plain materials have: do it when something changed. It wraps a private method of three's, because there is no public way.
+  A test fails if an upgrade of three makes it do nothing. Aircraft are left out, since they move in every frame.
+- **A buffer marked as changing often is uploaded in every drawing, changed or not.** The marks are gone. Each layer says when its data changed.
+- **Values that every object shares** (haze, cloud shadows, the camera's position for the painted ground) are in three's `renderGroup`. Elsewhere, a still house kept the haze it was first
+  drawn with. Tests guard both the shared values and the terrain material.
+- **What is left is the number of objects:** about 3.5 µs for each draw call. In the twelve-aircraft fight, 280 of the 506 are aircraft parts.
