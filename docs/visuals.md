@@ -212,6 +212,35 @@ tools rerun the mission and don't reproduce the player's flight.
 
 Lowering the resolution automatically when frames run late. Q-17 dropped it because High keeps up on the Mac, and a phone hasn't been measured.
 
+## Notes for building steps 1 and 2
+
+Checked in the code at `e27e986` and in three r188 on 2027-01-01.
+
+**Measuring (step 1).**
+- Draw a still view many times, then wait with one `readPixels`, and alternate the variants. Two easier ways mislead: with the frame rate uncapped,
+  frames overlap, so time on the main thread includes waiting for the graphics card; and the GPU timer query counts overlapping passes, so its parts add up to more than the whole.
+- Drawing at a pixel ratio of 0.05 leaves the cost of objects and triangles without that of pixels.
+- A script that counts or merges an aircraft's meshes must check their layers. The fixed parts' originals stay in the scene, undrawn
+  (`bakeFixedParts` in `src/render/aircraft/parts.ts`), and counting them gives 145,216 triangles for twelve aircraft instead of 89,040.
+- A flight started by a script, not from the menus, keeps playing the menu music, which distorts a measurement of sound.
+
+**Trees (step 1).** `worldRenderer.ts` uses the tree layer's `group`, `litMaterials`, `setDate`, `setSeason`, `update`, `pendingCount`, `takePerf` and `dispose`.
+`perf-check.mjs` reads `pendingCount` too. `streaming.test.ts` and `workerStreaming.test.ts` cover loading and eviction.
+
+**Aircraft (step 1).** Flights update the visuals before they move the camera, so a distance taken there is one frame old. Airfield Defense and
+the hangar page also call `update(ac, dt)`. Charring uses a material for each damage zone, bullet holes hang on the part they hit, and a lost wing or tail is found by
+name and moved to the scene.
+
+**The port (step 2).**
+- The new renderer ignores `onBeforeCompile`, and it reports no error. Seven files use it: terrain, trees, facades, rivers, aerodromes, aircraft and cloud shadows.
+- `PMREMGenerator.fromScene` throws until `await renderer.init()` is done, and today the `WorldRendererImpl` constructor calls it through `setEnvironment`.
+- The fallback turns reversed depth off when the browser lacks `EXT_clip_control`, and doesn't switch to logarithmic depth instead. Read the mode after
+  `init()` and choose then.
+- The fallback is chosen only while starting. A graphics card lost later stops drawing, so a flight needs its own recovery.
+- Airfield Defense draws its guns with a second camera after clearing depth, and applies the post effects last.
+- Bare winter trees need alpha-to-coverage, and so a multisampled target.
+- Instanced meshes of different sizes can share a shader on the new renderer, so small tree batches are fine there.
+
 ## Reviews
 
 On 2027-01-01 GPT-6.3 Astra checked the facts here and, in a separate session, whether the plan would work. Its design review

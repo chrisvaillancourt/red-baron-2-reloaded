@@ -37,6 +37,7 @@ Each waits for the owner's word:
 
 - **Visuals:** nine steps to a much better-looking game. First lighten the scene, then move to WebGPU with the same picture, paint the
   ground once instead of in every frame, then volumetric clouds and lit haze. Prototypes show the look and the speed: [visuals plan](visuals.md).
+  Asked on 2027-01-01: may step 1 and the WebGPU trial in step 2 start, with the results shown before the full move?
 - **Defer:** the bugs found during and after the refactors, H-35, H-37 and H-39 to H-42, each until its trigger.
 - **Defer:** a near miss can slightly heal a wounded pilot (H-46). Fixing it changes every fight a little.
 
