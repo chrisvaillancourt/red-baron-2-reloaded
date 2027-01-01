@@ -145,7 +145,7 @@ function broadleaf(detail: boolean): BufferGeometry {
 
 /**
  * Four overlapping growth masses, with branches visible through crown gaps. `shadow`: the shape it casts in the
- * shadow maps instead, 88 triangles for 384 (twenty-sided lobes, a four-sided trunk, no branches), each lobe a
+ * shadow maps instead, 96 triangles for 384 (twenty-sided lobes, a four-sided trunk, no branches), each lobe a
  * little smaller, so that it stays inside the drawn crown and no sunlit surface lies in its own shadow.
  */
 function clusteredBroadleaf(shadow = false): BufferGeometry {
