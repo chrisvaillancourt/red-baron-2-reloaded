@@ -183,8 +183,6 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
     uSunColor: uniform(L.sunColor),
     uSky: uniform(L.sky),
     uGround: uniform(L.ground),
-    /** The effects' own clock in seconds (ParticlePool.update), not three's wall-clock `time`: a paused picture holds still. */
-    uClock: uniform(0),
   };
   type V4Array = { element(i: number): Node<'vec4'> };
   const firePos = uniformArray(L.firePos, 'vec4') as unknown as V4Array;
@@ -223,7 +221,11 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
   })();
   mat.positionNode = billboardLocal(pos.xyz, corner.mul(pos.w));
 
-  const time = u.uClock;
+  // The flicker's clock: each particle's own age (fx.y), which runs with the effects, so a paused picture holds still
+  // (dt = 0: photo mode, a paused replay), not three's wall-clock `time`. No particle lives long enough for a float32 to
+  // lose precision, so nothing wraps: a shared clock started again from 0 every 1,024 s, and every flame jumped at once.
+  // Each particle's seed (misc.w) already sets its own place in the noise.
+  const time = fx.y;
   const out = Fn(() => {
     const uv = positionGeometry.xy;
     const r = length(uv).toVar();
@@ -384,8 +386,6 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
 
 /** Particles a pool may hold: the sort packs an index below this into each key. */
 const KEY_SLOTS = 2 ** 20;
-/** Seconds after which the effects' clock (uClock) starts again from 0. */
-const CLOCK_WRAP = 1024;
 /** The deepest depth the sort tells apart, in centimeters (10,000 km): keys stay exact doubles. */
 const KEY_MAX_CM = 1e9;
 
@@ -408,7 +408,6 @@ export class ParticlePool {
   /** Sort keys: depth along the camera's view in centimeters, times KEY_SLOTS, plus the particle's index. */
   private readonly keys: Float64Array;
   private readonly view = new Vector3();
-  private clock = 0;
   // GPU attributes
   private readonly aPos: InstancedBufferAttribute;
   private readonly aCol: InstancedBufferAttribute;
@@ -539,11 +538,6 @@ export class ParticlePool {
   }
 
   update(dt: number, wind: Vector3, camera: Camera, sort: boolean): void {
-    // The flicker's clock runs with the effects, so it stands still with them (dt = 0: photo mode, a paused replay).
-    // It wraps every CLOCK_WRAP seconds, so a float32 in the shader keeps a millisecond's precision in a long flight;
-    // the flicker jumps once at each wrap, some 17 minutes apart.
-    this.clock = (this.clock + dt) % CLOCK_WRAP;
-    this.material.uniforms.uClock.value = this.clock;
     for (let i = 0; i < this.n; i++) {
       this.age[i] += dt;
       if (this.age[i] >= this.life[i]) {
