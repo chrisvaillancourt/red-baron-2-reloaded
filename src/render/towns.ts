@@ -152,8 +152,6 @@ interface Tile {
 
 /** Tiles in range are looked at again once the camera has moved this far, m. */
 const RECHECK_M = 40;
-/** Lanes and gardens are drawn while the camera is this near a tile's edge, m, and below 2,500 m. */
-export const DETAIL_DISTANCE = 3000;
 
 export class TownLayer {
   readonly group = new StillGroup();
@@ -296,7 +294,8 @@ export class TownLayer {
       }
       const d = Math.max(0, Math.hypot(t.cx - cam.x, t.cz - cam.z) - TILE * 0.71);
       t.group.visible = t.built && d < R;
-      t.detail.visible = d < DETAIL_DISTANCE && agl < 2500;
+      // Lanes and gardens: near the tile (by preset) and below 2,500 m.
+      t.detail.visible = d < this.q.townDetailDistance && agl < 2500;
     }
   }
 

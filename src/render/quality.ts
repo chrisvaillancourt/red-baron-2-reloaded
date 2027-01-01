@@ -12,6 +12,8 @@ export interface QualityPreset {
   treeDensity: number;
   /** Hedgerows along the field edges are drawn this far, m; 0 for none (hedgerows.ts). */
   hedgeRadius: number;
+  /** A town tile's lanes, garden plots, garden hedges and fruit trees are drawn while the camera is this near its edge, m (towns.ts). */
+  townDetailDistance: number;
   clusteredTreeCrowns: boolean;
   cloudRadius: number;
   cloudPuffBudget: number;
@@ -37,6 +39,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     treeRadius: 1800,
     treeDensity: 0.45,
     hedgeRadius: 0,
+    townDetailDistance: 1500,
     cloudRadius: 22_000,
     clusteredTreeCrowns: false,
     cloudPuffBudget: 1800,
@@ -58,6 +61,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     treeRadius: 2600,
     treeDensity: 0.7,
     hedgeRadius: 900,
+    townDetailDistance: 2200,
     cloudRadius: 30_000,
     clusteredTreeCrowns: false,
     cloudPuffBudget: 3000,
@@ -79,6 +83,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     treeRadius: 3600,
     treeDensity: 1,
     hedgeRadius: 1400,
+    townDetailDistance: 3000,
     cloudRadius: 38_000,
     clusteredTreeCrowns: true,
     cloudPuffBudget: 5000,
@@ -100,6 +105,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     treeRadius: 5000,
     treeDensity: 1.25,
     hedgeRadius: 2000,
+    townDetailDistance: 3000,
     cloudRadius: 45_000,
     clusteredTreeCrowns: true,
     cloudPuffBudget: 8000,

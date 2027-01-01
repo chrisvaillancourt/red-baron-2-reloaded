@@ -160,8 +160,8 @@ laid on the ground in the tile (`lanes`), darkened toward the town's ground. The
 with `roadRibbons.ts`, but through a place they are laid over: at most 6 m wide and in the streets'
 cobble in the middle, the ribbon's edges covered with the town's ground, both turning back into the
 ribbon's own colour and width by the edge of the place. Lanes,
-plots, garden hedges and fruit trees are drawn only within 3 km of a tile and below 2,500 m
-(`DETAIL_DISTANCE`). Barns share the ruins' plain wall material. Buildings in a tile: about 140 in a
+plots, garden hedges and fruit trees are drawn only near a tile and below 2,500 m
+(`townDetailDistance`: Low 1.5 km, Medium 2.2 km, High and Ultra 3 km). Barns share the ruins' plain wall material. Buildings in a tile: about 140 in a
 village's, 1,780 in Arras's (1,952 before the villages), 1,860 in Poperinghe's (1,900), 9,100 in
 Lille's (10,100). Garden plots: about 850 in Arras's tile, 4,000 in Lille's (5,700 and 21,100 when they
 were squares), with 800 and 3,800 fruit trees (1,300 and 5,100).
