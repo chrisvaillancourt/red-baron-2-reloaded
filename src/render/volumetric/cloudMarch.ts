@@ -1,0 +1,288 @@
+/**
+ * The march: one ray per pixel of a reduced-resolution target, through the cloud band, lit from inside
+ * (docs/world.md, "Clouds").
+ *
+ * The ray ignores the scene's depth. It runs from the camera to the far edge of the clouds, and the composite
+ * (cloudAccumulation.ts) lets the depth buffer decide what is in front, at full resolution. So no scene edge ever
+ * enters this picture: wires, struts and distant dots can't pick up cloud colour, and reprojection never has to
+ * guess what was behind an aircraft.
+ *
+ * Each sample is lit by
+ * - the sun, through the cloud toward it (six growing steps), with multiple scattering as octaves of weaker
+ *   extinction and wider phase (Wrenninge 2013), a silver lining toward the sun, and dark, dense cores
+ *   brightened at their edges (the "powder" term);
+ * - the sky from above and the ground from below, dimmed by the cloud above the sample.
+ * All in linear high dynamic range: the renderer tone-maps at the end.
+ *
+ * Output (two targets): premultiplied radiance and opacity; and the opacity-weighted mean and spread of the
+ * distance along the ray, which the composite and the see-through effects use to place the cloud in depth.
+ */
+import { Matrix4, Vector2, Vector3, Vector4, type Data3DTexture, type DataTexture } from 'three';
+import {
+  Break,
+  Fn,
+  If,
+  Loop,
+  dot,
+  exp,
+  float,
+  fract,
+  length,
+  max,
+  min,
+  mix,
+  outputStruct,
+  pow,
+  screenCoordinate,
+  screenUV,
+  sqrt,
+  struct,
+  uniform,
+  vec2,
+  vec3,
+  vec4,
+} from 'three/tsl';
+import { NodeMaterial, type Node } from 'three/webgpu';
+import { hazeGround, hazeScaleHeight } from '../haze';
+import { EXTINCTION_GAIN, OPAQUE_PATH_M, cloudDensity, mapAt, type ShapeUniforms } from './cloudShape';
+
+type F = Node<'float'>;
+const MarchOut = struct({ col: 'vec4', mom: 'vec4' });
+type V3 = Node<'vec3'>;
+
+export interface MarchOptions {
+  /** Most samples along one ray. */
+  steps: number;
+  /** Detail noise out to this distance, metres. */
+  detailM: number;
+}
+
+/** Everything the march reads, set by VolumetricClouds each frame. */
+export function createMarchUniforms() {
+  return {
+    invProj: uniform(new Matrix4()),
+    camWorld: uniform(new Matrix4()),
+    cam: uniform(new Vector3()),
+    drift: uniform(new Vector2()),
+    rect: uniform(new Vector4()),
+    slab: uniform(new Vector3()),
+    /** Lowest and highest height a cloud can reach. */
+    band: uniform(new Vector2(1000, 3000)),
+    far: uniform(38_000),
+    frame: uniform(0),
+    sunDir: uniform(new Vector3(0, 1, 0)),
+    /** Sunlight reaching the clouds, linear. */
+    sun: uniform(new Vector3(3, 3, 3)),
+    skyTop: uniform(new Vector3(0.3, 0.4, 0.6)),
+    skyLow: uniform(new Vector3(0.4, 0.45, 0.5)),
+    ground: uniform(new Vector3(0.05, 0.06, 0.04)),
+  };
+}
+export type MarchUniforms = ReturnType<typeof createMarchUniforms>;
+
+/** World-space direction of the view ray through `uv` (0..1, top left). */
+export function viewRay(u: { invProj: Node<'mat4'>; camWorld: Node<'mat4'> }, uv: Node<'vec2'>): V3 {
+  const ndc = vec2(uv.x.mul(2).sub(1), float(1).sub(uv.y.mul(2)));
+  const v = u.invProj.mul(vec4(ndc, 0.5, 1));
+  const dirView = v.xyz.div(v.w);
+  return u.camWorld.mul(vec4(dirView, 0)).xyz.normalize();
+}
+
+/** Interleaved gradient noise (Jimenez 2014): a per-pixel offset whose neighbours differ as much as possible. */
+const ign = (p: Node<'vec2'>): F => fract(float(52.9829189).mul(fract(dot(p, vec2(0.06711056, 0.00583715)))));
+
+/** Henyey–Greenstein phase. */
+const hg = (c: F, g: number): F => {
+  const gg = float(g);
+  const g2 = gg.mul(gg);
+  return float(0.0795775)
+    .mul(float(1).sub(g2))
+    .div(pow(float(1).add(g2).sub(gg.mul(2).mul(c)), 1.5));
+};
+
+/**
+ * Share of the ray's haze in sunlight, for shafts: twelve samples out to the cloud or the ground, weighted by the
+ * haze's density at their height, each looking up the ground cloud shadow under it along the sun (a point in the
+ * air at height y is shaded like the ground point y / sun.y back along the sun).
+ */
+function shaftLight(u: MarchUniforms, shadow: (xz: Node<'vec2'>) => F, dir: V3, end: F, jit: F): F {
+  const lit = float(0).toVar();
+  const wsum = float(0).toVar();
+  const back = u.sunDir.xz.div(max(u.sunDir.y, 0.12)).toVar();
+  Loop(12, ({ i }: { i: Node<'int'> }) => {
+    const a = float(i).add(jit).div(12);
+    const t = end.mul(a.mul(a));
+    const p = u.cam.add(dir.mul(t)).toVar();
+    const w = exp(max(p.y.sub(hazeGround), 0).div(hazeScaleHeight).negate()).mul(a.add(0.05));
+    const shade = shadow(p.xz.sub(back.mul(max(p.y, 0))));
+    const above = p.y.greaterThan(u.band.y).toFloat();
+    lit.addAssign(w.mul(mix(float(1).sub(shade), float(1), above)));
+    wsum.addAssign(w);
+  });
+  return lit.div(max(wsum, 1e-5));
+}
+
+export function createMarchMaterial(
+  u: MarchUniforms,
+  shape: { map: DataTexture; shape: Data3DTexture; detail: Data3DTexture },
+  o: MarchOptions,
+  shadow: ((xz: Node<'vec2'>) => F) | null,
+): NodeMaterial {
+  const su: ShapeUniforms = { map: shape.map, rect: u.rect, shape: shape.shape, detail: shape.detail, slab: u.slab };
+  const sigma = EXTINCTION_GAIN / OPAQUE_PATH_M;
+  /** Density at a world point (drifting-frame lookups inside). */
+  const densFine = Fn(([p]: [V3]) => {
+    const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
+    return cloudDensity(su, q, mapAt(su, q.xz), true);
+  }).setLayout({ name: 'vcDensFine', type: 'float', inputs: [{ name: 'p', type: 'vec3' }] });
+  const densCoarse = Fn(([p]: [V3]) => {
+    const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
+    return cloudDensity(su, q, mapAt(su, q.xz), false);
+  }).setLayout({ name: 'vcDensCoarse', type: 'float', inputs: [{ name: 'p', type: 'vec3' }] });
+
+  /** Optical depth toward the sun from p: six steps, each 1.9 times the last. */
+  const sunDepth = Fn(([p]: [V3]) => {
+    const tau = float(0).toVar();
+    const s = float(24).toVar();
+    const t = float(0).toVar();
+    Loop(6, () => {
+      t.addAssign(s);
+      tau.addAssign(densCoarse(p.add(u.sunDir.mul(t.sub(s.mul(0.5))))).mul(s));
+      s.mulAssign(1.9);
+    });
+    return tau.mul(sigma);
+  }).setLayout({ name: 'vcSunDepth', type: 'float', inputs: [{ name: 'p', type: 'vec3' }] });
+
+  /** Optical depth straight up from p, two steps: how much sky light reaches it. */
+  const upDepth = Fn(([p]: [V3]) => {
+    const a = densCoarse(p.add(vec3(0, 70, 0))).mul(140);
+    const b = densCoarse(p.add(vec3(0, 300, 0))).mul(320);
+    return a.add(b).mul(sigma);
+  }).setLayout({ name: 'vcUpDepth', type: 'float', inputs: [{ name: 'p', type: 'vec3' }] });
+
+  const out = Fn(() => {
+    const dir = viewRay(u, screenUV).toVar();
+    const col = vec3(0).toVar();
+    const T = float(1).toVar();
+    const wSum = float(0).toVar();
+    const dSum = float(0).toVar();
+    const d2Sum = float(0).toVar();
+    // Clip the ray to the cloud band.
+    const t0 = float(0).toVar();
+    const t1 = float(u.far).toVar();
+    If(dir.y.abs().greaterThan(1e-4), () => {
+      const a = u.band.x.sub(u.cam.y).div(dir.y);
+      const b = u.band.y.sub(u.cam.y).div(dir.y);
+      t0.assign(max(t0, min(a, b)));
+      t1.assign(min(t1, max(a, b)));
+    }).Else(() => {
+      If(u.cam.y.lessThan(u.band.x).or(u.cam.y.greaterThan(u.band.y)), () => {
+        t1.assign(-1);
+      });
+    });
+    If(t1.greaterThan(t0), () => {
+      const jit = fract(ign(screenCoordinate.xy).add(u.frame.mul(0.61803399)));
+      const c = dot(dir, u.sunDir).toVar();
+      const horiz = max(0.02, length(dir.xz)).toVar();
+      const t = t0.add(float(20).add(t0.mul(0.005)).mul(jit)).toVar();
+      const inSlabBand = u.slab.z.greaterThan(0);
+      // Phase for the octaves: forward lobe, back lobe, softer with each bounce.
+      const ph0 = mix(hg(c, 0.65), hg(c, -0.2), 0.35).toVar();
+      const ph1 = mix(hg(c, 0.4), hg(c, -0.12), 0.35).toVar();
+      const ph2 = mix(hg(c, 0.2), hg(c, -0.06), 0.35).toVar();
+      Loop(o.steps, () => {
+        If(t.greaterThanEqual(t1).or(T.lessThan(0.01)), () => {
+          Break();
+        });
+        const p = u.cam.add(dir.mul(t)).toVar();
+        const ds = float(20).add(t.mul(0.005)).toVar();
+        const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
+        const m = mapAt(su, q.xz).toVar();
+        // Empty air: jump to the nearest cloud's distance (the overcast slab has no empty air to skip).
+        If(
+          m.w.greaterThan(0).and(
+            inSlabBand
+              .not()
+              .or(p.y.greaterThan(u.slab.y.add(200)))
+              .or(p.y.lessThan(u.slab.x.sub(200))),
+          ),
+          () => {
+            t.addAssign(max(ds, m.w.div(horiz)));
+          },
+        ).Else(() => {
+          const d = float(0).toVar();
+          If(t.lessThan(o.detailM), () => {
+            d.assign(densFine(p));
+          }).Else(() => {
+            d.assign(densCoarse(p));
+          });
+          If(d.greaterThan(0.003), () => {
+            const st = d.mul(sigma).toVar();
+            const tauS = sunDepth(p).toVar();
+            // Multiple scattering: three octaves.
+            const ms = ph0
+              .mul(exp(tauS.negate()))
+              .add(ph1.mul(0.6).mul(exp(tauS.mul(-0.3))))
+              .add(ph2.mul(0.36).mul(exp(tauS.mul(-0.09))))
+              .toVar();
+            // Dark, dense cores, bright edges; only for light that hasn't bounced much.
+            const powder = float(1)
+              .sub(exp(st.mul(-160)))
+              .mul(0.65)
+              .add(0.35);
+            const dy = m.y.sub(p.y).div(m.z);
+            const height = dy.negate().mul(0.5).add(0.5).clamp(0, 1);
+            // Sky light from above reaches deep into a cloud by many bounces: a soft, long falloff.
+            const skyVis = exp(upDepth(p).mul(-0.25));
+            const amb = mix(u.skyLow, u.skyTop, height)
+              .mul(skyVis.mul(0.75).add(0.25))
+              .add(u.ground.mul(float(1).sub(height).mul(0.7).add(0.3)));
+            // Sunlight scattered toward the eye: the phase integrates to 1 over the sphere, and a thick cloud
+            // returns about as much as a white wall would (three's lights are irradiance), hence π rather than 4π.
+            const S = u.sun.mul(ms.mul(5).mul(powder)).add(amb);
+            const tr = exp(st.mul(ds).negate());
+            const w = T.mul(float(1).sub(tr)).toVar();
+            col.addAssign(S.mul(w));
+            wSum.addAssign(w);
+            dSum.addAssign(w.mul(t));
+            d2Sum.addAssign(w.mul(t).mul(t));
+            T.mulAssign(tr);
+          });
+          t.addAssign(ds.mul(select01(d.greaterThan(0.003), 1, 1.6)));
+        });
+      });
+    });
+    const A = float(1).sub(T).toVar();
+    If(T.lessThan(0.015), () => {
+      // Opaque: call it fully opaque, or tiny leaks flicker between frames.
+      col.divAssign(max(A, 1e-4));
+      A.assign(1);
+    });
+    const mean = select01(wSum.greaterThan(1e-5), dSum.div(max(wSum, 1e-5)), u.far).toVar();
+    const spread = sqrt(max(d2Sum.div(max(wSum, 1e-5)).sub(mean.mul(mean)), 0));
+    let lit: F = float(1);
+    if (shadow) {
+      // Shafts end at the cloud (where it is mostly opaque) or the ground, and within 16 km.
+      const end = min(select01(A.greaterThan(0.5), mean, float(16_000)), 16_000).toVar();
+      If(dir.y.lessThan(-1e-3), () => {
+        end.assign(min(end, hazeGround.sub(u.cam.y).div(dir.y)));
+      });
+      lit = shaftLight(u, shadow, dir, max(end, 1), fract(ign(screenCoordinate.xy.add(17)).add(u.frame.mul(0.754877))));
+    }
+    return MarchOut(vec4(col, A), vec4(mean, spread, 0, lit));
+  });
+
+  const mat = new NodeMaterial();
+  mat.name = 'CloudMarch';
+  const r = out();
+  mat.fragmentNode = outputStruct(r.get('col'), r.get('mom'));
+  mat.depthTest = false;
+  mat.depthWrite = false;
+  return mat;
+}
+
+/** `cond ? a : b` for floats (TSL `select`, named so the intent reads in the march). */
+function select01(cond: Node<'bool'>, a: F | number, b: F | number): F {
+  const n = (v: F | number): F => (typeof v === 'number' ? float(v) : v);
+  return mix(n(b), n(a), cond.toFloat());
+}

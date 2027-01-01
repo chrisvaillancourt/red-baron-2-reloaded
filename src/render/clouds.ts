@@ -5,6 +5,9 @@
  * through a cloud becomes a fog white-out (see densityAt) rather than an
  * overdraw storm. Cloud placement and density come from src/world/clouds.ts,
  * which the AI also reads, so both see the same clouds at the same mission time.
+ *
+ * On presets with `volumetricClouds` (Medium and up) the sprites and decks stay hidden and the same bodies are
+ * ray-marched instead (src/render/volumetric/); this class keeps its interface for both.
  */
 import {
   Color,
@@ -42,7 +45,10 @@ import {
   varying,
   vec4,
 } from 'three/tsl';
-import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
+import { MeshBasicNodeMaterial, type Node, type WebGPURenderer } from 'three/webgpu';
+import type { CloudShadows } from './cloudShadows';
+import type { SkyParams } from './sky';
+import { VolumetricClouds } from './volumetric/volumetricClouds';
 import { hazeColor, hazeMix } from './haze';
 import { billboardLocal, fbm5, n2, seeThrough, withUniforms, type WithUniforms } from './nodes/shared';
 
@@ -187,9 +193,28 @@ export class CloudLayer {
   private lastBuild = new Vector3(1e9, 0, 0);
   private sortTimer = 0;
   private visible: Puff[] = [];
+  /** The ray-marched clouds, or null on presets that keep the sprites. */
+  readonly volumetric: VolumetricClouds | null;
+  /** 1 until the clouds can be drawn as they will look (tools that wait for streaming read it). */
+  pendingCount = 1;
+  /** Resolves when the clouds can be drawn as they will look (the volumetric noise is built). */
+  readonly ready: Promise<void>;
 
-  constructor(private readonly q: QualityPreset) {
+  constructor(
+    private readonly q: QualityPreset,
+    hazeFor?: (rgb: Node<'vec3'>, distance: Node<'float'>, dir: Node<'vec3'>) => Node<'vec3'>,
+    /** The ground cloud shadow (cloudShadowNodes.ts), for shafts of sunlight. */
+    shadow?: (xz: Node<'vec2'>) => Node<'float'>,
+    /** Ground cloud shadows to draw from the volumetric clouds (CloudShadows.useGpu), if any. */
+    shadows?: CloudShadows,
+  ) {
     this.group.name = 'clouds';
+    this.volumetric = q.volumetricClouds
+      ? new VolumetricClouds(q, q.volumetricClouds, this.weather, hazeFor ?? ((rgb) => rgb), shadow ?? null, shadows ?? null)
+      : null;
+    this.ready = this.volumetric?.ready ?? Promise.resolve();
+    void this.ready.then(() => (this.pendingCount = 0));
+    if (this.volumetric) this.group.add(this.volumetric.group);
     const quad = new PlaneGeometry(2, 2);
     this.geo = new InstancedBufferGeometry();
     this.geo.index = quad.index;
@@ -222,7 +247,12 @@ export class CloudLayer {
     this.deckTop = mkDeck(true);
   }
 
-  setWeather(w: Weather, sunDir: Vector3, overcast: number): void {
+  /**
+   * `light` (the sun's linear colour times its intensity, the sky's parameters and the ground's colour) lights the
+   * volumetric clouds; the sprites don't need it.
+   */
+  setWeather(w: Weather, sunDir: Vector3, overcast: number, light?: { sun: Vector3; sky: SkyParams; ground: Vector3 }): void {
+    if (this.volumetric && light) this.volumetric.setWeather(w, sunDir, light.sun, light.sky, light.ground);
     const changed =
       w.cloudCover !== this.weather.cloudCover || w.cloudBaseM !== this.weather.cloudBaseM || w.cloudTopM !== this.weather.cloudTopM;
     this.weather = w;
@@ -249,7 +279,7 @@ export class CloudLayer {
       du.uCover.value = Math.min(1, (w.cloudCover - 0.55) * 2.2);
       du.uFogDensity.value = u.uFogDensity.value;
       du.uCol.value.copy(top ? lit : u.uShadow.value.clone().multiplyScalar(1.15));
-      deck.visible = w.cloudCover > 0.6;
+      deck.visible = w.cloudCover > 0.6 && !this.volumetric;
     }
     if (changed) {
       this.cells.clear();
@@ -315,7 +345,7 @@ export class CloudLayer {
       const top = deck === this.deckTop;
       deck.position.set(cam.x, top ? w.cloudBaseM + (w.cloudTopM - w.cloudBaseM) * 0.6 : w.cloudBaseM + 60, cam.z);
     }
-    if (w.cloudCover <= 0.02) {
+    if (w.cloudCover <= 0.02 || this.volumetric) {
       this.geo.instanceCount = 0;
       return;
     }
@@ -388,6 +418,12 @@ export class CloudLayer {
     }
   }
 
+  /** Volumetric clouds: march and accumulate for this frame's camera, before the scene is drawn. */
+  prepare(renderer: WebGPURenderer, camera: Camera): void {
+    // Hidden (perf:layers leaves the clouds out): no march either.
+    if (this.group.visible) this.volumetric?.render(renderer, camera, this.time);
+  }
+
   /** 0..1 cloud density at a world position (for in-cloud fog). */
   densityAt(p: Vector3): number {
     return this.field.densityAt(p.x, p.y, p.z, this.time);
@@ -396,5 +432,6 @@ export class CloudLayer {
   dispose(): void {
     this.geo.dispose();
     this.mat.dispose();
+    this.volumetric?.dispose();
   }
 }

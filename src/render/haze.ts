@@ -10,11 +10,37 @@
  * - Custom node materials call `applyHaze(rgb, viewDistance)` on their linear color and set `fog: false`
  *   (or leave `fog: true` and let `scene.fogNode` do it, when their output is an ordinary lit color).
  *
+ * The haze thins with height (visuals plan step 4): its density falls by e every `hazeScaleHeight` metres above
+ * `hazeGround`, and the amount is that of today's squared exponential over the *equivalent ground-level distance*,
+ * the distance times the mean density along the ray. So along the ground visibility means exactly what the
+ * mission's weather says, while a view across at 2,000 m sees about seven times as far, and a view up clears.
+ * The haze is brighter toward the sun (`hazeSunGlow`), and where the volumetric clouds shade the air, darker:
+ * shafts of sunlight (`hazeShafts`, the share of each pixel's ray in sunlight, from the cloud march).
+ *
  * The uniforms are module-level: one world renderer draws at a time, and each sets them in
  * `setEnvironment` and `update`. They hold no GPU resource.
  */
-import { Color } from 'three';
-import { exp, float, max, mix, output, positionView, pow, uniform, vec3, vec4 } from 'three/tsl';
+import { Color, DataTexture, Vector3 } from 'three';
+import {
+  abs,
+  cameraPosition,
+  dot,
+  exp,
+  float,
+  max,
+  mix,
+  normalize,
+  output,
+  positionView,
+  positionWorld,
+  pow,
+  screenUV,
+  select,
+  texture,
+  uniform,
+  vec3,
+  vec4,
+} from 'three/tsl';
 import type { Node } from 'three/webgpu';
 import { displayToLinearCpu } from './nodes/shared';
 
@@ -30,8 +56,63 @@ export const hazeColor = uniform(new Color(0.7, 0.75, 0.8));
 /** FogExp2 density (1/m): amount = 1 - exp(-(density × distance)²). */
 export const hazeDensity = uniform(0.00005);
 
-/** How much haze at `distance` meters, 0..1, as three's FogExp2. */
-export const hazeAmount = (distance: Node<'float'>): Node<'float'> => float(1).sub(exp(hazeDensity.mul(distance).pow(2).negate()));
+/** Height over which the haze thins by e (m); 1e9 gives today's flat haze. */
+export const hazeScaleHeight = uniform(1100);
+/** Height where the haze has the weather's density (m). */
+export const hazeGround = uniform(0);
+/** Direction to the sun, and the linear light the haze adds looking toward it. */
+export const hazeSunDir = uniform(new Vector3(0, 1, 0));
+export const hazeSunGlow = uniform(new Color(0, 0, 0));
+/** How much of the haze's light is sunlight that cloud shade takes away (0 = no shafts). */
+export const hazeShaftDepth = uniform(0);
+
+const white = new DataTexture(new Float32Array([1, 1, 1, 1]), 1, 1);
+white.needsUpdate = true;
+/** Share of each pixel's ray in sunlight (in `.w`), set by the volumetric clouds; 1 without them. */
+export const hazeShafts = texture(white);
+/** Resets `hazeShafts` to "all in sunlight" (no volumetric clouds). */
+export function clearHazeShafts(): void {
+  hazeShafts.value = white;
+}
+
+type F = Node<'float'>;
+
+/** Mean haze density along a ray from height `y0` to `y1`, relative to the ground's. CPU twin: `heightFactorCpu`. */
+export function heightFactor(y0: F, y1: F): F {
+  const a = exp(max(y0.sub(hazeGround), 0).div(hazeScaleHeight).negate());
+  const k = y1.sub(y0).div(hazeScaleHeight).clamp(-30, 30).toVar();
+  return a.mul(select(abs(k).lessThan(1e-3), float(1).sub(k.mul(0.5)), float(1).sub(exp(k.negate())).div(k)));
+}
+
+/** CPU twin of `heightFactor` (tests). */
+export function heightFactorCpu(y0: number, y1: number, scale: number, ground = 0): number {
+  const a = Math.exp(-Math.max(y0 - ground, 0) / scale);
+  const k = Math.max(-30, Math.min(30, (y1 - y0) / scale));
+  return a * (Math.abs(k) < 1e-3 ? 1 - k * 0.5 : (1 - Math.exp(-k)) / k);
+}
+
+/** Extra density that doesn't thin with height (1/m): the white-out inside a cloud. */
+export const hazeLocalDensity = uniform(0);
+
+/** How much haze at `distance` meters along ground level, 0..1, as three's FogExp2. */
+export const hazeAmount = (distance: F): F => float(1).sub(exp(hazeDensity.mul(distance).pow(2).negate()));
+
+/** Haze over `distance` m whose mean density is `factor` times the ground's (heightFactor), plus the local white-out. */
+const hazeAmountScaled = (distance: F, factor: F): F =>
+  float(1).sub(exp(hazeDensity.mul(distance).mul(factor).pow(2).add(hazeLocalDensity.mul(distance).pow(2)).negate()));
+
+/** How much haze at `distance` meters from the camera along `dir` (world, unit): thinner with height. */
+export const hazeAmountAlong = (distance: F, dir: Node<'vec3'>): F =>
+  hazeAmountScaled(distance, heightFactor(cameraPosition.y, cameraPosition.y.add(dir.y.mul(distance))));
+
+/** The haze's colour looking along `dir`: brighter toward the sun, darker where cloud shades the air. */
+export function hazeColorToward(dir: Node<'vec3'>): Node<'vec3'> {
+  const c = max(dot(dir, hazeSunDir), 0);
+  const lit = hazeShafts.sample(screenUV).w;
+  const glow = hazeSunGlow.rgb.mul(pow(c, 5).mul(0.35).add(pow(c, 40).mul(0.9)));
+  const shade = float(1).sub(hazeShaftDepth.mul(float(1).sub(lit)));
+  return hazeColor.rgb.mul(shade).add(glow.mul(lit));
+}
 
 /** Mix `rgb` (linear) toward `fog` (linear) by `amount` in the perceptual space. */
 export function hazeMix(rgb: Node<'vec3'>, fog: Node<'vec3'>, amount: Node<'float'>): Node<'vec3'> {
@@ -40,11 +121,19 @@ export function hazeMix(rgb: Node<'vec3'>, fog: Node<'vec3'>, amount: Node<'floa
   return pow(mix(a, b, amount), vec3(1 / HAZE_GAMMA));
 }
 
-/** Haze a linear color seen from `distance` meters away. For custom node materials. */
+/** Haze a linear color seen from `distance` meters away, at the camera's height. For custom node materials. */
 export const applyHaze = (rgb: Node<'vec3'>, distance: Node<'float'>): Node<'vec3'> => hazeMix(rgb, hazeColor.rgb, hazeAmount(distance));
 
+/** Haze a linear color seen `distance` meters away along `dir` (world, unit), thinning with height. */
+export const applyHazeAlong = (rgb: Node<'vec3'>, distance: F, dir: Node<'vec3'>): Node<'vec3'> =>
+  hazeMix(rgb, hazeColorToward(dir), hazeAmountAlong(distance, dir));
+
 /** For `scene.fogNode`: hazes every material that has `fog: true`. */
-export const hazeFogNode = (): Node<'vec4'> => vec4(applyHaze(output.rgb, positionView.z.negate()), output.a);
+export const hazeFogNode = (): Node<'vec4'> => {
+  // Three's fog distance (view depth), with the height factor to this fragment's own height.
+  const amount = hazeAmountScaled(positionView.z.negate(), heightFactor(cameraPosition.y, positionWorld.y));
+  return vec4(hazeMix(output.rgb, hazeColorToward(normalize(positionWorld.sub(cameraPosition))), amount), output.a);
+};
 
 /** CPU twin of `hazeMix`, per channel (tests and CPU estimates). */
 export function hazeMixCpu(rgb: readonly number[], fog: readonly number[], amount: number, g = HAZE_GAMMA): [number, number, number] {

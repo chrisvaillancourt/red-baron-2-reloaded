@@ -8,12 +8,19 @@
  * the texture is rebuilt only when the camera has travelled a few kilometres or the
  * weather or sun changes. Node materials read it through
  * cloudShadowNodes.ts, which dims only the sun's own light.
+ *
+ * With volumetric clouds (`useGpu`), the square is drawn on the graphics card from the clouds' own density
+ * instead (volumetric/cloudShadowPass.ts), so shadows have the shape of the clouds over them; this class still
+ * decides where the square is and how strong the shadows are, and `gpuDirty` says when to draw it again.
  */
 import {
   ClampToEdgeWrapping,
+  HalfFloatType,
+  RenderTarget,
   DataTexture,
   LinearFilter,
   RedFormat,
+  RGBAFormat,
   UnsignedByteType,
   Vector2,
   Vector3,
@@ -33,7 +40,9 @@ const RECENTER_M = 3000;
 export class CloudShadows {
   readonly texture: DataTexture;
   private readonly data = new Uint8Array(SIZE * SIZE);
-  readonly uniforms: Record<'uCloudShadow' | 'uCloudShadowRect' | 'uCloudDrift' | 'uCloudShadowK', IUniform>;
+  readonly uniforms: Record<'uCloudShadow' | 'uCloudShadowRect' | 'uCloudDrift' | 'uCloudShadowK', IUniform> & {
+    uCloudShadowRaw?: IUniform;
+  };
   private field: CloudField | null = null;
   private weather: Weather | null = null;
   private readonly sun = new Vector3(0, 1, 0);
@@ -42,6 +51,24 @@ export class CloudShadows {
   private dirty = true;
   /** Rebuilds so far (diagnostics and tests). */
   builds = 0;
+  /** The GPU-drawn square (useGpu), or null for the CPU splats. */
+  gpuTarget: RenderTarget | null = null;
+  /** Set when the GPU square must be drawn again (moved, or new weather or sun). */
+  gpuDirty = false;
+
+  /** Let the volumetric clouds draw the square. Call before any material reads the shadows. */
+  useGpu(size: number): RenderTarget {
+    this.gpuTarget = new RenderTarget(size, size, {
+      depthBuffer: false,
+      type: HalfFloatType,
+      format: RGBAFormat,
+      minFilter: LinearFilter,
+      magFilter: LinearFilter,
+    });
+    this.uniforms.uCloudShadow.value = this.gpuTarget.texture;
+    this.uniforms.uCloudShadowRaw = { value: true };
+    return this.gpuTarget;
+  }
 
   constructor() {
     this.texture = new DataTexture(this.data, SIZE, SIZE, RedFormat, UnsignedByteType);
@@ -95,6 +122,10 @@ export class CloudShadows {
     const x0 = cx - SPAN / 2;
     const z0 = cz - SPAN / 2;
     (this.uniforms.uCloudShadowRect.value as Vector4).set(x0, z0, 1 / SPAN, 1 / SPAN);
+    if (this.gpuTarget) {
+      this.gpuDirty = true;
+      return;
+    }
     this.data.fill(0);
     // A cloud at height h shades the ground displaced by -sun.xz / sun.y * h.
     const sy = Math.max(0.12, this.sun.y);
@@ -156,6 +187,7 @@ export class CloudShadows {
   }
 
   dispose(): void {
+    this.gpuTarget?.dispose();
     this.texture.dispose();
   }
 }

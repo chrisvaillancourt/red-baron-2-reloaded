@@ -21,6 +21,11 @@ export interface QualityPreset {
   postFx: boolean;
   /** Soft glow on bright pixels (sun, fire, flashes); needs postFx. */
   bloom: boolean;
+  /**
+   * Ray-marched clouds (src/render/volumetric/): the march's resolution as a share of the canvas's, its most samples
+   * per ray, and how far the fine detail reaches (m). Null: the sprite clouds.
+   */
+  volumetricClouds: { scale: number; steps: number; detailM: number } | null;
 }
 
 export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
@@ -43,6 +48,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     antialias: false,
     postFx: false,
     bloom: false,
+    volumetricClouds: null,
   },
   medium: {
     pixelRatioCap: 1.25,
@@ -63,6 +69,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     antialias: true,
     postFx: true,
     bloom: false,
+    volumetricClouds: { scale: 0.4, steps: 72, detailM: 5000 },
   },
   high: {
     pixelRatioCap: 1.5,
@@ -83,6 +90,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     antialias: true,
     postFx: true,
     bloom: true,
+    volumetricClouds: { scale: 0.5, steps: 96, detailM: 8000 },
   },
   ultra: {
     pixelRatioCap: 2,
@@ -103,5 +111,6 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     antialias: true,
     postFx: true,
     bloom: true,
+    volumetricClouds: { scale: 0.5, steps: 128, detailM: 12000 },
   },
 };

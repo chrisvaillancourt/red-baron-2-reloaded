@@ -35,12 +35,14 @@ import {
   modelWorldMatrixInverse,
   normalize,
   positionGeometry,
+  positionView,
   select,
   vec3,
   vec4,
 } from 'three/tsl';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import { displayToLinear } from '../nodes/shared';
+import { cloudVeil } from '../volumetric/cloudAccumulation';
 
 /**
  * The tracer material: the WebGL game's tracer shader in TSL. Instanced quads with
@@ -101,8 +103,10 @@ function createTracerMaterial(): MeshBasicNodeMaterial {
     .toVar();
   const col = mix(vec3(1.0, 0.45, 0.12), vec3(1.0, 0.92, 0.6), core.mul(positionGeometry.x));
   // Premultiplied display value of the WebGL shader, then its linear pre-image.
-  mat.colorNode = displayToLinear(col.mul(1.7).mul(a));
-  mat.opacityNode = a;
+  // Behind or inside a volumetric cloud, the cloud between dims the streak (cloudAccumulation.ts).
+  const veil = cloudVeil(positionView.length());
+  mat.colorNode = displayToLinear(col.mul(1.7).mul(a)).mul(veil);
+  mat.opacityNode = a.mul(veil);
   return mat;
 }
 
