@@ -73,6 +73,17 @@ type F = Node<'float'>;
 type V2 = Node<'vec2'>;
 type V4 = Node<'vec4'>;
 
+/**
+ * How much of the painted relief's light comes from its world slope (the rest from screen derivatives), at footprint
+ * `px` (metres) reading level `lp` (fractional: between floor(lp) and the next): all of it up to half `below`, none
+ * from `below` on, and the finer level's share of the two read.
+ */
+export function reliefSlopeWeight(px: F, lp: F, below: number): F {
+  return float(1)
+    .sub(smoothstep(below * 0.5, below, px))
+    .mul(float(1).sub(lp.sub(floor(lp))));
+}
+
 export interface PaintedGroundOptions {
   uniforms: GroundUniforms;
   mask: Texture;
@@ -376,11 +387,7 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
         // Near, where the relief is lit: its slope from the finer of the two levels read.
         If(px.lessThan(gradBelow).and(w.lessThan(0.001)), () => {
           grad.assign(reliefGrad(p, int(kf), kf));
-          gradK.assign(
-            float(1)
-              .sub(smoothstep(gradBelow * 0.5, gradBelow, px))
-              .mul(float(1).sub(f)),
-          );
+          gradK.assign(reliefSlopeWeight(px, lp, gradBelow));
         });
       }
     });
