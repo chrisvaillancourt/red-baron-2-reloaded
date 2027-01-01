@@ -178,7 +178,8 @@ export const SCENES = [
     tags: ['places', 'trenches'],
     title: 'Trenches at Ypres from 1,000 m',
     page: 'world',
-    query: { town: 'Ypres', alt: 1000, pitch: -22, yaw: 40, date: '1917-09-15', tod: 'afternoon', cover: 0.35, back: 2500 },
+    // From above the town, looking east across the salient: the town itself is below the frame.
+    query: { town: 'Ypres', alt: 1000, pitch: -18, yaw: 90, date: '1917-09-15', tod: 'afternoon', cover: 0.35, back: 0 },
   },
   {
     name: 'trenches-2500',
@@ -270,7 +271,7 @@ export const SCENES = [
     tags: ['effects'],
     title: 'Flak, German and British, at 1,500 m',
     page: 'world',
-    query: { town: 'Cambrai', alt: 1500, pitch: 4, date: '1917-06-01', tod: 'afternoon', cover: 0.3, back: 2000 },
+    query: { town: 'Cambrai', alt: 1500, pitch: -16, date: '1917-06-01', tod: 'afternoon', cover: 0.3, back: 2000 },
     act: () => {
       const fx = window.__harness.world.effects;
       const V = window.__harness.camera.position.constructor;
@@ -320,6 +321,38 @@ export const SCENES = [
   },
   // Airfield Defense.
   { name: 'defense', tags: ['airfield'], title: 'Airfield Defense, seed 1917, first frame', page: 'defense' },
+  // Places added after the first review.
+  {
+    name: 'dense-wood',
+    tags: ['places'],
+    title: 'A dense wood from 450 m, where older tree layers drop trees',
+    page: 'world',
+    query: { x: -11056, z: -29911, alt: 450, pitch: -14, yaw: 0, date: '1917-06-01', tod: 'midday', cover: 0, vis: 40000 },
+  },
+  {
+    name: 'river',
+    tags: ['places', 'low'],
+    title: 'The Somme near Bray from 100 m',
+    page: 'world',
+    query: { x: -4978, z: 41144, alt: 100, pitch: -10, yaw: 80, date: '1917-06-01', tod: 'midday', cover: 0.3 },
+  },
+  {
+    name: 'hangar',
+    tags: ['aircraft'],
+    title: 'A clean Sopwith Camel close up in the hangar, sunlit from above and from below',
+    page: 'hangar',
+    act: async () => {
+      const h = window.__hangar;
+      await h.show('sopwith_camel', 'Default', { turntable: false, animationTime: 0, flying: true, damage: 0 });
+      h.setCamera([5.5, 4.6, -5.5], [0, 3.5, 0]);
+      const scene = window.__compareScene;
+      const sun = scene.children.find((c) => c.isDirectionalLight);
+      const below = new sun.constructor(0xfff1dc, 1.6);
+      below.position.set(-10, -16, -6);
+      scene.add(below);
+    },
+    subject: [0.2, 0.15, 0.8, 0.85],
+  },
   // Films (also usable as pictures by name).
   {
     name: 'film-ground',

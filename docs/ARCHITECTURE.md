@@ -273,8 +273,8 @@ has loaded, it lets 400 ms of held time pass with the flight frozen, so layers t
 new data only after a wait (older builds' trees repack at most every 300 ms) have caught up. It reads pictures from page screenshots, never
 from WebGL, so it works for a WebGPU build too. The scenes are in
 `tools/playtest/compare-scenes.mjs`: the world harness (`dev/world.html`) for places, seasons,
-weather and effects, the seeded fight of `perf:counts` for aircraft, and Airfield Defense. Add a
-scene there for each new look.
+weather and effects, the seeded fight of `perf:counts` for aircraft, the hangar page
+(`dev/hangar.html`) for one aircraft close up, and Airfield Defense. Add a scene there for each new look.
 
 ### Exact CPU differential probes
 
