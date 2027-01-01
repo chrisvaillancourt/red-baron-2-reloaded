@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { makeAircraft, TestWorld } from '../ai/testing/testWorld';
 import { DEFAULT_SETTINGS } from '../core/settings';
 import { createGunStates } from '../sim/entity';
-import { buildHudView, pinToEdge } from './hudView';
+import { AIRCRAFT, AIRCRAFT_LIST } from '../data/aircraft';
+import { buildHudView, gunLabel, pinToEdge } from './hudView';
 
 describe('ammunition', () => {
   it('reaches the HUD as Infinity when it is unlimited', () => {
@@ -14,6 +15,21 @@ describe('ammunition', () => {
       padlockId: null, padlockObstructed: false, targetId: null, aimDirection: null, waypointIndex: 0, wingmanOrders: new Map(), hint: null,
     });
     expect(view.guns.map((g) => [g.roundsLeft, g.spares])).toEqual([[Infinity, Infinity], [Infinity, Infinity]]);
+  });
+});
+
+describe('gun labels', () => {
+  const labels = (spec: (typeof AIRCRAFT_LIST)[number]) => spec.guns.map((_, i) => gunLabel(spec, i));
+
+  it.each(AIRCRAFT_LIST.map((s) => [s.id, s] as const))('tell every gun of the %s apart', (_id, spec) => {
+    expect(new Set(labels(spec)).size).toBe(spec.guns.length);
+  });
+
+  it('name the station, the side, both or neither, as the aircraft needs', () => {
+    expect(labels(AIRCRAFT.gotha_gv)).toEqual(['Parabellum nose', 'Parabellum rear', 'Parabellum tunnel']);
+    expect(labels(AIRCRAFT.sopwith_camel)).toEqual(['Vickers L', 'Vickers R']);
+    expect(labels(AIRCRAFT.handley_page_o400)).toEqual(['Lewis nose L', 'Lewis nose R', 'Lewis rear L', 'Lewis rear R', 'Lewis ventral']);
+    expect(labels(AIRCRAFT.bristol_f2b)).toEqual(['Vickers', 'Lewis']);
   });
 });
 
