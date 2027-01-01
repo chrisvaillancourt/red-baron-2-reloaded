@@ -264,6 +264,11 @@
   font-size: 1.1em;
   font-variant-numeric: tabular-nums;
 }
+/* The typeface draws ∞ no wider than a digit: twice the size, on a line as high as the others. */
+.hud-gun .n.unlimited {
+  font-size: 2.2em;
+  line-height: 0.6;
+}
 .hud-gun .lbl {
   font-size: 0.6em;
   letter-spacing: 0.12em;

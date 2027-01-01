@@ -19,8 +19,9 @@ export function createGuns(settings: GameSettings): Instrument {
     const setFill = liveBar(fill, 'height');
     const setHeat = liveBar(heat, 'height');
     const setRounds = live((left: number, spares: number) => {
-      n.textContent = spares > 0 ? `${left}+${spares}` : String(left);
+      n.textContent = left === Infinity ? '∞' : spares > 0 ? `${left}+${spares}` : String(left);
     });
+    const setUnlimited = liveClass(n, 'unlimited');
     const setJammed = liveClass(el, 'jammed');
     const setReloading = liveClass(el, 'reloading');
     const setEmpty = liveClass(el, 'empty');
@@ -31,9 +32,10 @@ export function createGuns(settings: GameSettings): Instrument {
       el,
       label: gun.label,
       update(g: HudGun): void {
-        setFill(Math.round((g.roundsLeft / Math.max(1, g.capacity)) * 100));
+        setFill(Math.round(Math.min(1, g.roundsLeft / Math.max(1, g.capacity)) * 100));
         setHeat(Math.round((g.heat ?? 0) * 100));
         setRounds(g.roundsLeft, g.spares);
+        setUnlimited(g.roundsLeft === Infinity);
         const empty = g.roundsLeft <= 0 && g.spares <= 0;
         setJammed(g.jammed);
         setReloading(g.reloading > 0);
