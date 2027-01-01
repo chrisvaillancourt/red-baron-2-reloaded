@@ -217,8 +217,8 @@ export const creditsScreen: ScreenFactory = (ctx) => {
     'article',
     { class: 'doc-paper paper credits' },
     h('h2', null, 'Red Baron II: Reloaded'),
-    h('p', { class: 'muted' }, 'A non-commercial fan rebuild, made with admiration for Dynamix’s Red Baron II (1997) and its designers.'),
-    ...role('Built by', 'A crew of Claude agents, directed by Chris Vaillancourt'),
+    h('p', { class: 'muted' }, 'A non-commercial fan rebuild of Dynamix’s Red Baron II (1997).'),
+    ...role('Built by', 'Claude agents, directed by Chris Vaillancourt'),
     ...role('Engine', 'TypeScript · Three.js · Vite'),
     ...role('Aircraft', 'Parametric models generated in Blender from historical specifications'),
     ...role('Sound & music', 'Synthesised live in the Web Audio API'),
@@ -226,9 +226,8 @@ export const creditsScreen: ScreenFactory = (ctx) => {
     h(
       'p',
       { class: 'muted', style: 'margin-top:2em;font-size:.8em' },
-      'No original Dynamix or Sierra assets or code are used. “Red Baron” is used here only as an homage.',
+      'No original Dynamix or Sierra assets or code are used. “Red Baron” is in the title only to refer to the original game.',
     ),
-    h('p', { style: 'margin-top:1.5em;font-style:italic' }, 'To the airmen of all nations, 1914–1918.'),
   );
   paper.tabIndex = 0;
   paper.setAttribute('data-autofocus', '');

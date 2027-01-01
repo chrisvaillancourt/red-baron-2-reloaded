@@ -179,7 +179,7 @@ export const NATION_INFO: Record<Nation, { service: string; adjective: string; s
     adjective: 'British',
     short: 'Britain',
     blurb:
-      'The RFC (and from April 1918 the Royal Air Force) carries the war to the enemy: offensive patrols deep over German lines, into the prevailing westerly wind. Heavy losses, dogged spirit.',
+      'The RFC (and from April 1918 the Royal Air Force) carries the war to the enemy: offensive patrols deep over German lines, into the prevailing westerly wind. Losses are heavy.',
     motto: 'Per ardua ad astra',
   },
   france: {
@@ -195,7 +195,7 @@ export const NATION_INFO: Record<Nation, { service: string; adjective: string; s
     adjective: 'American',
     short: 'United States',
     blurb:
-      'Latecomers with something to prove. The Aero Squadrons of the AEF arrive at the front in 1918, green but eager, flying French-built Nieuports and SPADs and British Camels.',
+      'The Aero Squadrons of the AEF arrive at the front in 1918 with little experience, flying French-built Nieuports and SPADs and British Camels.',
     motto: 'Hat in the Ring',
   },
 };
@@ -260,7 +260,7 @@ export const WAR_PERIODS: { from: string; title: string; text: string }[] = [
   {
     from: '1918-03-21',
     title: 'The Kaiserschlacht',
-    text: "Germany's great spring offensive drives west towards Amiens. Aerodromes are overrun; the Red Baron falls on 21 April.",
+    text: "Germany's great spring offensive drives west towards Amiens. Aerodromes are overrun; Richthofen is killed on 21 April.",
   },
   {
     from: '1918-08-08',

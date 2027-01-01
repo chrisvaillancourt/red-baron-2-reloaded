@@ -12,7 +12,6 @@ const QUOTES: [string, string][] = [
   ['Always above; seldom on the same level; never underneath.', 'Edward "Mick" Mannock'],
   ['Always carry through an attack when you have started it.', 'Oswald Boelcke, Dicta Boelcke'],
   ['Fighting in the air is not sport. It is scientific murder.', 'Eddie Rickenbacker'],
-  ['Until one has given all, one has given nothing.', 'Georges Guynemer'],
 ];
 
 export const titleScreen: ScreenFactory = (ctx) => {
@@ -35,7 +34,7 @@ export const titleScreen: ScreenFactory = (ctx) => {
   const menu = h(
     'nav',
     { class: 'title-menu', 'aria-label': 'Main menu' },
-    h('div', { class: 'menu-head' }, '— Order of Battle —'),
+    h('div', { class: 'menu-head' }, 'Main menu'),
     item(
       'Career',
       active.length ? `${active.length} pilot${active.length > 1 ? 's' : ''} on file` : 'Enlist',
@@ -79,7 +78,7 @@ export const titleScreen: ScreenFactory = (ctx) => {
     h('div', { class: 'pre' }, 'The Great War in the Air · 1915–1918'),
     h('h1', { class: 'main' }, 'Red Baron ', h('span', { class: 'ii' }, 'II')),
     h('div', { class: 'reloaded' }, 'Reloaded'),
-    h('div', { class: 'tagline' }, 'Fly for the Kaiser, the King, the Republic or Uncle Sam over the Western Front.'),
+    h('div', { class: 'tagline' }, 'Fly for Germany, Britain, France or the United States over the Western Front.'),
   );
 
   const left = h(
@@ -90,7 +89,7 @@ export const titleScreen: ScreenFactory = (ctx) => {
     h(
       'div',
       { class: 'title-foot' },
-      'A non-commercial fan rebuild honouring Dynamix’s Red Baron II (1997).',
+      'A non-commercial fan rebuild of Dynamix’s Red Baron II (1997).',
       h('br'),
       'All artwork, models and sound are generated in code. v0.1',
     ),

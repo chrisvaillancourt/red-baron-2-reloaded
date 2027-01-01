@@ -273,7 +273,7 @@ function meetFate(d: Debrief, fate: PilotFate): boolean {
     }
     case 'captured':
       p.status = 'captured';
-      narrative.push(`Forced down behind the enemy lines, ${name} was taken prisoner. For him, the war is over.`);
+      narrative.push(`Forced down behind the enemy lines, ${name} was taken prisoner.`);
       if (famous) d.headline = `${p.lastName.toUpperCase()} MISSING - BELIEVED PRISONER`;
       return true;
     case 'wounded':

@@ -155,7 +155,7 @@ export const MOCK_SQUADRONS: SquadronInfo[] = [
     livery: liv('#d8d2bd', '#b3202a', 'roundel-usa'),
     notableAces: ['rickenbacker', 'lufbery'],
     motto: 'Hat in the Ring',
-    description: "Uncle Sam's top hat tossed into the ring: the first American squadron to fight, home of Rickenbacker.",
+    description: 'The first American pursuit squadron in action, commanded by Eddie Rickenbacker from September 1918.',
   },
 ];
 

@@ -37,7 +37,7 @@ export const rosterScreen: ScreenFactory = (ctx) => {
       setChildren(
         side,
         h('h2', null, 'No pilot selected'),
-        h('p', { class: 'typed muted' }, 'Every career begins with an enlistment form. Create a pilot to report to your squadron.'),
+        h('p', { class: 'typed muted' }, 'Enlist a pilot to start a career.'),
         h(
           'div',
           { class: 'actions' },
@@ -74,9 +74,9 @@ export const rosterScreen: ScreenFactory = (ctx) => {
             class: 'btn danger small',
             onClick: async () => {
               const ok = await ctx.confirm({
-                title: 'Destroy this record?',
-                body: `The service record of ${p.name} will be burned. This cannot be undone.`,
-                confirmLabel: 'Burn the file',
+                title: 'Delete this record?',
+                body: `The service record of ${p.name} will be deleted. This cannot be undone.`,
+                confirmLabel: 'Delete record',
                 danger: true,
               });
               if (!ok) return;
@@ -133,7 +133,7 @@ export const rosterScreen: ScreenFactory = (ctx) => {
         { class: 'dossier new', onClick: () => ctx.router.push('create-pilot') },
         h('div', null, h('div', { class: 'plus' }, '+'), h('div', { class: 'engraved' }, 'Enlist a new pilot')),
       ),
-      pilots.length === 0 ? h('p', { class: 'empty-note' }, 'The filing cabinet is empty. No pilots have yet reported for duty.') : null,
+      pilots.length === 0 ? h('p', { class: 'empty-note' }, 'No pilots yet.') : null,
     );
     renderSide();
   }

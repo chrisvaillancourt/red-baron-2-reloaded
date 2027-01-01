@@ -346,7 +346,7 @@ const SPECS: AircraftSpec[] = [
   {
     id: 're8', name: 'Royal Aircraft Factory R.E.8', shortName: 'R.E.8', manufacturer: 'Royal Aircraft Factory', nation: 'britain', alsoUsedBy: [],
     role: 'two-seater', flyable: true, introduced: '1916-11-01', retired: '1918-11-11',
-    description: 'The "Harry Tate": the standard British artillery-spotting and reconnaissance two-seater. Stable, slow and a frequent customer for German scouts.',
+    description: 'The "Harry Tate": the standard British artillery-spotting and reconnaissance two-seater. Stable, slow and often shot down by German scouts.',
     geometry: geom({ layout: 'biplane', span: 12.98, lowerSpan: 10.8, length: 8.5, chord: 1.7, gap: 1.8, stagger: 0.3, height: 3.47, crew: 2, tailShape: 'squared', fuselageWidth: 0.95, wheelTrack: 2.1 }),
     performance: perf({ massLoaded: 1301, massEmpty: 717, wingArea: 35.07, enginePowerHp: 150, engineType: 'inline', engineName: 'RAF 4a', maxSpeedKmh: 164, maxSpeedAltM: 0, ceilingM: 4115, climbTo3000mMin: 22, enduranceHours: 4.25, rollRate: 0.45, pitchRate: 0.5, structuralStrength: 0.8, fuelCapacityL: 200 }),
     guns: [sync('vickers', 0), rearGun('lewis')],

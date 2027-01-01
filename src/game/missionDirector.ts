@@ -169,7 +169,7 @@ export class MissionDirector {
         shared,
       });
       const mate = this.nearestFlightMate();
-      this.radio(mate ?? 'Wingman', victim.aceId ? `You got ${victim.callsign}! Magnificent!` : "Good shooting! He's going down!");
+      this.radio(mate ?? 'Wingman', victim.aceId ? `You got ${victim.callsign}!` : "Good shooting! He's going down!");
     } else if (player && killer.flightId === player.flightId) {
       this.wingmanKills.set(killer.callsign, (this.wingmanKills.get(killer.callsign) ?? 0) + 1);
       this.radio(killer.callsign, `${killer.callsign}: got one!`);

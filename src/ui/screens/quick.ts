@@ -276,7 +276,7 @@ export const quickScreen: ScreenFactory = (ctx) => {
         onInput: (v) => ((o.cloudCover = v), paintCloud(), save()),
       }),
     ),
-    h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Face a famous ace (leads the enemy flight)'), acePick),
+    h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Named ace (leads the enemy flight)'), acePick),
   );
 
   // --- Enemy column

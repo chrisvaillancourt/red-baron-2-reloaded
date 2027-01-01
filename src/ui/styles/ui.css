@@ -2125,7 +2125,11 @@ select.input option {
   font-weight: 400;
   letter-spacing: 0.1em;
 }
-.memorial .epitaph {
+/* No epilogue line when killed: keep the button off the stats. */
+.memorial .typed + .btn {
+  margin-top: 1.4em;
+}
+.memorial .epilogue {
   font-style: italic;
   font-size: 1.1em;
   line-height: 1.6;

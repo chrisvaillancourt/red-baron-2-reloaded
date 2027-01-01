@@ -100,7 +100,7 @@ export function showFlyingSchool(ctx: UiContext): Promise<boolean> {
   const body = h(
     'div',
     { class: 'flying-school' },
-    h('p', { class: 'typed fs-intro' }, 'Before you go up, a word from the instructor. Read it again at any time in the Flying Manual.'),
+    h('p', { class: 'typed fs-intro' }, 'The basics of flying and fighting. You can open this card again from the Flying Manual.'),
     h(
       'div',
       { class: 'fs-grid' },

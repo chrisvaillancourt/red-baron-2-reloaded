@@ -79,7 +79,7 @@ export const defenseBriefingScreen: ScreenFactory<'defense-briefing'> = (ctx, pa
     h(
       'p',
       { class: 'typed' },
-      'A five-raid defense exercise at the historical Bertangles aerodrome north of Amiens. These authored attacks are arcade-balanced, not a reenactment of a particular historical raid. Take the ground battery, not a cockpit; defend the field with your guns and your judgment.',
+      'A five-raid defense exercise at the historical Bertangles aerodrome north of Amiens. These authored attacks are arcade-balanced, not a reenactment of a particular historical raid. You man a ground battery, not an aircraft.',
     ),
     h('h3', null, 'Your orders'),
     h(
@@ -106,7 +106,7 @@ export const defenseBriefingScreen: ScreenFactory<'defense-briefing'> = (ctx, pa
         h('p', null, 'Repairs surviving assets after each raid. Destroyed assets require requisition to rebuild.'),
       ),
     ),
-    h('h3', null, 'Three guns, three jobs'),
+    h('h3', null, 'The three guns'),
     h(
       'p',
       null,
@@ -122,7 +122,7 @@ export const defenseBriefingScreen: ScreenFactory<'defense-briefing'> = (ctx, pa
       null,
       'Ammunition, reload time and heat matter. Rounds take time to arrive; machine-gun and cannon fire falls under gravity. Switch weapons while a hot gun cools; set the flak fuze to the target’s range.',
     ),
-    h('h3', null, 'Requisition is a choice'),
+    h('h3', null, 'Spending requisition'),
     h(
       'p',
       null,
@@ -214,7 +214,7 @@ export const defenseBriefingScreen: ScreenFactory<'defense-briefing'> = (ctx, pa
   choices.querySelectorAll('.seg')[1].setAttribute('aria-labelledby', 'defense-assistance-label');
   shell.content.append(
     h('div', { class: 'defense-brief-layout' }, orders, choices),
-    h('div', { class: 'defense-foot' }, h('span', { class: 'typed' }, 'Man the guns. Hold the line.'), launch),
+    h('div', { class: 'defense-foot' }, h('span', { class: 'typed' }, 'Five raids. Keep at least one asset standing.'), launch),
   );
   withHints(shell);
   return {

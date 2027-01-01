@@ -112,7 +112,7 @@ export const hqScreen: ScreenFactory<'hq'> = (ctx, params) => {
           'p',
           { class: 'typed' },
           p.status === 'killed'
-            ? `${rank.title} ${p.lastName} fell in the service of ${NATION_INFO[p.nation].short} and is entered in the Roll of Honour.`
+            ? `${rank.title} ${p.lastName} was killed in action.`
             : p.status === 'captured'
               ? `${rank.title} ${p.lastName} is held as a prisoner of war for the duration.`
               : `${rank.title} ${p.lastName}'s war is over.`,
@@ -248,7 +248,7 @@ export const hqScreen: ScreenFactory<'hq'> = (ctx, params) => {
               ),
           ),
         )
-      : h('p', { class: 'typed muted' }, 'The logbook is empty. Your first sortie awaits.');
+      : h('p', { class: 'typed muted' }, 'No sorties flown yet.');
 
   const victories = () =>
     p.victories.length
@@ -268,7 +268,7 @@ export const hqScreen: ScreenFactory<'hq'> = (ctx, params) => {
       : h(
           'p',
           { class: 'typed muted' },
-          !closed ? 'No victories yet. Five confirmed and they will call you an ace.' : 'No victories were confirmed.',
+          !closed ? 'No victories yet. Five confirmed victories make an ace.' : 'No victories were confirmed.',
         );
 
   const medalCase = () =>
@@ -286,7 +286,7 @@ export const hqScreen: ScreenFactory<'hq'> = (ctx, params) => {
               h('div', { class: 'date' }, formatDateShort(m.date)),
             );
           })
-        : [h('div', { class: 'empty' }, !closed ? 'The case is empty — for now.' : 'No decorations were awarded.')]),
+        : [h('div', { class: 'empty' }, !closed ? 'No decorations yet.' : 'No decorations were awarded.')]),
     );
 
   const aces = () => {
