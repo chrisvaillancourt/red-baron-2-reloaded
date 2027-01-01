@@ -22,6 +22,7 @@ import { seasonOf } from './environment';
 import { SEASON_LEAF } from './treeCells';
 import { frontOn, type FrontDay } from '../world/frontline';
 import { forestDensityAt, TOWNS_WORLD, townDensityAt, type TownWorld } from '../world/landuse';
+import { ON_GROUND } from './groundLayers';
 import { roadNetwork } from '../world/roads';
 import type { Pt } from '../world/segmentIndex';
 import { coastDistance, riverQuery, terrainHeightAt } from '../world/terrain';
@@ -1769,7 +1770,7 @@ function packLanes(plan: TownPlan): InstanceSet {
     za = new Vector3();
   const tmp = new Color(),
     tmp2 = new Color();
-  const quad = (ax: number, az: number, bx: number, bz: number, width: number, col: Color, lift = 0.12, lit = false) => {
+  const quad = (ax: number, az: number, bx: number, bz: number, width: number, col: Color, lift: number = ON_GROUND.lane, lit = false) => {
     const ay = terrainHeightAt(ax, az) + lift,
       by = terrainHeightAt(bx, bz) + lift;
     za.set(bx - ax, by - ay, bz - az);
@@ -1801,8 +1802,8 @@ function packLanes(plan: TownPlan): InstanceSet {
           .multiplyScalar(LANE_SHADE)
           .lerp(RIBBON, t);
         const verge = tmp2.copy(LANE_GROUND).multiplyScalar(LANE_SHADE).lerp(RIBBON, t);
-        quad(a.x, a.z, b.x, b.z, s.width + 1, verge.clone(), 0.2, true);
-        quad(a.x, a.z, b.x, b.z, Math.min(s.width, 6 + (s.width - 6) * t), col.clone(), 0.24, true);
+        quad(a.x, a.z, b.x, b.z, s.width + 1, verge.clone(), ON_GROUND.verge, true);
+        quad(a.x, a.z, b.x, b.z, Math.min(s.width, 6 + (s.width - 6) * t), col.clone(), ON_GROUND.townRoad, true);
       } else quad(a.x, a.z, b.x, b.z, s.width, tone[k % tone.length]);
     }
   }
@@ -1866,7 +1867,7 @@ function plotQuads(
     rise = Math.max(rise, e);
     fall = Math.max(fall, -e);
   }
-  const lift = Math.min(0.12, Math.max(0.05, rise + 0.04));
+  const lift = Math.min(ON_GROUND.lane, Math.max(ON_GROUND.grass, rise + 0.04));
   if ((lift + fall > 0.17 || rise - lift > 0.1) && depth < 4 && Math.max(p.w, p.d) > 4) {
     const alongZ = p.d >= p.w;
     const s = (alongZ ? p.d : p.w) / 4;

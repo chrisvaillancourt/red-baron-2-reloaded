@@ -13,15 +13,19 @@ import {
   Fn,
   cameraFar,
   cameraNear,
+  cameraPosition,
   clamp,
   depth,
+  distance,
   dot,
   float,
   floor,
   fract,
   max,
   mix,
+  modelWorldMatrix,
   modelWorldMatrixInverse,
+  positionLocal,
   positionView,
   pow,
   renderGroup,
@@ -34,6 +38,7 @@ import {
   viewZToLogarithmicDepth,
 } from 'three/tsl';
 import type { Node, NodeBuilder, NodeMaterial } from 'three/webgpu';
+import { GROUND_LIFT } from '../groundLayers';
 
 type F = Node<'float'>;
 type V2 = Node<'vec2'>;
@@ -152,7 +157,18 @@ export const displayToLinear = Fn(([d]: [V3]) => {
 }).setLayout({ name: 'fxDisplayToLinear', type: 'vec3', inputs: [{ name: 'd', type: 'vec3' }] });
 
 /**
- * Keep a decal (crater, bullet hole, road, river, mown grass) in front of the surface it lies on where the renderer
+ * For a flat thing that lies on the ground at a height from `ON_GROUND` (groundLayers.ts): raise it a little more the
+ * farther away it is, so that it clears the coarse triangles of far terrain.
+ */
+export function lieOnGround<M extends NodeMaterial>(mat: M): M {
+  const world = modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz;
+  mat.positionNode = positionLocal.add(vec3(0, distance(world, cameraPosition).mul(GROUND_LIFT), 0));
+  mat.userData.liesOnGround = true;
+  return mat;
+}
+
+/**
+ * Keep a decal (a bullet hole, a river) in front of the surface it lies on where the renderer
  * draws with logarithmic depth: the WebGL 2 fallback without EXT_clip_control (gpuRenderer.ts). The shader writes
  * the depth there, and polygon offset, which moves only the rasterized depth, does nothing, so the decal flickers
  * against the ground. This writes the logarithmic depth of a point `pull` of the way nearer the eye instead

@@ -22,7 +22,8 @@ import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { FacadeMaterial, RoofTileMaterial } from './facades';
 import { seasonOf } from './environment';
 import { hedgeGeometry } from './hedgeShapes';
-import { logDepthOffset } from './nodes/shared';
+import { settle } from './nodes/settled';
+import { lieOnGround } from './nodes/shared';
 import type { QualityPreset } from './quality';
 import { StillGroup } from './stillGroup';
 import { orchardTreeGeometry, treeMaterial } from './treeShapes';
@@ -175,16 +176,8 @@ export class TownLayer {
   private readonly laneGeo = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2).deleteAttribute('uv');
   /** Hedges: shaded by their vertex colours, toned by the instance colour. */
   private readonly greenMat = new MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: true });
-  private readonly laneMat = logDepthOffset(
-    new MeshStandardNodeMaterial({
-      roughness: 0.95,
-      metalness: 0,
-      polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
-    }),
-    0.002,
-  );
+  /** Settled: besides the camera it reads nothing that changes. */
+  private readonly laneMat = settle(lieOnGround(new MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 })));
 
   /** Lit materials, for renderer-wide shading such as cloud shadows. */
   litMaterials(): Material[] {

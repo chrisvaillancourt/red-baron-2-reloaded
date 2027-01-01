@@ -136,6 +136,8 @@ test('watch the flight from the debrief: play, cameras, jumps, photo mode, and b
   expect(r0.end).toBeGreaterThanOrEqual(11);
   await page.waitForFunction((t) => window.__rb2Replay!.time > t + 0.5, r0.time);
   await shot(page, 'desktop-replay-orbit');
+  // A quarter speed: on a slow machine these frames would otherwise outlast the twelve seconds, and the replay stops at its end.
+  await bar.getByRole('button', { name: '¼×' }).click();
   for (const [label, view] of [
     ['Chase', 'chase'],
     ['Fly-by', 'flyby'],
@@ -148,6 +150,7 @@ test('watch the flight from the debrief: play, cameras, jumps, photo mode, and b
     await waitFrames(page, 50);
     await shot(page, `desktop-replay-${view}`);
   }
+  await bar.getByRole('button', { name: '1×', exact: true }).click();
   // Pause, jump to the end and back ten seconds; the keys work as the bar does.
   await bar.getByRole('button', { name: 'Pause' }).click();
   expect((await replay()).playing).toBe(false);
