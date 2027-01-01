@@ -6,6 +6,7 @@
 //                       [--out dir] [--max-diff 2 [--max-share 0.001]]
 //   pnpm compare:builds --before ../other-worktree --film film-woods [--seconds 6] [--stills 3]
 //   pnpm compare:builds --list
+//   --after-renderer webgpu|webgl forces the after build's backend (the game's ?renderer=).
 //
 // It starts a dev server in each checkout on a free port (never 5173), with flight reports sent to
 // tools/dev/scratch/compare-builds/flight-reports/, and stops them at the end. Both checkouts need
@@ -302,9 +303,9 @@ async function startServer(root, name) {
 
 // --- Scenes ------------------------------------------------------------------------------------
 
-function sceneUrl(base, scene) {
-  if (scene.page !== 'world') return `${base}/`;
-  const q = new URLSearchParams({ q: o.graphics });
+function sceneUrl({ url: base, renderer }, scene) {
+  if (scene.page !== 'world') return `${base}/${renderer ? `?renderer=${renderer}` : ''}`;
+  const q = new URLSearchParams({ q: o.graphics, ...(renderer ? { renderer } : {}) });
   for (const [k, v] of Object.entries(scene.query)) q.set(k, String(v));
   return `${base}/dev/world.html?${q}`;
 }
@@ -322,7 +323,7 @@ async function openScene(browser, server, scene, errors) {
   );
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(sceneUrl(server.url, scene));
+  await page.goto(sceneUrl(server, scene));
   if (scene.page === 'world') {
     await page.waitForFunction(() => !!window.__harness, undefined, { timeout: LOAD_TIMEOUT_MS });
     // Keep the harness's world query, so scenes can reach its balloons and aircraft.
@@ -583,6 +584,7 @@ try {
   } else scenes = selectScenes(SCENES, o.scenes);
   servers.before = await startServer(o.before, 'before');
   servers.after = o.after === o.before ? { ...servers.before, stop: () => {} } : await startServer(o.after, 'after');
+  if (o.afterRenderer) servers.after = { ...servers.after, renderer: o.afterRenderer };
   console.log(`Before: ${servers.before.root} ${servers.before.commit ?? ''}${servers.before.dirty ? ' (uncommitted changes)' : ''}`);
   console.log(`After:  ${servers.after.root} ${servers.after.commit ?? ''}${servers.after.dirty ? ' (uncommitted changes)' : ''}`);
   browser = await chromium.launch(automationLaunchOptions());

@@ -32,6 +32,7 @@ export function parseCompareArgs(argv, { cwd, here, now = new Date() }) {
     options: {
       before: { type: 'string' },
       after: { type: 'string' },
+      'after-renderer': { type: 'string' },
       scenes: { type: 'string' },
       graphics: { type: 'string', default: 'high' },
       out: { type: 'string' },
@@ -48,6 +49,8 @@ export function parseCompareArgs(argv, { cwd, here, now = new Date() }) {
   });
   if (v.help || v.list) return { help: v.help, list: v.list };
   if (!v.before) throw new Error('--before <worktree> is required.');
+  if (v['after-renderer'] !== undefined && !['webgpu', 'webgl'].includes(v['after-renderer']))
+    throw new Error('--after-renderer must be webgpu or webgl.');
   if (!GRAPHICS.includes(v.graphics)) throw new Error(`--graphics must be one of ${GRAPHICS.join(', ')}.`);
   const size = /^(\d+)x(\d+)$/.exec(v.size);
   if (!size) throw new Error('--size must look like 960x540.');
@@ -61,6 +64,7 @@ export function parseCompareArgs(argv, { cwd, here, now = new Date() }) {
   return {
     before: resolve(cwd, v.before),
     after: resolve(cwd, v.after ?? here),
+    afterRenderer: v['after-renderer'],
     scenes: v.scenes
       ? v.scenes
           .split(',')
@@ -344,7 +348,7 @@ export function summaryLine(r, maxDiff, maxShare) {
 /** The text above each side of a labelled picture. */
 export function sideLabel(side, info) {
   const commit = info?.commit ? ` ${info.commit}` : '';
-  return `${side === 'before' ? 'Before' : 'After'}${commit}${info?.branch ? ` (${info.branch})` : ''}`;
+  return `${side === 'before' ? 'Before' : 'After'}${commit}${info?.branch ? ` (${info.branch})` : ''}${info?.renderer ? `, ${info.renderer}` : ''}`;
 }
 
 const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);

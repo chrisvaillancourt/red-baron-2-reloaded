@@ -263,7 +263,8 @@ levels, and the share of pixels visibly different, measured after a 3×3 blur so
 pixel doesn't dominate). `--max-diff <n>` exits 1 when more than 0.1% of a scene's pixels (`--max-share`) differ by more
 than `n` levels, and 2 when a scene couldn't be compared, including when either picture is blank. `--film <scene>` writes
 one MP4 of both builds, one above the other, stepped at 30 frames a second on the held clock, and a
-few stills for a pull request; it says how many frames came out identical. The full picture set takes
+few stills for a pull request; it says how many frames came out identical. `--after-renderer webgpu|webgl`
+forces the after build's backend, and its label says so. The full picture set takes
 about 80 s with a GPU. `--list` shows the scenes, and
 `--scenes` picks them by name or tag.
 
