@@ -109,7 +109,7 @@ its model and connection (USB or Bluetooth).
 - [ ] Airfield Defense with the pad: aim, fire, reload, pause, resupply.
 - [ ] Feel: anything awkward, too sensitive or hard to reach. Say which button.
 
-**Logitech Extreme 3D joystick**
+**Logitech Extreme 3D joystick** (on hold since 2026-12-31: the owner no longer has one)
 - [ ] In a flight, let go of the stick for a second: the aircraft flies hands-off with no
       steady roll or pitch. Then right rolls right, back climbs, twist right yaws right.
 - [ ] Throttle lever: nothing until it moves, then forward is full and back is idle.

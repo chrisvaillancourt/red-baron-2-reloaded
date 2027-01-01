@@ -14,9 +14,9 @@ const MAX_DATE = '1918-10-01';
 const NATIONS: Nation[] = ['germany', 'britain', 'france', 'usa'];
 
 const DIFFICULTIES: { id: CareerDifficulty; title: string; text: string }[] = [
-  { id: 'recruit', title: 'Recruit', text: 'Forgiving: generous confirmations, lighter wounds, gentler foes.' },
-  { id: 'pilot', title: 'Pilot', text: 'The war as it was fought. Recommended.' },
-  { id: 'ace', title: 'Ace', text: 'Unforgiving: strict confirmation, deadly enemies, one life.' },
+  { id: 'recruit', title: 'Recruit', text: 'Claims are confirmed more often; enemies are fewer and less skilled.' },
+  { id: 'pilot', title: 'Pilot', text: 'The standard setting. Recommended.' },
+  { id: 'ace', title: 'Ace', text: 'Claims are confirmed less often; enemies are more numerous and more skilled.' },
 ];
 
 function pick<T>(arr: T[]): T {
@@ -172,7 +172,7 @@ export const createPilotScreen: ScreenFactory = (ctx) => {
       { type: 'button', class: 'choice', 'aria-pressed': String(!squadronId), onClick: () => ((squadronId = undefined), renderSquadrons()) },
       h('div', { class: 'sq-badge', style: 'display:grid;place-items:center;font-size:2em' }, '?'),
       h('div', { class: 'sq-name' }, 'Assignment by headquarters'),
-      h('div', { class: 'sq-meta' }, 'Let the service decide where you are needed.'),
+      h('div', { class: 'sq-meta' }, 'Your squadron is chosen for you.'),
     );
     setChildren(sqList, 
       auto,
@@ -220,7 +220,7 @@ export const createPilotScreen: ScreenFactory = (ctx) => {
           ctx.router.replace('hq', { pilotId: p.id, welcome: true });
         } catch (e) {
           console.error(e);
-          ctx.toast('The adjutant could not process your papers.');
+          ctx.toast('Could not create the pilot.');
         }
       },
     },

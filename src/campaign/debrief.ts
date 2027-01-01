@@ -186,7 +186,7 @@ export function applyResult(p: CareerPilot, mission: MissionDefinition, result: 
     case 'captured':
       p.status = 'captured';
       careerEnded = true;
-      narrative.push(`Forced down behind the enemy lines, ${p.firstName} ${p.lastName} was taken prisoner. For him, the war is over.`);
+      narrative.push(`Forced down behind the enemy lines, ${p.firstName} ${p.lastName} was taken prisoner.`);
       if (p.fame >= 30) headline = `${p.lastName.toUpperCase()} MISSING - BELIEVED PRISONER`;
       break;
     case 'wounded': {

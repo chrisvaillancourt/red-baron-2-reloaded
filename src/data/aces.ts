@@ -149,7 +149,7 @@ export const ACES: readonly Ace[] = [
       svc('1917-08-29', '1917-09-23', 'jasta10', 'fokker_dri'),
     ],
     victories: [['1916-11-27', 1], ['1917-04-06', 24], ['1917-06-06', 34], ['1917-08-15', 38], ['1917-09-23', 48]],
-    fate: { kind: 'killed', date: '1917-09-23', note: 'Killed in a legendary ten-minute fight against seven S.E.5as of No. 56 Squadron.' },
+    fate: { kind: 'killed', date: '1917-09-23', note: 'Killed in a ten-minute fight against seven S.E.5as of No. 56 Squadron.' },
     bio: 'Richthofen\'s greatest rival for the German lead, a brilliant natural flyer.',
   },
   {
@@ -383,7 +383,7 @@ export const ACES: readonly Ace[] = [
     service: [svc('1915-06-01', '1916-05-31', null, 'nieuport_11'), svc('1916-06-01', '1916-09-30', 'spa3', 'nieuport_17'), svc('1916-10-01', '1917-09-11', 'spa3', 'spad_vii')],
     victories: [['1915-07-19', 1], ['1916-06-01', 8], ['1916-12-31', 25], ['1917-05-26', 45], ['1917-09-10', 53]],
     fate: { kind: 'killed', date: '1917-09-11', note: 'Vanished over Poelcapelle; no trace was ever found.' },
-    bio: 'France\'s beloved ace, frail and fearless. His SPAD "Vieux Charles" hangs in Les Invalides.',
+    bio: 'The best-known French ace, who flew with the Cigognes. His SPAD "Vieux Charles" hangs in Les Invalides.',
   },
   {
     id: 'fonck', tactics: 'stalker', firstName: 'René', lastName: 'Fonck', displayName: 'Lieutenant René Fonck', shortName: 'Lt. Fonck',
@@ -408,7 +408,7 @@ export const ACES: readonly Ace[] = [
     service: [svc('1916-06-01', '1916-12-31', 'spa3', 'nieuport_17'), svc('1917-01-01', '1917-05-25', 'spa3', 'spad_vii')],
     victories: [['1916-07-01', 1], ['1917-05-24', 23]],
     fate: { kind: 'killed', date: '1917-05-25', note: 'Shot down near Fort de la Pompelle.' },
-    bio: '"Père" Dorme, the unkillable Cigogne - until his luck ran out in May 1917.',
+    bio: 'Known as "Père" Dorme; flew with the Cigognes.',
   },
   {
     id: 'heurtaux', firstName: 'Alfred', lastName: 'Heurtaux', displayName: 'Capitaine Alfred Heurtaux', shortName: 'Capt. Heurtaux',
