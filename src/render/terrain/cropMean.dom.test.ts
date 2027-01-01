@@ -20,7 +20,7 @@ const REGIONS = [
 ];
 const STEP = 6;
 /** Texel footprints of painted levels, m: beyond the 1–2 m where fields() fades its rows, which darken a field up close. */
-const FOOTPRINTS = [2, 5, 12];
+const FOOTPRINTS = [2, 5, 12, 24];
 
 describe('crop textures (Medium and up)', () => {
   it('keep each kind at the plain field color on average', async () => {

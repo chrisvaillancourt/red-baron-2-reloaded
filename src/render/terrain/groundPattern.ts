@@ -837,6 +837,23 @@ function fieldsRich(ctx: Ctx): void {
       );
     });
   })
+    .ElseIf(px.greaterThan(20), () => {
+      // Every kind's texture has turned into its mean here, which is nothing: only what the season's pass reads.
+      ctx.exposed.assign(
+        select(
+          kind.lessThan(0.5),
+          0.25,
+          select(kind.lessThan(1.5), 0.55, select(kind.lessThan(2.5), 0.3, select(kind.lessThan(3.5), 0.5, 0.45))),
+        ),
+      );
+      ctx.soil.assign(
+        select(
+          kind.lessThan(0.5),
+          0.2,
+          select(kind.lessThan(1.5), 0.5, select(kind.lessThan(2.5), 0.2, select(kind.lessThan(3.5), 1, 0.55))),
+        ),
+      );
+    })
     .ElseIf(kind.lessThan(0.5), () => {
       // Grain: the lines of the drill's bouts and the binder's wheels, a sheen of wind over the ears.
       ctx.exposed.assign(0.25);
