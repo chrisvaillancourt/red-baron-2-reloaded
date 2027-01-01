@@ -12,7 +12,7 @@
  * each far shape, copied from their arrays when one of the square's cells comes, goes or changes shape:
  * fewer draw calls where every object is far, at the cost of that copy and its upload.
  *
- * Every cell's meshes share the layer's material and all have instance colours: one material drawn
+ * Every cell's meshes share the layer's material (or their shape's own) and all have instance colours: one material drawn
  * both with and without them makes three re-derive its shader for every draw. A hidden, empty stand-in
  * of each shape is kept from the start, so that warming up the shaders (`prewarm.ts`) finds them
  * before any cell has come. They are all it draws there: the hidden meshes of the cells use the same
@@ -45,6 +45,8 @@ export interface SceneryCell {
 export interface BatchShape {
   geometry: BufferGeometry;
   receiveShadow: boolean;
+  /** Drawn with this material instead of the layer's, such as trees standing in a hedge. */
+  material?: Material;
 }
 
 export interface BatchKind {
@@ -128,7 +130,7 @@ export class SceneryBatches {
       for (const s of [k.near, k.far]) {
         if (!s || seen.has(shapeKey(s))) continue;
         seen.add(shapeKey(s));
-        const m = new InstancedMesh(s.geometry, material, 1);
+        const m = new InstancedMesh(s.geometry, s.material ?? material, 1);
         m.setColorAt(0, new Color(1, 1, 1));
         m.count = 0;
         m.visible = false;
@@ -159,7 +161,7 @@ export class SceneryBatches {
     cell.kinds.forEach((set, k) => {
       if (!set.n) return;
       const kind = this.opts.kinds[k];
-      const mesh = new InstancedMesh(kind.near.geometry, this.material, 0);
+      const mesh = new InstancedMesh(kind.near.geometry, kind.near.material ?? this.material, 0);
       mesh.instanceMatrix = new InstancedBufferAttribute(set.m, 16);
       mesh.instanceColor = new InstancedBufferAttribute(set.c, 3);
       mesh.count = set.n;
@@ -264,7 +266,7 @@ export class SceneryBatches {
           col.set(s.c.subarray(0, s.n * 3), o * 3);
           o += s.n;
         }
-        const mesh = new InstancedMesh(shape.geometry, this.material, 0);
+        const mesh = new InstancedMesh(shape.geometry, shape.material ?? this.material, 0);
         mesh.instanceMatrix = new InstancedBufferAttribute(m, 16);
         mesh.instanceColor = new InstancedBufferAttribute(col, 3);
         mesh.count = n;
@@ -294,7 +296,7 @@ export class SceneryBatches {
   }
 }
 
-const shapeKey = (s: BatchShape) => `${s.geometry.uuid}|${s.receiveShadow}`;
+const shapeKey = (s: BatchShape) => `${s.geometry.uuid}|${s.receiveShadow}|${s.material?.uuid ?? ''}`;
 
 /** A sphere holding every object of the sets in any of the shapes: the box of their places, widened by the largest shape. */
 function boundsOf(sets: readonly PlacedSet[], shapes: readonly (BatchShape | null)[]): Sphere {

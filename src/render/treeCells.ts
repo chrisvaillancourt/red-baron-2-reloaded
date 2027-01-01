@@ -6,7 +6,7 @@
  */
 import { Color, Matrix4, Quaternion, Vector3 } from 'three';
 import { frontOn } from '../world/frontline';
-import { aerodromeClearance, forestDensityAt, townDensityAt } from '../world/landuse';
+import { aerodromeClearance, forestDensityAt, TOWNS_WORLD, townDensityAt } from '../world/landuse';
 import { roadNetwork } from '../world/roads';
 import { coastDistance, riverQuery, terrainHeightAt, valueNoise } from '../world/terrain';
 
@@ -41,7 +41,7 @@ export const SEASON_LEAF: Record<Season, string[]> = {
   spring: ['#5f8a3a', '#6d9442', '#557f35', '#79a04a'],
   summer: ['#3f5f2b', '#4a6a30', '#355426', '#56753a'],
   autumn: ['#6c6a3a', '#7b6439', '#5c6634', '#6c5836', '#4f5f30'],
-  // Bare winter crowns: twig-grey, drawn see-through via alpha-to-coverage (TreeLayer.bareUniform).
+  // Bare winter crowns: twig-grey, drawn see-through via alpha-to-coverage (treeMaterial in treeShapes.ts).
   winter: ['#5d5550', '#655b52', '#554e49', '#6b6158'],
 };
 
@@ -87,6 +87,15 @@ function roadsIn(key: string): Seg[] {
     }
   }
   return roadCells.get(key) ?? [];
+}
+
+/** Within 1.2 radii of a place's centre. */
+function nearPlace(x: number, z: number): boolean {
+  for (const t of TOWNS_WORLD) {
+    const r = t.radius * 1.2;
+    if (Math.abs(t.x - x) < r && Math.abs(t.z - z) < r && Math.hypot(t.x - x, t.z - z) < r) return true;
+  }
+  return false;
 }
 
 export function buildTreeCell(ix: number, iz: number, date: string, season: Season, density: number): CellData {
@@ -141,7 +150,9 @@ export function buildTreeCell(ix: number, iz: number, date: string, season: Seas
       const cx = seg.ax + dx * d,
         cz = seg.az + dz * d;
       if (cx < x0 || cx >= x0 + CELL || cz < z0 || cz >= z0 + CELL) continue;
-      if (townDensityAt(cx, cz) > 0.3) continue;
+      // None where a place's houses, streets and gardens may stand (townTiles.ts: out to 1.15 radii along its
+      // roads, and its gardens wherever its ground is painted).
+      if (townDensityAt(cx, cz) > 0.05 || nearPlace(cx, cz)) continue;
       const crater = front.craterIntensity(cx, cz);
       for (const sd of [-1, 1]) {
         const x = cx - dz * 9 * sd,

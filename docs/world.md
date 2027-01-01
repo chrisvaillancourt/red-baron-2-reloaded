@@ -81,7 +81,7 @@ world.render(camera);
 ```
 
 * Add aircraft visuals etc. to `world.scene`. Sun shadows follow the camera (±220 m), so only nearby casters matter; set `castShadow` on aircraft.
-* Loading screen: keep calling `update()` with the start camera and `await world.whenReady()` (resolves when no terrain chunks are pending). A worker that fails, such as one whose script won't load, never holds it up: its share goes to the other workers or is built on the main thread, a little each frame.
+* Loading screen: keep calling `update()` with the start camera and `await world.whenReady()` (resolves when no terrain chunks, near tree cells, town tiles within `townDetailDistance` or bushy hedgerow cells within 450 m are pending; farther town tiles and hedges stream in during the first seconds of flight, nearest first). A worker that fails, such as one whose script won't load, never holds it up: its share goes to the other workers or is built on the main thread, a little each frame.
 * Balloons: `scene.add(world.createBalloonVisual(b))`; `update()` syncs position, tether length and burning state for every visual it created (keyed by balloon id).
 * Ground targets: `o = world.createGroundTargetVisual(type, side)`; set `o.position` and `o.rotation.y = -heading` (models face −Z). On death call `setGroundTargetDestroyed(o)` from `src/render/objects/groundTargets`.
 * Models built from many small fixed parts (ground targets, the buildings of an aerodrome) go through `bakeStatic` (`objects/bakeStatic.ts`): one mesh per material and shadow setting, made once and its geometry shared by every copy. Keep a part that moves by itself (a windsock) out of it.
@@ -98,14 +98,14 @@ world.render(camera);
 * Scenery layers look at the world again only when the camera has moved (5 m for terrain, 20–40 m for ribbons, trees and towns) or a build has landed. Scanning every frame made 40 MB of garbage a second, and collecting it cost a 10 ms pause every 15–20 s. For the same reason the terrain keeps its quadtree between rescans, and a rescan that finds every chunk loaded allocates next to nothing.
 * Two traps that make three re-derive a material's shader for every draw: a transparent `DoubleSide` material without `forceSinglePass`, and one material shared by instanced meshes with and without instance colours.
 * Scenery that doesn't move sits in a `StillGroup` (`stillGroup.ts`): rivers, roads, towns, terrain chunks, aerodromes and tree batches. three otherwise works out every object's world matrix again in every frame. A still group does it once, when an object is added, and freezes its position, rotation and scale, so that moving it throws. A part that moves by itself (the windsock) is marked with `movesByItself`, and its layer calls `moved(part)` after moving it.
-* Anything placed in large numbers goes through `SceneryBatches` (`sceneryBatches.ts`): the layer hands over a cell of packed instance matrices and colours once, and each kind in each cell becomes an `InstancedMesh` drawn from the cell's own arrays, uploaded once and culled by three in every view, shadow maps included. The cell's distance chooses a near or a far shape. Far cells are drawn together, in squares of 2 km for trees, one mesh for each far shape, made again from copies of their arrays when one of their cells comes, goes or changes shape: a mesh for every far cell and kind cost the main thread more than it saved in the fight at 1,500 m, where every tree is far. Trees use it; towns and hedgerows can join.
+* Anything placed in large numbers goes through `SceneryBatches` (`sceneryBatches.ts`): the layer hands over a cell of packed instance matrices and colours once, and each kind in each cell becomes an `InstancedMesh` drawn from the cell's own arrays, uploaded once and culled by three in every view, shadow maps included. The cell's distance chooses a near or a far shape. Far cells are drawn together, in squares of 2 km for trees, one mesh for each far shape, made again from copies of their arrays when one of their cells comes, goes or changes shape: a mesh for every far cell and kind cost the main thread more than it saved in the fight at 1,500 m, where every tree is far. Trees and hedgerows use it; towns can join.
 
 ### Components
-Sky (`sky.ts`, Preetham with a CPU port for matching haze), terrain (`terrain/`: quadtree LOD built in a worker pool, land-use shader, feature mask for water/roads), sea, river & road ribbons (near camera), towns/farms/ruins (`towns.ts`, instanced per 8 km tile, released two tiles beyond building distance), trees (`trees.ts`, streamed 500 m cells, one batch per cell and kind: detailed trees within 1.3 km, counting height above 50 m as distance, and one simple crown beyond; stumps keep their shape), aerodromes, clouds (billboard cumulus + overcast deck, in-cloud whiteout), effects (`effects/`: particles, tracers, event handling, bombs).
+Sky (`sky.ts`, Preetham with a CPU port for matching haze), terrain (`terrain/`: quadtree LOD built in a worker pool, land-use shader, feature mask for water/roads), sea, river & road ribbons (near camera), towns/farms/ruins (`towns.ts`, instanced per 8 km tile, released two tiles beyond building distance), trees (`trees.ts`, streamed 500 m cells, one batch per cell and kind: detailed trees within 1.3 km, counting height above 50 m as distance, and one simple crown beyond; stumps keep their shape; roadside poplars stop 1.2 radii from a place and where its ground is painted, where its houses and gardens stand), aerodromes, clouds (billboard cumulus + overcast deck, in-cloud whiteout), effects (`effects/`: particles, tracers, event handling, bombs).
 
 **Builds in workers** (`workerPool.ts`). Terrain chunks (up to four workers, two requests
-each), crater grids (one worker), tree cells (one, six requests) and town tiles (one, two
-requests) come from pure builders. Each has a worker script that hands its builder to
+each), crater grids (one worker), tree cells (one, six requests), hedgerow cells (one, three
+requests) and town tiles (one, two requests) come from pure builders. Each has a worker script that hands its builder to
 `serve`, and a `WorkerPool` in the layer that wants the results. The layer keeps the list of
 what is missing and offers it on each rescan, most urgent first; the pool takes what it has
 room for, and every job it takes ends exactly once.
@@ -119,6 +119,107 @@ room for, and every job it takes ends exactly once.
   of all the detail around it.
 * A change of date or season abandons what is in flight, but it keeps its place until the
   worker has answered, so the first new requests wait for the last old ones.
+
+**Villages and towns** (`townTiles.ts`, drawn by `towns.ts`). A place is laid out as the villages of
+Artois, Picardy and Flanders stood in 1917. The roads of `roadNetwork` that meet there are its
+streets, and where fewer than three do, lanes are added. The church stands beside a small square where
+they meet, nave east to west. Houses stand in rows along both sides of every street, fronting it behind
+a small setback with the ridge mostly along it: shoulder to shoulder at the centre, with gaps farther
+out. Brick walls are commoner to the north and limewash and thatch to the south. Side lanes branch off
+the streets. Behind the houses lie gardens with low hedges and fruit trees. Courtyard farms (house
+at the back, a plain-walled barn on the street, stables at the sides, or an L with the barn apart)
+stand at the ends of the streets and on the old 1.4 km grid in the fields, each linked to the nearest
+road by a track. Towns and cities get an old town of blocks (`townBlocks`, `buildBlocks`): houses on all four sides of each
+block around a small courtyard, the corners closed, out to about half the place's radius, between
+paved streets 5 to 8 m wide that run both ways and bend (the grid bends over 130–150 m and each crossing
+is moved a few metres). Blocks are smallest by the square (about 40 by 30 m) and grow outward, and a
+row is never deeper than half its block, so the two rows of a small block meet back to back; back
+wings fill part of the courtyards near the middle. Roofs cover about a third to a half of the ground
+inside a quarter of the radius (Arras 34%, Lille 46%, Amiens 48%; streets, the square and the roads of
+the network take much of the rest), falling off outward. A side stops short of a cross street that
+meets it at a slant, so that its corner house clears it. The edge of the old town is ragged, and its
+outer blocks are lower, with gaps. The centre block is the market square, larger than the rest, with
+the town hall on one side; faubourgs line the roads beyond. The rest of a place's painted ground,
+courtyards included, is filled (`fillGround`) as it looks from the air: 34–44 m patches on a grid
+turned with the square, each cut into long strips 5–10 m wide at right angles to the nearest street
+(`Ground.streetNear`), mostly sharing one use and tone over a few patches so that they merge into larger
+areas: kitchen gardens, orchard meadows with their trees in a row down the strip, grass, with a hedge
+along a strip or across a patch's end, a path now and then and a shed at the end of some gardens.
+A strip that doesn't fit whole is halved, and narrow ones quartered, by the walls and roads. Toward the
+edge, patches are cut into two or three wide strips with ragged ends, and more and more of them are
+left out, so the place fades into the fields without an outline (`plots`: flat quads just above the
+ground, each a plane through the heights at its corners and cut in halves where the ground curves, so
+of 122,300 quads in all town tiles two stand over 0.3 m above the ground and one over 0.2 m in it, by
+0.01 m (before: 6,378 and 4,470, up to 1.7 m); strips and garden hedges are kept out of the water at their
+corners and ends as well as their centres; in tones chosen by comparing pictures with the terrain's pasture in the same light; lit quads
+take on more green and blue than the terrain's shading, so the tones are warmer than the pasture's).
+None are laid on cratered ground. Fruit trees are
+the tree layer's orchard tree in its material (`treeShapes.ts`), bare in winter. Roofs are dull
+orange-red pantiles and dark slate, walls weathered brick or limewash, in a narrow range. Nothing of a place stands on
+the landing ground, camp or approaches of an aerodrome in use on the date (`airfieldKeepOut`: the 620 m field and
+300 m wide strips 450 m beyond its ends); a street or lane keeps its longest run off it. Houses, gardens and hedges keep out of woods (`inWood`), and a lane ends at the trees. Every building is checked
+against the others, the streets and the water before it is placed (`Ground`), and one that doesn't fit
+is left out; it stands sunk to its lowest corner, and none where the ground drops more than 2.5 m across it.
+Garden hedges run along the ground, their foot from one end's height to the other's, in pieces where it curves; `townTiles.test.ts` checks the result independently. Ruins follow the shelling history
+as before, and gardens by ruined houses are left out. Lanes, town streets and squares are flat quads
+laid on the ground in the tile (`lanes`), darkened toward the town's ground. The network's roads stay
+with `roadRibbons.ts`, but through a place they are laid over: at most 6 m wide and in the streets'
+cobble in the middle, the ribbon's edges covered with the town's ground, both turning back into the
+ribbon's own colour and width by the edge of the place. Lanes,
+plots, garden hedges and fruit trees are drawn only near a tile and below 2,500 m
+(`townDetailDistance`: Low 1.5 km, Medium 2.2 km, High and Ultra 3 km). Barns share the ruins' plain wall material. Buildings in a tile: about 140 in a
+village's, 1,780 in Arras's (1,952 before the villages), 1,860 in Poperinghe's (1,900), 9,100 in
+Lille's (10,100). Garden plots: about 850 in Arras's tile, 4,000 in Lille's (5,700 and 21,100 when they
+were squares), with 800 and 3,800 fruit trees (1,300 and 5,100).
+
+Town tile build times, one worker, M3 Max, Node 26 under Vitest, first build of each tile:
+
+| Tile | before ms | after ms |
+|---|---|---|
+| Arras | ~16 | ~35 |
+| Poperinghe | ~4 | ~35 |
+| Lille | ~16 | ~105 |
+| a village (Beaumetz, Corbie) | ~1–3 | ~5–9 |
+
+The strips and the denser old town build faster than the squares did: on a busy M3 Max, second
+build of each tile in the same run, Arras ~55 ms (~71 with the squares), Poperinghe ~28 (~51), Lille
+~110 (~160), a village ~4 (~5).
+
+**Hedgerows** (`hedgerows.ts`, placed by `hedgeCells.ts`). The field edges the terrain shader paints
+with a hedge get real ones: stretches 5.2–6.6 m long laid about 3–4 m apart, so that they overlap
+into one continuous hedge (`hedgeShapes.ts`: a 96-triangle body of clumps and hollows with
+drawn-in ends, dark at the foot and light on top, near the camera; a 14-triangle mound beyond 450 m).
+Height and thickness vary smoothly along the line, taller in Flanders, with gaps and gates. Now and
+then a tree stands in the hedge, at least 28 m from the next: mostly pollards, some tall oaks, the tree
+layer's shapes in its material, bare in winter (`treeShapes.ts`; a `SceneryBatches` shape may bring its
+own material). The layout is the shader's own (`FIELD_GLSL` in `terrain/fieldPattern.ts`), ported to the processor
+in `world/fields.ts`. Everything that decides a furlong or a field (angle, strip width, kind, pasture,
+hedge) comes from 32-bit integer hashes, which every card computes bit for bit, and strips turn about
+their furlong's own corner rather than the world origin, so a card that rounds differently moves a
+line by millimeters (a simulation of two such cards kept 99.1–100% of the painted hedge band in five
+regions; the float hashes before kept 0–99%). A 500 m cell is sampled on a 4 m grid;
+where neighbouring samples lie in different fields and either is hedged, the edge is found by halving
+and the stretch is moved along the gradient of the shader's distance to the edge into the middle of the
+painted band, turned along it. None stand near towns and lone farms, on aerodromes, within 700 m
+of the line, on churned ground, by the sea, on roads, lone farms' tracks (`farmTracks`, whether or not the
+farm is built; a track stays in its farm's tile) and rivers, or in woods; a stretch is kept off roads and tracks along its whole length. Seasons come through the
+instance colours (bare brown-grey in winter). At most 4,000 stretches and 150 trees a cell. Drawn to
+`hedgeRadius` (Low none, Medium 900 m, High 1,400 m, Ultra 2,000 m), counting height above 50 m as
+distance, and not at all above 1,800 m, where the painted lines carry the pattern. `pnpm test`
+draws `FIELD_GLSL` in headless Chrome and fails if it and `fields.ts` disagree
+(`fieldPattern.dom.test.ts`); `tools/dev/fields-vs-shader.mjs` compares wider areas on the real card in one GPU job.
+
+Hedgerow cell build times (same machine, four cells each): Flanders 23–39 ms, with 800–900
+stretches; Artois and the Somme 12–23 ms, with 60–230. One worker builds them, nearest first.
+
+What villages and hedgerows add on High (`perf:layers`, 2027-01-01, against `6d9ee9d` in the same job,
+2268×1290 pixels, headless Chrome on the dev Mac): fight 4.23 → 4.28 ms a drawing, low 4.28 → 4.33,
+woods 3.28 → 3.38, and the `hedges` camera (60 m over the hedged fields west of Poperinghe) 3.31 →
+3.39; 19 to 29 draw calls a view more (fight 503 → 522, low 288 → 309, woods 295 → 320, hedges 195 →
+224) and 13–21% more triangles (fight 0.90 M → 1.09 M, woods 1.64 M → 1.99 M, hedges 2.14 M → 2.41 M),
+from the barns, the garden and lane batches of near town tiles and the hedgerow cells. Towns are 0.19 ms
+of the fight's drawing. `hedgeRadius` and `townDetailDistance` on High stay as they were: both are well
+inside the 0.3 ms allowed.
 
 **Field materials** (`terrain/terrainMaterial.ts`). Neighboring crop colours are
 pulled toward the seasonal local average to reduce the quilt effect. Broad soil
