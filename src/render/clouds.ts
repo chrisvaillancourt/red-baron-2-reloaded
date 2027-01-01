@@ -6,7 +6,7 @@
  * overdraw storm. Cloud placement and density come from src/world/clouds.ts,
  * which the AI also reads, so both see the same clouds at the same mission time.
  *
- * On presets with `volumetricClouds` (Medium and up) the sprites and decks stay hidden and the same bodies are
+ * On presets with `volumetricClouds` (High and Ultra on a computer, quality.ts `presetFor`) the sprites and decks stay hidden and the same bodies are
  * ray-marched instead (src/render/volumetric/); this class keeps its interface for both.
  */
 import {

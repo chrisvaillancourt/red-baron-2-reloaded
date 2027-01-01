@@ -1,5 +1,5 @@
 /**
- * Volumetric cumulus and stratocumulus on Medium, High and Ultra (docs/world.md, "Clouds"): owns the noise
+ * Volumetric cumulus and stratocumulus on High and Ultra on a computer (docs/world.md, "Clouds"): owns the noise
  * volumes, the body map, the march and the accumulation, and sets their inputs from the weather, the sun and the
  * camera. CloudLayer (../clouds.ts) uses it in place of its sprites.
  *

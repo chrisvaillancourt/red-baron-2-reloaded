@@ -52,6 +52,7 @@ import {
 } from 'three/tsl';
 import { MeshBasicNodeMaterial, NodeMaterial, QuadMesh, type Node, type WebGPURenderer } from 'three/webgpu';
 import { airTransmittanceAlong, clearHazeShafts, hazeShafts } from '../haze';
+import { volumetricShaders } from '../volumetricShaders';
 import { viewRay } from './cloudMarch';
 
 type F = Node<'float'>;
@@ -97,6 +98,8 @@ function cloudRange(mom: Node<'vec4'>): { near: F; far: F } {
  * effects: 1 in front of the cloud, its full transmittance behind it, in between across it.
  */
 export function cloudVeil(distance: F): F {
+  // Without the volumetric clouds, nothing to read (volumetricShaders.ts).
+  if (!volumetricShaders.on) return float(1);
   const a = veilColor.sample(screenUV).w;
   const r = cloudRange(veilMoments.sample(screenUV));
   const f = distance.sub(r.near).div(r.far.sub(r.near)).clamp(0, 1);

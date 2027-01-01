@@ -33,7 +33,8 @@ export interface QualityPreset {
   farShadow: { size: number; reach: number } | null;
   /**
    * Ray-marched clouds (src/render/volumetric/): the march's resolution as a share of the canvas's, its most samples
-   * per ray, and how far the fine detail reaches (m). Null: the sprite clouds.
+   * per ray, and how far the fine detail reaches (m). Null: the billboard clouds. High and Ultra on a computer only
+   * (`presetFor`).
    */
   volumetricClouds: { scale: number; steps: number; detailM: number } | null;
   /** Texels a side of each level of the painted ground (terrain/paintedGround.ts); phones use 1024 whatever the preset. */
@@ -90,7 +91,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     postFx: true,
     bloom: false,
     farShadow: null,
-    volumetricClouds: { scale: 0.4, steps: 72, detailM: 5000 },
+    volumetricClouds: null,
     paintedSize: 1536,
   },
   high: {
@@ -170,14 +171,30 @@ export function requestedTrees(search: string = globalThis.location?.search ?? '
 }
 
 /**
+ * What the URL asks of the clouds: `?clouds=volumetric` draws the ray-marched clouds whatever the device and preset (to
+ * measure them on a phone), `?clouds=billboard` the billboards; null leaves it to `presetFor`.
+ */
+export function requestedClouds(search: string = globalThis.location?.search ?? ''): 'volumetric' | 'billboard' | null {
+  const v = new URLSearchParams(search).get('clouds');
+  return v === 'volumetric' || v === 'billboard' ? v : null;
+}
+
+/** The march a preset without its own gets when the URL asks for the volumetric clouds: the cheapest that was measured. */
+export const FORCED_VOLUMETRIC = { scale: 0.4, steps: 72, detailM: 5000 } as const;
+
+/**
  * A preset as this device draws it. Phones keep the round crowns: a phone pays for every line of a shader, run or
  * not, and for the leaf cards' cutout and alpha-to-coverage (D-145), and the leafy trees have not been measured on
- * one yet (D-151). The URL's `?trees=` wins over both.
+ * one yet (D-151). Phones keep the billboard clouds too, for the same reason: the march is one long shader (D-155).
+ * The URL's `?trees=` and `?clouds=` win.
  */
 export function presetFor(q: QualityPreset, phone: boolean = isPhone(), search: string = globalThis.location?.search ?? ''): QualityPreset {
   const asked = requestedTrees(search);
   const leafyTrees = asked ? asked === 'leafy' : q.leafyTrees && !phone;
-  return leafyTrees === q.leafyTrees ? q : { ...q, leafyTrees };
+  const clouds = requestedClouds(search);
+  const volumetricClouds =
+    clouds === 'billboard' ? null : clouds === 'volumetric' ? (q.volumetricClouds ?? FORCED_VOLUMETRIC) : phone ? null : q.volumetricClouds;
+  return leafyTrees === q.leafyTrees && volumetricClouds === q.volumetricClouds ? q : { ...q, leafyTrees, volumetricClouds };
 }
 
 /** The painted ground's levels for a preset, or null for the computed ground. */

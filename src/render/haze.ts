@@ -22,7 +22,7 @@
  * `setEnvironment` and `update`. They hold no GPU resource. They are in renderGroup, uploaded once a drawing for
  * every object: in the default objectGroup, an object three doesn't refresh (one that hasn't moved) keeps old values.
  */
-import { Color, DataTexture, Vector3 } from 'three';
+import { Color, DataTexture, DataUtils, HalfFloatType, RGBAFormat, Vector3 } from 'three';
 import {
   abs,
   cameraPosition,
@@ -47,6 +47,7 @@ import {
 } from 'three/tsl';
 import type { Node } from 'three/webgpu';
 import { displayToLinear as displayToLinearNode, displayToLinearCpu, linearToDisplayNode } from './nodes/shared';
+import { volumetricShaders } from './volumetricShaders';
 
 /**
  * Linear brightness (brightest channel) above which a colour's excess is not tone-mapped for the mix but fades
@@ -69,7 +70,8 @@ export const hazeSunGlow = uniform(new Color(0, 0, 0)).setGroup(renderGroup);
 /** How much of the haze's light is sunlight that cloud shade takes away (0 = no shafts). */
 export const hazeShaftDepth = uniform(0).setGroup(renderGroup);
 
-const white = new DataTexture(new Float32Array([1, 1, 1, 1]), 1, 1);
+// Half float: WebGL 2 refused to sample a 32-bit float placeholder in the fire's tests (INVALID_OPERATION).
+const white = new DataTexture(new Uint16Array(4).fill(DataUtils.toHalfFloat(1)), 1, 1, RGBAFormat, HalfFloatType);
 white.needsUpdate = true;
 /** Share of each pixel's ray in sunlight (in `.w`), set by the volumetric clouds; 1 without them. */
 export const hazeShafts = texture(white);
@@ -155,8 +157,10 @@ export const hazeAmountAlong = (distance: F, dir: Node<'vec3'>): F =>
 /** The haze's colour looking along `dir`: brighter toward the sun, darker where cloud shades the air. */
 export function hazeColorToward(dir: Node<'vec3'>): Node<'vec3'> {
   const c = max(dot(dir, hazeSunDir), 0);
-  const lit = hazeShafts.sample(screenUV).w;
   const glow = hazeSunGlow.rgb.mul(pow(c, 5).mul(0.35).add(pow(c, 40).mul(0.9)));
+  // Without the volumetric clouds no shade to read, and none in the shader (volumetricShaders.ts).
+  if (!volumetricShaders.on) return hazeColor.rgb.add(glow);
+  const lit = hazeShafts.sample(screenUV).w;
   const shade = float(1).sub(hazeShaftDepth.mul(float(1).sub(lit)));
   return hazeColor.rgb.mul(shade).add(glow.mul(lit));
 }

@@ -28,6 +28,7 @@ import { cirrusFor } from './cirrus';
 import { CloudLayer } from './clouds';
 import { CloudShadows } from './cloudShadows';
 import { SHADOW_N } from './volumetric/cloudShadowPass';
+import { volumetricShaders } from './volumetricShaders';
 import { cloudShadowNode, shadeSunlight } from './cloudShadowNodes';
 import { drawCalls } from './drawCalls';
 import { EffectsSystem } from './effects/effectsSystem';
@@ -183,6 +184,8 @@ export class WorldRendererImpl implements WorldRenderer {
   /** Use createWorldRenderer(): the renderer must have finished `init()`. */
   constructor(renderer: WebGPURenderer, opts: WorldRendererOptions) {
     this.quality = presetFor(QUALITY[opts.quality]);
+    // Before anything is built: shaders read the volumetric clouds only where they are drawn.
+    volumetricShaders.on = this.quality.volumetricClouds !== null;
     this.far = this.quality.farPlane;
     this.date = opts.date;
     this.renderer = renderer;
