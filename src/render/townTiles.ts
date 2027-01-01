@@ -188,7 +188,10 @@ const FRUIT_TONE: Record<string, string[]> = {
   // Bare, as every other tree in winter.
   winter: SEASON_LEAF.winter,
 };
-/** Plot tones by season, near the terrain's own pasture and soil so the plots sit in the painted ground. */
+/**
+ * Plot tones by season, near the terrain's own pasture and soil. Lit quads come out lighter than the
+ * terrain's shading, so plots are darkened by their shade (about 0.72–0.86) to sit in the painted ground.
+ */
 const PLOT_TONE: Record<string, Record<PlotKind, string[]>> = {
   spring: { garden: ['#5f6f3a', '#6a5a42', '#5a7536'], orchard: ['#6e8f44', '#67873f'], grass: ['#6a8a42', '#73924a'] },
   summer: { garden: ['#5b6a36', '#6a5843', '#566b33'], orchard: ['#66823f', '#5f7b3a'], grass: ['#6b8743', '#62803d'] },
@@ -1157,7 +1160,8 @@ function fillGround(town: TownWorld, c: Ctx, rot: number): void {
     for (let b = -ext; b <= ext; b += G) {
       const x0 = town.x + ux * a + vx * b,
         z0 = town.z + uz * a + vz * b;
-      if (Math.hypot(a, b) > ext || townDensityAt(x0, z0) < 0.06) continue;
+      // A ragged edge where the painted ground fades, so the plots end in the fields, not on a line.
+      if (Math.hypot(a, b) > ext || townDensityAt(x0, z0) < 0.08 + 0.14 * h(x0 / 30, z0 / 30, 19)) continue;
       // A whole plot, or the quarters of it that fit.
       const spots: [number, number, number][] = [];
       if (fits(x0, z0, G)) spots.push([x0, z0, G]);
@@ -1191,7 +1195,7 @@ function fillGround(town: TownWorld, c: Ctx, rot: number): void {
       const kind: PlotKind = u < 0.2 + 0.35 * Math.min(1, f) ? 'orchard' : u < 0.62 ? 'garden' : 'grass';
       const hedged = f > 0.3 && h(x0 / 40, z0 / 40, 17) < 0.4;
       for (const [x, z, s] of spots) {
-        c.plan.plots.push({ x, z, rot, w: s - 0.7, d: s - 0.7, kind, shade: 0.9 + r() * 0.16 });
+        c.plan.plots.push({ x, z, rot, w: s - 0.7, d: s - 0.7, kind, shade: 0.72 + r() * 0.14 });
         if (kind === 'orchard' && s === G) {
           // A row of two or a single tree, the rows running on from plot to plot.
           const two = G > 16;

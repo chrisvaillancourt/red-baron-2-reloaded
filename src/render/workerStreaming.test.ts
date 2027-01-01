@@ -61,6 +61,7 @@ vi.mock('./townTiles', async (original) => ({
       hedges: none(),
       gardenTrees: none(),
       lanes: none(),
+      plots: none(),
     };
   },
 }));

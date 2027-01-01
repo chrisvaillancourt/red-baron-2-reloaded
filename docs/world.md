@@ -129,29 +129,43 @@ out. Brick walls are commoner to the north and limewash and thatch to the south.
 the streets. Behind the houses lie gardens with low hedges and fruit trees. Courtyard farms (house
 at the back, a plain-walled barn on the street, stables at the sides, or an L with the barn apart)
 stand at the ends of the streets and on the old 1.4 km grid in the fields, each linked to the nearest
-road by a track. Towns and cities get a main square and a grid of blocks of tall brick row houses,
-aligned with their first road, with faubourgs along the roads beyond. Every building is checked
+road by a track. Towns and cities get an old town of blocks (`townBlocks`, `buildBlocks`): houses on all four sides of each
+block around a closed courtyard, the corners closed, between paved streets that run both ways, bend at
+every crossing (each crossing is moved a few metres and the grid bends gently) and vary from 5 to 11 m.
+Block sizes vary from row to row; the edge of the old town is ragged, and its outer blocks are lower,
+with gaps. The centre block is the market square, with the town hall on one side; faubourgs line the
+roads beyond. The rest of a place's painted ground, courtyards included, is filled (`fillGround`) with
+kitchen gardens, orchard meadows with their trees in rows, grass plots, hedged plots and a shed here
+and there, on a grid turned with the square, down to quarter plots by the walls and roads (`plots`:
+flat quads just above the ground, toned by season near the terrain's pasture and soil). Fruit trees are
+the tree layer's orchard tree in its material (`treeShapes.ts`), bare in winter. Roofs are dull
+orange-red pantiles and dark slate, walls weathered brick or limewash, in a narrow range. Every building is checked
 against the others, the streets and the water before it is placed (`Ground`), and one that doesn't fit
 is left out; `townTiles.test.ts` checks the result independently. Ruins follow the shelling history
 as before, and gardens by ruined houses are left out. Lanes, town streets and squares are flat quads
 laid on the ground in the tile (`lanes`); the network's roads stay with `roadRibbons.ts`. Lanes,
-garden hedges and fruit trees are drawn only within 3 km of a tile and below 2,500 m
-(`DETAIL_DISTANCE`). Barns share the ruins' plain wall material. Houses are counted as before: about 150
-buildings in a village tile, 1,600 in Arras's, 7,400 in Lille's (10,100 before).
+plots, garden hedges and fruit trees are drawn only within 3 km of a tile and below 2,500 m
+(`DETAIL_DISTANCE`). Barns share the ruins' plain wall material. Buildings in a tile: about 150 in a
+village's, 1,690 in Arras's (1,952 before the villages), 1,860 in Poperinghe's (1,900), 8,300 in
+Lille's (10,100).
 
 Town tile build times, one worker, M3 Max, Node 26 under Vitest, first build of each tile:
 
 | Tile | before ms | after ms |
 |---|---|---|
-| Arras | ~16 | ~25 |
-| Poperinghe | ~4 | ~19 |
-| Lille | ~16 | ~60 |
-| a village (Beaumetz, Corbie) | ~1–3 | ~2–4 |
+| Arras | ~16 | ~35 |
+| Poperinghe | ~4 | ~35 |
+| Lille | ~16 | ~105 |
+| a village (Beaumetz, Corbie) | ~1–3 | ~5–9 |
 
 **Hedgerows** (`hedgerows.ts`, placed by `hedgeCells.ts`). The field edges the terrain shader paints
-with a hedge get real ones: bushy stretches 3.6–5 m long (a 60-triangle shape near the camera, a
-12-triangle mound beyond 450 m), taller in Flanders, with gaps and gates, and a tree in the hedge
-now and then. The layout is the shader's own, ported to the processor in `world/fields.ts` (same
+with a hedge get real ones: stretches 5.2–6.6 m long laid about 3–4 m apart, so that they overlap
+into one continuous hedge (`hedgeShapes.ts`: a 96-triangle body with smooth normals, a soft top and
+drawn-in ends, dark at the foot and light on top, near the camera; a 14-triangle mound beyond 450 m).
+Height and thickness vary smoothly along the line, taller in Flanders, with gaps and gates. Now and
+then a tree stands in the hedge, at least 28 m from the next: mostly pollards, some tall oaks, the tree
+layer's shapes in its material, bare in winter (`treeShapes.ts`; a `SceneryBatches` shape may bring its
+own material). The layout is the shader's own, ported to the processor in `world/fields.ts` (same
 hashes in 32-bit arithmetic with the card's fused multiply-adds). A 500 m cell is sampled on a 4 m grid;
 where neighbouring samples lie in different fields and either is hedged, the edge is found by halving
 and the stretch is moved along the gradient of the shader's distance to the edge into the middle of the
