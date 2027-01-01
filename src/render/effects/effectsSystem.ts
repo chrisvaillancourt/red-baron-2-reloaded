@@ -993,8 +993,10 @@ export class EffectsSystem {
     if (d.onFire) {
       // The light sits in the flame, a few metres behind the engine, and lights the fuselage and wings near it.
       const v = ac.state.velocity;
-      const k = 5 / Math.max(5, v.length());
-      this.fireLights.add(p.x - v.x * k, p.y + 0.8 - v.y * k, p.z - v.z * k, 100, 45, FIRE_LIGHT, ac.id);
+      // Far enough back and low enough that no part of the aircraft is within about 5 m of it: closer, its
+      // 1/d² falloff bleached the upper wing white (power 190, then a hot spot at 100 and 5 m back).
+      const k = 7 / Math.max(7, v.length());
+      this.fireLights.add(p.x - v.x * k, p.y - 0.3 - v.y * k, p.z - v.z * k, 50, 45, FIRE_LIGHT, ac.id);
       this.flameSheet(ac, Math.max(moved, onGround ? dt * 6 : 0), dt);
     }
     const spacing = d.onFire ? TRAIL_SPACING.fire : TRAIL_SPACING.smoke;
