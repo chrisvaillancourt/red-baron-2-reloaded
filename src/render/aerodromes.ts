@@ -40,7 +40,9 @@ import {
   materialOpacity,
   min,
   mix,
+  renderGroup,
   smoothstep,
+  uniform,
   uv,
   vec2,
   vec3,
@@ -73,7 +75,7 @@ const LUMA = vec3(0.3, 0.55, 0.15);
  * color) made a little grayer with patchy growth, worn toward dry earth along the landing lane by the T and on
  * the apron before the hangars, and the alpha of a ragged, feathered edge about 25 m wide into the fields.
  */
-export function wornGrass(grass: V3, p: V2): { color: V3; alpha: F } {
+export function wornGrass(grass: V3, p: V2): { color: V3; alpha: F; wear: F; noise: F } {
   const x = p.x.mul(560).sub(280); // meters across the field
   const n1 = aeroNoise(p.mul(vec2(14, 22)))
     .mul(0.65)
@@ -102,7 +104,7 @@ export function wornGrass(grass: V3, p: V2): { color: V3; alpha: F } {
   const worn = vec3(1.12, 0.98, 0.7).mul(dot(c, LUMA)).mul(n2.mul(0.16).add(0.82));
   // Ragged, feathered edge (about 25 m) into the surrounding ground.
   const e = min(min(p.x, float(1).sub(p.x)).mul(560), min(p.y, float(1).sub(p.y)).mul(700));
-  return { color: mix(c, worn, wear.mul(0.7)), alpha: smoothstep(0, 24, e.add(n1.sub(0.5).mul(22))) };
+  return { color: mix(c, worn, wear.mul(0.7)), alpha: smoothstep(0, 24, e.add(n1.sub(0.5).mul(22))), wear, noise: n1 };
 }
 
 /** Mown-grass stripes (tileable greyscale, tinted by material color). */
@@ -204,6 +206,8 @@ export class AerodromeLayer {
     }),
     0.001,
   );
+  /** In renderGroup: the grass material is settled. */
+  private readonly snow = uniform(0).setGroup(renderGroup);
   private readonly drumMat = new MeshStandardMaterial({ color: 0x3a3d33, roughness: 0.6, metalness: 0.3 });
 
   /** Lit materials, for renderer-wide shading such as cloud shadows. */
@@ -327,9 +331,18 @@ export class AerodromeLayer {
     m.transparent = true;
     m.depthWrite = false;
     const worn = wornGrass(materialColor.rgb, uv());
-    m.colorNode = vec4(worn.color, 1);
+    // Snow on the landing ground (as on the fields around it, groundState.ts): trodden grey and dirty where the
+    // aircraft land and stand.
+    const snow = vec3(0.64, 0.66, 0.7).mul(worn.noise.mul(0.1).add(0.95));
+    const trodden = mix(snow.mul(0.82), worn.color, worn.wear.mul(0.55));
+    m.colorNode = vec4(mix(worn.color, trodden, this.snow), 1);
     m.opacityNode = materialOpacity.mul(worn.alpha);
     settle(m); // still ground; three watches the color and opacity it reads
+  }
+
+  /** Snow lying on the landing grounds, 0..1 (0 on Low, as the fields). */
+  setSnow(k: number): void {
+    this.snow.value = k;
   }
 
   /** Tint the mown grass to the season palette. */
