@@ -611,7 +611,7 @@ visuals and the audio as a flight does, and feeds them through `WorldQuery` (`re
 each aircraft visual that shows more damage than the new time had (bullet holes, a lost wing),
 each wrecked ground target, each burnt balloon and each balloon whose observer had not yet jumped is made again. A jump asked for during that
 waits, and the last one asked for wins. The replay registers as the flight in progress
-(`activeFlight.ts`), so error recovery ends it; a failing frame or a lost graphics card ends it
+(`activeFlight.ts`), so error recovery ends it; a failing frame or jump, or a lost graphics card, ends it
 too, and the player is back at the debrief with a note. It is silent while paused, at its end
 and in photo mode.
 

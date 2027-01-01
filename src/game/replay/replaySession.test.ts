@@ -93,6 +93,18 @@ describe('replay session', () => {
     expect(scheduled()).toBe(before);
   });
 
+  it('a jump back that fails ends the replay with a note, as a failing frame does', async () => {
+    const { s, frame } = session();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const run = new Promise((resolve, reject) => Object.assign(s, { resolve, reject }));
+    Reflect.set(Reflect.get(s, 'scene'), 'rewind', () => Promise.reject(new Error('injected rewind')));
+    for (let i = 0; i < 90; i++) frame();
+    const key = { code: 'KeyJ', repeat: false, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {} };
+    Reflect.get(s, 'onKey')(key);
+    await expect(run).rejects.toThrow('injected rewind');
+    expect(Reflect.get(s, 'done')).toBe(true);
+  });
+
   it('is the flight in progress, so error recovery ends it', async () => {
     const { s } = session();
     vi.spyOn(console, 'error').mockImplementation(() => {});
