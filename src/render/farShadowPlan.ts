@@ -137,9 +137,11 @@ export function nearShadowFar(camY: number, sunY: number): number {
 }
 
 /**
- * The near map's far plane to apply, given the one applied now and the one `needed` (nearShadowFar). It changes only
- * when the two are more than 8% apart, so a slow climb doesn't rebuild the projection every frame.
+ * The near map's far plane to apply, given the one applied now and the one `needed` (nearShadowFar). It grows at once
+ * whenever the needed one passes it, with 5% to spare so a climb rebuilds the projection only every few hundred meters:
+ * kept until it was 8% short, a climb from 6,400 to 7,000 m outran nearShadowFar's own margin and the ground went
+ * black. It shrinks only when more than 20% deeper than needed.
  */
 export function keptShadowFar(applied: number, needed: number): number {
-  return Math.abs(applied - needed) > needed * 0.08 ? needed : applied;
+  return applied < needed || applied > needed * 1.2 ? needed * 1.05 : applied;
 }

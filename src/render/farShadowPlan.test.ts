@@ -2,7 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { OrthographicCamera, Vector3 } from 'three';
 import { sunDirectionFor } from '../world/sun';
 import { terrainHeightAt } from '../world/terrain';
-import { LIGHT_BACK, farBox, farDrawn, farNeedsRedraw, farTick, lightAxes, nearShadowFar, newFarPlan, snapToTexels } from './farShadowPlan';
+import {
+  LIGHT_BACK,
+  farBox,
+  farDrawn,
+  farNeedsRedraw,
+  farTick,
+  keptShadowFar,
+  lightAxes,
+  nearShadowFar,
+  newFarPlan,
+  snapToTexels,
+} from './farShadowPlan';
 
 const dawnSun = new Vector3(0.9, 0.09, 0.42).normalize();
 
@@ -118,5 +129,29 @@ describe('nearShadowFar', () => {
   it('stays near the ground up close at midday', () => {
     const sun = sunDirectionFor('1917-07-01', 'midday');
     expect(nearShadowFar(100, sun.y)).toBeLessThan(5000);
+  });
+});
+
+describe('keptShadowFar', () => {
+  it('grows at once in a climb, so the ground down the sun’s ray never falls past the far plane', () => {
+    // A climb from 6,400 to 7,000 m on 21 December: kept until it was 8% off, the far plane stopped 180 m short of
+    // the ground at midday (26,968 m for 27,147) and 1.8 km short at dawn, and the ground under the camera went black.
+    for (const tod of ['midday', 'dawn'] as const) {
+      const sun = sunDirectionFor('1917-12-21', tod);
+      let applied = nearShadowFar(6400, sun.y);
+      for (let y = 6400; y <= 7000; y += 5) {
+        applied = keptShadowFar(applied, nearShadowFar(y, sun.y));
+        expect(applied, `${tod} ${y} m`).toBeGreaterThanOrEqual(nearShadowFar(y, sun.y));
+      }
+    }
+  });
+
+  it('shrinks only when well past what is needed, and holds still in level flight', () => {
+    const sun = sunDirectionFor('1917-07-01', 'midday');
+    const at = nearShadowFar(3000, sun.y);
+    const applied = keptShadowFar(0, at);
+    expect(keptShadowFar(applied, at)).toBe(applied);
+    expect(keptShadowFar(applied, nearShadowFar(2950, sun.y))).toBe(applied);
+    expect(keptShadowFar(applied, nearShadowFar(500, sun.y))).toBeLessThan(applied);
   });
 });
