@@ -335,6 +335,20 @@ describe('PaintPlan', () => {
       expect(covered(x, z), `texel ${x}, ${z}`).toBe(true);
   });
 
+  it('a camera cut paints no more than its strip cap at once, and the rest within the recovery budget', () => {
+    // The game's High plan: a fly-by camera placed 260 m ahead and 25 m aside, in one frame.
+    const size = 1536;
+    const step = size / 128;
+    const levels = levelsFor(30_000, 0.25, size, step);
+    const plan = new PaintPlan({ size, levels, texel: 0.25, step, maxTile: size, stripCap: 180_000 });
+    plan.update(0, 0, Infinity);
+    const first = plan.update(260, 25, 96_000, 360_000);
+    expect(sum(first.map((t) => t.rect))).toBeLessThanOrEqual(180_000 + 360_000 + 96_000 + size);
+    for (let i = 0; i < 200 && !plan.idle; i++) plan.update(260, 25, 96_000, 360_000);
+    expect(plan.idle).toBe(true);
+    expect(plan.finestReady).toBe(0);
+  });
+
   it('invalidateAll keeps the old picture readable until the repaint is done', () => {
     const { plan, run } = recordPlan();
     run(0, 0);

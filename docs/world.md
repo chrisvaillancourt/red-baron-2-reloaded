@@ -155,8 +155,9 @@ checks take `--ground`, compare:builds `--before-ground` and `--after-ground`).
   scissored, into the texels due, with the pattern's footprint set to the level's texel. Each tile is a draw of the
   chunks under it, so the count of tiles a frame matters as much as the texels. New strips are painted at once, one tile
   per piece the wrap-around cuts (about 30,000 texels a frame in fast flight). After a jump (a cut, a teleport) a
-  level whose new strips exceed a quarter of it stops being read and is repainted in rows, coarsest first, within
-  360 k texels a frame (`recoveryBudget`, about 1 ms on an M3 Max). Until then a pixel that wants a level not yet
+  level whose new strips exceed a quarter of it, or would take a frame past 180 k texels of strips (`stripCap`, half
+  the recovery budget: a fly-by cut of 260 m once painted 1.17 million at once), stops being read and is repainted in rows,
+  coarsest first, with the stale land it kept, within 360 k texels a frame (`recoveryBudget`, about 1 ms on an M3 Max). Until then a pixel that wants a level not yet
   painted gets the computed pattern (`whileMissing: 'computed'`, as costly as before for the second a cut takes to
   repaint); `'coarser'` reads the next painted level instead, which is cheaper but visibly blurred meanwhile.
 * Stale land use, while the old picture stays readable: a chunk that appears marks its square stale in blocks of
