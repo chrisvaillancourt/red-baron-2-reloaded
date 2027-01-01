@@ -277,6 +277,11 @@ interface Species {
   upright?: boolean;
   /** A mass's dark core, in its radius (0.62 if not given). */
   core?: number;
+  /**
+   * A crown of one tall mass drawn in as a flame: its width at its foot and its tip, as a share of the mass's, from
+   * one to the other in a straight line. A Lombardy poplar's: widest low down, narrowing to a point.
+   */
+  flame?: { foot: number; tip: number };
 }
 
 /**
@@ -301,21 +306,17 @@ const SPECIES: Record<TreeKind, Species> = {
     seed: 11,
     low: -0.65,
   },
-  // A Lombardy poplar, about 15 m: a dense, narrow flame of upright shoots, closed from near the ground to the tip.
+  // A Lombardy poplar, about 15 m: one dense, narrow flame of upright shoots, closed from near the ground to the tip.
+  // One mass, not a stack of them: each mass is lit as a ball, so a stack read as balls on a stick.
   poplar: {
     trunk: { r0: 0.1, r1: 0.25, h: 12 },
     limbs: [],
-    masses: [
-      { r: [1.45, 2.1, 1.45], c: [0, 3.5, 0], clumps: 9, size: 0.5 },
-      { r: [1.55, 2.3, 1.55], c: [0, 6.6, 0], clumps: 10, size: 0.5 },
-      { r: [1.4, 2.3, 1.4], c: [0, 9.9, 0], clumps: 9, size: 0.52 },
-      { r: [1.0, 2.0, 1.0], c: [0, 12.9, 0], clumps: 6, size: 0.6 },
-      { r: [0.45, 1.1, 0.45], c: [0, 14.8, 0], clumps: 2, size: 0.9 },
-    ],
+    masses: [{ r: [1.35, 7.2, 1.35], c: [0, 8.7, 0], clumps: 38, size: 0.26 }],
     seed: 5,
     low: -0.95,
     upright: true,
-    core: 0.85,
+    core: 0.88,
+    flame: { foot: 1.15, tip: 0.55 },
   },
   // A pollard willow by a ditch, about 6 m: a thick bole cut at head height with a head of upright shoots.
   pollard: {
@@ -361,6 +362,36 @@ const rng = (seed: number) => {
   let s = seed;
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
 };
+
+/** Draw a point of a flame-shaped mass in toward its axis: the mass's width at that height (Species.flame). */
+function flameAt(p: Vector3, m: Mass, flame: Species['flame']): Vector3 {
+  if (!flame) return p;
+  const k = flameWidth(p, m, flame);
+  p.x = m.c[0] + (p.x - m.c[0]) * k;
+  p.z = m.c[2] + (p.z - m.c[2]) * k;
+  return p;
+}
+
+/** A flame's width at the height of `p`, as a share of its mass's. */
+function flameWidth(p: Vector3, m: Mass, flame: NonNullable<Species['flame']>): number {
+  const t = Math.max(0, Math.min(1, (p.y - (m.c[1] - m.r[1])) / (2 * m.r[1])));
+  return flame.foot + (flame.tip - flame.foot) * t;
+}
+
+/** Every vertex of `g` drawn in as `flameAt` says. */
+function flameShape(g: BufferGeometry, m: Mass, flame: Species['flame']): BufferGeometry {
+  if (!flame) return g;
+  const p = g.getAttribute('position');
+  const v = new Vector3();
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, ...flameAt(v.fromBufferAttribute(p, i), m, flame).toArray());
+  return g;
+}
+
+/** How far out in a mass a point is: 0 at its middle, 1 on its surface, whatever the mass's shape. */
+function outerIn(p: Vector3, m: Mass): number {
+  const d = new Vector3(p.x - m.c[0], p.y - m.c[1], p.z - m.c[2]).divide(new Vector3(...m.r));
+  return Math.max(0, Math.min(1, d.length()));
+}
 
 /** Where a mass's clumps sit: spread over its surface by a golden-angle spiral, jittered, most of them outside. */
 function clumpPlaces(m: Mass, low: number, r: () => number): { p: Vector3; out: Vector3; size: number }[] {
@@ -488,21 +519,24 @@ export function leafyTreeGeometry(kind: TreeKind, style: CrownStyle = LEAFY_STYL
   const coreShare = sp.core ?? 0.62;
   let cell = 0;
   for (const m of sp.masses) {
-    const centre = new Vector3(...m.c);
     if (style === 'cards') {
       // The dark core keeps the middle of the crown from being see-through and gives it its shadowed inside.
-      const core = new IcosahedronGeometry(1, 0)
+      // A flame's core is finer: as a twenty-sided ball drawn out to 15 m its outline was a zigzag.
+      const core = new IcosahedronGeometry(1, sp.flame ? 1 : 0)
         .scale(m.r[0] * coreShare, m.r[1] * coreShare, m.r[2] * coreShare)
         .translate(...m.c)
         .toNonIndexed();
-      parts.push(shadeCrownPart(core, m, body, 0, top, false));
+      parts.push(shadeCrownPart(flameShape(core, m, sp.flame), m, body, 0, top, false));
     }
     // Solid lumps are 20 triangles to a card clump's 6: fewer and larger, for the same budget.
     const mm = style === 'cards' ? m : { ...m, clumps: Math.ceil(m.clumps * 0.3), size: m.size * 1.35 };
     for (const c of clumpPlaces(mm, sp.low, r)) {
-      const g = style === 'cards' ? cardClump(c.size, r, cell++, sp.upright) : lumpClump(c.size, sp.seed * 31 + cell++);
+      // A flame's shoots are as wide as the flame is there, so its tip is a point, not a stack of card-wide steps.
+      const size = sp.flame ? c.size * flameWidth(c.p, m, sp.flame) * (0.45 + 0.55 * Math.hypot(c.out.x, c.out.z)) : c.size;
+      const g = style === 'cards' ? cardClump(size, r, cell++, sp.upright) : lumpClump(size, sp.seed * 31 + cell++);
+      const outer = outerIn(c.p, m);
+      flameAt(c.p, m, sp.flame);
       g.translate(c.p.x, c.p.y, c.p.z);
-      const outer = Math.max(0, Math.min(1, c.p.clone().sub(centre).length() / ((m.r[0] + m.r[1] + m.r[2]) / 3)));
       parts.push(shadeCrownPart(g, m, body, outer, top, style === 'cards'));
     }
   }
@@ -515,7 +549,7 @@ export function leafyShadowGeometry(kind: TreeKind): BufferGeometry {
   const sp = SPECIES[kind];
   const parts = [shadowTrunk(sp.trunk.r0, sp.trunk.r1, Math.min(sp.trunk.h, sp.masses[0].c[1]))];
   // The clumps stand out past the masses, so a shadow ball a little larger than its mass still fits inside the crown.
-  for (const m of sp.masses) parts.push(shadowBall(m.r[0] * 1.12, m.r[1] * 1.05, m.r[2] * 1.12, ...m.c));
+  for (const m of sp.masses) parts.push(flameShape(shadowBall(m.r[0] * 1.12, m.r[1] * 1.05, m.r[2] * 1.12, ...m.c), m, sp.flame));
   return withUv(mergeGeometries(parts));
 }
 
@@ -632,7 +666,7 @@ export const TREE_VARIETY = { lean: 0.05, height: 0.1, bulge: 0.7 };
  * Each tree of a batch bent a little its own way, in the vertex shader: leaning up to TREE_VARIETY.lean of its
  * height squared over 10 m (half a metre at the top of an oak), taller or shorter by up to `height`, and its crown
  * pushed out or in by up to `bulge` metres along its surface, by two crossed waves its number shifts, so the
- * clumps that stand out differ from tree to tree. The base stays put. Seeded by the instance's number in its batch,
+ * clumps that stand out differ from tree to tree; less within 2.2 m of the trunk, so a poplar stays narrow. The base stays put. Seeded by the instance's number in its batch,
  * which a tree keeps while its cell is drawn; its shadow stand-in shares the number and bends with it.
  */
 function treeVariety(): Node<'vec3'> {
@@ -655,6 +689,9 @@ function treeVariety(): Node<'vec3'> {
     sin(dot(positionGeometry, vec3(0.26, 0.35, 0.2)).add(c.mul(6.283)))
       .mul(sin(dot(positionGeometry, vec3(-0.3, 0.16, 0.28)).add(a.mul(6.283))))
       .mul(TREE_VARIETY.bulge)
+      // Less near the trunk: a narrow crown (a poplar's, 1.5 m out) bulges a third as far as an oak's sides, or its
+      // flame swelled and pinched along its height like a stack of balls.
+      .mul(smoothstep(0.5, 2.2, length(positionGeometry.xz)))
       .mul(crown),
   );
   return positionLocal.add(lean).add(tall).add(bulge);

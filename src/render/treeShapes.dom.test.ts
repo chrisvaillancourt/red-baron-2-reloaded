@@ -241,6 +241,46 @@ describe('a leafy crown against a low sun', () => {
   });
 });
 
+describe('a Lombardy poplar', () => {
+  it.each([40, 300])('from %i m is one tall, narrow, closed flame, not a stack of balls', async (d) => {
+    const px = await shoot({
+      geometry: leafyTreeGeometry('poplar'),
+      leafy: true,
+      sun: NOON,
+      sunYaw: 120,
+      eye: new Vector3(0, 8, d),
+      at: new Vector3(0, 8, 0),
+      fov: (2 * Math.atan(9 / d) * 180) / Math.PI,
+    });
+    // The crown's rows: from where the trunk gives way to leaves up to the tip.
+    const all = rows(px);
+    const widest = Math.max(...all.map((r) => r.r - r.l + 1));
+    const crown = all.filter((r) => r.r - r.l + 1 > widest * 0.15);
+    const filled = crown.reduce((a, r) => a + r.filled, 0) / crown.length;
+    // Its light from the foot of the crown to the tip, smoothed over a twentieth of it: a stack of balls, each lit
+    // on top and dark below, goes up and down several times; one flame changes about once.
+    const light = crown.map((r) => {
+      let l = 0;
+      for (let x = r.l; x <= r.r; x++) l += lum(px, (r.y * SIZE + x) * 3);
+      return l / (r.r - r.l + 1);
+    });
+    const k = Math.round(crown.length / 40);
+    const smooth = light.map((_, i) => {
+      const part = light.slice(Math.max(0, i - k), i + k + 1);
+      return part.reduce((a, v) => a + v, 0) / part.length;
+    });
+    let swing = 0;
+    for (let i = 1; i < smooth.length; i++) swing += Math.abs(smooth[i] - smooth[i - 1]);
+    const bands = swing / (Math.max(...smooth) - Math.min(...smooth));
+    const said = `light bands ${bands.toFixed(2)}, filled ${filled.toFixed(3)}, ${crown.length} rows high, ${widest} wide`;
+    // Narrow: over four times as tall as it is wide (a stack of round masses was three and a half).
+    expect(crown.length / widest, said).toBeGreaterThan(3.9);
+    expect(bands, said).toBeLessThan(1.5);
+    // Closed: sky shows through no more than a tenth of its outline.
+    expect(filled, said).toBeGreaterThan(0.9);
+  });
+});
+
 describe('a leaf card', () => {
   /** One card of leaves 2 m square, the size of a broadleaf's, facing +z, as `leafyTreeGeometry` makes them (uv in a leaf square, crown 1). */
   const card = () => {
