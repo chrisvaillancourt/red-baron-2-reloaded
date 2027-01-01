@@ -129,4 +129,22 @@ describe('rich ground over the inside of fields', () => {
     u.kinds.fill(CROP_KINDS.indexOf('hay'));
     expect(largest(grain, await draw()).bump).toBeGreaterThan(0.1);
   });
+
+  it('draws every crop kind its own way', async () => {
+    u.setPalette(PALETTES.summer);
+    setState({});
+    mask.value.set(0, 0, 0, 1);
+    land.value.set(0, 0, 0, 0);
+    px.value = 1;
+    const drawn: Float32Array[] = [];
+    for (let kind = 0; kind < CROP_KINDS.length; kind++) {
+      u.kinds.fill(kind);
+      drawn.push(await draw());
+    }
+    for (let i = 0; i < drawn.length; i++)
+      for (let j = i + 1; j < drawn.length; j++) {
+        const d = largest(drawn[i], drawn[j]);
+        expect(Math.max(d.red, d.bump), `${CROP_KINDS[i]} against ${CROP_KINDS[j]}`).toBeGreaterThan(0.01);
+      }
+  });
 });
