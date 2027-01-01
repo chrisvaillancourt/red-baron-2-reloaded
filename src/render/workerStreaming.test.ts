@@ -369,6 +369,26 @@ describe('town tiles from a worker', () => {
     expect(worker.terminated).toBe(true);
   });
 
+  it('tells the far shadow map when gardens appear and disappear with height', async () => {
+    const workers = await installFakeWorkers<TownTileRequest>();
+    const towns = new TownLayer(DATE, { ...QUALITY.low });
+    settle(
+      towns,
+      () => towns.update(cam),
+      () => workers[0].answer(),
+    );
+    const changesAt = (y: number) => {
+      const before = towns.group.version;
+      towns.update(new Vector3(cam.x, y, cam.z));
+      return towns.group.version - before;
+    };
+    expect(changesAt(301)).toBe(0);
+    expect(changesAt(4000)).toBeGreaterThan(0);
+    expect(changesAt(4001)).toBe(0);
+    expect(changesAt(300)).toBeGreaterThan(0);
+    towns.dispose();
+  });
+
   it('is not pending once disposed', async () => {
     await installFakeWorkers();
     const towns = new TownLayer(DATE, { ...QUALITY.low });
