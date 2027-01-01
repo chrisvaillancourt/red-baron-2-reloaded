@@ -151,6 +151,14 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
           ),
         ),
         h('hr', { class: 'rule double' }),
+        // Said first, so the player knows why the flight stopped where it did.
+        result.graphicsLost
+          ? h(
+              'p',
+              { class: 'typed muted graphics-lost' },
+              'The graphics device failed and could not be restarted, so the flight ended here. Its result stands.',
+            )
+          : null,
         h(
           'div',
           { class: 'report-body' },

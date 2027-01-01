@@ -183,6 +183,8 @@ export interface WorldRenderer {
    * that: three can't restore either backend, so a flight ends or starts a new renderer.
    */
   onDeviceLost?: ((message: string) => void) | null;
+  /** True once the graphics device or context is lost (optional): a loss before onDeviceLost was set shows here too. */
+  readonly lost?: boolean;
   /** Recommended camera clip planes (optional; defaults 0.2 / 60000). */
   readonly near?: number;
   readonly far?: number;

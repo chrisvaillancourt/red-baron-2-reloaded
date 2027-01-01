@@ -651,6 +651,8 @@ export interface MissionResult {
   bombsDropped?: number;
   /** Of those, bombs that damaged a ground target. */
   bombHits?: number;
+  /** The flight ended early because the graphics device was lost and no new renderer could start. Additive. */
+  graphicsLost?: boolean;
 }
 
 /** An enemy aircraft in the flight report, with the geometry of its first firing pass. */
