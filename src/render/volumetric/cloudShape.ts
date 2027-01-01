@@ -368,7 +368,7 @@ export function carveCpu(e: number, h: number, shape: number, detail: number | n
  */
 export function envelopeCpu(c: number, mid: number, hh: number, y: number, relief = 0): { e: number; base: number; h: number } {
   const dy0 = (y - mid) / hh;
-  const lift = smooth(-0.2, 0.8, dy0 / Math.max(Math.sqrt(Math.max(c, 0.01)), 0.1));
+  const lift = smooth(-0.7, 1, dy0 / Math.max(Math.sqrt(Math.max(c, 0.01)), 0.1));
   const dy = (y - relief * HEAP.relief * lift - mid) / hh;
   return { e: 1.5 * (c - dy * dy), base: smooth(-0.95, -0.8, dy0), h: sat((dy0 + 0.8) / 1.8) };
 }
@@ -412,8 +412,8 @@ export function slabCpu(s: ShapeInputs, slab: { lo: number; hi: number; density:
   const inside = smooth(lo - 30, lo + 50, y) * (1 - smooth(hi - 90, hi, y));
   if (inside <= 0) return 0;
   const cells =
-    sampleVolume(s.noise.shape, SHAPE_N, fx / 2300, (y * 1.6) / 2300, fz / 2300) * 0.65 +
-    sampleVolume(s.noise.shape, SHAPE_N, fx / 800 + 0.5, y / 800, fz / 800) * 0.35;
+    sampleVolume(s.noise.shape, SHAPE_N, fx / SLAB.cell, (y * 1.6) / SLAB.cell, fz / SLAB.cell) * 0.65 +
+    sampleVolume(s.noise.shape, SHAPE_N, fx / SLAB.fine + 0.5, y / SLAB.fine, fz / SLAB.fine) * 0.35;
   const cover = Math.min(1, slab.density * SLAB.cover);
   const k = sat((((cells - BILLOW.mean) / SLAB.sd - (SLAB.th0 - SLAB.th1 * cover)) / SLAB.soft) * inside);
   return k * Math.min(1, slab.density / Math.max(cover, 0.05) + 0.12);
@@ -421,10 +421,10 @@ export function slabCpu(s: ShapeInputs, slab: { lo: number; hi: number; density:
 
 /**
  * The stratocumulus cells: the AI's slab density d covers a share `cover`·d of the sky with cells (the rest are
- * gaps), where the cell noise (in units of its spread, `sd`) is above `th0 - th1 · share`; `soft` is how
- * soft a cell's edge is. So a thin slab is scattered cells with sky between, and a thick one a deck with rolls.
+ * gaps), where the cell noise (in units of its spread, `sd`; periods `cell` and `fine` metres) is above
+ * `th0 - th1 · share`; `soft` is how soft a cell's edge is. So a thin slab is scattered cells with sky between, and a thick one a deck with rolls.
  */
-export const SLAB = { cover: 1.25, sd: 0.134 * 0.85, th0: 1.6, th1: 3.4, soft: 0.45 } as const;
+export const SLAB = { cover: 1.25, sd: 0.134 * 0.85, th0: 1.6, th1: 3.4, soft: 0.6, cell: 4200, fine: 1500 } as const;
 
 // ---------------------------------------------------------------------------------------------------------
 // TSL.
@@ -457,7 +457,7 @@ export function cloudDensity(u: ShapeUniforms, q: V3, m: Node<'vec4'>, fine: boo
   const uv = q.xz.sub(u.rect.xy).mul(u.rect.zw);
   const rel = texture(u.relief, uv).level(float(0)).toVar();
   const dy0 = q.y.sub(m.y).div(m.z).toVar();
-  const lift = smoothstep(-0.2, 0.8, dy0.div(max(m.x.max(0.01).sqrt(), 0.1)));
+  const lift = smoothstep(-0.7, 1, dy0.div(max(m.x.max(0.01).sqrt(), 0.1)));
   const dy = q.y.sub(rel.x.mul(HEAP.relief).mul(lift)).sub(m.y).div(m.z).toVar();
   const e = float(1.5)
     .mul(m.x.sub(dy.mul(dy)))
@@ -509,9 +509,9 @@ export function cloudDensity(u: ShapeUniforms, q: V3, m: Node<'vec4'>, fine: boo
       .mul(float(1).sub(smoothstep(hi.sub(90), hi, q.y)))
       .toVar();
     If(inside.greaterThan(0), () => {
-      const cells = vol(u.shape, q.mul(vec3(1, 1.6, 1)).div(2300))
+      const cells = vol(u.shape, q.mul(vec3(1, 1.6, 1)).div(SLAB.cell))
         .mul(0.65)
-        .add(vol(u.shape, q.div(800).add(vec3(0.5, 0, 0))).mul(0.35));
+        .add(vol(u.shape, q.div(SLAB.fine).add(vec3(0.5, 0, 0))).mul(0.35));
       const cover = min(u.slab.z.mul(SLAB.cover), 1);
       const k = cells
         .sub(BILLOW.mean)

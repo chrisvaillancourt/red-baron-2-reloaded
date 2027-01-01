@@ -83,7 +83,7 @@ world.render(camera);
 * **Renderer** (step 2 of the [visuals plan](visuals.md), in progress): three's `WebGPURenderer`, on native WebGPU or its WebGL 2 fallback (`gpuRenderer.ts`). It starts asynchronously, so `createWorldRenderer` resolves once it can draw; a flight or battery canceled meanwhile disposes what it gets. `?renderer=webgpu` or `?renderer=webgl` in the URL forces a backend in any build (`E2E_RENDERER` does it for the browser tests); `world.stats()` and flight reports give `backend` and `depth` (reversed on WebGPU and on the fallback with `EXT_clip_control`, logarithmic without; there the shader writes the depth and polygon offset does nothing, so decals (craters, bullet holes, roads, rivers, mown grass) pull their depth a little nearer the eye with `logDepthOffset` in `nodes/shared.ts`). Each `render()` starts a new node frame (`advanceNodeFrame`): three starts one only in its own animation loop, and a pass draws its scene once per node frame, so without it a second draw in a frame would show the old picture. Every material is a node material, in its own module; what the camera-facing effects share (the GLSL noise, a camera-facing billboard, `seeThrough` for soft edges blended in linear light) is in `nodes/shared.ts`. The spotting dot is a quad sized to `DOT_PX` CSS pixels each frame, since WebGPU draws points one pixel wide; each pixel filters its gradient over a footprint 1.2 device pixels in radius, so it spreads over a few pixels as the WebGL point sprite's mipmaps did instead of sitting in one dark pixel (`spotDot.ts` has the measurements).
 * **Losing the graphics card:** three restores neither backend's device. A lost device calls `world.onDeviceLost` once and nothing is drawn after. A flight then holds still, builds a new renderer and world on a new canvas over the old one (which keeps the input listeners) with the same aircraft, streams the terrain and prewarms, and goes on; it ends, with its result, only if that fails. Airfield Defense ends the battery, as before.
 * **Shaders before take-off:** `await world.prewarm(camera)` reveals everything, runs `compileAsync`, draws one frame through `render()` (so the pipelines built match the flight's: the post pass target and sample count, the lights, the shadow map) and waits for the graphics card to finish (`waitForGpu`). A cold first frame takes seconds of compiling on the fallback and seconds of GPU work on WebGPU; both stay behind the loading screen.
-* Haze (`haze.ts`): the scene is linear until tone mapping at the end, so haze mixes in a perceptual space, `pow(mix(pow(c, g), pow(fog, g), k), 1/g)` with g = 1/7, the exponent closest to the old display-space mix over typical ground, cloud and sky colors (0.012 mean display error; 1/2.2 gives 0.023, a linear mix 0.053; `haze.test.ts`). The fog color is `displayToLinear` of the old display fog color. Three's materials get it from `scene.fogNode`; custom node materials call `applyHazeAlong(rgb, distance, dir)` (or `applyHaze(rgb, distance)` for the flat amount). On every preset the haze thins with height ([Clouds, haze and high cloud](#clouds-haze-and-high-cloud)).
+* Haze (`haze.ts`): the scene is linear until tone mapping at the end, so haze mixes on display values, as the WebGL game did: `displayToLinear(mix(T(c), T(fog), k))`, with T the renderer's tone map and sRGB encoding (`linearToDisplayNode` in `nodes/shared.ts`). The part of a colour brighter than `HAZE_KNEE` (2.5 linear, about 0.96 on screen) is left out of the tone map and fades linearly with the haze, so a glint still glows through it; below the knee the mix matches the old one to a fifth of a display level (`haze.test.ts`). The fog color is `displayToLinear` of the old display fog color. Three's materials get it from `scene.fogNode`; custom node materials call `applyHazeAlong(rgb, distance, dir)` (or `applyHaze(rgb, distance)` for the flat amount). On every preset the haze thins with height ([Clouds, haze and high cloud](#clouds-haze-and-high-cloud)).
 * Add aircraft visuals etc. to `world.scene`. Sun shadows follow the camera (±220 m), so only nearby casters matter; set `castShadow` on aircraft.
 * Loading screen: keep calling `update()` with the start camera and `await world.whenReady()` (resolves when no terrain chunks are pending). A worker that fails, such as one whose script won't load, never holds it up: its share goes to the other workers or is built on the main thread, a little each frame.
 * Balloons: `scene.add(world.createBalloonVisual(b))`; `update()` syncs position, tether length and burning state for every visual it created (keyed by balloon id).
@@ -120,11 +120,19 @@ overcast are ray-marched; Low keeps the sprite puffs and decks. `CloudLayer` (`c
 * **The shape** (`cloudShape.ts`). `CloudMap` writes the AI's bodies (`CloudField.bodiesInCell`) into a 512² half-float map
   in the drifting frame, rebuilt when the camera has moved 3 km (a few ms): for each texel, how far inside the nearest body's
   ellipse it is (the AI's own `1 - dx² - dz²`), that body's middle and half thickness, and the distance to the nearest cloud,
-  so a ray jumps over empty air. `1.5 (c - dy²)` is then exactly `CloudField.densityAt` for that body. Two octaves of a tiling
-  Perlin–Worley volume push its surface in and out (more at the top: billows), a cellular volume thins the edge into wisps
-  (more at the base), and the base is cut flat. The AI's density fades over the outer 40 % of a body, which drawn as it is looks
-  like cotton wool, so the carved density turns solid over a short distance near where the AI's line of sight stops seeing
-  through. Heavy overcast adds the AI's stratus slab, with a rolling base and top and cells inside. `densityCpu` is the CPU twin.
+  so a ray jumps over empty air. `1.5 (c - dy²)` is then exactly `CloudField.densityAt` for that body. Each body is also a heap
+  of 6 to 18 domes (`bodyDomes`, placed as the sprite puffs were: a crown near the middle, an inner and an outer ring, each
+  dome standing on the flat base with its crown near the ellipsoid's height over it, some above and some below). A second map
+  (`relief`, RG half float) holds how far the heap's top lies above or below the ellipsoid's top there, less its mean over the
+  body, and how far downwind in the body the texel is. The upper part of the envelope is lifted by 0.6 of that relief
+  (`HEAP.relief`), so a cloud's top is crowns with creases between them while its bulk, and what hides an aircraft, stays the
+  AI's. Two octaves of a tiling Perlin–Worley volume push the surface in and out (more at the top), a cellular volume thins the
+  edge into wisps (more at the base, and twice as much on the downwind side, whose edge is also softer), and the base is cut
+  flat. The AI's density fades over the outer 40 % of a body, which drawn as it is looks like cotton wool, so the carved density
+  turns solid over a short distance near where the AI's line of sight stops seeing through. Heavy overcast adds the AI's
+  stratus slab, its base and top rolling over kilometres and its water gathered into cells (`SLAB`): the AI's density d covers
+  1.25·d of the sky with cells and leaves gaps between, so at cover 0.62 the slab is scattered cells among the cumulus and at
+  0.9 a deck with rolls and thin places. `densityCpu` is the CPU twin.
 * **The noise** (`cloudNoise.ts`): a 96³ and a 32³ byte volume, built in a worker (`cloudNoise.worker.ts`, about 0.7 s) while
   the loading screen waits (`whenReady`, `CloudLayer.pendingCount`).
 * **The march** (`cloudMarch.ts`): one ray per pixel of a target at half (High, Ultra) or 0.4 (Medium) of the canvas's
@@ -145,8 +153,9 @@ overcast are ray-marched; Low keeps the sprite puffs and decks. `CloudLayer` (`c
   and reprojection never has to guess what was behind an aircraft. An aircraft inside a cloud is covered by the sheets in front
   of it. Smoke, fire and tracers (`renderOrder` 20–22) are drawn after the sheets and dim themselves by `cloudVeil(distance)`,
   the cloud's transmittance up to their own distance from the stored range, so smoke in front of a cloud is drawn over it and
-  smoke behind fades by the cloud between. The spotting dot (`renderOrder` 3) is drawn before the sheets, so a cloud covers it
-  whether it is in front or behind, as with the sprites.
+  smoke behind fades by the cloud between. The spotting dot is drawn after the sheets too (`renderOrder` 19 while the volumetric
+  clouds draw, `cloudVeilState`; 3 with Low's sprites, which cover it) and its opacity is multiplied by `cloudVeil` at its
+  distance, so a dot in front of a cloud stays whole and one behind or inside fades as the aircraft does.
 * **Parity with the AI** (`cloudShape.test.ts`): along 489–1,515 sight lines per weather that graze and cross bodies, the
   render's transmittance differs from `CloudField.transmittance` by 0.07–0.08 on average with cumulus (0.026 under overcast),
   and the two agree on whether an aircraft is hidden (transmittance below `SIGHT_MIN_TRANSMITTANCE`) on 93 % of them with
@@ -162,7 +171,8 @@ overcast are ray-marched; Low keeps the sprite puffs and decks. `CloudLayer` (`c
   into the same colour. **Shafts** (Medium and up): twelve samples along each marched ray, out to the cloud or the ground,
   look up the ground shadow map under them along the sun, and the share in sunlight (`hazeShafts`) darkens the haze's light
   where cloud shades the air, more at low sun (`hazeShaftDepth`).
-* **High thin cloud** (`cirrus.ts`, every preset): cirrus streaks at 9 km and, on some days, a faint altocumulus field at 5.2 km,
+* **High thin cloud** (`cirrus.ts`, every preset): soft cirrus streaks at 9 km, whose fine fibres fade out beyond 6 to 22 km
+  (farther, they aliased into dotted lines fanning out from the horizon), and, on some days, a faint altocumulus field at 5.2 km,
   drawn in the sky dome from the shared value-noise fbm, drifting at 18 m/s, lit by the sun's colour and the sky's. Which a day
   has comes from a hash of the date (`cirrusFor`), less under a heavy overcast.
 

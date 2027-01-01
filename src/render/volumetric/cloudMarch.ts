@@ -51,6 +51,8 @@ type F = Node<'float'>;
 const MarchOut = struct({ col: 'vec4', mom: 'vec4' });
 type V3 = Node<'vec3'>;
 
+/** Sunlight returned by a thick cloud, as a multiple of the phase's single scattering (about π; tuned by eye). */
+const SUN_GAIN = 5.6;
 /** How far sky light reaches down into a cloud, as a share of its extinction. */
 const SKY_REACH = 0.3;
 
@@ -226,8 +228,8 @@ export function createMarchMaterial(
             // Multiple scattering: three octaves.
             const ms = ph0
               .mul(exp(tauS.negate()))
-              .add(ph1.mul(0.6).mul(exp(tauS.mul(-0.3))))
-              .add(ph2.mul(0.36).mul(exp(tauS.mul(-0.09))))
+              .add(ph1.mul(0.5).mul(exp(tauS.mul(-0.3))))
+              .add(ph2.mul(0.25).mul(exp(tauS.mul(-0.14))))
               .toVar();
             // Dark, dense cores, bright edges; only for light that hasn't bounced much.
             const powder = float(1)
@@ -257,10 +259,17 @@ export function createMarchMaterial(
             const skyVis = exp(above.mul(-SKY_REACH * sigma));
             const amb = mix(u.skyLow, u.skyTop, height.mul(0.6).add(0.4))
               .mul(skyVis.mul(0.8).add(0.2))
-              .add(u.ground.mul(float(1).sub(height).mul(0.7).add(0.3)));
+              .add(u.ground.mul(float(1).sub(height).mul(0.7).add(0.3)))
+              .toVar();
+            // Sunlight that has filtered down through the cloud above, many times scattered: what lights the
+            // underside of a deck, brighter toward the sun's place behind it.
+            const filtered = exp(above.mul(-0.1 * sigma))
+              .mul(max(u.sunDir.y, 0))
+              .mul(pow(max(c, 0), 3).mul(0.5).add(0.1));
+            amb.addAssign(u.sun.mul(filtered));
             // Sunlight scattered toward the eye: the phase integrates to 1 over the sphere, and a thick cloud
             // returns about as much as a white wall would (three's lights are irradiance), hence π rather than 4π.
-            const S = u.sun.mul(ms.mul(5).mul(powder)).add(amb);
+            const S = u.sun.mul(ms.mul(SUN_GAIN).mul(powder)).add(amb);
             const tr = exp(st.mul(ds).negate());
             const w = T.mul(float(1).sub(tr)).toVar();
             col.addAssign(S.mul(w));

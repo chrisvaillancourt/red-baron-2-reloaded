@@ -179,7 +179,7 @@ export class VolumetricClouds {
     const sunUp = Math.max(0, sunDir.y);
     // Mostly grey: the fields' green is a tint in the light they throw up, not its colour.
     const g = (groundAlbedo.x + groundAlbedo.y + groundAlbedo.z) / 3;
-    const albedo = this.tmp.set(g, g, g).lerp(groundAlbedo, 0.2);
+    const albedo = this.tmp.set(g, g, g).lerp(groundAlbedo, 0.08);
     u.ground.value
       .copy(albedo)
       .multiplyScalar(sunUp * 0.45)

@@ -311,7 +311,7 @@ export class WorldRendererImpl implements WorldRenderer {
     hazeSunGlow.value
       .setRGB(this.sun.color.r, this.sun.color.g, this.sun.color.b)
       .multiplyScalar(this.sun.intensity * 0.035 * (1 - 0.8 * overcast) * (0.5 + 0.5 * Math.min(1, 12_000 / weather.visibilityM)));
-    hazeShaftDepth.value = this.quality.volumetricClouds ? (0.18 + 0.3 * warm) * (1 - overcast) : 0;
+    hazeShaftDepth.value = this.quality.volumetricClouds ? (0.09 + 0.2 * warm) * (1 - overcast) : 0;
 
     // High thin cloud, lit like the sky around it.
     {
@@ -343,7 +343,8 @@ export class WorldRendererImpl implements WorldRenderer {
     }
     this.trees.setSeason(seasonOf(date).name);
     this.clouds.setWeather(weather, this.sunDirection, overcast, {
-      sun: new Vector3(this.sun.color.r, this.sun.color.g, this.sun.color.b).multiplyScalar(this.sun.intensity),
+      // Sunlight above the clouds: the overcast's dimming of the ground's sun is the clouds' own doing there.
+      sun: new Vector3(this.sun.color.r, this.sun.color.g, this.sun.color.b).multiplyScalar(this.sun.intensity / (1 - 0.75 * overcast)),
       sky: p,
       ground: (({ r, g, b }) => new Vector3(r, g, b).multiplyScalar(0.6))(new Color(PALETTES[seasonOf(date).name].pasture)),
     });
