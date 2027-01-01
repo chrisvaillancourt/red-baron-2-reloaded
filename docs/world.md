@@ -131,33 +131,44 @@ moisture variation crosses parcel boundaries, with stronger patchy growth inside
 each field. This reuses the existing noise samples and distance fades; parcel
 layout, regional field shapes, crop rows and land-use data are unchanged.
 
-**Painted ground** (`terrain/paintedGround.ts`, `terrain/paintedGroundPlan.ts`; visuals plan step 3; so far only
-on the WebGPU renderer and its trial page). The ground pattern (`groundPattern.ts`, still its only home) is painted
-once into nested square levels around the camera, and the terrain material (`terrainNodeMaterial.ts`, `ground:
-'painted'`) reads it and lights it. Lighting, shadows, cloud shadows, ripples on water and the tiling grain stay live.
+**Painted ground** (`terrain/paintedGround.ts`, `terrain/paintedGroundPlan.ts`; visuals plan step 3). The ground
+pattern (`groundPattern.ts`, still its only home) is painted once into nested square levels around the camera, and the
+terrain material (`terrainNodeMaterial.ts`, `ground: 'painted'`) reads it and lights it. Lighting, shadows, cloud
+shadows, ripples on water and the tiling grain stay live. The game paints on every preset; `?ground=computed` in the
+URL draws the computed pattern for every pixel instead, for comparison (`requestedGround` in `quality.ts`; the perf
+checks take `--ground`, compare:builds `--before-ground` and `--after-ground`).
 * Levels: `size` × `size` texels each, a 2D array render target; level k's texel is 0.25 m · 2^k, so each covers twice
-  the ground of the one inside it. A texel holds the colour (square root, 8 bits a channel) with the wetness in alpha,
-  and the relief (16-bit float) in a second attachment: 6 bytes. 2048 × 8 levels is 201 MB, 1024 × 8 is 50 MB.
+  the ground of the one inside it. `quality.ts` `paintedSize`: 2048 on Ultra, 1536 on High and Medium, 1024 on Low and
+  on phones (a coarse main pointer with touch), with as many levels as reach 30 km (`paintedGroundFor`): 8 levels of
+  2048 (201 MB), 9 of 1536 (127 MB), 9 of 1024 (57 MB). A texel holds the colour (square root, 8 bits a channel) with
+  the wetness in alpha, and the relief (16-bit float) in a second attachment: 6 bytes.
   World texel (i, j) lives at texture texel (i mod size, j mod size), so a level that follows the camera keeps what it
   has and paints only the new strips. It moves in steps of size/128 texels, whole texels, so nothing swims.
 * Painting: the visible terrain chunks (their `aLand`, `aFront`) are drawn again from straight above, orthographic and
-  scissored, into the texels due, with the pattern's footprint set to the level's texel. New strips are painted at
-  once. After a jump (a cut, a teleport) a level whose new strips exceed a quarter of it stops being read and is
-  repainted, coarsest first, within a budget (1 M texels a frame, about 3 ms on the M3 Max). Until then a pixel that
-  wants a level not yet painted gets the computed pattern (`whileMissing: 'computed'`, as costly as before for the
-  half second a 5 km cut takes to repaint); `'coarser'` reads the next painted level instead, which is cheaper but
-  visibly blurred meanwhile. A chunk that appears repaints its square in the levels it can be read in (from the camera's
-  pixel angle and its distance), within the same budget, while the old picture stays readable. `reset()` (a new date
-  or season) forgets everything; `invalidateAll()` (a new palette) repaints while reading the old.
+  scissored, into the texels due, with the pattern's footprint set to the level's texel. Each tile is a draw of the
+  chunks under it, so the count of tiles a frame matters as much as the texels. New strips are painted at once, one tile
+  per piece the wrap-around cuts (about 30,000 texels a frame in fast flight). After a jump (a cut, a teleport) a
+  level whose new strips exceed a quarter of it stops being read and is repainted in rows, coarsest first, within
+  480 k texels a frame (`recoveryBudget`, about 1.5 ms on an M3 Max). Until then a pixel that wants a level not yet
+  painted gets the computed pattern (`whileMissing: 'computed'`, as costly as before for the second a cut takes to
+  repaint); `'coarser'` reads the next painted level instead, which is cheaper but visibly blurred meanwhile.
+* Stale land use, while the old picture stays readable: a chunk that appears marks its square stale in blocks of
+  size/16 texels, only in the levels it can be read in (from the camera's pixel angle and its distance) and only in
+  those whose texels are finer than the coarser chunk's vertex spacing (a swap shows nowhere else). Stale blocks are
+  repainted finest level first and nearest the camera first, neighbours in a row merged into one tile, within 160 k
+  texels (`budget`, about 0.5 ms) and eight tiles a frame. `invalidateAll()` (a new palette, only when it changes)
+  marks every block stale; `reset()` and `setMask()` (a new date) forget everything.
 * Reading: the level of the pixel's footprint (the same `px` as the computed pattern) less half a level, so that thin
   lines at shallow angles stay as crisp as computed, but never finer than a level covers, blended with the next level
   so no edge shows. Beyond the coarsest level, or before any is painted, the pattern is computed as before.
-* The game calls, once a frame before drawing, `material.painted.update(renderer, camera, terrain.group)`, and behind
-  the loading screen, after `terrain.whenReady()`, `update(..., Infinity)` until `painted.idle`. The terrain group must
-  sit at the origin. `dispose()` frees the levels.
+* In the game (`worldRenderer.ts`): `render()` calls `painted.update(renderer, camera, terrain.group)` before drawing
+  (its main-thread time is `stats().cpu.paint`), `whenReady()` paints the levels whole around the last updated
+  camera behind the loading screen, so the paint pipeline is built there, and `dispose()` frees the levels. A new world
+  renderer after a lost device builds its own. Airfield Defense draws through the same world renderer. The terrain
+  group must sit at the origin.
 * On the trial page: `ground=painted`, `pg=<size>,<levels>`, `missing=coarser`, and `debug=levels` to draw which pixels read a level
   coarser than their footprint asks for (red: beyond a finer level's reach; green: the finer level isn't painted yet;
-  blue: the computed pattern).
+  blue: the computed pattern). `__trial.step` returns the painting's GPU-inclusive and main-thread time of one frame.
 
 **Canopy lighting** (`trees.ts`). Detailed tree crowns retain their smooth radial
 normals when their silhouette vertices are jittered. Recomputing normals on the
