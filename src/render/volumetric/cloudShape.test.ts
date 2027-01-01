@@ -86,25 +86,39 @@ describe('volumetric cloud shape', () => {
     expect(sampleVolume(noise.detail, DETAIL_N, 0.2, 0.4, 0.6)).toBeCloseTo(sampleVolume(noise.detail, DETAIL_N, 1.2, 1.4, -0.4), 6);
   });
 
-  it("the map reproduces the AI's density for a body", () => {
+  it("the map reproduces the AI's density for a body's domes", () => {
     const w = weather(0.35);
     const field = new CloudField(w);
     const map = new CloudMap(40_000);
     map.build(field, 0, 0);
-    const b = field.bodiesInCell(0, 0)[0] ?? field.bodiesInCell(1, 0)[0];
     const m: [number, number, number, number] = [0, 0, 0, 0];
-    const mid = (b.base + b.top) / 2;
-    for (const [dx, dy] of [
-      [0, 0],
-      [0.3, 0.2],
-      [0.5, -0.3],
-    ]) {
-      const x = b.cx + dx * b.rx * 0.75;
-      const y = mid + (dy * (b.top - b.base)) / 2;
-      map.sample(x, b.cz, m);
-      const e = envelopeCpu(m[0], m[1], m[2], y).e;
-      expect(Math.min(1, Math.max(0, e))).toBeCloseTo(field.densityAt(x, y, b.cz, 0), 1);
-    }
+    let n = 0;
+    let sum = 0;
+    let off = 0;
+    for (let i = -2; i <= 2; i++)
+      for (let j = -2; j <= 2; j++)
+        for (const b of field.bodiesInCell(i, j))
+          // The crowns, high up where the map holds their own dome (low in a heap, under a taller crown, the map keeps
+          // the crown rather than the core dome: the parity test below measures what that costs).
+          for (const d of b.domes.length > 1 ? b.domes.slice(1, 4) : b.domes)
+            for (const [dx, s] of [
+              [0, 0.6],
+              [0.3, 0.75],
+              [0.15, 0.5],
+            ]) {
+              const x = d.x + dx * d.r;
+              const y = b.floor + s * d.h;
+              map.sample(x, d.z, m);
+              const env = envelopeCpu(m[0], m[1], m[2], y, m[3]);
+              // The linear filter's error on a quadratic a few texels across, and where two crowns overlap.
+              const err = Math.abs(Math.min(1, Math.max(0, env.e)) * env.base - field.densityAt(x, y, d.z, 0));
+              if (err > 0.1) off++;
+              sum += err;
+              n++;
+            }
+    expect(n).toBeGreaterThan(30);
+    expect(sum / n).toBeLessThan(0.02);
+    expect(off).toBeLessThan(0.05 * n);
   });
 
   // The measured figures are printed for the record (docs/world.md, "Clouds").
@@ -114,7 +128,7 @@ describe('volumetric cloud shape', () => {
       process.stdout.write(`\n[cloud parity] cover ${cover}: ${JSON.stringify(s)}\n`);
       expect(s.n).toBeGreaterThan(300);
       expect(s.meanAbsError).toBeLessThan(0.09);
-      expect(s.agree).toBeGreaterThan(0.92);
+      expect(s.agree).toBeGreaterThan(0.95);
       // Neither side gets much more cover than the other.
       expect(Math.abs(s.renderHides - s.aiHides)).toBeLessThan(0.02 * s.n);
     }, 60_000);

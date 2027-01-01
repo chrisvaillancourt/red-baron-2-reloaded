@@ -65,6 +65,31 @@ describe('cloud field', () => {
     expect(f.transmittance(0, 1000, 0, 0, 2600, 0, 0)).toBeLessThan(0.05);
   });
 
+  it('builds a cumulus from domes on one flat base, the tallest near the middle', () => {
+    const f = new CloudField(CUMULUS);
+    let heaps = 0;
+    let puffs = 0;
+    for (let ix = -4; ix <= 4; ix++)
+      for (let iz = -4; iz <= 4; iz++)
+        for (const b of f.bodiesInCell(ix, iz)) {
+          if (b.domes.length === 1) puffs++;
+          else heaps++;
+          const tallest = b.domes.reduce((a, d) => (d.h > a.h ? d : a));
+          expect(Math.hypot(tallest.x - b.cx, tallest.z - b.cz)).toBeLessThan(0.6 * Math.max(b.rx, b.rz) * 0.75);
+          // One condensation level for the sky.
+          expect(Math.abs(b.floor - CUMULUS.cloudBaseM)).toBeLessThan(40);
+          for (const d of b.domes) {
+            // A level base: nothing below the condensation level, cloud just above the base.
+            expect(f.densityAt(d.x, CUMULUS.cloudBaseM - 55, d.z, 0)).toBe(0);
+            expect(f.densityAt(d.x, b.floor + 30, d.z, 0)).toBeGreaterThan(0.5);
+          }
+          // The domes of a heap are about as tall as they are wide, not pancakes.
+          if (b.domes.length > 3) expect(b.domes.filter((d) => d.r > 1.6 * d.h).length).toBeLessThan(b.domes.length * 0.5);
+        }
+    expect(heaps).toBeGreaterThan(10);
+    expect(puffs).toBeGreaterThan(0);
+  });
+
   it('cell size matches the renderer grid', () => {
     expect(CLOUD_CELL).toBe(3000);
   });

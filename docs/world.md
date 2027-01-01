@@ -97,7 +97,7 @@ world.render(camera);
 * `world.sunDirection`, `world.stats()` (fps, draw calls, triangles, terrain chunks, per-subsystem CPU ms), `world.effects` (direct calls: `explosion`, `flak`, `sparks`...).
 * Quality presets: `src/render/quality.ts` (terrain LOD, mask resolution, shadows, tree radius/density, cloud puff budget, building distance, far plane, particle cap, post effects).
 * Post effects (`post/postFx.ts`): three's `RenderPipeline`. A scene pass in half float, with 4× multisampling when the preset has anti-aliasing. It stores `5.2c / (1 + 5.2c)` on each channel instead of the linear light c (`post/sceneEncoding.ts`), because the graphics card averages what is stored, in anti-aliased edges and see-through effects, and averages of linear light let a bright sky swallow thin dark things such as distant aircraft. Materials write plain linear light (the pass's context encodes every node material's output), and whatever reads the pass's texture must call `sceneDecode`; tone mapping (ACES, exposure 1) and sRGB; on High and Ultra a glow, screen-blended: three's bloom blur of a bright pass on display values (D-123's, brightest channel above 0.86 with a soft knee), so a white sky adds at most what it did on WebGL and the glow stays on the sun, fire and flashes (a bright pass on the linear picture took the whole bright sky and veiled dark things in front of it); then the color grade (`post/grade.ts`, from sun height, overcast and visibility), vignette and film grain on display values. Low has none; Medium has no bloom. An overlay (`world.overlay`: Airfield Defense's guns) is a second pass with its own camera and depth, laid over the first by its alpha before the glow. `__rb2render.post.enabled = false` in the dev console, or `nopost=1` on `dev/world.html`, draws straight to the canvas without effects.
-* Cloud shadows (`cloudShadows.ts`, D-124): on Low, cumulus bodies from `world/clouds.ts` are splatted as soft multi-lobe blobs, offset along the sun by their height, into a 256² texture (44 km square) in the clouds' drifting frame; on Medium and up the same square is drawn at 512² on the graphics card from the volumetric clouds' own density (`volumetric/cloudShadowPass.ts`), so a shadow has the shape of the cloud over it. Shaders subtract the wind drift each frame, so shadows glide without rebuilds; the texture is rebuilt when the camera travels 3 km or the weather changes. `shadeSunlight(sun, uniforms)` (`cloudShadowNodes.ts`) dims the sun's own light by `cloudShadow(world x, z)`, so every lit material, aircraft included, darkens only its direct sunlight. Off on clear days, under full overcast and with the sun below ~5°.
+* Cloud shadows (`cloudShadows.ts`, D-124): on Low, the domes of each cumulus (`world/clouds.ts`) are splatted as soft blobs, offset along the sun by their height, into a 256² texture (44 km square) in the clouds' drifting frame; on Medium and up the same square is drawn at 512² on the graphics card from the volumetric clouds' own density (`volumetric/cloudShadowPass.ts`), so a shadow has the shape of the cloud over it. Shaders subtract the wind drift each frame, so shadows glide without rebuilds; the texture is rebuilt when the camera travels 3 km or the weather changes. `shadeSunlight(sun, uniforms)` (`cloudShadowNodes.ts`) dims the sun's own light by `cloudShadow(world x, z)`, so every lit material, aircraft included, darkens only its direct sunlight. Off on clear days, under full overcast and with the sun below ~5°.
 * Ground grain (`terrain/detailTexture.ts`): a 256² tileable texture generated at startup (R fine grain, G clumps, each centred on 0.5) is sampled at 2.6 m and 21 m in the terrain shader as a brightness modulation and a small bump. Mipmaps average it to 0.5 with distance, so it fades out on its own and stays crisp at grazing angles with anisotropic filtering. Crop fields also get ridge-and-furrow relief and along-row growth streaks; pasture gets tussocks. Both are masked out of churned ground, woods and towns.
 * House detail (`facades.ts`): the instanced walls get windows, a door, shutters on some houses, sills and rising damp, laid out in metres from the instance scale (more bays on longer walls, a window row per 2.9 m storey where the whole window fits under the eaves; about one building in eight stays a plain barn). Roofs get tile courses and patchy weathering. Every feature is box-filtered by its pixel footprint, so it fades to its average tone from altitude. Ruins use a separate plain material. `FacadeMaterial` and `RoofTileMaterial` are node materials that paint after the instance color (`setupDiffuseColor`), read scale and seed from the instance matrix (`referenceAttribute`), and never branch, so `fwidth` is legal in WGSL.
 * Aerodrome landing grounds (`aerodromes.ts` `wearGrass`): the mown decal is slightly desaturated with patchy growth, a worn landing lane by the T, a scuffed apron before the hangars, and a ragged ~25 m alpha-feathered edge into the fields (transparent, no depth write).
@@ -117,20 +117,31 @@ Sky (`sky.ts`, Preetham with a CPU port for matching haze), terrain (`terrain/`:
 ### Clouds, haze and high cloud
 
 Step 4 of the [visuals plan](visuals.md). On Medium, High and Ultra (`volumetricClouds` in `quality.ts`) the cumulus and the
-overcast are ray-marched; Low keeps the sprite puffs and decks. `CloudLayer` (`clouds.ts`) keeps its interface for both, and
+overcast are ray-marched; Low keeps the sprite puffs and decks, the puffs rounding the same domes (a few per dome, shared by footprint, and a flat darker base under the five largest). `CloudLayer` (`clouds.ts`) keeps its interface for both, and
 `worldRenderer.ts` calls `clouds.prepare(renderer, camera)` before the scene pass. The parts, each in its own file under
 `src/render/volumetric/`:
 
-* **The shape** (`cloudShape.ts`). `CloudMap` writes the AI's bodies (`CloudField.bodiesInCell`) into a 512² half-float map
-  in the drifting frame, rebuilt when the camera has moved 3 km (a few ms): for each texel, how far inside the nearest body's
-  ellipse it is (the AI's own `1 - dx² - dz²`), that body's middle and half thickness, and the relief (below); a second,
-  two-channel map (`aux`) holds the distance to the nearest cloud, the one number a ray reads in empty air before it jumps,
-  and how far downwind in its body the texel is. `1.5 (c - dy²)` is then exactly `CloudField.densityAt` for that body. Each body is also a heap
-  of 6 to 18 domes (`bodyDomes`, placed as the sprite puffs were: a crown near the middle, an inner and an outer ring, each
-  dome standing on the flat base with its crown near the ellipsoid's height over it, some above and some below). The relief is
-  how far the heap's top lies above or below the ellipsoid's top there, less its mean over the body. The upper part of the envelope is lifted by 0.6 of that relief
-  (`HEAP.relief`), so a cloud's top is crowns with creases between them while its bulk, and what hides an aircraft, stays the
-  AI's. Two octaves of a tiling Perlin–Worley volume push the surface in and out (more at the top), a cellular volume thins the
+* **The cloud the AI sees** (`world/clouds.ts`, shared by every preset). Each cumulus body is a heap of domes (`CloudBody.domes`)
+  standing on one flat base (`floor`, the weather's cloud base within ±15 m, so the whole sky condenses at one level). A dome is
+  a turret: density `1.65 (1 - ρ²/r² - s⁴/h⁴)`, clamped to 0..1, with s the height above the base; below the base the column
+  keeps its value at the base, faded out over 30 m (`BASE_RAMP_M`), so a base is flat and dark. A small body is one puff; a
+  larger one has a wide, low core dome (0.8 of the old ellipse's radius, 0.55 of the old ellipsoid's height) under up to 23
+  crowns spread over the ellipse like a sunflower (`DOMES`), each about as tall as it is wide where the layer is thick
+  enough, the tallest near the middle (up to 1.18 times the old height, never above the layer's top, `crown`), lower and more
+  ragged toward the edge, with a few left out of the middle ring of a big heap. `densityAt` is the largest dome's; a body's
+  domes are read only inside its `reach` and below its `crown`. `nearestCloud` points at the core dome (a third of the way up
+  it, radius at most the core's), because a pilot circling among the crowns was seen between them. Measured against the
+  ellipsoids it replaced (a scratch survey of 6,000 vertical columns and 3 km slant and level sight lines per weather, cover
+  0.35, 0.5 and 0.6 in an 800 m layer and 0.45 in a 350 m one): sky columns that hide an aircraft 0.121, 0.204, 0.263, 0.118
+  against 0.117, 0.200, 0.261, 0.105; slant lines blocked 0.195, 0.303, 0.372, 0.232 against 0.192, 0.301, 0.374, 0.230;
+  level lines 1–4 % more; the hiding places at hiding height as large (median within 4 %) with 10–20 % more volume above
+  density 0.3; `densityAt` 1.24–1.32 times the cost, a line of sight about 1.25 times.
+  when the camera has moved 3 km (a few ms): for each texel, the dome whose column reaches highest there (outside every dome,
+  the nearest), as its `q = 1 - ρ²/r²` (written out to q = -3 so the linear filter sees the true quadratic), the flat base,
+  the dome's height and the heap's tallest crown; a second, two-channel map (`aux`) holds the distance to the nearest cloud,
+  the one number a ray reads in empty air before it jumps, and how far downwind in its body the texel is. `envelopeCpu` and
+  `cloudDensity` then compute the AI's own dome density from those, so what hides an aircraft is the AI's shape and the noise
+  below only erodes it. Two octaves of a tiling Perlin–Worley volume push the surface in and out (more at the top), a cellular volume thins the
   edge into wisps (more at the base, and twice as much on the downwind side, whose edge is also softer), and the base is cut
   flat. The AI's density fades over the outer 40 % of a body, which drawn as it is looks like cotton wool, so the carved density
   turns solid over a short distance near where the AI's line of sight stops seeing through. Heavy overcast adds the AI's
@@ -167,12 +178,12 @@ overcast are ray-marched; Low keeps the sprite puffs and decks. `CloudLayer` (`c
   clouds draw, `cloudVeilState`; 3 with Low's sprites, which cover it) and its opacity is multiplied by `cloudVeil` at its
   distance, so a dot in front of a cloud stays whole and one behind or inside fades as the aircraft does.
 * **Parity with the AI** (`cloudShape.test.ts`): along 489–1,515 sight lines per weather that graze and cross bodies, the
-  render's transmittance differs from `CloudField.transmittance` by 0.069–0.076 on average with cumulus (0.025 under
-  overcast), and the two agree on whether an aircraft is hidden (transmittance below `SIGHT_MIN_TRANSMITTANCE`) on 93.2 % of
-  them with cumulus (cover 0.35 and 0.55) and 97.3 % under overcast; the render hides where the AI doesn't, and the other way
-  round, 16/17 and 20/35 times with cumulus and 29/12 under overcast. Heaps of domes with a flat base cost parity: filling the
-  AI's ellipsoid with domes outright agreed on only 84–86 % of the lines, so the domes lift only the upper envelope, by 0.6 of
-  their relief less its mean, and the billow noise is half what it was.
+  render's transmittance differs from `CloudField.transmittance` by 0.040–0.045 on average with cumulus (0.020 under
+  overcast), and the two agree on whether an aircraft is hidden (transmittance below `SIGHT_MIN_TRANSMITTANCE`) on 96.7 and
+  97.2 % of them with cumulus (cover 0.35 and 0.55) and 97.9 % under overcast; the render hides where the AI doesn't, and the
+  other way round, 6/10 and 13/9 times with cumulus and 21/11 under overcast. The map holds one dome per texel, the one whose
+  column reaches highest, so low in a heap under a taller crown it keeps the crown's density rather than the core's; that is
+  most of what is left. With the ellipsoids, whose domes the render could only lift onto the upper envelope, agreement was 93.2 %.
 * **Cost**, measured 2027-01-01 on the M3 Max in headless Chrome, High at 2268×1290 and Medium at 1890×1075: median ms a
   drawing over seven bursts of 24, with the port's sprite clouds (`12e3373`) as "before", one run each. High, WebGPU: among
   cumulus 3.8 → 5.4, overcast at 500 m 6.5 → 6.5, above broken cloud at 3,300 m 3.9 → 5.4. High, WebGL 2 fallback: 4.9 → 7.0,

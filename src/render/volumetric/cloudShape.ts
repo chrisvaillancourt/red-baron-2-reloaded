@@ -1,22 +1,16 @@
 /**
  * The cloud shape: where the volumetric clouds have water, and how much (docs/world.md, "Clouds").
  *
- * The bodies are the AI's (`CloudField.bodiesInCell`, src/world/clouds.ts). `CloudMap` writes them into a 2D map
- * in the drifting frame, one texel per ~150 m, with four numbers per texel: how far inside the nearest body's
- * ellipse the texel is (`c` = 1 - dx² - dz², the AI's own terms, negative outside), that body's middle height and
- * half thickness, and the horizontal distance to the nearest cloud (so a ray can jump over empty air). From those
- * the envelope `E = 1.5 (c - dy²)` is exactly `CloudField.densityAt` for one body.
- *
- * Each body is also a heap of domes, placed as the sprite puffs were: a crown in the middle, rings of lower domes
- * around it, all standing on the flat base (`bodyDomes`). The map's fourth number (`relief`) is how far the heap's
- * top lies above or below the ellipsoid's there; a second, two-channel map (`aux`) holds the distance to the nearest
- * cloud, the only number a ray reads in empty air, and how far downwind in its body the texel is. The upper part of
- * the envelope is lifted by that relief (`HEAP.relief` of it), so the top becomes crowns with creases between them
- * while the bulk, and so what hides an aircraft, stays the AI's. Noise at three scales (billows, lobes, and cells
- * near the camera) then carves the surface, wisps thin the edges, more downwind, and the base is cut flat. The core stays at
- * the AI's density, so a line of sight through a cloud is as opaque here as the AI thinks (cloudShape.test.ts
- * measures the difference). Heavy overcast adds the AI's stratus slab, shaped into a stratocumulus sheet with a
- * rolling base.
+ * The clouds are the AI's: each body is a heap of domes on a flat base (`CloudBody.domes`, src/world/clouds.ts).
+ * `CloudMap` writes them into a 2D map in the drifting frame, one texel per ~150 m, with four numbers per texel: the
+ * `q = 1 - ρ²/r²` of the dome whose column reaches highest there (negative outside it), the flat base, that dome's
+ * height and the heap's tallest crown. From those the envelope `DOME_GAIN (q - s⁴/h⁴)` is the AI's density for that
+ * dome (`envelopeCpu`). A second, two-channel map (`aux`) holds the distance to the nearest cloud, the only number a
+ * ray reads in empty air, and how far downwind in its body the texel is. Noise at three scales (billows, lobes, and
+ * cells near the camera) then carves the surface, wisps thin the edges, more downwind, and the base stays flat. The
+ * core stays at the AI's density, so a line of sight through a cloud is as opaque here as the AI thinks
+ * (cloudShape.test.ts measures the difference). Heavy overcast adds the AI's stratus slab, shaped into a
+ * stratocumulus sheet with a rolling base.
  *
  * `cloudDensity` (TSL) and `densityCpu` (its CPU twin, for the parity test) are the same arithmetic.
  */
@@ -25,7 +19,7 @@ import { Fn, If, float, max, min, mix, smoothstep, texture, texture3D, vec2, vec
 import type { Data3DTexture } from 'three';
 import type { Node } from 'three/webgpu';
 import type { Weather } from '../../core/types';
-import { CLOUD_CELL, cloudHash, type CloudBody, type CloudField } from '../../world/clouds';
+import { BASE_RAMP_M, CLOUD_CELL, DOME_GAIN, type CloudBody, type CloudField } from '../../world/clouds';
 import { DETAIL_N, SHAPE_N, sampleVolume, type CloudNoise } from './cloudNoise';
 
 type F = Node<'float'>;
@@ -45,54 +39,6 @@ export const DETAIL_M = [430, 120] as const;
  * (carving removes water at the edges). Fitted by cloudShape.test.ts over many sight lines.
  */
 export const EXTINCTION_GAIN = 1.1;
-
-/**
- * The heap of domes in each body: `hull` scales the AI's ellipsoid the domes fill, `inner` is the share of domes
- * in the inner ring, `outer` the outer ring's dome radius (share of the hull), `domes` the fewest and most domes
- * (by body size), `relief` how much of the heap's top relief lifts the envelope.
- */
-export const HEAP = { hull: 0.95, inner: 0.4, outer: 0.3, domes: [6, 18] as const, relief: 0.6, meanFrom: 0.4 };
-
-/** One dome (drifting frame): centre x, z, radius, the base it stands on and its height above it. */
-export interface Dome {
-  x: number;
-  z: number;
-  r: number;
-  floor: number;
-  rv: number;
-}
-
-/** The domes of one body: a crown near the middle, an inner and an outer ring, evenly spread with some jitter. */
-export function bodyDomes(b: CloudBody): Dome[] {
-  const hx = b.rx * 0.75 * HEAP.hull;
-  const hz = b.rz * 0.75 * HEAP.hull;
-  const mid = (b.base + b.top) / 2;
-  const hh = Math.max(80, (b.top - b.base) / 2);
-  const floor = mid - hh * 0.9;
-  const h = Math.min(hx, hz);
-  const seed = (k: number) => cloudHash(b.ix * 7 + b.c, b.iz * 13 + k, 500 + b.c);
-  const n = Math.round(HEAP.domes[0] + (HEAP.domes[1] - HEAP.domes[0]) * Math.min(1, b.size / 1600));
-  const nIn = Math.max(2, Math.round((n - 1) * HEAP.inner));
-  const nOut = n - 1 - nIn;
-  const phase = seed(99) * Math.PI * 2;
-  const out: Dome[] = [];
-  for (let k = 0; k < n; k++) {
-    const ring = k === 0 ? 0 : k <= nIn ? 1 : 2;
-    const i = ring === 1 ? k - 1 : k - 1 - nIn;
-    const count = ring === 1 ? nIn : nOut;
-    const a = ring === 0 ? seed(k * 4) * Math.PI * 2 : phase * ring + ((i + 0.45 * seed(k * 4)) / count) * Math.PI * 2;
-    const rr = ring === 0 ? 0.12 * seed(k * 4 + 1) : ring === 1 ? 0.34 + 0.16 * seed(k * 4 + 1) : 0.7 + 0.16 * seed(k * 4 + 1);
-    const r = h * (ring === 0 ? 0.55 : ring === 1 ? 0.3 + 0.12 * seed(k * 4 + 2) : HEAP.outer + 0.1 * seed(k * 4 + 2));
-    // The ellipsoid's height over this point, some crowns above it and some below.
-    const lift = ring === 0 ? 1 : 0.8 + 0.32 * seed(k * 4 + 3);
-    const top = Math.max(floor + r * 0.3, mid + hh * Math.sqrt(Math.max(0, 1 - rr * rr * HEAP.hull * HEAP.hull)) * lift);
-    out.push({ x: b.cx + Math.cos(a) * rr * hx, z: b.cz + Math.sin(a) * rr * hz, r, floor, rv: top - floor });
-  }
-  return out;
-}
-
-/** A dome's profile: q(2 - q) inside (q = 1 - r²/R² > 0, round shoulders), continued as 2q outside. */
-const profile = (q: number) => (q >= 0 ? q * (2 - q) : 2 * q);
 
 /** The AI's stratus slab under heavy overcast (CloudField.densityAt), or null. */
 export function overcastSlab(w: Weather): { lo: number; hi: number; density: number } | null {
@@ -156,15 +102,15 @@ export class CloudMap {
     const v = this.values;
     const w = field.weather;
     for (let k = 0; k < MAP_N * MAP_N; k++) {
-      v[k * 4] = -1;
-      v[k * 4 + 1] = w.cloudBaseM + 300;
+      v[k * 4] = -3;
+      v[k * 4 + 1] = w.cloudBaseM;
       v[k * 4 + 2] = 200;
-      v[k * 4 + 3] = 0;
+      v[k * 4 + 3] = 200;
     }
     let top = w.cloudTopM;
     const dist = new Float32Array(MAP_N * MAP_N).fill(1e6);
-    /** Per texel, the heap's top (m) and the body whose ellipse the texel is most inside. */
-    const heap = new Float32Array(MAP_N * MAP_N).fill(-1e5);
+    /** Per texel, how high the chosen dome's column reaches (m, or its q when outside every dome), and its body. */
+    const score = new Float32Array(MAP_N * MAP_N).fill(-1e9);
     const owner: CloudBody[] = [];
     const wl = Math.hypot(w.wind[0], w.wind[2]);
     const wx = wl > 0.5 ? w.wind[0] / wl : 0;
@@ -177,79 +123,46 @@ export class CloudMap {
       for (let i = i0; i <= i1; i++)
         for (let j = j0; j <= j1; j++)
           for (const b of field.bodiesInCell(i, j)) {
-            // The AI's ellipse: radii 0.75 rx, 0.75 rz; middle and half thickness as in densityAt.
-            const ax = b.rx * 0.75;
-            const az = b.rz * 0.75;
-            const mid = (b.base + b.top) / 2;
-            const hh = Math.max(80, (b.top - b.base) / 2);
-            top = Math.max(top, mid + hh);
-            // c is written out to twice the radius (c = -3) so that the linear filter sees the true quadratic.
-            const ua = Math.max(0, Math.floor((b.cx - 2 * ax - x0) / texel));
-            const ub = Math.min(MAP_N - 1, Math.ceil((b.cx + 2 * ax - x0) / texel));
-            const va = Math.max(0, Math.floor((b.cz - 2 * az - z0) / texel));
-            const vb = Math.min(MAP_N - 1, Math.ceil((b.cz + 2 * az - z0) / texel));
-            for (let y = va; y <= vb; y++) {
-              const dz = (z0 + (y + 0.5) * texel - b.cz) / az;
-              for (let x = ua; x <= ub; x++) {
-                const dx = (x0 + (x + 0.5) * texel - b.cx) / ax;
-                const c = 1 - dx * dx - dz * dz;
-                const k = y * MAP_N + x;
-                if (c > v[k * 4]) {
-                  v[k * 4] = c;
-                  v[k * 4 + 1] = mid;
-                  v[k * 4 + 2] = hh;
-                  owner[k] = b;
-                }
-                // Billows push the surface out to about c = -0.7 (cloudShape BILLOW): the jump must stop short of that.
-                if (c > -1.2) dist[k] = 0;
-              }
-            }
-            for (const d of bodyDomes(b)) {
-              const reach = d.r * 1.6;
-              const ua2 = Math.max(0, Math.floor((d.x - reach - x0) / texel));
-              const ub2 = Math.min(MAP_N - 1, Math.ceil((d.x + reach - x0) / texel));
-              const va2 = Math.max(0, Math.floor((d.z - reach - z0) / texel));
-              const vb2 = Math.min(MAP_N - 1, Math.ceil((d.z + reach - z0) / texel));
+            top = Math.max(top, b.crown);
+            for (const d of b.domes) {
+              // q is written out to twice the radius (q = -3) so that the linear filter sees the true quadratic.
+              const reach = d.r * 2;
+              const ua = Math.max(0, Math.floor((d.x - reach - x0) / texel));
+              const ub = Math.min(MAP_N - 1, Math.ceil((d.x + reach - x0) / texel));
+              const va = Math.max(0, Math.floor((d.z - reach - z0) / texel));
+              const vb = Math.min(MAP_N - 1, Math.ceil((d.z + reach - z0) / texel));
               const inv = 1 / (d.r * d.r);
-              for (let y = va2; y <= vb2; y++) {
+              for (let y = va; y <= vb; y++) {
                 const dz = z0 + (y + 0.5) * texel - d.z;
-                for (let x = ua2; x <= ub2; x++) {
+                for (let x = ua; x <= ub; x++) {
                   const dx = x0 + (x + 0.5) * texel - d.x;
-                  const t = d.floor + d.rv * profile(1 - (dx * dx + dz * dz) * inv);
+                  const q = 1 - (dx * dx + dz * dz) * inv;
                   const k = y * MAP_N + x;
-                  if (t > heap[k]) heap[k] = t;
+                  // The dome whose column reaches highest here; outside every dome, the nearest (largest q).
+                  const s = q > 0 ? d.h * Math.sqrt(Math.sqrt(q)) : q;
+                  if (s > score[k]) {
+                    score[k] = s;
+                    v[k * 4] = q;
+                    v[k * 4 + 1] = b.floor;
+                    v[k * 4 + 2] = d.h;
+                    v[k * 4 + 3] = b.crown - b.floor;
+                    owner[k] = b;
+                  }
+                  // Billows push the surface out to about q = -0.35 (BILLOW): the jump must stop short of that.
+                  if (q > -1.2) dist[k] = 0;
                 }
               }
             }
           }
     }
-    // Relief: the heap's top less the ellipsoid's, within a half thickness either way, less its mean over the body
-    // (so the domes add as much cloud as they take away); and the downwind share.
-    // Relief and downwind share here, swapped into place below.
+    // How far downwind in its body each texel is.
     const rv = this.auxValues;
-    const sums = new Map<CloudBody, [number, number]>();
-    for (let k = 0; k < MAP_N * MAP_N; k++) {
-      const b = owner[k];
-      const c = v[k * 4];
-      if (!b || c < HEAP.meanFrom) continue;
-      const e = sums.get(b) ?? [0, 0];
-      e[0] += (heap[k] - (v[k * 4 + 1] + v[k * 4 + 2] * Math.sqrt(c))) * c;
-      e[1] += c;
-      sums.set(b, e);
-    }
     for (let y = 0; y < MAP_N; y++)
       for (let x = 0; x < MAP_N; x++) {
         const k = y * MAP_N + x;
         const b = owner[k];
-        rv[k * 2] = 0;
         rv[k * 2 + 1] = 0;
         if (!b) continue;
-        const c = v[k * 4];
-        const hh = v[k * 4 + 2];
-        const topE = v[k * 4 + 1] + hh * Math.sqrt(Math.max(0, c));
-        const sm = sums.get(b);
-        const mean = sm ? sm[0] / sm[1] : 0;
-        rv[k * 2] = Math.max(-hh, Math.min(hh, heap[k] - topE - mean));
         const along = ((x0 + (x + 0.5) * texel - b.cx) * wx + (z0 + (y + 0.5) * texel - b.cz) * wz) / (Math.max(b.rx, b.rz) * 0.75);
         rv[k * 2 + 1] = smooth(0.1, 0.9, along);
       }
@@ -268,12 +181,12 @@ export class CloudMap {
     const h = this.half;
     for (let k = 0; k < MAP_N * MAP_N; k++) {
       v[k * 4] = Math.max(-3, v[k * 4]);
-      v[k * 4 + 3] = rv[k * 2];
       rv[k * 2] = Math.min(60_000, Math.max(0, dist[k] - 1.5) * texel);
       for (let c = 0; c < 4; c++) h[k * 4 + c] = DataUtils.toHalfFloat(v[k * 4 + c]);
     }
     for (let k = 0; k < MAP_N * MAP_N * 2; k++) this.auxHalf[k] = DataUtils.toHalfFloat(rv[k]);
-    this.top = top + 60 + 0.5 * HEAP.relief * 400;
+    // Billows lift a crown by up to about a fifth of its height.
+    this.top = top + 60 + 0.25 * (top - w.cloudBaseM);
     this.texture.needsUpdate = true;
     this.aux.needsUpdate = true;
     this.builds++;
@@ -366,14 +279,14 @@ export function carveCpu(e: number, h: number, shape: number, detail: number | n
 }
 
 /**
- * Envelope at height y for one texel of the map: 1.5 (c - dy²), the AI's density for that body before clamping,
- * with its upper part lifted by `relief` metres (the heap of domes), and the flat base.
+ * Envelope at height y for one texel of the map: the AI's density for that texel's dome before clamping,
+ * DOME_GAIN (q - s⁴/h⁴) with s the height above the flat base (and s = 0 below it, so the base is flat), the soft
+ * base layer as the AI's, and the height in the whole heap (0 base .. 1 tallest crown).
  */
-export function envelopeCpu(c: number, mid: number, hh: number, y: number, relief = 0): { e: number; base: number; h: number } {
-  const dy0 = (y - mid) / hh;
-  const lift = smooth(-0.7, 1, dy0 / Math.max(Math.sqrt(Math.max(c, 0.01)), 0.1));
-  const dy = (y - relief * HEAP.relief * lift - mid) / hh;
-  return { e: 1.5 * (c - dy * dy), base: smooth(-0.95, -0.8, dy0), h: sat((dy0 + 0.8) / 1.8) };
+export function envelopeCpu(q: number, floor: number, h: number, y: number, heap = h): { e: number; base: number; h: number } {
+  const s = y - floor;
+  const dy = Math.max(s, 0) / h;
+  return { e: DOME_GAIN * (q - dy * dy * dy * dy), base: sat(s / BASE_RAMP_M + 0.5), h: sat(s / Math.max(heap, 40)) };
 }
 
 export interface ShapeInputs {
@@ -465,15 +378,15 @@ export function auxAt(u: ShapeUniforms, fxz: Node<'vec2'>): Node<'vec4'> {
  */
 export function cloudDensity(u: ShapeUniforms, q: V3, m: Node<'vec4'>, fine: boolean, wispIn: F | null = null): F {
   const d = float(0).toVar();
-  const dy0 = q.y.sub(m.y).div(m.z).toVar();
-  const lift = smoothstep(-0.7, 1, dy0.div(max(m.x.max(0.01).sqrt(), 0.1)));
-  const dy = q.y.sub(m.w.mul(HEAP.relief).mul(lift)).sub(m.y).div(m.z).toVar();
-  const e = float(1.5)
-    .mul(m.x.sub(dy.mul(dy)))
+  const s = q.y.sub(m.y).toVar();
+  const dy = max(s, 0).div(m.z).toVar();
+  const dy2 = dy.mul(dy).toVar();
+  const e = float(DOME_GAIN)
+    .mul(m.x.sub(dy2.mul(dy2)))
     .toVar();
-  const base = smoothstep(-0.95, -0.8, dy0).toVar();
+  const base = s.div(BASE_RAMP_M).add(0.5).clamp(0, 1).toVar();
   If(e.greaterThan(-1.2).and(base.greaterThan(0)), () => {
-    const h = dy0.add(0.8).div(1.8).clamp(0, 1).toVar();
+    const h = s.div(max(m.w, 40)).clamp(0, 1).toVar();
     const wisp = fine && wispIn ? wispIn : float(0);
     // The coarse density (light toward the sun, the ground shadows, clouds beyond the detail range) skips the
     // finer octave: a third of its reads, for detail too small to see in a shadow or at that range.
