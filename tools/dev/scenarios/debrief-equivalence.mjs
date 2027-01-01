@@ -1,5 +1,5 @@
-// Career debrief equivalence: whole careers of made-up results, comparing every report and the pilot
-// after it. Run it against a baseline checkout before and after a change to src/campaign/debrief.ts
+// Career debrief equivalence: whole careers of made-up results, comparing every report, the pilot's
+// standing after it and the whole pilot at the end of the career. Run it against a baseline checkout before and after a change to src/campaign/debrief.ts
 // that should change nothing. The debrief draws from one seeded stream, so a draw added, removed or
 // moved shows up.
 //
@@ -16,6 +16,7 @@ const MINIMUMS = {
   killed: 40,
   captured: 40,
   aborted: 50,
+  'landed-enemy': 15,
   confirmed: 1000,
   unconfirmed: 300,
   'ace-beaten': 40,
@@ -28,6 +29,7 @@ const MINIMUMS = {
   transfer: 3,
   moved: 20,
   news: 100,
+  retired: 5,
   'war-over': 10,
 };
 
@@ -156,6 +158,7 @@ function tally(counts, report, pilotNow, before, result) {
   add('sorties');
   add(report.pilotFate);
   if (result.aborted) add('aborted');
+  if (result.playerOutcome === 'landed-enemy') add('landed-enemy');
   for (const c of report.claims) add(c.confirmed ? 'confirmed' : 'unconfirmed');
   if (report.claims.some((c) => c.confirmed && c.victimAceId)) add('ace-beaten');
   if (result.friendlyLosses.some((l) => l.aceId) || result.acesDown) add('ace-lost');
@@ -167,7 +170,7 @@ function tally(counts, report, pilotNow, before, result) {
   if (report.transferToSquadronId) add('transfer');
   if (says('new aerodrome')) add('moved');
   if (says('News ')) add('news');
-  if (pilotNow.status === 'war-over') add('war-over');
+  if (pilotNow.status === 'retired' || pilotNow.status === 'war-over') add(pilotNow.status);
 }
 
 // The probe rejects undefined as lossy JSON.
@@ -200,7 +203,8 @@ export default async function debriefEquivalence({ load, input }) {
         const report = applyResult(p, mission, result);
         p.updatedAt = '';
         tally(counts, report, p, before, result);
-        sorties.push(encode({ report, fame: p.fame, status: p.status, date: p.date, squadronId: p.squadronId }));
+        const { fame, status, hospitalDays, rankId } = p;
+        sorties.push(encode({ report, fame, status, hospitalDays, rankId, date: p.date, squadronId: p.squadronId }));
       }
       cases.push({ id: `${nation}/${date}/${squadronId}/${i}`, sorties, pilot: encode(p) });
     }
