@@ -10,7 +10,8 @@
  * Each sample is lit by
  * - the sun, through the cloud toward it (six growing steps), with multiple scattering as octaves of weaker
  *   extinction and wider phase (Wrenninge 2013), a silver lining toward the sun, and dark, dense cores
- *   brightened at their edges (the "powder" term);
+ *   brightened at their edges (the "powder" term) except where the view faces the sun; there also the sunlight diffused
+ *   through the heap, the luminous body of a cloud against a low sun (cloudLight.ts);
  * - the sky from above and the ground from below, dimmed by the cloud above the sample.
  * All in linear high dynamic range: the renderer tone-maps at the end.
  *
