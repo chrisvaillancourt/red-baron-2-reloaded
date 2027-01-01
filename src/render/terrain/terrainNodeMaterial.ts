@@ -1,45 +1,154 @@
 /**
- * Terrain material for three's WebGPURenderer (visuals plan step 2): a MeshStandardNodeMaterial.
- * Placeholder colouring from the land-use attributes while the ground pattern is ported.
+ * Terrain material for three's WebGPURenderer (visuals plan step 2): a MeshStandardNodeMaterial that lights the
+ * ground pattern (groundPattern.ts) as createTerrainMaterial does in terrainMaterial.ts: its colour, roughness 0.96
+ * turning glossy where wet, a derivative bump normal from the pattern's relief, and wind ripples on water.
+ *
+ * Cloud shadows are not here: they dim the sun's own light for every material (cloudShadowNodes.ts).
+ *
+ * `ground: 'textures'` swaps the pattern for the five-read stand-in of the performance study, to price a ground
+ * painted once (visuals plan step 3) without painting it.
  */
-import { Color, Vector3, type Camera, type IUniform, type Texture, type Vector4 } from 'three';
-import { MeshStandardNodeMaterial } from 'three/webgpu';
-import { attribute, mix, uniform } from 'three/tsl';
+import { MathUtils, Vector4, type Camera, type PerspectiveCamera, type Texture } from 'three';
+import { MeshStandardNodeMaterial, type Node } from 'three/webgpu';
+import {
+  Fn,
+  abs,
+  attribute,
+  cameraPosition,
+  cameraViewMatrix,
+  clamp,
+  cos,
+  cross,
+  distance,
+  dot,
+  float,
+  fwidth,
+  length,
+  max,
+  mix,
+  normalView,
+  normalize,
+  positionView,
+  positionWorld,
+  property,
+  sign,
+  sin,
+  texture,
+  uniform,
+  vec3,
+  vec4,
+} from 'three/tsl';
+import { createGroundUniforms, groundGrain, groundPattern, type GroundUniforms } from './groundPattern';
 import type { TerrainPalette } from './terrainMaterial';
 
 export interface TerrainNodeOptions {
   mask: Texture;
+  /** x0, z0, 1/width, 1/depth of the mask. */
   maskRect: Vector4;
+  /** detailTexture.ts */
   grain: Texture;
-  cloudShadow: Record<string, IUniform>;
-  ground: 'computed' | 'textures';
+  ground?: 'computed' | 'textures';
+  /** 0 = low quality (no micro-detail). */
+  detail?: number;
 }
 
 export interface TerrainNodeMaterial {
   material: MeshStandardNodeMaterial;
+  uniforms: GroundUniforms;
   setPalette(p: TerrainPalette): void;
+  /** Per frame: mission time (ripples) and the camera, for the pixel-angle floor of the footprint. */
   update(time: number, camera: Camera, heightPx: number): void;
 }
 
-export function createTerrainNodeMaterial(_o: TerrainNodeOptions): TerrainNodeMaterial {
-  const pasture = uniform(new Vector3());
-  const forest = uniform(new Vector3());
+type V3 = Node<'vec3'>;
+
+export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMaterial {
+  const u = createGroundUniforms(o.detail ?? 1);
+  const time = uniform(0);
+  const pxAngle = uniform(0.0019);
+  const maskRect = uniform(o.maskRect);
+  const mask = texture(o.mask);
+  const grain = texture(o.grain);
+  const tBump = property('float', 'tBump');
+  const tWater = property('float', 'tWater');
+
+  const p = positionWorld.xz;
   const land = attribute('aLand', 'vec4');
+  const front = attribute('aFront', 'vec2');
+
+  const computed = Fn(() => {
+    // Pixel footprint in metres (for detail fade / anti-aliasing). Floored by distance x pixel angle: on vertical
+    // chunk skirts, p barely changes across a pixel, which would otherwise draw full-detail trenches in LOD seams.
+    const px = max(length(fwidth(p)), distance(positionWorld, cameraPosition).mul(pxAngle)).add(1e-3);
+    const m = mask.sample(p.sub(maskRect.xy).mul(maskRect.zw));
+    const d1 = grain.sample(p.div(2.6));
+    const d2 = grain.sample(p.div(21).add(0.31));
+    const g = groundGrain(u, groundPattern(u, { p, land, front, px, mask: m }), d1, d2);
+    tBump.assign(g.bump);
+    tWater.assign(g.water);
+    return g.color;
+  });
+
+  // The stand-in: two mask reads and three of the grain texture, same lighting.
+  const stand = Fn(() => {
+    const muv = p.sub(maskRect.xy).mul(maskRect.zw);
+    const a = mask.sample(muv);
+    const a2 = mask.sample(muv.mul(3.7));
+    const d1 = grain.sample(p.div(2.6));
+    const d2 = grain.sample(p.div(21));
+    const d3 = grain.sample(p.div(170));
+    tBump.assign(d1.x.sub(0.5).mul(0.035).add(d2.y.sub(0.5).mul(0.14)));
+    tWater.assign(a.x);
+    return mix(u.colors.pasture.node, u.fieldsNode.element(2), d3.y)
+      .mul(d1.x.mul(0.3).add(0.7).add(d2.y.mul(0.3)))
+      .add(a.xyz.mul(0.05))
+      .add(a2.xyz.mul(0.02));
+  });
+
   const material = new MeshStandardNodeMaterial({ roughness: 0.96, metalness: 0 });
-  material.colorNode = mix(pasture, forest, land.x);
+  material.name = 'terrain-nodes';
+  material.colorNode = vec4((o.ground === 'textures' ? stand : computed)(), 1);
+  material.roughnessNode = mix(float(0.96), float(0.07), tWater);
+  material.normalNode = Fn(() => {
+    const normal = normalView.toVar();
+    // Bump from crater/trench pseudo-height (derivative-based), as the GLSL: not normalised per axis.
+    const dpx = positionView.dFdx();
+    const dpy = positionView.dFdy();
+    const hx = tBump.dFdx();
+    const hy = tBump.dFdy();
+    const r1 = cross(dpy, normal);
+    const r2 = cross(normal, dpx);
+    const det = dot(dpx, r1);
+    const grad = sign(det).mul(r1.mul(hx).add(r2.mul(hy)));
+    const bn = normalize(normal.mul(abs(det)).sub(grad));
+    const near = clamp(float(1).sub(length(fwidth(p)).div(3)), 0, 1).toVar();
+    normal.assign(normalize(mix(normal, bn, near)));
+    // Gentle wind ripples on water (outside a branch: WGSL allows derivatives only in uniform control flow, and
+    // a weight of zero leaves the normal as it was).
+    const t = time;
+    const wn = vec3(
+      sin(p.x.mul(0.21).add(t.mul(1.3)))
+        .mul(0.5)
+        .add(sin(p.x.mul(0.53).sub(p.y.mul(0.31)).add(t.mul(2.1))).mul(0.3)),
+      0,
+      cos(p.y.mul(0.19).sub(t.mul(1.1)))
+        .mul(0.5)
+        .add(sin(p.y.mul(0.47).add(p.x.mul(0.27)).add(t.mul(1.7))).mul(0.3)),
+    );
+    const wv = normalize(cameraViewMatrix.mul(vec4(wn.mul(0.06), 0)).xyz.add(normal));
+    const k = tWater.mul(near).mul(tWater.greaterThan(0.01).select(float(1), float(0)));
+    normal.assign(normalize(mix(normal, wv, k)));
+    return normal;
+  })() as unknown as V3;
+
   return {
     material,
-    setPalette: (p) => {
-      setLinear(pasture.value, p.pasture);
-      setLinear(forest.value, p.forest);
+    uniforms: u,
+    setPalette: (pal) => u.setPalette(pal),
+    update: (t, camera, heightPx) => {
+      time.value = t;
+      const cam = camera as PerspectiveCamera;
+      if (cam.isPerspectiveCamera) pxAngle.value = (2 * Math.tan(MathUtils.degToRad(cam.fov) / 2)) / Math.max(1, heightPx);
     },
-    update: () => {},
   };
-}
-
-const tmp = new Color();
-/** A palette colour as the linear RGB three's WebGL renderer uploads for a Color uniform. */
-function setLinear(v: Vector3, hex: string): void {
-  tmp.set(hex);
-  v.set(tmp.r, tmp.g, tmp.b);
 }

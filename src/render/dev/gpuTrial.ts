@@ -36,6 +36,7 @@ import { pass } from 'three/tsl';
 import { TOWNS_WORLD } from '../../world/landuse';
 import { terrainHeightAt } from '../../world/terrain';
 import { CloudShadows } from '../cloudShadows';
+import { shadeSunlight } from '../cloudShadowNodes';
 import { hourForTimeOfDay, seasonOf, sunPosition, turbidityFor } from '../environment';
 import { QUALITY } from '../quality';
 import { linearToDisplay, skyRadiance, type SkyParams } from '../sky';
@@ -192,6 +193,7 @@ scene.add(sun, sun.target);
 // --- cloud shadows (the game's CPU texture; the shader side is cloudShadowNodes.ts) ------------------------
 const cloudShadows = new CloudShadows();
 cloudShadows.setWeather(weather, sunDirection, overcast);
+shadeSunlight(sun, cloudShadows.uniforms);
 
 // --- terrain: the game's own quadtree and chunk workers, with the node material ---------------------------
 const mask = buildFeatureMask(date, q.maskResolution);
@@ -199,7 +201,6 @@ const terrainMaterial = createTerrainNodeMaterial({
   mask: mask.texture,
   maskRect: mask.rect,
   grain: createDetailTexture(8),
-  cloudShadow: cloudShadows.uniforms,
   ground,
 });
 terrainMaterial.setPalette(PALETTES[seasonOf(date).name]);
