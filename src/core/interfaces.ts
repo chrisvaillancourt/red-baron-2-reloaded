@@ -297,6 +297,16 @@ export interface CampaignService {
 export interface FlightLauncher {
   /** Mount a flight in the container and resolve with the result when it ends. */
   fly(mission: MissionDefinition, settings: GameSettings, container: HTMLElement): Promise<MissionResult>;
+  /** The last flight that ended, on tape (optional: tools without it offer no replay). */
+  readonly replay?: ReplayLauncher;
+}
+
+/** Watching the last flight again (src/game/replay). */
+export interface ReplayLauncher {
+  /** Is there a flight to watch? */
+  available(): boolean;
+  /** Mount the replay in the container; resolves when the player leaves it. */
+  watch(settings: GameSettings, container: HTMLElement): Promise<void>;
 }
 
 /** Service locator handed to UI screens. */

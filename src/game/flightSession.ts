@@ -35,7 +35,8 @@ import { PixelSampler, type PixelStats } from './pixelSampler';
 import { viewCommand } from './viewCommands';
 import { WingmanOrders } from './wingmanOrders';
 import { FlightRecorder } from './flightRecorder';
-import { startTaping, type FlightTaping } from './replay/lastTape';
+import { lastTape, startTaping, type FlightTaping } from './replay/lastTape';
+import { ReplaySession } from './replay/replaySession';
 import { findBattery, flightDisplay, type Battery } from './flightDisplay';
 import { PlayerAwareness } from './playerAwareness';
 import { SimCore, SIM_HZ } from './simCore';
@@ -96,6 +97,15 @@ export function createFlightLauncher(modules: GameModules, audio: AudioEngine): 
       if (getActiveDefense()) return Promise.reject(new Error('Another combat session is active'));
       const session = new FlightSession(modules, audio, mission, settings, container);
       return session.run();
+    },
+    replay: {
+      available: () => lastTape() !== null,
+      watch(settings, container) {
+        const tape = lastTape();
+        if (!tape) return Promise.reject(new Error('No flight to watch'));
+        if (getActiveFlight() || getActiveDefense()) return Promise.reject(new Error('A combat session is active'));
+        return new ReplaySession(modules, audio, tape, settings, container).run();
+      },
     },
   };
 }
