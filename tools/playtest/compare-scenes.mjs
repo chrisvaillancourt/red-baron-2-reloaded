@@ -409,6 +409,78 @@ export const SCENES = [
     view: 'viewChase',
     filmSeconds: 10,
   },
+  // Shadows (visuals plan step 5): still scenery near and far, low sun, and the edge between the two maps.
+  {
+    name: 'shadow-village-60',
+    tags: ['shadows'],
+    title: 'A village, Cassel from 60 m',
+    page: 'world',
+    query: { town: 'Cassel', alt: 60, pitch: -8, date: '1917-06-01', tod: 'morning', cover: 0.2, back: 500 },
+  },
+  {
+    name: 'shadow-village-300',
+    tags: ['shadows'],
+    title: 'A village, Cassel from 300 m',
+    page: 'world',
+    query: { town: 'Cassel', alt: 300, pitch: -20, date: '1917-06-01', tod: 'morning', cover: 0.2, back: 900 },
+  },
+  {
+    name: 'shadow-dawn-300',
+    tags: ['shadows'],
+    title: 'Fields and hedges at dawn, near Doullens from 300 m',
+    page: 'world',
+    query: { town: 'Doullens', alt: 300, pitch: -14, date: '1917-07-01', tod: 'dawn', cover: 0.1, back: 1500 },
+  },
+  {
+    name: 'shadow-dawn-1000',
+    tags: ['shadows'],
+    title: 'Fields and woods at dawn, near Doullens from 1,000 m',
+    page: 'world',
+    query: { town: 'Doullens', alt: 1000, pitch: -24, date: '1917-07-01', tod: 'dawn', cover: 0.1, back: 2500 },
+  },
+  {
+    name: 'shadow-aerodrome',
+    tags: ['shadows'],
+    title: 'Vert Galand aerodrome from 150 m',
+    page: 'world',
+    query: { town: 'Vert Galand', alt: 150, pitch: -16, date: '1917-06-01', tod: 'afternoon', cover: 0.2, back: 700 },
+  },
+  {
+    name: 'shadow-winter',
+    tags: ['shadows'],
+    title: 'Winter without snow, Cassel from 150 m',
+    page: 'world',
+    query: { town: 'Cassel', alt: 150, pitch: -14, date: '1917-01-20', tod: 'midday', cover: 0.2, back: 800 },
+  },
+  {
+    name: 'film-shadow-pass',
+    tags: ['films', 'shadows'],
+    filmOnly: true,
+    title: 'A fast low pass over Cassel at dawn, 80 m, 150 m/s',
+    page: 'world',
+    query: { town: 'Cassel', alt: 80, pitch: -10, date: '1917-07-01', tod: 'dawn', cover: 0.1, back: 900 },
+    move: (t) => {
+      const h = window.__harness;
+      window.__compareStart ??= h.camera.position.clone();
+      h.camera.position.copy(window.__compareStart);
+      h.camera.position.z -= 150 * t;
+    },
+    filmSeconds: 10,
+  },
+  {
+    name: 'film-shadow-turn',
+    tags: ['films', 'shadows'],
+    filmOnly: true,
+    title: 'A turn on the spot over Cassel at dawn, 150 m',
+    page: 'world',
+    query: { town: 'Cassel', alt: 150, pitch: -14, date: '1917-07-01', tod: 'dawn', cover: 0.1, back: 700 },
+    move: (t) => {
+      const c = window.__harness.camera;
+      c.rotation.order = 'YXZ';
+      c.rotation.set(-0.24, -0.45 * t, 0);
+    },
+    filmSeconds: 8,
+  },
 ];
 
 /** Installed in every page as globals, so scene functions can call them by name. */
