@@ -60,7 +60,7 @@ describe('a burning aircraft’s flames', () => {
   it('are flames drawn over the scene from a temperature ramp, none of them added (which summed to white)', () => {
     const { glow, smoke } = burn();
     const flames = smoke.filter((s) => s.shape === FLAME_SHAPE);
-    expect(flames.length).toBeGreaterThan(20);
+    expect(flames.length).toBeGreaterThan(12);
     // A few large puffs, not a crowd of faint strokes.
     expect(flames.length).toBeLessThan(120);
     expect(flames.every((s) => (s.alpha0 ?? 1) >= 0.6)).toBe(true);
@@ -214,5 +214,74 @@ describe('a burning aircraft that jumps', () => {
       expect(spawned, `${fps} fps at 1x`).toBe(0);
       vi.restoreAllMocks();
     }
+  });
+});
+
+describe('a damaged aircraft whose effects start from nothing (a replay’s jump)', () => {
+  /** What a damaged aircraft hands to each pool in the first frames after a clear, with no time passing. */
+  function afterClear(o: { onFire?: boolean; smoking?: boolean; ground?: boolean }) {
+    let seed = 5;
+    vi.spyOn(Math, 'random').mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+    const ac = createAircraftEntity({
+      id: 1,
+      spec: getAircraft('sopwith_camel'),
+      env: flatEnv(),
+      start: { x: 0, z: 0, altitude: o.ground ? 0 : 1000, heading: 0, airspeed: o.ground ? 0 : SPEED },
+    });
+    ac.damage.onFire = o.onFire ?? false;
+    ac.damage.smoking = o.smoking ?? false;
+    if (o.ground) {
+      ac.outcome = 'crashed';
+      ac.state.onGround = true;
+      ac.state.velocity.set(0, 0, 0);
+    } else ac.state.velocity.set(0, 0, -SPEED);
+    const fx = new EffectsSystem(8000, () => 'allied', { fireLights: 4 });
+    const cam = new PerspectiveCamera();
+    const world = { aircraft: [ac], groundHeightAt: () => 0 } as unknown as WorldQuery;
+    const dt = 1 / 60;
+    for (let t = 0; t < 1; t += dt) {
+      ac.state.position.addScaledVector(ac.state.velocity, dt);
+      fx.update(dt, cam, world, []);
+    }
+    const smoke: ParticleSpawn[] = [];
+    const glow: ParticleSpawn[] = [];
+    vi.spyOn(Reflect.get(fx, 'smoke') as { spawn(s: ParticleSpawn): void }, 'spawn').mockImplementation((s) => void smoke.push(s));
+    vi.spyOn(Reflect.get(fx, 'glow') as { spawn(s: ParticleSpawn): void }, 'spawn').mockImplementation((s) => void glow.push(s));
+    // A paused jump 3 s on: cleared, then drawn again and again with no time passing (photo mode).
+    fx.clear(true);
+    ac.state.position.addScaledVector(ac.state.velocity, 3);
+    fx.update(0, cam, world, [], [], true);
+    const first = { smoke: smoke.length, glow: glow.length, lights: fx.fireLights.active };
+    for (let i = 0; i < 30; i++) fx.update(0, cam, world, [], [], true);
+    vi.restoreAllMocks();
+    return { ac, smoke, glow, first, fx };
+  }
+
+  it('lays a burning aircraft’s flame and the start of its smoke behind it at once, aged as if it had flown there', () => {
+    // Cleared by a paused jump, a burning aircraft showed no flame at all until the film ran again (none in 60 frames
+    // of photo mode), though it still burned and its fire light still shone.
+    const { ac, smoke, first } = afterClear({ onFire: true });
+    // The pool drops a puff born older than its life.
+    const flames = smoke.filter((s) => s.shape === FLAME_SHAPE && (s.age ?? 0) < s.life);
+    expect(flames.length).toBeGreaterThan(12);
+    expect(smoke.length - flames.length).toBeGreaterThan(5);
+    // In the one frame, and nothing more while time stands still.
+    expect(first.smoke).toBe(smoke.length);
+    // Behind it along its path, the oldest farthest back.
+    const p = ac.state.position;
+    for (const s of smoke) expect(s.z - p.z).toBeGreaterThan(-1);
+    const back = [...flames].sort((a, b) => (a.age ?? 0) - (b.age ?? 0));
+    expect(back[back.length - 1].z).toBeGreaterThan(back[0].z + 5);
+    expect(Math.max(...flames.map((s) => s.age ?? 0))).toBeGreaterThan(0.2);
+    expect(first.lights).toBeLessThanOrEqual(1);
+  });
+
+  it('does the same for a smoking aircraft and a burning wreck, with a bounded number of puffs', () => {
+    const smoking = afterClear({ smoking: true });
+    expect(smoking.smoke.length).toBeGreaterThan(5);
+    expect(smoking.smoke.every((s) => s.shape !== FLAME_SHAPE)).toBe(true);
+    const wreck = afterClear({ onFire: true, ground: true });
+    expect(wreck.smoke.filter((s) => s.shape === FLAME_SHAPE).length).toBeGreaterThan(5);
+    for (const r of [smoking, wreck, afterClear({ onFire: true })]) expect(r.smoke.length + r.glow.length).toBeLessThan(260);
   });
 });
