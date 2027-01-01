@@ -1291,11 +1291,14 @@ export class EffectsSystem {
     this.glow.update(dt, this.wind, camera, false);
   }
 
-  /** Nothing left in flight or on the ground (a replay jumping back). */
-  clear(): void {
+  /**
+   * Nothing left in flight or on the ground (a replay jumping): puffs, flashes, fires, fire lights and the emitters'
+   * distance counts. `keepCraters` (a jump forward) keeps the craters already made.
+   */
+  clear(keepCraters = false): void {
     this.smoke.clear();
     this.glow.clear();
-    this.bombs.clear();
+    this.bombs.clear(keepCraters);
     this.fires.length = 0;
     this.debris.length = 0;
     this.emitAcc.clear();

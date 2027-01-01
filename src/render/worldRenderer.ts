@@ -481,8 +481,8 @@ export class WorldRendererImpl implements WorldRenderer {
     this.effects.handleEvent(e);
   }
 
-  clearEffects(): void {
-    this.effects.clear();
+  clearEffects(keepCraters = false): void {
+    this.effects.clear(keepCraters);
   }
 
   /** Dev/QA: called with the game camera just before rendering (screenshot rigs). */

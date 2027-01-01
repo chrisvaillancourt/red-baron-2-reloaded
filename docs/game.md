@@ -607,8 +607,9 @@ fifth step: flying aircraft within 2 cm and 1° at worst (0.2° at the 99th perc
 **Watching** (`replaySession.ts`, `replayScene.ts`, `replayWorld.ts`). `FlightLauncher.replay`
 (`src/core/interfaces.ts`) mounts a `ReplaySession`, which builds a world renderer, the aircraft
 visuals and the audio as a flight does, and feeds them through `WorldQuery` (`replayWorld`),
-`AircraftEntity` views and `handleEvent`. Nothing is simulated again. A jump back runs
-`ReplayScene.rewind()`: `WorldRenderer.clearEffects()` takes away smoke, fire and craters, and
+`AircraftEntity` views and `handleEvent`. Nothing is simulated again. A jump either way runs
+`ReplayScene.afterJump()`: `WorldRenderer.clearEffects()` takes away smoke, fire, flashes, fire lights and craters (so a jump
+forward piles no flames up at the new place, nor leaves a light at the old one), and after a jump back
 each aircraft visual that shows more damage than the new time had (bullet holes, a lost wing),
 each wrecked ground target, each burnt balloon and each balloon whose observer had not yet jumped is made again. A jump asked for during that
 waits, and the last one asked for wins. The replay registers as the flight in progress
