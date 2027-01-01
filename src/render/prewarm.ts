@@ -4,7 +4,7 @@
  * time something is drawn with it: the first hit, burst or look back at the pilot otherwise
  * stalled a frame in the middle of the fight.
  */
-import { InstancedBufferGeometry, InstancedMesh, type BufferGeometry, type Object3D } from 'three';
+import { Color, InstancedBufferGeometry, InstancedMesh, type BufferGeometry, type Material, type Object3D } from 'three';
 
 const STAND_INS = new WeakMap<Object3D, readonly Object3D[]>();
 
@@ -15,6 +15,29 @@ const STAND_INS = new WeakMap<Object3D, readonly Object3D[]>();
  */
 export function warmsWithStandIns(group: Object3D, standIns: readonly Object3D[]): void {
   STAND_INS.set(group, standIns);
+}
+
+/** three reads up to this many instance matrices from a uniform buffer (64 KiB) and more from vertex attributes. */
+export const SMALL_BATCH = 1024;
+
+/**
+ * Hidden, empty stand-ins for the instanced meshes a layer will draw with this geometry and material: one small and
+ * one large, because three builds a different shader for more than `SMALL_BATCH` instances (`Instance.js`).
+ */
+export function instancedStandIns(
+  geometry: BufferGeometry,
+  material: Material,
+  o: { receiveShadow: boolean; colors: boolean },
+): InstancedMesh[] {
+  return [1, SMALL_BATCH + 1].map((room) => {
+    const m = new InstancedMesh(geometry, material, room);
+    if (o.colors) m.setColorAt(0, new Color(1, 1, 1));
+    m.count = 0;
+    m.visible = false;
+    m.receiveShadow = o.receiveShadow;
+    m.name = 'stand-in';
+    return m;
+  });
 }
 
 /**

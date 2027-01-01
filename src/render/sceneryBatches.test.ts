@@ -13,7 +13,7 @@ import {
   Vector3,
 } from 'three';
 import { SceneryBatches, type SceneryCell } from './sceneryBatches';
-import { drawEverythingOnce } from './prewarm';
+import { drawEverythingOnce, SMALL_BATCH } from './prewarm';
 
 const SIZE = 500;
 
@@ -247,17 +247,23 @@ describe('SceneryBatches', () => {
     drawEverythingOnce(scene, new Group(), () => {
       during = b.group.children.filter((o) => o.visible).map((o) => o.name);
     });
-    expect(during.filter((n) => n === 'stand-in')).toHaveLength(3);
+    expect(during.filter((n) => n === 'stand-in')).toHaveLength(6); // three shapes, small and large
     for (const h of hidden) expect(during).not.toContain(h.name);
   });
 
-  it('keeps a hidden, empty stand-in of every shape for shader warm-up', () => {
+  it('keeps hidden, empty stand-ins of every shape for shader warm-up, small and large', () => {
     const b = batches();
     const standIns = b.group.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh && !o.visible);
-    expect(standIns.map((m) => [m.geometry, m.receiveShadow, m.count, !!m.instanceColor])).toEqual([
-      [NEAR, true, 0, true],
-      [FAR, false, 0, true],
-      [STUB, true, 0, true],
-    ]);
+    const shapes = [
+      [NEAR, true],
+      [FAR, false],
+      [STUB, true],
+    ] as const;
+    expect(standIns.map((m) => [m.geometry, m.receiveShadow, m.instanceMatrix.count > SMALL_BATCH, m.count, !!m.instanceColor])).toEqual(
+      shapes.flatMap(([g, shadow]) => [
+        [g, shadow, false, 0, true],
+        [g, shadow, true, 0, true],
+      ]),
+    );
   });
 });

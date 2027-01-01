@@ -27,7 +27,7 @@ import type { QualityPreset } from './quality';
 import { StillGroup } from './stillGroup';
 import { orchardTreeGeometry, treeMaterial } from './treeShapes';
 import { buildTownTile, TILE, type InstanceSet, type TownTileData, type TownTileRequest } from './townTiles';
-import { warmsWithStandIns } from './prewarm';
+import { instancedStandIns, warmsWithStandIns } from './prewarm';
 import { WorkerPool } from './workerPool';
 import { terrainHeightAt } from '../world/terrain';
 
@@ -212,7 +212,7 @@ export class TownLayer {
     this.date = date;
     this.fruitLook.setSeason(seasonOf(date).name);
     this.group.name = 'towns';
-    // Hidden, empty stand-ins, one for each way addTile draws (geometry, material, shadows, colours): warming up the
+    // Hidden, empty stand-ins for each way addTile draws (geometry, material, shadows, colours): warming up the
     // shaders (prewarm.ts) draws these instead of every tile, whose hidden gardens and lanes would be millions of
     // triangles, and finds every program before any tile has come.
     const standIns: InstancedMesh[] = [];
@@ -227,15 +227,9 @@ export class TownLayer {
       [this.fruitGeo, this.fruitLook.material, true, true],
       [this.laneGeo, this.laneMat, true, true],
     ] as const) {
-      const m = new InstancedMesh(geo, mat, 1);
-      if (colors) m.setColorAt(0, new Color(1, 1, 1));
-      m.count = 0;
-      m.visible = false;
-      m.receiveShadow = shadows;
-      m.name = 'stand-in';
-      this.group.add(m);
-      standIns.push(m);
+      standIns.push(...instancedStandIns(geo, mat, { receiveShadow: shadows, colors }));
     }
+    this.group.add(...standIns);
     warmsWithStandIns(this.group, standIns);
     this.pool = new WorkerPool({
       name: 'towns',
