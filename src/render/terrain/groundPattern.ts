@@ -852,8 +852,8 @@ function fieldsRich(ctx: Ctx): void {
       ctx.exposed.assign(0.25);
       ctx.soil.assign(0.2);
       const tP = mix(float(14), float(22), h1);
-      const tl = stripes(a.add(0.75), tP, 0.2, px).add(stripes(a.sub(0.75), tP, 0.2, px));
-      fieldCol.mulAssign(float(1).sub(tl.mul(0.32)));
+      const tl = stripes(a.add(0.75), tP, 0.35, px).add(stripes(a.sub(0.75), tP, 0.35, px));
+      fieldCol.mulAssign(float(1).sub(tl.mul(0.16)));
       ctx.trough.assign(tl.mul(0.5));
       const drill = ridges(a, 0.18, px);
       fieldCol.mulAssign(drill.sub(0.5).mul(0.1).add(1));
@@ -947,7 +947,7 @@ function fieldsRich(ctx: Ctx): void {
         .mul(0.3);
       fieldCol.assign(mix(fieldCol, chalk.mul(0.92), flint));
       ctx.trough.assign(max(dead, float(1).sub(slice).mul(0.6)));
-      ctx.exposed.assign(slice.mul(0.6).add(crown.mul(0.3)).add(0.1).mul(float(1).sub(dead)));
+      ctx.exposed.assign(slice.mul(0.5).add(crown.mul(0.5)).mul(float(1).sub(dead)));
     })
     .Else(() => {
       // Stubble: pale straw in the reaper's passes, with weeds coming through.
@@ -1066,12 +1066,12 @@ function seasonGround(ctx: Ctx, m: V4, n: V3 | undefined): void {
     ctx.col.assign(mix(ctx.col, ctx.col.mul(0.55), pud));
     ctx.water.assign(max(ctx.water, pud.mul(0.7)));
     const fl = smoothstep(
-      S.sodden.mul(-0.2).add(0.72),
-      S.sodden.mul(-0.2).add(0.8),
-      tblob(p.div(36).add(6)).add(tnoise(p.div(7)).sub(0.5).mul(0.05)),
+      S.sodden.mul(-0.12).add(0.78),
+      S.sodden.mul(-0.12).add(0.86),
+      tblob(p.div(14).add(6)).add(tnoise(p.div(7)).sub(0.5).mul(0.05)),
     )
       .mul(ctx.churnRaw)
-      .mul(smoothstep(0.4, 0.9, S.sodden))
+      .mul(smoothstep(0.5, 0.95, S.sodden))
       .toVar();
     ctx.col.assign(mix(ctx.col, mix(ctx.warBase.mul(0.4), col3(ctx, 'water').mul(1.2), 0.45), fl.mul(0.85)));
     ctx.water.assign(max(ctx.water, fl.mul(0.8)));
@@ -1094,7 +1094,9 @@ function seasonGround(ctx: Ctx, m: V4, n: V3 | undefined): void {
     const patchN = tblob(p.div(42).add(5))
       .mul(0.6)
       .add(mix(float(0.5), tnoise(p.div(8).add(2)), fineK).mul(0.4));
-    const cover = smoothstep(th.mul(1.05).sub(0.1), th.mul(1.05).add(0.05), patchN).toVar();
+    // A thaw opens patches; fresh snow lies whole, scoured thinner in broad streaks by the wind.
+    const cover = mix(float(1), smoothstep(th.mul(1.05).sub(0.1), th.mul(1.05).add(0.05), patchN), smoothstep(0, 0.12, th)).toVar();
+    cover.mulAssign(float(1).sub(smoothstep(0.55, 0.85, tblob(p.div(230).add(vec2(p.y.div(900), 0)))).mul(0.22)));
     if (n) {
       // Thinner on slopes toward the sun.
       const sunH = vec2(S.sun.x, S.sun.z);
@@ -1102,7 +1104,7 @@ function seasonGround(ctx: Ctx, m: V4, n: V3 | undefined): void {
       cover.mulAssign(float(1).sub(smoothstep(0.02, 0.14, sl).mul(th.mul(0.55).add(0.35))));
     }
     // Even a full cover leaves the plow's ridges and the stubble a little grey; thin or thawing snow shows more.
-    const show = clamp(float(1).sub(sn).mul(0.6).add(th.mul(0.4)).add(0.35), 0, 1);
+    const show = clamp(float(1).sub(sn).mul(0.5).add(th.mul(0.4)).add(0.5), 0, 1);
     cover.mulAssign(float(1).sub(ctx.exposed.mul(show).mul(0.9)));
     cover.mulAssign(float(1).sub(ctx.hedgeNear.mul(0.75)));
     cover.mulAssign(float(1).sub(ctx.trenchInk.mul(0.85)));
@@ -1111,7 +1113,7 @@ function seasonGround(ctx: Ctx, m: V4, n: V3 | undefined): void {
     cover.mulAssign(float(1).sub(clamp(ctx.water.mul(1.4), 0, 1).mul(0.8)));
     cover.mulAssign(float(1).sub(road.mul(0.2)).sub(ctx.churn.mul(fresh).mul(0.45)));
     const dirty = max(max(road.mul(0.75), aero.mul(0.3)), max(ctx.tw.mul(0.4), ctx.churnRaw.mul(fresh.mul(0.35).add(0.35))));
-    const snowCol = vec3(0.66, 0.68, 0.72)
+    const snowCol = vec3(0.6, 0.62, 0.655)
       .mul(
         tnoise(p.div(3.3))
           .sub(0.5)
