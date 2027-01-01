@@ -83,7 +83,7 @@ world.render(camera);
 * **Renderer** (step 2 of the [visuals plan](visuals.md), in progress): three's `WebGPURenderer`, on native WebGPU or its WebGL 2 fallback (`gpuRenderer.ts`). It starts asynchronously, so `createWorldRenderer` resolves once it can draw; a flight or battery canceled meanwhile disposes what it gets. `?renderer=webgpu` or `?renderer=webgl` in the URL forces a backend in any build (`E2E_RENDERER` does it for the browser tests); `world.stats()` and flight reports give `backend` and `depth` (reversed on WebGPU and on the fallback with `EXT_clip_control`, logarithmic without). Each `render()` starts a new node frame (`advanceNodeFrame`): three starts one only in its own animation loop, and a pass draws its scene once per node frame, so without it a second draw in a frame would show the old picture. Materials are node materials; those not yet ported from GLSL are plain placeholders in `port/` (see its README). Ported: the sky, clouds, particles, tracers and the spotting dot, each in its own module; what they share (the GLSL noise, a camera-facing billboard, `seeThrough` for soft edges blended in linear light) is in `nodes/shared.ts`. The spotting dot is a quad sized to `DOT_PX` CSS pixels each frame, since WebGPU draws points one pixel wide.
 * **Losing the graphics card:** three restores neither backend's device. A lost device calls `world.onDeviceLost` once and nothing is drawn after. A flight then holds still, builds a new renderer and world on a new canvas over the old one (which keeps the input listeners) with the same aircraft, streams the terrain and prewarms, and goes on; it ends, with its result, only if that fails. Airfield Defense ends the battery, as before.
 * **Shaders before take-off:** `await world.prewarm(camera)` reveals everything, runs `compileAsync`, draws one frame through `render()` (so the pipelines built match the flight's: the post pass target and sample count, the lights, the shadow map) and waits for the graphics card to finish (`waitForGpu`). A cold first frame takes seconds of compiling on the fallback and seconds of GPU work on WebGPU; both stay behind the loading screen.
-* Haze (`haze.ts`): the scene is linear until tone mapping at the end, so haze mixes in a perceptual space, `pow(mix(pow(c, g), pow(fog, g), k), 1/g)` with g = 1/7, the exponent closest to the old display-space mix over typical ground, cloud and sky colors (0.012 mean display error; 1/2.2 gives 0.023, a linear mix 0.053; `haze.test.ts`). The fog color is `displayToLinear` of the old display fog color. Three's materials get it from `scene.fogNode`; custom node materials call `applyHaze(rgb, distance)`.
+* Haze (`haze.ts`): the scene is linear until tone mapping at the end, so haze mixes in a perceptual space, `pow(mix(pow(c, g), pow(fog, g), k), 1/g)` with g = 1/7, the exponent closest to the old display-space mix over typical ground, cloud and sky colors (0.012 mean display error; 1/2.2 gives 0.023, a linear mix 0.053; `haze.test.ts`). The fog color is `displayToLinear` of the old display fog color. Three's materials get it from `scene.fogNode`; custom node materials call `applyHazeAlong(rgb, distance, dir)` (or `applyHaze(rgb, distance)` for the flat amount). On every preset the haze thins with height ([Clouds, haze and high cloud](#clouds-haze-and-high-cloud)).
 * Add aircraft visuals etc. to `world.scene`. Sun shadows follow the camera (±220 m), so only nearby casters matter; set `castShadow` on aircraft.
 * Loading screen: keep calling `update()` with the start camera and `await world.whenReady()` (resolves when no terrain chunks are pending). A worker that fails, such as one whose script won't load, never holds it up: its share goes to the other workers or is built on the main thread, a little each frame.
 * Balloons: `scene.add(world.createBalloonVisual(b))`; `update()` syncs position, tether length and burning state for every visual it created (keyed by balloon id).
@@ -93,7 +93,7 @@ world.render(camera);
 * `world.sunDirection`, `world.stats()` (fps, draw calls, triangles, terrain chunks, per-subsystem CPU ms), `world.effects` (direct calls: `explosion`, `flak`, `sparks`...).
 * Quality presets: `src/render/quality.ts` (terrain LOD, mask resolution, shadows, tree radius/density, cloud puff budget, building distance, far plane, particle cap, post effects).
 * Post effects (`post/postFx.ts`): three's `RenderPipeline`. A scene pass in linear half float, with 4× multisampling when the preset has anti-aliasing; on High and Ultra three's bloom on that high-range picture (threshold 0.8 linear, about 0.86 on screen, the old display threshold; it replaced D-123's display-space glow); tone mapping (ACES, exposure 1) and sRGB; then the color grade (`post/grade.ts`, from sun height, overcast and visibility), vignette and film grain on display values. Low has none; Medium has no bloom. An overlay (`world.overlay`: Airfield Defense's guns) is a second pass with its own camera and depth, laid over the first by its alpha before the bloom. `__rb2render.post.enabled = false` in the dev console, or `nopost=1` on `dev/world.html`, draws straight to the canvas without effects.
-* Cloud shadows (`cloudShadows.ts`, D-124): cumulus bodies from `world/clouds.ts` are splatted as soft multi-lobe blobs, offset along the sun by their height, into a 256² texture (44 km square) in the clouds' drifting frame. Shaders subtract the wind drift each frame, so shadows glide without rebuilds; the texture is rebuilt when the camera travels 3 km or the weather changes. `shadeSunlight(sun, uniforms)` (`cloudShadowNodes.ts`) dims the sun's own light by `cloudShadow(world x, z)`, so every lit material, aircraft included, darkens only its direct sunlight. Off on clear days, under full overcast and with the sun below ~5°.
+* Cloud shadows (`cloudShadows.ts`, D-124): on Low, cumulus bodies from `world/clouds.ts` are splatted as soft multi-lobe blobs, offset along the sun by their height, into a 256² texture (44 km square) in the clouds' drifting frame; on Medium and up the same square is drawn at 512² on the graphics card from the volumetric clouds' own density (`volumetric/cloudShadowPass.ts`), so a shadow has the shape of the cloud over it. Shaders subtract the wind drift each frame, so shadows glide without rebuilds; the texture is rebuilt when the camera travels 3 km or the weather changes. `shadeSunlight(sun, uniforms)` (`cloudShadowNodes.ts`) dims the sun's own light by `cloudShadow(world x, z)`, so every lit material, aircraft included, darkens only its direct sunlight. Off on clear days, under full overcast and with the sun below ~5°.
 * Ground grain (`terrain/detailTexture.ts`): a 256² tileable texture generated at startup (R fine grain, G clumps, each centred on 0.5) is sampled at 2.6 m and 21 m in the terrain shader as a brightness modulation and a small bump. Mipmaps average it to 0.5 with distance, so it fades out on its own and stays crisp at grazing angles with anisotropic filtering. Crop fields also get ridge-and-furrow relief and along-row growth streaks; pasture gets tussocks. Both are masked out of churned ground, woods and towns.
 * House detail (`facades.ts`): the instanced walls get windows, a door, shutters on some houses, sills and rising damp, laid out in metres from the instance scale (more bays on longer walls, a window row per 2.9 m storey where the whole window fits under the eaves; about one building in eight stays a plain barn). Roofs get tile courses and patchy weathering. Every feature is box-filtered by its pixel footprint, so it fades to its average tone from altitude. Ruins use a separate plain material. `FacadeMaterial` and `RoofTileMaterial` are node materials that paint after the instance color (`setupDiffuseColor`), read scale and seed from the instance matrix (`referenceAttribute`), and never branch, so `fwidth` is legal in WGSL.
 * Aerodrome landing grounds (`aerodromes.ts` `wearGrass`): the mown decal is slightly desaturated with patchy growth, a worn landing lane by the T, a scuffed apron before the hangars, and a ragged ~25 m alpha-feathered edge into the fields (transparent, no depth write).
@@ -106,7 +106,59 @@ world.render(camera);
 * Two traps that make three re-derive a material's shader for every draw: a transparent `DoubleSide` material without `forceSinglePass`, and one material shared by instanced meshes with and without instance colours.
 
 ### Components
-Sky (`sky.ts`, Preetham with a CPU port for matching haze), terrain (`terrain/`: quadtree LOD built in a worker pool, land-use shader, feature mask for water/roads), sea, river & road ribbons (near camera), towns/farms/ruins (`towns.ts`, instanced per 8 km tile, released two tiles beyond building distance), trees (`trees.ts`, streamed 500 m cells), aerodromes, clouds (billboard cumulus + overcast deck, in-cloud whiteout), effects (`effects/`: particles, tracers, event handling, bombs).
+Sky (`sky.ts`, Preetham with a CPU port for matching haze), terrain (`terrain/`: quadtree LOD built in a worker pool, land-use shader, feature mask for water/roads), sea, river & road ribbons (near camera), towns/farms/ruins (`towns.ts`, instanced per 8 km tile, released two tiles beyond building distance), trees (`trees.ts`, streamed 500 m cells), aerodromes, clouds (ray-marched on Medium and up, billboard cumulus and overcast deck on Low, in-cloud whiteout; [Clouds, haze and high cloud](#clouds-haze-and-high-cloud)), effects (`effects/`: particles, tracers, event handling, bombs).
+
+### Clouds, haze and high cloud
+
+Step 4 of the [visuals plan](visuals.md). On Medium, High and Ultra (`volumetricClouds` in `quality.ts`) the cumulus and the
+overcast are ray-marched; Low keeps the sprite puffs and decks. `CloudLayer` (`clouds.ts`) keeps its interface for both, and
+`worldRenderer.ts` calls `clouds.prepare(renderer, camera)` before the scene pass. The parts, each in its own file under
+`src/render/volumetric/`:
+
+* **The shape** (`cloudShape.ts`). `CloudMap` writes the AI's bodies (`CloudField.bodiesInCell`) into a 512² half-float map
+  in the drifting frame, rebuilt when the camera has moved 3 km (a few ms): for each texel, how far inside the nearest body's
+  ellipse it is (the AI's own `1 - dx² - dz²`), that body's middle and half thickness, and the distance to the nearest cloud,
+  so a ray jumps over empty air. `1.5 (c - dy²)` is then exactly `CloudField.densityAt` for that body. Two octaves of a tiling
+  Perlin–Worley volume push its surface in and out (more at the top: billows), a cellular volume thins the edge into wisps
+  (more at the base), and the base is cut flat. The AI's density fades over the outer 40 % of a body, which drawn as it is looks
+  like cotton wool, so the carved density turns solid over a short distance near where the AI's line of sight stops seeing
+  through. Heavy overcast adds the AI's stratus slab, with a rolling base and top and cells inside. `densityCpu` is the CPU twin.
+* **The noise** (`cloudNoise.ts`): a 96³ and a 32³ byte volume, built in a worker (`cloudNoise.worker.ts`, about 0.7 s) while
+  the loading screen waits (`whenReady`, `CloudLayer.pendingCount`).
+* **The march** (`cloudMarch.ts`): one ray per pixel of a target at half (High, Ultra) or 0.4 (Medium) of the canvas's
+  resolution, 96, 128 or 72 steps, fine detail out to 8, 12 or 5 km. The ray ignores the scene's depth: it runs from the camera
+  through the cloud band to the clouds' far edge. Each sample is lit by the sun through the cloud toward it (six growing
+  steps, three octaves of multiple scattering, a silver lining toward the sun, dark cores with bright edges), by the sky from
+  above dimmed by the cloud over it, and by the ground from below, in linear high dynamic range; the sun's colour and the sky's
+  give the time of day. It writes premultiplied radiance and opacity, and the opacity-weighted mean and spread of the distance
+  along the ray. It also works out the shafts (below).
+* **The accumulation** (`cloudAccumulation.ts`). Each frame's march, jittered along the ray, is blended with the last frame's
+  result (90 %) read where that cloud was on screen (reprojected by its mean distance and the wind's drift since) and clamped to
+  this frame's 3×3 neighbourhood, so a cloud that moved or appeared leaves no ghost; a camera jump of 300 m or a turn of 37°
+  in one frame, or a weather change, starts afresh. The result is drawn in the scene pass as three full-screen sheets, each a
+  third of the cloud's optical depth, at depths spread over its distance range (nearest at least 24 m away), depth-tested
+  against the opaque scene at full resolution.
+* **How see-through things meet clouds.** Because the march never sees the scene's depth, no scene edge enters the cloud
+  picture: wires, struts and distant aircraft are cut out by the depth test at full resolution and pick up no cloud colour,
+  and reprojection never has to guess what was behind an aircraft. An aircraft inside a cloud is covered by the sheets in front
+  of it. Smoke, fire and tracers (`renderOrder` 20–22) are drawn after the sheets and dim themselves by `cloudVeil(distance)`,
+  the cloud's transmittance up to their own distance from the stored range, so smoke in front of a cloud is drawn over it and
+  smoke behind fades by the cloud between. The spotting dot (`renderOrder` 3) is drawn before the sheets, so a cloud covers it
+  whether it is in front or behind, as with the sprites.
+* **Parity with the AI** (`cloudShape.test.ts`): along 478–1,498 sight lines per weather that graze and cross bodies, the
+  render's transmittance differs from `CloudField.transmittance` by 0.05–0.06 on average with cumulus (0.012 under overcast),
+  and the two agree on whether an aircraft is hidden (transmittance below `SIGHT_MIN_TRANSMITTANCE`) on 96 % of them, the
+  rest split about evenly between the two sides.
+* **Haze** (`haze.ts`, every preset): density falls by e every 1,100 m of height, and the amount is today's squared
+  exponential over the distance times the mean density along the ray (`heightFactor`), so along the ground visibility means
+  what the weather says, a level view at 2,000 m sees about six times as far and a view up clears. The white-out inside a cloud
+  (`hazeLocalDensity`) doesn't thin. The haze is brighter toward the sun (`hazeSunGlow`), and the sky dome's horizon fades
+  into the same colour. **Shafts** (Medium and up): twelve samples along each marched ray, out to the cloud or the ground,
+  look up the ground shadow map under them along the sun, and the share in sunlight (`hazeShafts`) darkens the haze's light
+  where cloud shades the air, more at low sun (`hazeShaftDepth`).
+* **High thin cloud** (`cirrus.ts`, every preset): cirrus streaks at 9 km and, on some days, a faint altocumulus field at 5.2 km,
+  drawn in the sky dome from the shared value-noise fbm, drifting at 18 m/s, lit by the sun's colour and the sky's. Which a day
+  has comes from a hash of the date (`cirrusFor`), less under a heavy overcast.
 
 **Builds in workers** (`workerPool.ts`). Terrain chunks (up to four workers, two requests
 each), crater grids (one worker), tree cells (one, six requests) and town tiles (one, two

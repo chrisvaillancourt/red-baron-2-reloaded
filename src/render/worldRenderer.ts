@@ -27,7 +27,8 @@ import { AerodromeLayer } from './aerodromes';
 import { cirrusFor } from './cirrus';
 import { CloudLayer } from './clouds';
 import { CloudShadows } from './cloudShadows';
-import { shadeSunlight } from './cloudShadowNodes';
+import { SHADOW_N } from './volumetric/cloudShadowPass';
+import { cloudShadowNode, shadeSunlight } from './cloudShadowNodes';
 import { drawCalls } from './drawCalls';
 import { EffectsSystem } from './effects/effectsSystem';
 import { hourForTimeOfDay, seasonOf, sunPosition, turbidityFor } from './environment';
@@ -44,11 +45,13 @@ import {
   type RendererBackend,
 } from './gpuRenderer';
 import {
+  applyHazeAlong,
   displayToLinear,
   hazeColor,
   hazeDensity,
   hazeFogNode,
   hazeLocalDensity,
+  hazeShaftDepth,
   hazeSunDir,
   hazeSunGlow,
 } from './haze';
@@ -221,7 +224,9 @@ export class WorldRendererImpl implements WorldRenderer {
     this.mask = buildFeatureMask(this.date, this.quality.maskResolution);
     this.grainTexture = createDetailTexture(Math.min(8, this.renderer.getMaxAnisotropy()));
     this.terrainMaterial = createTerrainNodeMaterial({ mask: this.mask.texture, maskRect: this.mask.rect, grain: this.grainTexture });
-    // Cloud shadows dim only the sun's own light, on every lit material (cloudShadowNodes.ts).
+    // Cloud shadows dim only the sun's own light, on every lit material (cloudShadowNodes.ts). With volumetric
+    // clouds they are drawn from the clouds' own density.
+    if (this.quality.volumetricClouds) this.cloudShadows.useGpu(SHADOW_N);
     shadeSunlight(this.sun, this.cloudShadows.uniforms);
     this.terrain = new TerrainSystem(this.terrainMaterial.material, this.date, {
       maxLevel: this.quality.terrainMaxLevel,
@@ -243,7 +248,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.scene.add(this.trees.group);
     this.aerodromes = new AerodromeLayer(this.date);
     this.scene.add(this.aerodromes.group);
-    this.clouds = new CloudLayer(this.quality);
+    this.clouds = new CloudLayer(this.quality, applyHazeAlong, cloudShadowNode(this.cloudShadows.uniforms), this.cloudShadows);
     this.scene.add(this.clouds.group);
     this.effects = new EffectsSystem(this.quality.maxParticles, (x, z) => this.sideOfGround(x, z));
     this.scene.add(this.effects.group);
@@ -308,6 +313,7 @@ export class WorldRendererImpl implements WorldRenderer {
     hazeSunGlow.value
       .setRGB(this.sun.color.r, this.sun.color.g, this.sun.color.b)
       .multiplyScalar(this.sun.intensity * 0.035 * (1 - 0.8 * overcast) * (0.5 + 0.5 * Math.min(1, 12_000 / weather.visibilityM)));
+    hazeShaftDepth.value = this.quality.volumetricClouds ? (0.18 + 0.3 * warm) * (1 - overcast) : 0;
 
     // High thin cloud, lit like the sky around it.
     {
@@ -338,7 +344,11 @@ export class WorldRendererImpl implements WorldRenderer {
       this.aerodromes.setDate(date);
     }
     this.trees.setSeason(seasonOf(date).name);
-    this.clouds.setWeather(weather, this.sunDirection, this.fogDisplay, overcast);
+    this.clouds.setWeather(weather, this.sunDirection, this.fogDisplay, overcast, {
+      sun: new Vector3(this.sun.color.r, this.sun.color.g, this.sun.color.b).multiplyScalar(this.sun.intensity),
+      sky: p,
+      ground: (({ r, g, b }) => new Vector3(r, g, b).multiplyScalar(0.6))(new Color(PALETTES[seasonOf(date).name].pasture)),
+    });
     this.cloudShadows.setWeather(weather, this.sunDirection, overcast);
     this.effects.setWind(weather.wind);
     this.effects.setDate(date);
@@ -470,6 +480,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.renderer.info.reset();
     const dt = Math.min(0.1, this.frameTimes[this.frameTimes.length - 1] / 1000);
     this.output.overlay = this.overlay;
+    this.clouds.prepare(this.renderer, camera);
     this.output.render(this.renderer, this.scene, camera, dt);
     this.lastCpu.render = performance.now() - t0;
     this.timings.render = (this.timings.render ?? 0) * 0.9 + this.lastCpu.render * 0.1;
@@ -497,6 +508,7 @@ export class WorldRendererImpl implements WorldRenderer {
   async whenReady(): Promise<void> {
     await this.terrain.whenReady();
     await this.craterGrids.whenReady();
+    await this.clouds.ready;
     await new Promise<void>((resolve) => {
       const t0 = performance.now();
       const check = () => {
