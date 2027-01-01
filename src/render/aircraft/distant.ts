@@ -51,7 +51,9 @@ export function spanPixels(span: number, at: Vector3, camera: Camera, heightPx: 
   const persp = camera as PerspectiveCamera;
   if (persp.isPerspectiveCamera) {
     _viewProjection.multiplyMatrices(persp.projectionMatrix, persp.matrixWorldInverse);
-    if (!_frustum.setFromProjectionMatrix(_viewProjection).intersectsSphere(_around.set(at, span))) return NaN;
+    // The camera's own depth convention, as three passes it: without it the far plane is missed on reversed depth.
+    _frustum.setFromProjectionMatrix(_viewProjection, persp.coordinateSystem, persp.reversedDepth);
+    if (!_frustum.intersectsSphere(_around.set(at, span))) return NaN;
     const p = _inView.copy(at).applyMatrix4(persp.matrixWorldInverse);
     const z = -p.z;
     if (z <= 0) return Infinity; // Level with the camera, and in view: it is close.
