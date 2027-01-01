@@ -371,6 +371,13 @@ export const SCENES = [
     query: { town: 'Arras', alt: 450, pitch: -4, yaw: 250, date: '1917-07-01', tod: 'dusk', cover: 0.5, base: 1100, vis: 20000, back: 0 },
   },
   {
+    name: 'sky-evening-wide',
+    tags: ['sky', 'clouds'],
+    title: 'An evening sky of cumulus out to the horizon, toward the low sun, 1,200 m',
+    page: 'world',
+    query: { town: 'Arras', alt: 1200, pitch: 3, yaw: 250, date: '1917-07-01', tod: 'dusk', cover: 0.45, base: 1400, back: 0 },
+  },
+  {
     name: 'sky-ground-shadows',
     tags: ['sky', 'clouds'],
     title: 'Cloud shadows on the ground from 2,600 m, afternoon',
