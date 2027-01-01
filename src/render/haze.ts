@@ -16,6 +16,7 @@
 import { Color } from 'three';
 import { exp, float, max, mix, output, positionView, pow, uniform, vec3, vec4 } from 'three/tsl';
 import type { Node } from 'three/webgpu';
+import { displayToLinearCpu } from './nodes/shared';
 
 /**
  * Exponent of the space haze mixes in, chosen by the smallest error against today's mix after tone mapping over
@@ -53,16 +54,12 @@ export function hazeMixCpu(rgb: readonly number[], fog: readonly number[], amoun
 
 /**
  * The linear color that tone-maps to display color `d`: `linearToDisplay` (ACES filmic and the sRGB encoding)
- * inverted. Fully hazed pixels then match today's exactly; part-hazed ones blend along `hazeMix`'s curve.
+ * inverted exactly (nodes/shared.ts, which also has it for shaders). Fully hazed pixels then match today's
+ * exactly; part-hazed ones blend along `hazeMix`'s curve.
  */
-// By fixed-point iteration: the channels interact only slightly.
 export function displayToLinear(d: readonly [number, number, number], exposure = 1): [number, number, number] {
-  const out: [number, number, number] = [d[0], d[1], d[2]];
-  for (let it = 0; it < 80; it++) {
-    const got = linearToDisplay(out, exposure);
-    for (let c = 0; c < 3; c++) out[c] *= Math.pow(Math.max(1e-4, d[c]) / Math.max(1e-4, got[c]), 2.2);
-  }
-  return out;
+  const l = displayToLinearCpu(d);
+  return [l[0] / exposure, l[1] / exposure, l[2] / exposure];
 }
 
 /** three.js ACESFilmicToneMapping + sRGB encode (CPU), exposure as renderer. */
