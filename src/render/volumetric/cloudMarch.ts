@@ -252,9 +252,12 @@ export function createMarchMaterial(
               .div(max(u.slab.y.sub(u.slab.x), 40))
               .clamp(0, 1);
             const height = mix(hbS, hbH, heap).toVar();
+            // In the overcast, the cell this sample is in stands for the cloud above it (the cells are tall), so a
+            // dense cell's belly is dark and a thin place between cells light.
             const above = max(top.sub(p.y), 0)
               .mul(heap)
-              .add(max(u.slab.y.sub(p.y), 0).mul(u.slab.z));
+              .add(max(u.slab.y.sub(p.y), 0).mul(d).mul(float(1).sub(heap)))
+              .toVar();
             // Sky light from above reaches deep into a cloud by many bounces: a soft, long falloff.
             const skyVis = exp(above.mul(-SKY_REACH * sigma));
             const amb = mix(u.skyLow, u.skyTop, height.mul(0.6).add(0.4))
@@ -262,10 +265,14 @@ export function createMarchMaterial(
               .add(u.ground.mul(float(1).sub(height).mul(0.7).add(0.3)))
               .toVar();
             // Sunlight that has filtered down through the cloud above, many times scattered: what lights the
-            // underside of a deck, brighter toward the sun's place behind it.
-            const filtered = exp(above.mul(-0.1 * sigma))
+            // underside of a deck (a thick cloud of strongly forward-scattering droplets lets through about
+            // 1 / (1 + 0.75 (1 - g) τ) of it, g ≈ 0.85), brighter toward the sun's place behind it. Less of it
+            // reaches a cumulus base: light leaves a heap through its sides.
+            const filtered = float(1)
+              .div(above.mul(0.11 * sigma).add(1))
               .mul(max(u.sunDir.y, 0))
-              .mul(pow(max(c, 0), 3).mul(0.5).add(0.1));
+              .mul(pow(max(c, 0), 3).mul(1.2).add(0.6))
+              .mul(mix(float(0.55), float(0.2), heap));
             amb.addAssign(u.sun.mul(filtered));
             // Sunlight scattered toward the eye: the phase integrates to 1 over the sphere, and a thick cloud
             // returns about as much as a white wall would (three's lights are irradiance), hence π rather than 4π.

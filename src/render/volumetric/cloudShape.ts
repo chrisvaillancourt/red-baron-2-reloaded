@@ -390,9 +390,12 @@ export function densityCpu(s: ShapeInputs, fx: number, y: number, fz: number, de
   const { e, base, h } = envelopeCpu(m[0], m[1], m[2], y, r[0]);
   if (e > -1.2 && base > 0) {
     const fine = SHAPE_M * SHAPE_FINE.scale;
-    const shape =
-      sampleVolume(s.noise.shape, SHAPE_N, fx / SHAPE_M, (y * 1.3) / SHAPE_M, fz / SHAPE_M) * (1 - SHAPE_FINE.weight) +
-      sampleVolume(s.noise.shape, SHAPE_N, fx / fine + 0.31, y / fine, fz / fine + 0.57) * SHAPE_FINE.weight;
+    const big = sampleVolume(s.noise.shape, SHAPE_N, fx / SHAPE_M, (y * 1.3) / SHAPE_M, fz / SHAPE_M);
+    const shape = detail
+      ? big * (1 - SHAPE_FINE.weight) +
+        sampleVolume(s.noise.shape, SHAPE_N, fx / fine + 0.31, y / fine, fz / fine + 0.57) * SHAPE_FINE.weight
+      : big;
+
     const det = detail
       ? sampleVolume(s.noise.detail, DETAIL_N, fx / DETAIL_M[0], y / DETAIL_M[0], fz / DETAIL_M[0]) * 0.65 +
         sampleVolume(s.noise.detail, DETAIL_N, fx / DETAIL_M[1], y / DETAIL_M[1], fz / DETAIL_M[1]) * 0.35
@@ -466,9 +469,12 @@ export function cloudDensity(u: ShapeUniforms, q: V3, m: Node<'vec4'>, fine: boo
   If(e.greaterThan(-1.2).and(base.greaterThan(0)), () => {
     const h = dy0.add(0.8).div(1.8).clamp(0, 1).toVar();
     const wisp = rel.y;
-    const shape = vol(u.shape, q.mul(vec3(1, 1.3, 1)).div(SHAPE_M))
-      .mul(1 - SHAPE_FINE.weight)
-      .add(vol(u.shape, q.div(SHAPE_M * SHAPE_FINE.scale).add(vec3(0.31, 0, 0.57))).mul(SHAPE_FINE.weight));
+    // The coarse density (light toward the sun, the ground shadows, clouds beyond the detail range) skips the
+    // finer octave: a third of its reads, for detail too small to see in a shadow or at that range.
+    const big = vol(u.shape, q.mul(vec3(1, 1.3, 1)).div(SHAPE_M));
+    const shape = fine
+      ? big.mul(1 - SHAPE_FINE.weight).add(vol(u.shape, q.div(SHAPE_M * SHAPE_FINE.scale).add(vec3(0.31, 0, 0.57))).mul(SHAPE_FINE.weight))
+      : big;
     const amp = float(BILLOW.base).add(h.mul(BILLOW.top - BILLOW.base));
     d.assign(
       e

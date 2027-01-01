@@ -177,9 +177,9 @@ export class VolumetricClouds {
     u.skyLow.value.set(acc[0], acc[1], acc[2]).multiplyScalar(0.6);
     // Ground light: sunlight and skylight off the fields.
     const sunUp = Math.max(0, sunDir.y);
-    // Mostly grey: the fields' green is a tint in the light they throw up, not its colour.
+    // Grey: light thrown up by the fields, diffused through the cloud, is too faint a green to see.
     const g = (groundAlbedo.x + groundAlbedo.y + groundAlbedo.z) / 3;
-    const albedo = this.tmp.set(g, g, g).lerp(groundAlbedo, 0.08);
+    const albedo = this.tmp.set(g, g, g);
     u.ground.value
       .copy(albedo)
       .multiplyScalar(sunUp * 0.45)
