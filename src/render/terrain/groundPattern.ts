@@ -8,7 +8,8 @@
  * footprint, so step 3 can call the same function to paint textures. The grain of the small tiling texture
  * stays live in the material (`groundGrain`), as step 3 plans.
  *
- * The hash and noise functions are the GLSL ones, so fields and craters stay where they are. The primitives are
+ * The hash and noise functions are the GLSL ones, so fields and craters stay where they are. The field layout
+ * (`fieldLayout`) hashes with integers, as FIELD_GLSL does, so that every card draws the same fields. The primitives are
  * real shader functions (`setLayout`); the pattern's sections are TypeScript functions that emit their code into
  * the caller's shader function.
  */
@@ -40,6 +41,7 @@ import {
   smoothstep,
   sqrt,
   step,
+  uint,
   uniform,
   uniformArray,
   vec2,
@@ -205,6 +207,184 @@ export const tvoronoi = Fn(([x]: [V2]) => {
   return vec4(sqrt(F1), sqrt(F2), th12(id), th12(id.add(71.3)));
 }).setLayout({ name: 'tvoronoi', type: 'vec4', inputs: [{ name: 'x', type: 'vec2' }] });
 
+// ---------------------------------------------------------------------------------------------------------
+// The field layout (furlongs, fields, edges, pasture, hedges): FIELD_GLSL in the GLSL material, and
+// src/world/fields.ts on the processor, which places hedgerows on the painted lines. Everything that decides
+// a furlong or a field comes from 32-bit integer hashes, which every card computes bit for bit, and strips
+// turn about their furlong's own corner, so what a card may round differently moves a line by millimetres.
+
+type U = Node<'uint'>;
+
+/** GLSL `fmix32` (lowbias32). */
+export const fmix32 = Fn(([h0]: [U]) => {
+  const h = uint(h0).toVar();
+  h.assign(h.bitXor(h.shiftRight(uint(16))));
+  h.assign(h.mul(uint(0x7feb352d)));
+  h.assign(h.bitXor(h.shiftRight(uint(15))));
+  h.assign(h.mul(uint(0x846ca68b)));
+  h.assign(h.bitXor(h.shiftRight(uint(16))));
+  return h;
+}).setLayout({ name: 'fmix32', type: 'uint', inputs: [{ name: 'h', type: 'uint' }] });
+
+/** GLSL `fhash3`. */
+export const fhash3 = Fn(([a, b, c]: [U, U, U]) =>
+  fmix32(a.mul(uint(0x9e3779b1)).bitXor(fmix32(b.mul(uint(0x85ebca77)).bitXor(fmix32(c.add(uint(0x165667b1))))))),
+).setLayout({
+  name: 'fhash3',
+  type: 'uint',
+  inputs: [
+    { name: 'a', type: 'uint' },
+    { name: 'b', type: 'uint' },
+    { name: 'c', type: 'uint' },
+  ],
+});
+
+/** GLSL `fhf`: 24 bits of a hash as a float in [0, 1), exactly. */
+export const fhf = Fn(([h]: [U]) => float(h.shiftRight(uint(8))).mul(1 / 16777216)).setLayout({
+  name: 'fhf',
+  type: 'float',
+  inputs: [{ name: 'h', type: 'uint' }],
+});
+
+/** A float that holds an integer, as the uint of its bits (GLSL `uint(int(x))`). */
+const ubits = (x: F): U => uint(int(x));
+
+/** GLSL `fnoise`: value noise on the integer lattice. */
+export const fnoise = Fn(([p, salt]: [V2, U]) => {
+  const i = floor(p).toVar();
+  const f = p.sub(i).toVar();
+  const u = f.mul(f).mul(vec2(3).sub(f.mul(2)));
+  const x = ubits(i.x).toVar();
+  const y = ubits(i.y).toVar();
+  const a = fhf(fhash3(x, y, salt));
+  const b = fhf(fhash3(x.add(uint(1)), y, salt));
+  const c = fhf(fhash3(x, y.add(uint(1)), salt));
+  const d = fhf(fhash3(x.add(uint(1)), y.add(uint(1)), salt));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}).setLayout({
+  name: 'fnoise',
+  type: 'float',
+  inputs: [
+    { name: 'p', type: 'vec2' },
+    { name: 'salt', type: 'uint' },
+  ],
+});
+
+/** GLSL `fvoronoi`: x = F1, y = F2 (distances), zw = the nearest site's lattice cell. */
+export const fvoronoi = Fn(([x, salt]: [V2, U]) => {
+  const n = floor(x).toVar();
+  const f = x.sub(n).toVar();
+  const F1 = float(8).toVar();
+  const F2 = float(8).toVar();
+  const cell = vec2(n).toVar();
+  // Outer loop (TSL's i) is the GLSL's j, inner (TSL's j) its i, so cells are visited in the same order.
+  Loop(CELL_RANGE, CELL_RANGE, ({ i, j }: { i: Node<'int'>; j: Node<'int'> }) => {
+    const g = vec2(float(j), float(i)).toVar();
+    const c = n.add(g).toVar();
+    const h = fhash3(ubits(c.x), ubits(c.y), salt).toVar();
+    const r = g
+      .add(vec2(fhf(h), fhf(fmix32(h))))
+      .sub(f)
+      .toVar();
+    const d = dot(r, r).toVar();
+    If(d.lessThan(F1), () => {
+      F2.assign(F1);
+      F1.assign(d);
+      cell.assign(c);
+    }).ElseIf(d.lessThan(F2), () => {
+      F2.assign(d);
+    });
+  });
+  return vec4(sqrt(F1), sqrt(F2), cell);
+}).setLayout({
+  name: 'fvoronoi',
+  type: 'vec4',
+  inputs: [
+    { name: 'x', type: 'vec2' },
+    { name: 'salt', type: 'uint' },
+  ],
+});
+
+export interface FieldInfo {
+  /** The furlong's hash, 0..1. */
+  did: F;
+  /** The field's hash, 0..1. */
+  fid: F;
+  /** Distance to the field's edge (or the furlong's, if nearer), m. */
+  edge: F;
+  /** The point in the furlong's own frame (x across its strips), m. */
+  q: V2;
+  irregular: Node<'bool'>;
+  pasture: Node<'bool'>;
+  /** Whether the field's edges carry a hedge. */
+  hedge: Node<'bool'>;
+}
+
+/** GLSL `fieldLayout` (FIELD_GLSL): emits its code into the caller's shader function. */
+export function fieldLayout(p: V2, flanders: F): FieldInfo {
+  // --- furlongs (districts): one orientation and strip width each
+  const p26 = p.mul(1 / 2600).toVar();
+  const dwarp = vec2(fnoise(p26, uint(1)), fnoise(p26, uint(2)))
+    .sub(0.5)
+    .mul(0.7);
+  const dv = fvoronoi(p.mul(1 / 1100).add(dwarp), uint(3)).toVar();
+  const cx = ubits(dv.z).toVar();
+  const cy = ubits(dv.w).toVar();
+  const dh = fhash3(cx, cy, uint(4)).toVar();
+  const did = fhf(dh).toVar();
+  const dEdge = dv.y.sub(dv.x).mul(1100).mul(0.5);
+  const ang = did.mul(6.2832);
+  const cs = vec2(cos(ang), sin(ang)).toVar();
+  // Turn about the furlong's own corner, so that the error of a card's sine and cosine stays small.
+  const ps = p.sub(dv.zw.mul(1100)).toVar();
+  const q = vec2(cs.x.mul(ps.x).sub(cs.y.mul(ps.y)), cs.y.mul(ps.x).add(cs.x.mul(ps.y))).toVar();
+  const irregular = fhf(fhash3(cx, cy, uint(7)))
+    .lessThan(flanders.mul(0.85).add(0.04))
+    .toVar();
+  const edge = float(0).toVar();
+  const fa = uint(0).toVar();
+  const fb = uint(0).toVar();
+  If(irregular, () => {
+    // Flanders: small irregular hedged fields and meadows.
+    const p90 = p.mul(1 / 90).toVar();
+    const fw2 = vec2(fnoise(p90, uint(5)), fnoise(p90, uint(6)))
+      .sub(0.5)
+      .mul(0.35);
+    const fv = fvoronoi(p.mul(1 / 140).add(fw2), uint(8)).toVar();
+    edge.assign(fv.y.sub(fv.x).mul(140).mul(0.5));
+    fa.assign(ubits(fv.z));
+    fb.assign(ubits(fv.w));
+  }).Else(() => {
+    // Artois / Picardy openfield: long parallel strips.
+    const colW = mix(float(40), float(125), fhf(fhash3(cx, cy, uint(9)))).toVar();
+    const col = floor(q.x.div(colW)).toVar();
+    fa.assign(ubits(col));
+    const colH = fhf(fhash3(dh, fa, uint(10))).toVar();
+    const len = mix(float(170), float(480), colH).toVar();
+    const yy = q.y.add(colH.mul(len)).toVar();
+    const row = floor(yy.div(len));
+    fb.assign(ubits(row));
+    const fx = fract(q.x.div(colW)).toVar();
+    const fy = fract(yy.div(len)).toVar();
+    edge.assign(min(min(fx, float(1).sub(fx)).mul(colW), min(fy, float(1).sub(fy)).mul(len)));
+  });
+  edge.assign(min(edge, dEdge));
+  const fh = fhash3(dh, fa, fb.add(select(irregular, uint(0x51ed27), uint(0)))).toVar();
+  return {
+    did,
+    fid: fhf(fh).toVar(),
+    edge,
+    q,
+    irregular,
+    pasture: fhf(fhash3(fh, uint(17), uint(0)))
+      .lessThan(flanders.mul(0.45).add(0.18))
+      .toVar(),
+    hedge: fhf(fhash3(fh, uint(13), uint(0)))
+      .lessThanEqual(flanders.mul(0.55).add(0.08))
+      .toVar(),
+  };
+}
+
 // Crater field at a given cell size: (bowl darkness, rim, water, height m). Height is continuous.
 export const craters = Fn(([p, cell, density, flanders]: [V2, F, F, F]) => {
   const q = p.div(cell).toVar();
@@ -363,48 +543,12 @@ const field = (ctx: Ctx, i: number): V3 => ctx.u.fieldsNode.element(i);
 function fields(ctx: Ctx): void {
   const { p, px, flanders, micro, crater, forest, town } = ctx;
   const pasture = col3(ctx, 'pasture');
-  // --- furlongs (districts): one orientation and strip width each
-  const dwarp = vec2(tnoise(p.div(2600)), tnoise(p.div(2600).add(9)))
-    .sub(0.5)
-    .mul(0.7);
-  const dv = tvoronoi(p.div(1100).add(dwarp)).toVar();
-  const did = dv.z.toVar();
-  const dEdge = dv.y.sub(dv.x).mul(1100 * 0.5);
-  const ang = did.mul(6.2832);
-  const cs = vec2(cos(ang), sin(ang)).toVar();
-  const q = vec2(cs.x.mul(p.x).sub(cs.y.mul(p.y)), cs.y.mul(p.x).add(cs.x.mul(p.y))).toVar();
-  const fid = float(0).toVar();
-  const edge = float(0).toVar();
-  const rowCoord = float(0).toVar();
-  const irregular = th12(vec2(did, 7)).lessThan(flanders.mul(0.85).add(0.04)).toVar();
-  If(irregular, () => {
-    // Flanders: small irregular hedged fields and meadows.
-    const fw2 = vec2(tnoise(p.div(90)), tnoise(p.div(90).add(5)))
-      .sub(0.5)
-      .mul(0.35);
-    const fv = tvoronoi(p.div(140).add(fw2)).toVar();
-    fid.assign(fv.z);
-    edge.assign(fv.y.sub(fv.x).mul(140 * 0.5));
-    rowCoord.assign(q.y);
-  }).Else(() => {
-    // Artois / Picardy openfield: long parallel strips.
-    const colW = mix(float(40), float(125), dv.w).toVar();
-    const col = floor(q.x.div(colW)).toVar();
-    const colH = th12(vec2(col, did.mul(113))).toVar();
-    const len = mix(float(170), float(480), colH).toVar();
-    const yy = q.y.add(colH.mul(len)).toVar();
-    const row = floor(yy.div(len));
-    fid.assign(th12(vec2(col.mul(1.7).add(did.mul(31)), row.mul(2.3).add(0.5))));
-    const fx = fract(q.x.div(colW)).toVar();
-    const fy = fract(yy.div(len)).toVar();
-    edge.assign(min(min(fx, float(1).sub(fx)).mul(colW), min(fy, float(1).sub(fy)).mul(len)));
-    rowCoord.assign(q.x);
-  });
-  edge.assign(min(edge, dEdge));
+  // --- furlongs and fields (fieldLayout; src/world/fields.ts repeats it for the hedgerows)
+  const fi = fieldLayout(p, flanders);
+  const { did, fid, edge, q, irregular } = fi;
+  const rowCoord = select(irregular, q.y, q.x).toVar();
   const pastureChance = flanders.mul(0.45).add(0.18).toVar();
-  const isPasture = th12(vec2(fid.mul(17), did))
-    .lessThan(pastureChance)
-    .toVar();
+  const isPasture = fi.pasture;
   const fieldCol = vec3(0).toVar();
   If(isPasture, () => {
     fieldCol.assign(pasture);
@@ -502,7 +646,7 @@ function fields(ctx: Ctx): void {
   const hedgeCov = float(1)
     .sub(smoothstep(edgeAA.negate().add(hedgeW), edgeAA.add(hedgeW), edge))
     .mul(min(1, float(hedgeW).div(edgeAA)));
-  const hasHedge = step(th12(vec2(fid, did).mul(13)), flanders.mul(0.55).add(0.08));
+  const hasHedge = select(fi.hedge, float(1), float(0));
   ctx.col.assign(
     mix(
       ctx.col,
