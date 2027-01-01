@@ -66,17 +66,17 @@ const aeroNoise = Fn(([p]: [V2]) => {
 const LUMA = vec3(0.3, 0.55, 0.15);
 
 /**
- * The landing ground's pattern on the 560 m × (runway + 120 m) decal, from its uv: the grass colour (map ×
- * colour) made a little greyer with patchy growth, worn toward dry earth along the landing lane by the T and on
+ * The landing ground's pattern on the 560 m × (runway + 120 m) decal, from its uv: the grass color (map ×
+ * color) made a little grayer with patchy growth, worn toward dry earth along the landing lane by the T and on
  * the apron before the hangars, and the alpha of a ragged, feathered edge about 25 m wide into the fields.
  */
 export function wornGrass(grass: V3, p: V2): { color: V3; alpha: F } {
-  const x = p.x.mul(560).sub(280); // metres across the field
+  const x = p.x.mul(560).sub(280); // meters across the field
   const n1 = aeroNoise(p.mul(vec2(14, 22)))
     .mul(0.65)
     .add(aeroNoise(p.mul(vec2(37, 55)).add(3)).mul(0.35));
   const n2 = aeroNoise(p.mul(vec2(90, 140)).add(7));
-  // Less golf course: a little greyer, with patchy growth.
+  // Less golf course: a little grayer, with patchy growth.
   const c = mix(vec3(dot(grass, LUMA)), grass, 0.8).mul(n1.mul(0.26).add(0.86));
   // The landing lane near the T, worn toward dry earth, heaviest at the touchdown ends.
   const lt = x.add(30).add(n1.sub(0.5).mul(40)).div(55);
@@ -102,7 +102,7 @@ export function wornGrass(grass: V3, p: V2): { color: V3; alpha: F } {
   return { color: mix(c, worn, wear.mul(0.7)), alpha: smoothstep(0, 24, e.add(n1.sub(0.5).mul(22))) };
 }
 
-/** Mown-grass stripes (tileable greyscale, tinted by material colour). */
+/** Mown-grass stripes (tileable greyscale, tinted by material color). */
 function mownTexture(): CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 256;

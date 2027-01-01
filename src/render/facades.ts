@@ -1,15 +1,15 @@
 /**
  * Procedural house detail for the instanced town buildings (towns.ts): windows,
  * doors, sills and rising damp on the walls, tile courses and weathering on the
- * roofs. Everything is laid out in metres from the instance scale, so a long
+ * roofs. Everything is laid out in meters from the instance scale, so a long
  * farmhouse gets more bays than a cottage, and every feature averages out to its
  * mean tone once it shrinks below a few pixels (no shimmer from the air).
  *
  * Node materials (visuals plan step 2), a port of the GLSL this file patched into
- * MeshStandardMaterial. The pattern changes the colour *after* the instance colour
+ * MeshStandardMaterial. The pattern changes the color *after* the instance color
  * is applied (the GLSL ran after `<color_fragment>`: glass and doors are not tinted
- * by the wall's colour), so it can't be a `colorNode`, which three multiplies by the
- * instance colour afterwards. Each material overrides `setupDiffuseColor` instead.
+ * by the wall's color), so it can't be a `colorNode`, which three multiplies by the
+ * instance color afterwards. Each material overrides `setupDiffuseColor` instead.
  *
  * Nothing branches: WGSL allows derivatives only in uniform control flow, so every
  * feature is computed and chosen with `select`/`mix`, with `fwidth` taken first.
@@ -95,7 +95,7 @@ export function wallPattern(base: V3, local: V3, normal: V3, scale: V3, seed: F)
   const n = normalize(normal);
   const alongX = abs(n.z).greaterThan(0.5);
   const faceW = select(alongX, scale.x, scale.z);
-  const u = select(alongX, local.x, local.z).mul(faceW).add(faceW.mul(0.5)); // 0..faceW, metres
+  const u = select(alongX, local.x, local.z).mul(faceW).add(faceW.mul(0.5)); // 0..faceW, meters
   const v = local.y.mul(scale.y).sub(0.5); // height above ground, m
   const wallH = scale.y.sub(0.5);
   // Derivatives first, in uniform control flow.
@@ -160,7 +160,7 @@ export function wallPattern(base: V3, local: V3, normal: V3, scale: V3, seed: F)
 /** Roofs: gable (towns.ts gableRoof) scaled to w × roofH × d; ridge along local z. */
 export function roofPattern(base: V3, local: V3, normal: V3, scale: V3, seed: F): V3 {
   const n = normalize(normal);
-  // Distance up the slope from the eaves, metres; derivatives in uniform control flow.
+  // Distance up the slope from the eaves, meters; derivatives in uniform control flow.
   const run = float(0.55).sub(abs(local.x)).mul(scale.x);
   const rise = local.y.mul(scale.y);
   const s = length(vec2(run, rise));
@@ -180,7 +180,7 @@ export function roofPattern(base: V3, local: V3, normal: V3, scale: V3, seed: F)
 
 type Pattern = typeof wallPattern;
 
-/** A lit material whose diffuse colour, instance colour included, is then painted by its pattern. */
+/** A lit material whose diffuse color, instance color included, is then painted by its pattern. */
 abstract class PatternedMaterial extends MeshStandardNodeMaterial {
   protected abstract readonly pattern: Pattern;
 

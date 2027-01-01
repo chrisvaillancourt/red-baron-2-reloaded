@@ -31,7 +31,7 @@ const NEAR_DIST = 1300;
 const RECHECK_M = 25;
 
 /**
- * The tree material: vertex colours, and in winter (`bare` = 1) crowns become a sparse tangle of bare twigs.
+ * The tree material: vertex colors, and in winter (`bare` = 1) crowns become a sparse tangle of bare twigs.
  * Alpha 0.38 where the geometry's `crown` attribute is 1, drawn with alpha-to-coverage: the multisampled
  * target keeps about that share of each crown pixel's samples, so canopies are see-through with no
  * transparency sorting. Not blended: the material stays opaque (`transparent` false), and three blends only
