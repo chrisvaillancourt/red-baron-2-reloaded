@@ -283,8 +283,9 @@ async function measureLayers(browser, url, { graphics, view, views, slow, shoot 
       }
       await assertStillFlying(page, errors);
       console.log(formatLayers({ name, graphics, slow, ...out[name] }, out[name].rows).join('\n'));
-      if (m.texelsPerDrawing !== null)
-        console.log(`ground painting: ${m.texelsPerDrawing.toLocaleString('en-US')} texels painted a drawing of the view held still`);
+      const texels = out[name].texelsPerDrawing;
+      if (texels !== null)
+        console.log(`ground painting: ${texels.toLocaleString('en-US')} texels painted a drawing of the view held still`);
       console.log('');
     }
     return out;
