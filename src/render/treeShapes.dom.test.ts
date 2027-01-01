@@ -326,7 +326,7 @@ describe('a leaf card', () => {
         all++;
         if (px[j] + px[j + 1] + px[j + 2] < 1e-4) holes++;
       }
-    expect(holes / all).toBeGreaterThan(0.12);
+    expect(holes / all, `holes ${(holes / all).toFixed(3)}`).toBeGreaterThan(0.12);
     expect(holes / all).toBeLessThan(0.5);
   });
 });

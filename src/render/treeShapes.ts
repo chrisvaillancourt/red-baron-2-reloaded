@@ -622,8 +622,16 @@ export function setTreeSun(towardSun: Vector3, light: Color, intensity = 1): voi
 
 /** Single leaves across a card's uv square: 11 to a card of 1.4 to 1.8 m, so leaves of about 13 to 16 cm. */
 export const LEAVES_ACROSS = 11;
-/** The share of a card's inside that its leaves cover; the holes between them are sky. */
-export const LEAF_COVER = 0.74;
+/** Where the leaf-sized noise is below this there is a hole between leaves. */
+export const LEAF_HOLE = 0.35;
+/**
+ * The share of a card's clump that its leaves cover (the noise above LEAF_HOLE there), as measured
+ * (treeShapes.test.ts); the holes between them are sky. A far card, whose leaves are under a pixel, is covered this
+ * much, so a crown keeps its density as it draws away. With a threshold of 0.4 the leaves covered 0.585 of a clump and
+ * far cards, at 0.74, were a quarter denser than near ones. 0.35 splits the change: far cards 9 % sparser than they
+ * were, near ones with a quarter fewer holes.
+ */
+export const LEAF_COVER = 0.67;
 
 /**
  * The leaf cards' cutout: a ragged, round clump in each unit square of uv, eaten at its edge by two scales of noise
@@ -652,7 +660,7 @@ export function leafMask(p: Node<'vec2'>, leaves: Node<'float'>): Node<'float'> 
       .add(0.5),
   );
   // Single leaves: where the leaf-sized noise is low there is a hole.
-  const lv = leaves.sub(0.4);
+  const lv = leaves.sub(LEAF_HOLE);
   const leaf = saturate(
     lv
       .div(max(fwidth(lv), 1e-4))

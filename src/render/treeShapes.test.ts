@@ -17,6 +17,9 @@ import {
   LEAFY_STYLE,
   TRIANGLE_BUDGET,
   TREE_VARIETY,
+  LEAF_COVER,
+  LEAF_HOLE,
+  LEAVES_ACROSS,
   treeMaterial,
 } from './treeShapes';
 
@@ -227,4 +230,51 @@ describe('a leafy shadow shape', () => {
       expect(trunkTop - crownFoot, `trunk top ${trunkTop.toFixed(2)} m, crown foot ${crownFoot.toFixed(2)} m`).toBeGreaterThan(0.5);
     },
   );
+});
+
+describe('a leaf card far off', () => {
+  // The noise of the leaf mask (nodes/shared.ts h12 and n2, treeShapes.ts leafMask), here on the CPU.
+  const fract = (x: number) => x - Math.floor(x);
+  const h12 = (px: number, py: number) => {
+    let x = fract(px * 0.1031),
+      y = fract(py * 0.1031),
+      z = fract(px * 0.1031);
+    const d = x * (y + 33.33) + y * (z + 33.33) + z * (x + 33.33);
+    x += d;
+    y += d;
+    z += d;
+    return fract((x + y) * z);
+  };
+  const n2 = (px: number, py: number) => {
+    const ix = Math.floor(px),
+      iy = Math.floor(py);
+    const ux = (px - ix) ** 2 * (3 - 2 * (px - ix)),
+      uy = (py - iy) ** 2 * (3 - 2 * (py - iy));
+    const a = h12(ix, iy),
+      b = h12(ix + 1, iy),
+      c = h12(ix, iy + 1),
+      d = h12(ix + 1, iy + 1);
+    return (a + (b - a) * ux) * (1 - uy) + (c + (d - c) * ux) * uy;
+  };
+
+  it('is covered by LEAF_COVER, the share its leaves cover near to, so a crown keeps its density', () => {
+    let clump = 0,
+      leaves = 0;
+    for (let sq = 0; sq < 30; sq++)
+      for (let i = 0; i < 400; i++)
+        for (let j = 0; j < 400; j++) {
+          const px = ((sq * 3) % 40) + (i + 0.5) / 400,
+            py = (sq % 7) + (j + 0.5) / 400;
+          const fx = (fract(px) - 0.5) * 2,
+            fy = (fract(py) - 0.5) * 2;
+          const d2 = fx * fx + fy * fy;
+          const l = n2(px * LEAVES_ACROSS, py * LEAVES_ACROSS);
+          const n = n2(px * 4.3, py * 4.3) * 0.6 + l * 0.4;
+          if (0.92 - d2 - (n - 0.5) * 1.1 - (l - 0.5) * (d2 * 0.5 + 0.25) <= 0) continue;
+          clump++;
+          if (l > LEAF_HOLE) leaves++;
+        }
+    expect(leaves / clump).toBeGreaterThan(LEAF_COVER - 0.015);
+    expect(leaves / clump).toBeLessThan(LEAF_COVER + 0.015);
+  });
 });
