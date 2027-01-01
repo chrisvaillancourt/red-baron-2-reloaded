@@ -1983,6 +1983,8 @@ a browser has none. `?renderer=webgpu` and `?renderer=webgl` force one. It goes 
 - **A trial came first** and said go. The ported ground shader gives the same colors as the old one to one part in 100,000, and depth holds at 20 km on both paths.
 - **The scene is drawn in high dynamic range and tone-mapped at the end.** Haze used to be mixed after tone mapping, so it is now mixed in a space close to
   display values (`haze.ts`; the exponent 1/7 has the smallest measured error). The glow still judges brightness by display values. Without that, the whole bright sky glowed.
+- **Edges and see-through effects average as they look.** In linear light, a distant aircraft's thin dark parts nearly vanished against a bright sky, which made enemies harder to spot.
+  So the scene is stored on a simple curve that averages almost exactly like display values, and is decoded before the tone map (`post/sceneEncoding.ts`).
 - **Cloud shadows dim the sun's own light,** not each material (`cloudShadowNodes.ts`). So aircraft get them too (H-33), and light from a fire won't be dimmed.
 - **Each flight still gets its own canvas and graphics device.** When the device is lost, the flight holds still, starts a new one and goes on.
   It ends, with its result kept, only if that fails. Airfield Defense ends the battery, as before.
