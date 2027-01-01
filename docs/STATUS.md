@@ -7,7 +7,7 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 ## Live
 
 - Every merge to `main` deploys, so the newest successful
-  [deploy run on `main`](https://github.com/chrisvaillancourt/red-baron-2-reloaded/actions/workflows/deploy.yml?query=branch%3Amain+is%3Asuccess)
+  [deploy run on `main`](https://github.com/chrisvaillancourt/red-baron-2-reloaded/actions/workflows/deploy.yml?query=branch%3Amain+event%3Apush+is%3Asuccess)
   is the live version, and this list can be one merge behind.
 - `f215aca`: unlimited ammunition shown as ∞ (#42); live `prodcheck` OK (2026-12-31). Before it, `b12113c`: the damage demo
   and a fixed ammunition counter (#41), and `bb00af7`: the refactors (#21–#23, #25–#37, [D-130](../DECISIONS.md)) and flight reports that say what limits the
