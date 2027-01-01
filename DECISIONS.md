@@ -2071,14 +2071,14 @@ Part of step 7 of the [visuals plan](docs/visuals.md#7-fire-and-smoke). Added fl
 (`src/render/post/sceneEncoding.ts`) and summed every channel to its ceiling: a white streak.
 
 - **A flame is a shape of the alpha particle pool** (`FLAME_SHAPE`), sorted with the smoke and drawn over what is behind it. Added blending
-  remains only for flashes and embers. This needs no new material or pipeline, and a flame can't turn white however many puffs overlap.
+  remains for flashes, embers and the flame tongues of an explosion (0.5 to 1 s). This needs no new material or pipeline, and a flame can't turn white however many puffs overlap.
 - **Its color comes from a temperature** through `flameRamp`, written in stored values, which are close to display values, and decoded to
-  light so the pass stores it unchanged: yellow-white at the heart, orange body, dark red tips. It looks the same at noon and at dusk. The
+  light so the pass stores it nearly unchanged (its top, 1, comes back as 0.95): yellow-white at the heart, orange body, dark red tips. It looks the same at noon and at dusk. The
   glow is the bloom's.
 - **The pool is sorted every frame.** It used to be sorted every third frame, and drawn unsorted whenever its count had changed, which is
-  most frames while something burns, so flame and smoke swapped places and popped. Each key packs the depth along the view (not the distance: a billboard lies parallel to the picture, so the deeper of two that
-  overlap is behind, though it may be nearer the eye) and the index into one
-  number, so the typed array's own sort does it: about 0.07 ms a frame more with 4,000 particles.
+  most frames while something burns, so flame and smoke swapped places and popped. Each key packs the depth along the view and the
+  index into one number, so the typed array's own sort does it: about 0.07 ms a frame more with 4,000 particles. Depth, not distance:
+  a billboard lies parallel to the picture, so the deeper of two that overlap is behind, though it may be nearer the eye.
 - **Smoke takes over inside the flame's tail.** A trail's smoke fades in over 20 m of flight (`fadeIn`), not a twelfth of its life,
   so no see-through gap lies between flame and smoke.
 - **A burning aircraft's flame grows with distance,** up to 1.7 times as wide and a third longer at 400 m, so a burning target reads as
