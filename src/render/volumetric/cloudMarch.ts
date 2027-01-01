@@ -52,7 +52,7 @@ const MarchOut = struct({ col: 'vec4', mom: 'vec4' });
 type V3 = Node<'vec3'>;
 
 /** Sunlight returned by a thick cloud, as a multiple of the phase's single scattering (about π; tuned by eye). */
-const SUN_GAIN = 5.6;
+const SUN_GAIN = 5.0;
 /** How far sky light reaches down into a cloud, as a share of its extinction. */
 const SKY_REACH = 0.3;
 /** How deep a crease between bulges is fully in shade (m of inward push), and how much of the sky and bounce light it keeps there. */
@@ -299,7 +299,10 @@ export function createMarchMaterial(
               .div(above.mul(0.11 * sigma).add(1))
               .mul(max(u.sunDir.y, 0))
               .mul(pow(max(c, 0), 3).mul(1.2).add(0.6))
-              .mul(mix(float(0.55), float(0.2), heap));
+              .mul(mix(float(0.55), float(0.2), heap))
+              // In a heap, only where there is cloud above: a sunlit top or side has the sun itself, and this light
+              // there flattened every shaded side to nearly the lit one.
+              .mul(mix(float(1), float(1).sub(exp(above.mul(-0.5 * sigma))), heap));
             amb.addAssign(u.sun.mul(filtered));
             // In a crease between bulges (the surface pushed in) the bulges round it hide much of the sky and of the
             // light scattered out of the cloud around: soft grey-blue creases between bright rounded bulges.
