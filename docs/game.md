@@ -155,7 +155,8 @@ per rAF frame (dt clamped to 0.1 s):
       sim.stepFlight(ac, env, realism, h); landing detection
       combat.update(world, h); director.update(h)
       player lost / mission over at a station -> release AI pilot, return to pilot
-  visuals/camera/render/audio and HUD/map update (held poses do not advance)
+  visuals/camera/render and HUD/map update (held poses do not advance)
+  audio update, or silence while held
   director.ended -> build MissionResult, teardown, resolve
 ```
 

@@ -75,8 +75,8 @@ every distant bang.
 hysteresis), inverse distance model, per-voice low-pass for air absorption, Doppler by
 pitch shift (WebAudio has no built-in Doppler). Distant one-shots are delayed by the
 speed of sound. `stopFlight()` (leaving the flight, or a pause, photo mode or paused replay
-falling silent) stops those still on their way too, UI sounds apart; the next frame brings the
-flight's sound back.
+falling silent) stops those still on their way too, UI sounds apart. The next `updateFlight` starts
+the flight's sound again, so a flight that stands still must not call it.
 
 **Music.** Original pieces: "The Dawn Patrol" (menu march), "Orders from Wing" (briefing),
 "Lament for the Fallen" (defeat), "Victory Roll" (victory), "Pour le Mérite" (medal:

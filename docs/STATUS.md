@@ -9,6 +9,7 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 - A merge to `main` deploys if it can change the game (D-140), so the newest successful
   [deploy run on `main`](https://github.com/chrisvaillancourt/red-baron-2-reloaded/actions/workflows/deploy.yml?query=branch%3Amain+event%3Apush+is%3Asuccess)
   is the same game as the live one, and this list can be one merge behind.
+- #81: a paused flight is silent ([Q-26](BACKLOG-ARCHIVE.md#q-26--a-paused-flight-is-silent)).
 - #75: towns with streets, squares and gardens, and hedges along the fields ([D-147](../DECISIONS.md)). Aerodromes in use are clear of houses.
 - #73: watch a flight again from the debrief, from any camera and at any speed, and take pictures in photo mode
   ([D-143](../DECISIONS.md)).
@@ -45,10 +46,9 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 
 Each waits for the owner's word:
 
-- **Defer, best after #74 merges:** nine follow-ups from the owner's iPhone playtest of 2027-01-01, Q-18 to Q-26 in the
+- **Defer, best after #74 merges:** eight follow-ups from the owner's iPhone playtest of 2027-01-01, Q-18 to Q-25 in the
   [BACKLOG](BACKLOG.md#iphone-playtest-2027-01-01): touch controls that fit the seat, Fire drops bombs, easier aiming on a
-  phone, the AI in any seat, settings in flight, unlimited bombs, heavier anti-aircraft fire,
-  a bomb camera, and silence while paused (Q-26, a small fix to do first).
+  phone, the AI in any seat, settings in flight, unlimited bombs, heavier anti-aircraft fire and a bomb camera.
 - **Defer:** softer gusts or a steadier bomb run (H-47), if raids prove too hard or the air too rough.
 - **Defer:** the other bugs found during and after the refactors, H-39 to H-42, each until its trigger.
 
