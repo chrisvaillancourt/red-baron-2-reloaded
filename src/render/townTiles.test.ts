@@ -7,8 +7,10 @@ import {
   airfieldKeepOut,
   boxOf,
   buildTownTile,
+  farmTracks,
   planTownTile,
   segmentBoxDistance,
+  squareQuads,
   TILE,
   type Building,
   type Street,
@@ -472,11 +474,13 @@ describe('town tiles', () => {
   });
   it('stands buildings and garden hedges on slopes without floating', () => {
     // A farm west of Bourlon, where the review found a house 1.8 m and a barn 2.6 m up off the slope, and a 44 m
-    // garden hedge hanging 4 m in the air with its far end buried; and Poperinghe.
-    const pop = town('Poperinghe');
+    // garden hedge hanging 4 m in the air with its far end buried; Boulogne, the steepest place; and Poperinghe.
+    const pop = town('Poperinghe'),
+      boulogne = town('Boulogne');
     for (const [x, z] of [
       [19380, 14297],
       [pop.x, pop.z],
+      [boulogne.x, boulogne.z],
     ] as const) {
       const p = planTownTile(...tileOf(x, z), '1917-06-01', 14_000);
       expect(p.houses.length).toBeGreaterThan(50);
@@ -488,7 +492,7 @@ describe('town tiles', () => {
       }
       const d = buildTownTile(...tileOf(x, z), '1917-06-01', 14_000).hedges;
       expect(d.n).toBeGreaterThan(20);
-      let worst = 0;
+      let worst = -Infinity;
       for (let i = 0; i < d.n; i++) {
         const m = d.m.subarray(i * 16, i * 16 + 16);
         // The hedge's foot runs along its local z, from one end to the other.
@@ -499,7 +503,28 @@ describe('town tiles', () => {
           worst = Math.max(worst, fy - terrainHeightAt(fx, fz));
         }
       }
-      expect(worst, `a garden hedge's foot above the ground near ${x}, ${z}`).toBeLessThan(0.1);
+      expect(worst, `a garden hedge's foot above the ground near ${x}, ${z}`).toBeLessThan(0);
+    }
+  });
+  it('lays market squares on the ground, on slopes too', () => {
+    // Amiens, Ypres and Lens, where squares laid in strips up to 102 m wide stood 1.35 m up at one side and were buried at the other.
+    for (const name of ['Amiens', 'Ypres', 'Lens']) {
+      const p = planFor(name);
+      expect(p.squares.length).toBeGreaterThan(0);
+      const quads = squareQuads(p.squares);
+      let worst = 0,
+        area = 0;
+      for (const [x, z, w, d, y, sx, sz, rot] of quads) {
+        area += w * d;
+        for (const a of [-0.5, 0, 0.5])
+          for (const c of [-0.5, 0, 0.5]) {
+            const gx = x + Math.cos(rot) * a * w + Math.sin(rot) * c * d,
+              gz = z - Math.sin(rot) * a * w + Math.cos(rot) * c * d;
+            worst = Math.max(worst, Math.abs(y + sx * a + sz * c - terrainHeightAt(gx, gz)));
+          }
+      }
+      expect(worst, name).toBeLessThan(0.3);
+      expect(area, name).toBeGreaterThan(0.98 * p.squares.reduce((s, q) => s + q.w * q.d, 0));
     }
   });
   it('grows no roadside poplar through a house', { timeout: 60_000 }, () => {
@@ -522,6 +547,21 @@ describe('town tiles', () => {
         }
     }
     expect(poplars).toBeGreaterThan(20);
+  });
+  it('runs no farm track into a place, whichever tile the place belongs to', () => {
+    // Bray-sur-Somme lies across a seam: a track of the next tile ran through one of its houses.
+    const bray = town('Bray-sur-Somme');
+    let near = 0;
+    for (const t of TOWNS_WORLD) {
+      const r = t.radius * 1.2;
+      for (const track of farmTracks(t.x - 2500, t.z - 2500, t.x + 2500, t.z + 2500)) {
+        // All but the road end: a track may meet its road beside the last houses.
+        for (const q of track.slice(0, -1)) expect(Math.hypot(q.x - t.x, q.z - t.z), `a track at ${t.name}`).toBeGreaterThan(r);
+        near++;
+      }
+    }
+    expect(near).toBeGreaterThan(50);
+    expect(bray).toBeDefined();
   });
   it('runs no farm track through a house of the next tile', () => {
     // By Montdidier, where the review found a track from one tile through a house of the tile to its west, and

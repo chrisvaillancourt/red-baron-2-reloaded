@@ -571,11 +571,11 @@ interface Ctx {
 }
 
 /** Whether a point lies on an aerodrome's keep-out. */
-function onAirfield(c: Ctx, x: number, z: number): boolean {
+function onAirfield(c: Ctx, x: number, z: number, margin = 0): boolean {
   for (const b of c.airfields) {
     const dx = x - b.x,
       dz = z - b.z;
-    if (Math.abs(dx * b.ux + dz * b.uz) < b.hu && Math.abs(dx * b.vx + dz * b.vz) < b.hv) return true;
+    if (Math.abs(dx * b.ux + dz * b.uz) < b.hu + margin && Math.abs(dx * b.vx + dz * b.vz) < b.hv + margin) return true;
   }
   return false;
 }
@@ -1632,9 +1632,16 @@ function farmSite(fx: number, fz: number, inside: (x: number, z: number) => bool
       const tx = Math.floor(x / TILE) * TILE,
         tz = Math.floor(z / TILE) * TILE;
       if (track.some((q) => q.x < tx + 10 || q.x > tx + TILE - 10 || q.z < tz + 10 || q.z > tz + TILE - 10)) track = null;
+      // Nor does it run into a place, which may belong to the next tile and reach across the seam.
+      else if (TOWNS_WORLD.some((t) => Math.hypot(t.x - x, t.z - z) < t.radius * 1.2 + 1000 && crossesPlace(track!, t))) track = null;
     }
   }
   return { x, z, rot, track, r };
+}
+
+/** Whether a track runs through the ground where a place's houses may stand. Its end, on the road, doesn't count. */
+function crossesPlace(track: Pt[], t: TownWorld): boolean {
+  return track.slice(0, -1).some((q) => Math.hypot(q.x - t.x, q.z - t.z) < t.radius * 1.2 + 5);
 }
 
 /** Width of a farm track, m. */
@@ -1728,11 +1735,12 @@ export function planTownTile(cx: number, cz: number, date: string, buildingDista
   // A place's own streets and lanes stop at an aerodrome: each keeps its longest run off it (indices stay, as blocks
   // and houses refer to them; a street with none left is not drawn).
   for (const st of plan.streets) {
-    if (st.network || !st.pts.some((q) => onAirfield(c, q.x, q.z))) continue;
+    const half = st.width / 2 + 0.5;
+    if (st.network || !st.pts.some((q) => onAirfield(c, q.x, q.z, half))) continue;
     let best: Pt[] = [],
       run: Pt[] = [];
     for (const q of st.pts) {
-      if (onAirfield(c, q.x, q.z)) run = [];
+      if (onAirfield(c, q.x, q.z, half)) run = [];
       else if ((run = [...run, q]).length > best.length) best = run;
     }
     if (best.length >= 2) st.pts = best;
@@ -1798,16 +1806,13 @@ function packLanes(plan: TownPlan): InstanceSet {
       } else quad(a.x, a.z, b.x, b.z, s.width, tone[k % tone.length]);
     }
   }
-  for (const q of plan.squares) {
-    // Strips across the square, so it follows the ground.
-    const ux = Math.sin(q.rot),
-      uz = Math.cos(q.rot);
-    const n = Math.max(1, Math.ceil(q.d / LANE_STEP));
-    for (let k = 0; k < n; k++) {
-      const v0 = -q.d / 2 + (k / n) * q.d,
-        v1 = -q.d / 2 + ((k + 1) / n) * q.d;
-      quad(q.x + ux * v0, q.z + uz * v0, q.x + ux * v1, q.z + uz * v1, q.w, LANE_COBBLE[k % 3]);
-    }
+  for (const [x, z, w, d, y, sx, sz, rot, k] of squareQuads(plan.squares)) {
+    xa.set(Math.cos(rot) * w, sx, -Math.sin(rot) * w);
+    za.set(Math.sin(rot) * d, sz, Math.cos(rot) * d);
+    ya.crossVectors(za, xa).normalize();
+    const m = new Matrix4().makeBasis(xa, ya, za);
+    m.setPosition(x, y, z);
+    quads.push({ m, col: LANE_COBBLE[k % 3], lit: false });
   }
   const out: InstanceSet = { m: new Float32Array(quads.length * 16), c: new Float32Array(quads.length * 3), n: quads.length };
   quads.forEach((q, i) => {
@@ -1835,7 +1840,11 @@ const MIDS = [
  * side, up to four times, where the ground curves too much for one plane: where, at nine points, the quad would stand
  * over 0.17 m above the ground or 0.1 m under it.
  */
-function plotQuads(p: Plot, put: (x: number, z: number, w: number, d: number, y: number, sx: number, sz: number) => void, depth = 0): void {
+function plotQuads(
+  p: Pick<Plot, 'x' | 'z' | 'rot' | 'w' | 'd'>,
+  put: (x: number, z: number, w: number, d: number, y: number, sx: number, sz: number) => void,
+  depth = 0,
+): void {
   const ux = Math.cos(p.rot),
     uz = -Math.sin(p.rot),
     vx = Math.sin(p.rot),
@@ -1870,6 +1879,36 @@ function plotQuads(p: Plot, put: (x: number, z: number, w: number, d: number, y:
     return;
   }
   put(p.x, p.z, p.w, p.d, y0 + lift, sx, sz);
+}
+
+/**
+ * The paving of market squares: pieces about 16 m wide and `LANE_STEP` deep, each laid like a plot. For each piece its
+ * centre x and z, width, depth, height, the rise across its width and along its depth, its turn and its row.
+ */
+export function squareQuads(
+  squares: TownPlan['squares'],
+): [x: number, z: number, w: number, d: number, y: number, sx: number, sz: number, rot: number, row: number][] {
+  const out: ReturnType<typeof squareQuads> = [];
+  for (const q of squares) {
+    const nw = Math.max(1, Math.round(q.w / 16)),
+      nd = Math.max(1, Math.ceil(q.d / LANE_STEP));
+    const w = q.w / nw,
+      d = q.d / nd;
+    for (let k = 0; k < nd; k++)
+      for (let i = 0; i < nw; i++) {
+        const u = (i + 0.5) * w - q.w / 2,
+          v = (k + 0.5) * d - q.d / 2;
+        const piece = {
+          x: q.x + Math.cos(q.rot) * u + Math.sin(q.rot) * v,
+          z: q.z - Math.sin(q.rot) * u + Math.cos(q.rot) * v,
+          rot: q.rot,
+          w,
+          d,
+        };
+        plotQuads(piece, (x, z, pw, pd, y, sx, sz) => out.push([x, z, pw, pd, y, sx, sz, q.rot, k]));
+      }
+  }
+  return out;
 }
 
 /** One flat quad a plot (or a few, on curved ground), tilted with the ground, just above it: below the lanes' height. */

@@ -6,7 +6,7 @@ import { aerodromeClearance, forestDensityAt, TOWNS_WORLD } from '../world/landu
 import { roadNetwork } from '../world/roads';
 import { riverQuery } from '../world/terrain';
 import { buildHedgeCell, HEDGE_CELL, HEDGE_LEN, MAX_BUSHES, MAX_HEDGE_TREES, planHedgeCell, TREE_SPACING } from './hedgeCells';
-import { planTownTile, TILE } from './townTiles';
+import { airfieldKeepOut, planTownTile, TILE } from './townTiles';
 
 const DATE = '1917-06-01';
 const cellAt = (x: number, z: number) => [Math.floor(x / HEDGE_CELL), Math.floor(z / HEDGE_CELL)] as const;
@@ -76,6 +76,27 @@ describe('hedgerow cells', () => {
             expect(Math.hypot(p.x + (q.x - p.x) * t - b.x, p.z + (q.z - p.z) * t - b.z)).toBeGreaterThan(r.width / 2);
           }
       }
+  });
+
+  it('keeps off the approaches of an aerodrome in use, beyond its field', () => {
+    // St-Pol's long strip has approaches that reach past the 900 m the land use keeps clear: nine stretches stood there.
+    const boxes = airfieldKeepOut(DATE);
+    const a = AERODROMES.find((x) => x.id === 'st-pol')!;
+    const mine = boxes.filter((b) => Math.hypot(b.x - a.x, b.z - a.z) < 1);
+    expect(mine.length).toBe(2);
+    let near = 0;
+    const [ix, iz] = cellAt(a.x, a.z);
+    for (let i = -3; i <= 3; i++)
+      for (let j = -3; j <= 3; j++)
+        for (const h of planHedgeCell(ix + i, iz + j, DATE).bushes) {
+          near++;
+          for (const b of mine) {
+            const u = Math.abs((h.x - b.x) * b.ux + (h.z - b.z) * b.uz),
+              v = Math.abs((h.x - b.x) * b.vx + (h.z - b.z) * b.vz);
+            expect(u < b.hu && v < b.hv, `hedge at ${h.x.toFixed(0)},${h.z.toFixed(0)}`).toBe(false);
+          }
+        }
+    expect(near).toBeGreaterThan(50);
   });
 
   it('builds nothing on the front, in a town centre or on an aerodrome', () => {

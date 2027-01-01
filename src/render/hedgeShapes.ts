@@ -18,15 +18,21 @@ const PROFILE: [number, number][] = [
   [0.5, 0.38],
   [0.5, 0],
 ];
-/** Rings along the stretch; the end ones are drawn in, so that overlapping stretches blend into one hedge. */
-const RINGS: { z: number; k: number; lump: number }[] = [
-  { z: -0.5, k: 0.72, lump: 0 },
-  { z: -0.3, k: 0.96, lump: 0.05 },
-  { z: -0.08, k: 1, lump: -0.04 },
-  { z: 0.12, k: 0.98, lump: 0.06 },
-  { z: 0.32, k: 0.95, lump: -0.03 },
-  { z: 0.5, k: 0.72, lump: 0 },
+/** Rings along the stretch (z, and how full each is); the end ones are drawn in, so that overlapping stretches blend into one hedge. */
+const RINGS: { z: number; k: number }[] = [
+  { z: -0.47, k: 0.55 },
+  { z: -0.33, k: 0.95 },
+  { z: -0.1, k: 1.04 },
+  { z: 0.13, k: 0.9 },
+  { z: 0.34, k: 1.02 },
+  { z: 0.47, k: 0.55 },
 ];
+
+/** A fixed pseudo-random number from −1 to 1 for two small integers. */
+function jitter(a: number, b: number): number {
+  const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return (s - Math.floor(s)) * 2 - 1;
+}
 
 /** Vertex colours from `lo` at the foot to `hi` at the top. */
 function shadeByHeight(g: BufferGeometry, lo: number, hi: number): BufferGeometry {
@@ -45,20 +51,25 @@ function shadeByHeight(g: BufferGeometry, lo: number, hi: number): BufferGeometr
 }
 
 /**
- * A stretch of hedge, 1 × 1 × 1 m: one continuous, slightly uneven body with a soft top and smooth
- * normals, drawn in at its ends so that stretches laid overlapping along a field edge read as one
- * bushy hedge. 96 triangles, indexed.
+ * A stretch of hedge, 1 × 1 × 1 m: one continuous body of bushes, with clumps bulging out of its sides and top and
+ * hollows between them, darker, drawn in at its ends so that stretches laid overlapping along a field edge read as
+ * one hedge. 96 triangles, indexed.
  */
 export function hedgeGeometry(): BufferGeometry {
   const pos: number[] = [];
   const idx: number[] = [];
+  /** How far each vertex bulges out, −1..1: its shade follows it. */
+  const bulge: number[] = [];
   const P = PROFILE.length;
   RINGS.forEach((r, ri) => {
     PROFILE.forEach(([x, y], pi) => {
-      // Lumps on the top and the upper sides only; the foot stays on the ground.
-      const up = Math.max(0, y - 0.5) * 2;
-      const wobble = r.lump * up * (pi % 2 ? 1 : -0.6) + 0.03 * up * Math.sin(ri * 2.1 + pi * 1.3);
-      pos.push(x * r.k * (1 + wobble), y * (r.k * 0.3 + 0.7) * (1 + wobble), r.z);
+      // The foot stays on the ground and nearly straight; the clumps grow from there up.
+      const up = Math.min(1, y * 1.6);
+      const j = jitter(ri + 1, pi + 1);
+      const out = 1 + 0.26 * up * j;
+      const along = ri === 0 || ri === RINGS.length - 1 ? 0 : 0.055 * up * jitter(pi + 7, ri + 3);
+      pos.push(x * r.k * out, y * (r.k * 0.35 + 0.65) * (1 + 0.15 * up * j), r.z + along);
+      bulge.push(up * j);
     });
   });
   for (let ri = 0; ri < RINGS.length - 1; ri++)
@@ -67,15 +78,18 @@ export function hedgeGeometry(): BufferGeometry {
         b = a + 1,
         c = a + P,
         d = c + 1;
-      idx.push(a, c, b, b, c, d);
+      // The diagonal alternates, so that the clumps don't line up into ridges.
+      if ((ri + pi) % 2) idx.push(a, c, b, b, c, d);
+      else idx.push(a, c, d, a, d, b);
     }
-  // End caps: a fan from a point pulled out along the stretch.
+  // Rounded ends: a fan from a point pushed out along the stretch.
   for (const [ri, z, flip] of [
     [0, -0.5, true],
     [RINGS.length - 1, 0.5, false],
   ] as const) {
     const centre = pos.length / 3;
-    pos.push(0, 0.5, z * 1.0);
+    pos.push(0, 0, z); // on the ground, or the end shows a notch between its two feet
+    bulge.push(0);
     for (let pi = 0; pi < P - 1; pi++) {
       const a = ri * P + pi,
         b = a + 1;
@@ -87,7 +101,13 @@ export function hedgeGeometry(): BufferGeometry {
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
-  return shadeByHeight(g, 0.42, 1.12);
+  shadeByHeight(g, 0.4, 1.12);
+  const col = g.getAttribute('color');
+  for (let i = 0; i < col.count; i++) {
+    const k = 1 + 0.2 * bulge[i];
+    col.setXYZ(i, col.getX(i) * k, col.getY(i) * k, col.getZ(i) * k);
+  }
+  return g;
 }
 
 /** The same stretch from far away: a rounded mound of the same section, 14 triangles. */
