@@ -1885,7 +1885,7 @@ three over 100: the flight model's step, the autopilot and the career debrief.
   (a flight stick too), menus, sounds and the aircraft drawings. Simulation is as fast as before.
 - **A near miss can heal a wounded pilot.** Found on the way and kept as it was: H-46 in [DEFERRED-TODOS](docs/DEFERRED-TODOS.md).
 
-## D-XXX — Checks run side by side
+## D-138 — Checks run side by side
 
 The owner asked for shorter waits on checks. `pnpm test` took 57 s in CI in late September and about 105 s from early October on,
 and since D-133 a pull request also waited 6 to 11 minutes for the browser tests. No test was removed or made to check less.
@@ -1902,7 +1902,7 @@ and since D-133 a pull request also waited 6 to 11 minutes for the browser tests
 - **Times vary by half between GitHub's machines:** the same tests took 415 s on one and 627 s on another that started in the same
   second. Compare several runs before calling a check slower.
 
-## D-XXX — Without a GPU, the browser tests draw only what is looked at
+## D-139 — Without a GPU, the browser tests draw only what is looked at
 
 In CI the processor draws every pixel (D-133), and hardly any test looks at a frame. Seven tests took 112 s on the M3 Max
 drawing every frame, and 77 s drawing on demand.
