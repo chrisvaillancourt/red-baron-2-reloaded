@@ -1,0 +1,114 @@
+/// Loads a GLB, bakes its nodes into one mesh, and draws it: args are model.glb and out.png.
+namespace gfx
+
+extern service Gpu {
+    fn open() -> i32 = "gfx_open"
+    fn draw(wgsl: [u8], verts: [f32], idx: [u32], uni: [f32], w: u32, h: u32, mut rgba: [u8]) -> i32 = "gfx_draw"
+}
+
+const WGSL: str = """
+    struct U { mvp: mat4x4f, sun: vec4f }
+    @group(0) @binding(0) var<uniform> u: U;
+    struct V { @builtin(position) p: vec4f, @location(0) n: vec3f, @location(1) c: vec3f }
+    @vertex fn vs(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) c: vec3f) -> V { return V(u.mvp * vec4f(p, 1.0), n, c); }
+    @fragment fn fs(v: V, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+      let n = normalize(select(-v.n, v.n, front));
+      let sky = mix(vec3f(0.16, 0.14, 0.10), vec3f(0.34, 0.42, 0.55), n.y * 0.5 + 0.5);
+      return vec4f(v.c * (sky + vec3f(1.9, 1.75, 1.45) * max(dot(n, u.sun.xyz), 0.0)), 1.0);
+    }
+    """
+
+struct Bad { what: str }
+struct Mesh { verts: Vec<f32>, idx: Vec<u32> }
+
+fn num(v: std.json.Value, key: str, fallback: u64) -> u64 {
+    if v.get_view(key) is .Some(x) { x.as_u64() ?? fallback } else { fallback }
+}
+fn item(v: std.json.Value, key: str, i: u64) -> std.json.Value fails { NotFound } { v.get(key)?.at(i)? }
+fn f32_at(b: [u8], at: u64) -> f32 { std.f32.from_bits(std.bytes.load_u32_le(b, at)) }
+
+fn offset_of(doc: std.json.Value, accessor: u64) -> u64 fails { NotFound } {
+    let a = item(doc, "accessors", accessor)?
+    num(item(doc, "bufferViews", num(a, "bufferView", 0))?, "byteOffset", 0) + num(a, "byteOffset", 0)
+}
+
+fn add_node(doc: std.json.Value, bin: [u8], node: u64, parent: math.Vec3, mut m: Mesh) fails { NotFound } {
+    let n = item(doc, "nodes", node)?
+    let at = parent
+    if n.get_view("translation") is .Some(t) {
+        let v = [t.at(i)?.as_f64() ?? 0.0 for i in 0..3u64]
+        at = at.add(math.Vec3.new(v[0].to_f32(), v[1].to_f32(), v[2].to_f32()))
+    }
+    if n.get_view("mesh") is .Some(id) {
+        let prims = item(doc, "meshes", id.as_u64() ?? 0)?.get("primitives")?
+        for k in 0..prims.len() {
+            let p = prims.at(k)?
+            let attr = p.get("attributes")?
+            let pos = offset_of(doc, num(attr, "POSITION", 0))?
+            let nrm = offset_of(doc, num(attr, "NORMAL", 0))?
+            let ia = num(p, "indices", 0)
+            let ind = offset_of(doc, ia)?
+            let mat = item(doc, "materials", num(p, "material", 0))?
+            let c = mat.get("pbrMetallicRoughness")?.get("baseColorFactor")?
+            let rgb = [(c.at(i)?.as_f64() ?? 1.0).to_f32() for i in 0..3u64]
+            let base = (m.verts.len() / 9).to_u32()
+            for i in 0..num(item(doc, "accessors", num(attr, "POSITION", 0))?, "count", 0) {
+                m.verts.push(f32_at(bin, pos + i * 12) + at.x)
+                m.verts.push(f32_at(bin, pos + i * 12 + 4) + at.y)
+                m.verts.push(f32_at(bin, pos + i * 12 + 8) + at.z)
+                for j in 0..3u64 { m.verts.push(f32_at(bin, nrm + i * 12 + j * 4)) }
+                for x in rgb { m.verts.push(x) }
+            }
+            for i in 0..num(item(doc, "accessors", ia)?, "count", 0) { m.idx.push(base + std.bytes.load_u16_le(bin, ind + i * 2).to_u32()) }
+        }
+    }
+    if n.get_view("children") is .Some(kids) {
+        for i in 0..kids.len() { add_node(doc, bin, kids.at(i)?.as_u64() ?? 0, at, mut m)? }
+    }
+}
+
+pub fn load_glb(file: [u8]) -> Mesh fails { NotFound, Bad, std.json.Bad } {
+    if std.bytes.load_u32_le(file, 0) != 0x46546C67 { fail Bad { what: "not a GLB" } }
+    let n = std.bytes.load_u32_le(file, 12).to_u64()
+    let doc = std.json.Value.parse_bytes(file[20..20 + n])?
+    let bin = file[28 + n..]
+    let m = Mesh { verts: [], idx: [] }
+    let roots = item(doc, "scenes", 0)?.get("nodes")?
+    for i in 0..roots.len() { add_node(doc, bin, roots.at(i)?.as_u64() ?? 0, math.Vec3.ZERO, mut m)? }
+    move m
+}
+
+fn run() needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, Gpu } fails { NotFound, Bad, std.json.Bad, std.sys.IoError, image.Error } {
+    let args = std.os.args()
+    let mesh = load_glb(std.sys.Fs.read(args[0])?)?
+    let w: u32 = 1280
+    let h: u32 = 720
+    let view_m = math.Mat4.look_at_rh(math.Vec3.new(-5.2, 2.6, -6.4), math.Vec3.new(0.0, 0.1, 0.9), math.Vec3.Y)
+    let mvp = math.Mat4.perspective_rh_zo(std.f32.PI * 0.22, 1280.0 / 720.0, 0.1, 100.0).mul(view_m)
+    let uni: Vec<f32> = []
+    for c in [mvp.x_axis, mvp.y_axis, mvp.z_axis, mvp.w_axis, math.Vec3.new(-0.55, 0.75, -0.35).normalize_or_zero().extend(0.0)] {
+        for x in [c.x, c.y, c.z, c.w] { uni.push(x) }
+    }
+    let rgba: Vec<u8> = Vec.filled(w.to_u64() * h.to_u64() * 4, 0)
+    let opened = Gpu.open()
+    if opened != 0 { fail Bad { what: "no GPU device ($opened)" } }
+    let drawn = Gpu.draw(std.bytes.of_str(WGSL), mesh.verts, mesh.idx, uni, w, h, mut rgba)
+    if drawn != 0 { fail Bad { what: "draw failed ($drawn)" } }
+    std.sys.Fs.write(args[1], image.png_encode(image.Image { w, h, pixels: move rgba })?)?
+    std.sys.Stdio.write_out("drew ${mesh.idx.len() / 3} triangles, ${mesh.verts.len() / 9} vertices\n")?
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    provide { Gpu } {
+        try {
+            run()?
+            0
+        } catch {
+            Bad { what } => { std.sys.Stdio.eprintln(what); 1 }
+            std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("cannot read or write $path"); 1 }
+            NotFound => { std.sys.Stdio.eprintln("the model has no such node, mesh or accessor"); 1 }
+            std.json.Bad { .. } => { std.sys.Stdio.eprintln("the model's JSON does not parse"); 1 }
+            image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => { std.sys.Stdio.eprintln("could not encode the PNG"); 1 }
+        }
+    }
+}

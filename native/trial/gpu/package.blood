@@ -1,0 +1,25 @@
+/// Draws one of the game's aircraft models off screen through wgpu-native. Untested on macOS.
+Package {
+    name: "gfx"
+    entry: "gfx.main"
+    deps: [Dep { name: "math", source: .Blood }, Dep { name: "image", source: .Blood }]
+    ffi: Ffi {
+        symbols: ["gfx_*"]
+        common: Link { c_sources: ["gfx.c"] }
+        linux: Link { libs: ["wgpu_native"] }
+        // Links the archive's dylib: copy it to lib/ beside the program before running.
+        macos: Link { libs: ["wgpu_native"], ld_flags: ["-Wl,-rpath,@loader_path/lib"] }
+        archives: [
+            Archive {
+                target: "linux-x64"
+                url: "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip"
+                sha256: "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a"
+            }
+            Archive {
+                target: "macos-arm64"
+                url: "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-macos-aarch64-release.zip"
+                sha256: "a5797a37b1adf720bcd5dcffb291edbbd5b7b14be0a3874c28e6393a655a7a3e"
+            }
+        ]
+    }
+}

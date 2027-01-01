@@ -1,0 +1,470 @@
+/// Port of src/sim/flightModel.ts: the 6-DOF rigid-body step.
+namespace rb
+
+pub const SIM_DT: f64 = 1.0 / 120.0
+
+@derive(Copy, Eq) pub enum Level { Relaxed, Standard, Authentic }
+@derive(Copy, Eq) pub enum Part { LeftWing, RightWing, Tail }
+@derive(Copy, Eq) pub enum Contact { Wheel, Skid, Hard }
+@derive(Copy, Eq) pub enum Crash { Crashed, Ditched }
+
+@derive(Copy) pub struct Realism { pub level: Level, pub torque: bool, pub limited_fuel: bool, pub auto_rudder: bool }
+
+@derive(Copy) pub struct Controls {
+    pub pitch: f64 = 0.0, pub roll: f64 = 0.0, pub yaw: f64 = 0.0, pub throttle: f64 = 0.8, pub blip: bool = false
+}
+
+@derive(Copy) pub struct Zones {
+    pub engine: f64 = 0.0, pub pilot: f64 = 0.0, pub left_wing: f64 = 0.0, pub right_wing: f64 = 0.0
+    pub tail: f64 = 0.0, pub fuselage: f64 = 0.0, pub controls: f64 = 0.0
+}
+
+@derive(Copy) pub struct Damage {
+    pub z: Zones = Zones {}
+    pub fuel_leak: bool = false, pub engine_dead: bool = false, pub pilot_wounded: bool = false
+    pub pilot_killed: bool = false, pub structural: bool = false, pub destroyed: bool = false
+}
+
+@derive(Copy) pub struct State {
+    pub pos: V3 = V3 {}, pub vel: V3 = V3 {}, pub ori: Q = Q {}, pub w: V3 = V3 {}
+    pub airspeed: f64 = 0.0, pub hag: f64 = 0.0, pub aoa: f64 = 0.0, pub sideslip: f64 = 0.0
+    pub g_load: f64 = 1.0, pub rpm: f64 = 0.0, pub fuel: f64 = 0.0
+    pub on_ground: bool = false, pub stalled: bool = false
+}
+
+/// Hidden per-aircraft state (a WeakMap entry in the TypeScript).
+@derive(Copy) pub struct Internal {
+    pub power: f64 = 0.0, pub time: f64 = 0.0, pub seed: u32 = 0, pub overstress: f64 = 0.0
+    pub failed: Option<Part> = .None
+    pub impacted: bool = false, pub was_stalled: bool = false
+    pub spinning: bool = false, pub spin_dir: f64 = 1.0, pub spin_recover: f64 = 0.0
+}
+
+@derive(Copy) pub struct Aircraft {
+    pub co: Coeff, pub s: State, pub c: Controls, pub dmg: Damage, pub it: Internal
+    pub mass: f64, pub weight: f64, pub outcome: Option<Crash> = .None
+}
+
+@derive(Copy) priv struct Point { r: V3, kind: Contact }
+
+fn wobble(t: f64, seed: u32, k: f64) -> f64 {
+    let s = (seed % 1000).to_f64() * 0.013 + k * 1.7
+    (t * (0.9 + k * 0.37) + s).sin() * 0.6 + (t * (2.3 + k * 0.51) + s * 2.1).sin() * 0.4
+}
+
+fn bank_angle(q: Q) -> f64 { (-v3(1.0, 0.0, 0.0).rotate(q).y).atan2(v3(0.0, 1.0, 0.0).rotate(q).y) }
+
+pub fn orientation_from(heading: f64, pitch: f64, bank: f64) -> Q {
+    let qy = Q.axis_angle(v3(0.0, 1.0, 0.0), -heading)
+    let qx = Q.axis_angle(v3(1.0, 0.0, 0.0), pitch)
+    let qz = Q.axis_angle(v3(0.0, 0.0, 1.0), -bank)
+    qy.mul(qx).mul(qz)
+}
+
+fn contact_points(co: Coeff) -> [Point; 10] {
+    let g = co.gear
+    let low_y: f64 = match co.layout { .Monoplane => -0.15, .Parasol => 0.7, _ => -0.4 }
+    let low = if co.lower_span > 0.0 { co.lower_span } else { co.span }
+    let top = low_y + fmax(co.gap, 0.3)
+    [
+        Point { r: v3(-g.half_track, g.main_y, g.main_z), kind: .Wheel },
+        Point { r: v3(g.half_track, g.main_y, g.main_z), kind: .Wheel },
+        Point { r: v3(0.0, g.tail_y, g.tail_z), kind: .Skid },
+        Point { r: v3(-low / 2.0, low_y, 0.0), kind: .Hard },
+        Point { r: v3(low / 2.0, low_y, 0.0), kind: .Hard },
+        Point { r: v3(0.0, -0.2, -0.36 * co.length), kind: .Hard },
+        Point { r: v3(0.0, fmax(1.0, co.gap + low_y), 0.0), kind: .Hard },
+        Point { r: v3(-co.span / 2.0, top, 0.0), kind: .Hard },
+        Point { r: v3(co.span / 2.0, top, 0.0), kind: .Hard },
+        Point { r: v3(0.0, 1.1, 0.6 * co.length), kind: .Hard },
+    ]
+}
+
+@derive(Copy) priv struct Multi { power: f64 = 0.0, thrust: f64 = 0.0, drag: f64 = 0.0, yaw: f64 = 0.0 }
+
+fn engine_offset_x(co: Coeff, i: u64) -> f64 {
+    if co.engines <= 1 { return 0.0 }
+    -co.nacelle_x + (2.0 * co.nacelle_x * i.to_f64()) / (co.engines - 1).to_f64()
+}
+
+fn multi_engine(ac: Aircraft, alt: f64, u_fwd: f64, qd: f64, fuel_ok: bool) -> Multi {
+    let co = ac.co
+    let n = co.engines.to_f64()
+    let per = co.power_at(alt) / n
+    let disc = co.prop_disc / n
+    let m = Multi {}
+    for i in 0..co.engines {
+        let e = ac.dmg.z.engine
+        let alive = !ac.dmg.engine_dead && e < 1.0 && fuel_ok
+        let health = 1.0 - 0.75 * e
+        if e > 0.5 { health *= 0.65 + 0.35 * (0.5 + 0.5 * wobble(ac.it.time * 6.0, ac.it.seed, 6.0 + i.to_f64() * 11.0)) }
+        let frac = if alive { ac.it.power } else { 0.0 }
+        let power = per * frac * health
+        let thrust = co.thrust(power, u_fwd)
+        let drag = qd * disc * 0.05 * (1.0 - frac)
+        m.power += power
+        m.thrust += thrust
+        m.drag += drag
+        m.yaw += engine_offset_x(co, i) * (thrust - drag)
+    }
+    m
+}
+
+@derive(Copy) pub struct Start { pub x: f64, pub z: f64, pub alt: f64, pub heading: f64, pub airspeed: f64 }
+
+pub fn create_state(co: Coeff, fuel: f64, st: Start, env: Env, on_ground: bool, weight: f64) -> State {
+    let s = State { fuel, on_ground }
+    if on_ground {
+        s.ori = orientation_from(st.heading, co.gear.ground_pitch, 0.0)
+        s.pos = v3(st.x, env.ground + co.gear.cg_height + 0.02, st.z)
+        s.rpm = co.rpm_idle
+    } else {
+        let alt = fmax(st.alt, env.ground + 50.0)
+        let v = fmax(st.airspeed, co.v_stall * 1.3)
+        let rho = air_density(alt)
+        let cl = weight / (0.5 * rho * v * v * co.wing_area)
+        let alpha = cl / co.cl_alpha + co.alpha0
+        s.ori = orientation_from(st.heading, alpha, 0.0)
+        s.pos = v3(st.x, alt, st.z)
+        s.vel = v3(st.heading.sin() * v, 0.0, -st.heading.cos() * v)
+        s.rpm = co.rpm_max * 0.85
+    }
+    s.airspeed = s.vel.length()
+    s.hag = s.pos.y - env.ground
+    s
+}
+
+pub fn step(mut ac: Aircraft, env: Env, real: Realism, dt: f64) {
+    let co = ac.co
+    ac.it.time += dt
+    if ac.it.impacted {
+        ac.s.vel = V3 {}
+        ac.s.w = V3 {}
+        ac.s.on_ground = true
+        ac.s.airspeed = 0.0
+        ac.s.rpm = fmax(0.0, ac.s.rpm - 600.0 * dt)
+        return
+    }
+    let mass = ac.mass
+    let weight = ac.weight
+    let relaxed = real.level is .Relaxed
+    let authentic = real.level is .Authentic
+    let z = ac.dmg.z
+    let seed = ac.it.seed
+
+    // Inputs.
+    let c = ac.c
+    let pitch_in = clamp(c.pitch, -1.0, 1.0)
+    let roll_in = clamp(c.roll, -1.0, 1.0)
+    let yaw_in = clamp(c.yaw, -1.0, 1.0)
+    let throttle = clamp(c.throttle, 0.0, 1.0)
+    let out_of_control = ac.dmg.pilot_killed || ac.dmg.structural || (ac.dmg.destroyed && ac.outcome.is_some())
+    if out_of_control {
+        let t = ac.it.time
+        pitch_in = -0.25 + 0.35 * wobble(t, seed, 1.0)
+        roll_in = 0.5 * wobble(t, seed, 2.0) + (if seed & 1 == 1 { 0.3 } else { -0.3 })
+        yaw_in = 0.4 * wobble(t, seed, 3.0)
+        if ac.dmg.pilot_killed { throttle = c.throttle }
+    } else if ac.dmg.pilot_wounded {
+        let t = ac.it.time
+        pitch_in = clamp(pitch_in * 0.85 + 0.06 * wobble(t, seed, 4.0), -1.0, 1.0)
+        roll_in = clamp(roll_in * 0.85 + 0.06 * wobble(t, seed, 5.0), -1.0, 1.0)
+    }
+
+    // Air data.
+    let v_air = ac.s.vel.sub(env.wind_at(ac.s.pos))
+    let q_inv = ac.s.ori.invert()
+    let vb = v_air.rotate(q_inv)
+    let v = vb.length()
+    let alpha = if v > 0.5 { (-vb.y).atan2(-vb.z) } else { 0.0 }
+    let beta = if v > 0.5 { clamp(vb.x / v, -1.0, 1.0).asin() } else { 0.0 }
+    let rho = air_density(ac.s.pos.y)
+    let qd = 0.5 * rho * v * v
+    let u_fwd = fmax(0.0, -vb.z)
+    let q_rate = ac.s.w.x
+    let r_rate = -ac.s.w.y
+    let p_rate = -ac.s.w.z
+
+    // Engine.
+    let fuel_ok = ac.s.fuel > 0.0 || !real.limited_fuel
+    let engine_alive = !ac.dmg.engine_dead && fuel_ok && z.engine < 1.0
+    let target = if engine_alive { throttle } else { 0.0 }
+    let blipping = c.blip && co.rotary
+    if blipping {
+        target = 0.0
+        ac.it.power = fmin(ac.it.power, 0.03)
+    }
+    ac.it.power += (target - ac.it.power) * fmin(1.0, dt / co.engine_lag)
+    let power = ac.it.power
+    let m = Multi {}
+    if co.engines > 1 {
+        m = multi_engine(ac, ac.s.pos.y, u_fwd, qd, fuel_ok)
+    } else {
+        let health = 1.0 - 0.75 * z.engine
+        if z.engine > 0.5 { health *= 0.65 + 0.35 * (0.5 + 0.5 * wobble(ac.it.time * 6.0, seed, 6.0)) }
+        m.power = co.power_at(ac.s.pos.y) * power * health
+        m.thrust = co.thrust(m.power, u_fwd)
+        m.drag = qd * co.prop_disc * 0.05 * (1.0 - power)
+    }
+    let thrust = m.thrust
+    let rpm_target = if engine_alive && !blipping {
+        co.rpm_idle + (co.rpm_max - co.rpm_idle) * power.sqrt() * (0.9 + 0.1 * fmin(1.3, v / co.v_max))
+    } else {
+        co.rpm_max * 0.35 * fmin(1.3, v / co.v_max)
+    }
+    ac.s.rpm += (rpm_target - ac.s.rpm) * fmin(1.0, dt / 0.7)
+    if real.limited_fuel {
+        let leak = if ac.dmg.fuel_leak { 0.12 * dt } else { 0.0 }
+        ac.s.fuel = fmax(0.0, ac.s.fuel - co.fuel_burn * (0.25 + 0.75 * power) * dt - leak)
+    }
+
+    // Aerodynamic forces.
+    let failed = ac.it.failed
+    let wing_gone = failed == .Some(Part.LeftWing) || failed == .Some(Part.RightWing)
+    let tail_gone = failed == .Some(Part.Tail)
+    let dl = if failed == .Some(Part.LeftWing) { 1.0 } else { z.left_wing }
+    let dr = if failed == .Some(Part.RightWing) { 1.0 } else { z.right_wing }
+    let wing_factor = 1.0 - 0.3 * (dl + dr) - (if wing_gone { 0.25 } else { 0.0 })
+    let cl = co.lift(alpha) * wing_factor
+    let sb = beta.sin()
+    let cd = co.drag(cl, alpha) + 0.03 * (dl + dr) + 0.02 * z.fuselage + 0.4 * (sb * sb)
+    let qs = qd * co.wing_area
+    let f = V3 {}
+    if v > 0.5 {
+        let dx = vb.x / v
+        let dy = vb.y / v
+        let dz = vb.z / v
+        let lift_dir = v3(0.0, -dz, dy)
+        let ll = lift_dir.length()
+        if ll > 0.000001 { lift_dir = lift_dir.scale(1.0 / ll) }
+        f = f.add_scaled(lift_dir, qs * cl)
+        f.x -= dx * (qs * cd + m.drag)
+        f.y -= dy * (qs * cd + m.drag)
+        f.z -= dz * (qs * cd + m.drag)
+        f.x += -co.side_force * clamp(beta, -0.6, 0.6) * qs
+    }
+    f.z -= thrust
+    let g_load = f.y / weight
+    let fw = f.rotate(ac.s.ori)
+    fw.y -= weight
+
+    // Moments.
+    let stall_factor = clamp((alpha - co.alpha_stall) / (4.0 * DEG), 0.0, 1.0)
+    let stalled = stall_factor > 0.15
+    let control_eff = (1.0 - 0.7 * z.controls) * (1.0 - 0.5 * z.tail) * (if out_of_control { 0.6 } else { 1.0 })
+    let damp_mul = if relaxed { 1.5 } else { 1.0 }
+    let v_damp = fmax(v, 6.0)
+    let q_slip = fmin(2500.0, (thrust / co.prop_disc) * 0.6)
+    let q_tail = qd + q_slip
+    let alpha_tail = if q_tail > 1.0 { (qd * alpha) / q_tail } else { 0.0 }
+    let strength = 1.0 - 0.35 * z.pilot
+    let alpha_cmd = if pitch_in >= 0.0 {
+        co.alpha_trim + pitch_in * strength * (co.alpha_max - co.alpha_trim)
+    } else {
+        co.alpha_trim + -pitch_in * (co.alpha_min - co.alpha_trim)
+    }
+    alpha_cmd = co.alpha_trim + (alpha_cmd - co.alpha_trim) * control_eff
+    let tail_ratio = if qd > 1.0 { q_tail / qd } else { 1.0 }
+    if qs > 50.0 && !authentic {
+        let g_cap = if relaxed { fmin(5.5, co.g_limit * 0.8) } else { co.g_limit * 1.08 }
+        alpha_cmd = fmin(alpha_cmd, (co.alpha0 + (g_cap * weight) / qs / co.cl_alpha) / tail_ratio)
+    }
+    if relaxed { alpha_cmd = fmin(alpha_cmd, (co.alpha_stall - 2.5 * DEG) / tail_ratio) }
+    alpha_cmd -= co.sharp * stall_factor * 3.0 * DEG
+
+    if !ac.it.spinning && !relaxed && !ac.s.on_ground && stall_factor > 0.4 && r_rate.abs() > 0.15 {
+        let pro_spin = yaw_in * sign(r_rate)
+        let uncoordinated = yaw_in.abs() > 0.3 || beta.abs() > 4.0 * DEG
+        if (if authentic { uncoordinated && pro_spin > -0.2 } else { pro_spin > 0.5 }) {
+            ac.it.spinning = true
+            ac.it.spin_dir = if r_rate >= 0.0 { 1.0 } else { -1.0 }
+            ac.it.spin_recover = 0.0
+        }
+    }
+    let spin_drive: f64 = 0.0
+    if ac.it.spinning {
+        let dir = ac.it.spin_dir
+        let recovering = if authentic { pitch_in < 0.2 && yaw_in * dir < -0.3 } else { pitch_in < 0.3 && yaw_in * dir < 0.3 }
+        ac.it.spin_recover = if recovering { ac.it.spin_recover + dt } else { fmax(0.0, ac.it.spin_recover - dt) }
+        if ac.it.spin_recover > (if authentic { 1.5 } else { 0.6 }) || ac.s.on_ground || relaxed {
+            ac.it.spinning = false
+        } else {
+            spin_drive = 1.0
+        }
+    }
+    let spin_dir = ac.it.spin_dir
+
+    let pitch_stiff = co.pitch_stiff * (1.0 - 0.8 * spin_drive)
+    if tail_gone { pitch_stiff *= 0.05 }
+    let q_dot = pitch_stiff * q_tail * (alpha_cmd - alpha_tail) - co.pitch_damp * damp_mul * rho * v_damp * q_rate
+    if spin_drive > 0.0 { q_dot += 5.0 * (32.0 * DEG - alpha) - 1.5 * q_rate }
+    let roll_eff = control_eff * (1.0 - 0.6 * stall_factor) * (1.0 - 0.2 * (dl + dr)) * (1.0 - 0.25 * z.pilot)
+    let asym = (if wing_gone { 0.03 } else { 0.012 }) * qd * clamp(cl / co.cl_max, -1.0, 1.0)
+    let p_dot = co.roll_auth * qd * roll_in * roll_eff - co.roll_damp * damp_mul * rho * v_damp * p_rate - co.dihedral * qd * clamp(beta, -0.5, 0.5) - (dl - dr) * asym
+    if real.auto_rudder || relaxed {
+        yaw_in = if ac.s.on_ground {
+            clamp(yaw_in - r_rate * 4.0, -1.0, 1.0)
+        } else {
+            clamp(yaw_in + clamp(beta * 5.0, -0.8, 0.8) + 0.12 * roll_in, -1.0, 1.0)
+        }
+    }
+    let r_dot = co.yaw_auth * q_tail * yaw_in * control_eff + co.weathercock * qd * clamp(beta, -0.6, 0.6) - co.yaw_damp * damp_mul * rho * v_damp * r_rate - co.adverse_yaw * qd * roll_in
+    if relaxed && roll_in.abs() < 0.05 && !ac.s.on_ground {
+        let bank = bank_angle(ac.s.ori)
+        if bank.abs() < 70.0 * DEG { p_dot += -bank * 1.2 - p_rate * 0.8 }
+    }
+    if stalled && !ac.it.was_stalled && !relaxed && !ac.s.on_ground {
+        let bias = if r_rate.abs() > 0.05 { sign(r_rate) } else if (seed.to_i32() >> 3) & 1 == 1 { 1.0 } else { -1.0 }
+        ac.s.w.z -= bias * co.sharp * 0.6
+    }
+    ac.it.was_stalled = stalled
+    if spin_drive > 0.0 {
+        p_dot += (spin_dir * 2.2 - p_rate) * 3.0
+        r_dot += (spin_dir * 1.3 - r_rate) * 2.5
+    }
+    if ac.dmg.structural {
+        let t = ac.it.time
+        p_dot += 3.0 * wobble(t, seed, 7.0) + (if failed == .Some(Part.RightWing) { 4.0 } else if failed == .Some(Part.LeftWing) { -4.0 } else { 0.0 })
+        q_dot += if tail_gone { 4.0 * wobble(t, seed, 8.0) - 1.5 } else { 0.0 }
+        r_dot += 2.0 * wobble(t, seed, 9.0)
+    }
+    if real.torque && !relaxed {
+        let omega = fmax(20.0, (ac.s.rpm * 2.0 * std.f64.PI) / 60.0)
+        let torque = m.power / omega
+        let h = co.engine_inertia * omega
+        p_dot -= (torque / co.i_roll) * (if co.rotary { 0.35 } else { 0.15 })
+        q_dot += (h * ac.s.w.y) / co.i_pitch
+        r_dot += (h * ac.s.w.x) / co.i_yaw
+        r_dot += (if co.rotary { 0.6 } else { 0.08 }) * power * clamp(qd / 800.0, 0.3, 1.5)
+    }
+    let ax = q_dot
+    let ay = -r_dot + m.yaw / co.i_yaw
+    let az = -p_dot
+
+    // Ground contact.
+    let on_ground = false
+    let k = 60.0 * mass
+    let cdamp = 8.0 * mass
+    let crash: Option<Crash> = .None
+    let falling = ac.dmg.destroyed || ac.dmg.structural
+    let fwd = v3(0.0, 0.0, -1.0).rotate(ac.s.ori)
+    let gh = env.ground
+    for cp in contact_points(co) {
+        let p = cp.r.rotate(ac.s.ori).add(ac.s.pos)
+        let pen = gh - p.y
+        if pen <= 0.0 { continue }
+        let vp = ac.s.vel.add(ac.s.w.cross(cp.r).rotate(ac.s.ori))
+        if gh <= 0.3 {
+            crash = .Some(.Ditched)
+            break
+        }
+        if falling {
+            crash = .Some(.Crashed)
+            break
+        }
+        let h_speed = vp.x.hypot(vp.z)
+        if cp.kind is .Hard {
+            let is_tip = cp.r.x.abs() > 1.0
+            if ac.s.vel.length() > (if is_tip { 22.0 } else { 9.0 }) {
+                crash = .Some(.Crashed)
+                break
+            }
+            if is_tip {
+                if cp.r.x < 0.0 {
+                    ac.dmg.z.left_wing = fmin(0.9, ac.dmg.z.left_wing + dt * 0.5)
+                } else {
+                    ac.dmg.z.right_wing = fmin(0.9, ac.dmg.z.right_wing + dt * 0.5)
+                }
+            }
+        } else if cp.kind is .Wheel {
+            let sink = if relaxed { 7.0 } else if authentic { 3.8 } else { 4.8 }
+            if vp.y < -sink || h_speed > fmax(48.0, co.v_stall * 2.3) {
+                crash = .Some(.Crashed)
+                break
+            }
+        }
+        on_ground = on_ground || !(cp.kind is .Hard)
+        let normal = fmax(0.0, k * pen - cdamp * vp.y)
+        let t2 = v3(0.0, normal, 0.0)
+        let fl = fwd.x.hypot(fwd.z)
+        if fl == 0.0 { fl = 1.0 }
+        let hx = fwd.x / fl
+        let hz = fwd.z / fl
+        let along = vp.x * hx + vp.z * hz
+        let latx = vp.x - along * hx
+        let latz = vp.z - along * hz
+        let lat = latx.hypot(latz)
+        let mu_roll = if cp.kind is .Wheel { 0.05 } else { 0.55 }
+        let mu_lat = if cp.kind is .Wheel { 0.8 } else { 0.55 }
+        let f_along = -mu_roll * normal * (along / 0.5).tanh()
+        t2.x += f_along * hx
+        t2.z += f_along * hz
+        if lat > 0.0001 {
+            let f_lat = mu_lat * normal * (lat / 0.3).tanh()
+            t2.x -= (latx / lat) * f_lat
+            t2.z -= (latz / lat) * f_lat
+        }
+        fw = fw.add(t2)
+        let tq = cp.r.cross(t2.rotate(q_inv))
+        ax += tq.x / co.i_pitch
+        ay += tq.y / co.i_yaw
+        az += tq.z / co.i_roll
+    }
+    if crash.is_some() {
+        ac.it.impacted = true
+        if ac.outcome.is_none() { ac.outcome = crash }
+        ac.dmg.destroyed = true
+        ac.s.vel = V3 {}
+        ac.s.w = V3 {}
+        ac.s.on_ground = true
+        ac.s.pos.y = fmax(ac.s.pos.y, gh + 0.5)
+        ac.s.airspeed = 0.0
+        ac.s.hag = ac.s.pos.y - gh
+        return
+    }
+
+    // Structural limits.
+    if !ac.dmg.structural && !ac.s.on_ground {
+        let worst = fmax(dl, dr)
+        let limit = co.g_limit * (1.0 - 0.5 * worst) * (if relaxed { 1.3 } else { 1.0 })
+        let vne = co.vne * (1.0 - 0.3 * worst) * (if relaxed { 1.2 } else { 1.0 })
+        let g_stress = if g_load >= 0.0 { g_load / limit } else { -g_load / (limit * 0.5) }
+        let v_stress = v / vne
+        let stress = fmax(g_stress, v_stress)
+        if stress > 1.0 {
+            ac.it.overstress += dt * (stress - 1.0) * 10.0 + dt * 0.3
+        } else {
+            ac.it.overstress = fmax(0.0, ac.it.overstress - dt * 0.5)
+        }
+        if ac.it.overstress > 1.0 {
+            let r = ((seed >> 5) % 100).to_f64() / 100.0
+            let part = if v_stress > g_stress && r < 0.2 { Part.Tail } else if r < 0.6 { Part.LeftWing } else { Part.RightWing }
+            ac.it.failed = .Some(part)
+            match part {
+                .Tail => ac.dmg.z.tail = 1.0
+                .LeftWing => ac.dmg.z.left_wing = 1.0
+                .RightWing => ac.dmg.z.right_wing = 1.0
+            }
+            ac.dmg.structural = true
+        }
+    }
+
+    // Integrate.
+    let inv = 1.0 / mass
+    ac.s.vel = ac.s.vel.add_scaled(fw, inv * dt)
+    ac.s.pos = ac.s.pos.add_scaled(ac.s.vel, dt)
+    ac.s.w = v3(
+        clamp(ac.s.w.x + ax * dt, -8.0, 8.0),
+        clamp(ac.s.w.y + ay * dt, -8.0, 8.0),
+        clamp(ac.s.w.z + az * dt, -8.0, 8.0),
+    )
+    let w = ac.s.w
+    ac.s.ori = ac.s.ori.mul(Q { x: w.x * dt * 0.5, y: w.y * dt * 0.5, z: w.z * dt * 0.5, w: 1.0 }).normalize()
+    ac.s.airspeed = v
+    ac.s.hag = ac.s.pos.y - gh
+    ac.s.aoa = alpha
+    ac.s.sideslip = beta
+    ac.s.g_load = if on_ground { 1.0 } else { g_load }
+    ac.s.on_ground = on_ground
+    ac.s.stalled = stalled && !on_ground
+}

@@ -1,0 +1,6 @@
+/// Blood's f64 math as a WebAssembly module, so the TypeScript can run on the same functions.
+Package {
+    name: "bmath"
+    entry: "bmath.root"
+    ffi: Ffi { symbols: ["b_*"] }
+}

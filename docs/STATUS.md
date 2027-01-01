@@ -38,3 +38,5 @@ Other open contracts: [BACKLOG](BACKLOG.md). Visual follow-ups from the visuals 
 - Q-12 touch: physical iPhone/Safari acceptance.
 - Q-13 controller: physical Xbox acceptance (USB and Bluetooth, Chrome and Safari).
 - Q-10 CI runner migration: target 2027-01-31.
+- Blood rewrite: approve Phase 0 and three other choices ([plan](BLOOD-REWRITE.md#decisions-for-the-owner)).
+  To continue the work, start at [native/README](../native/README.md).

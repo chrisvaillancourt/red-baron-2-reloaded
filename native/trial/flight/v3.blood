@@ -1,0 +1,60 @@
+/// f64 vectors and quaternions with three.js's exact operation order, so results match it bit for bit.
+namespace rb
+
+@derive(Copy, Eq)
+pub struct V3 { pub x: f64 = 0.0, pub y: f64 = 0.0, pub z: f64 = 0.0 }
+
+@derive(Copy, Eq)
+pub struct Q { pub x: f64 = 0.0, pub y: f64 = 0.0, pub z: f64 = 0.0, pub w: f64 = 1.0 }
+
+@inline pub fn v3(x: f64, y: f64, z: f64) -> V3 { V3 { x, y, z } }
+@inline pub fn V3.add(a: V3, b: V3) -> V3 { v3(a.x + b.x, a.y + b.y, a.z + b.z) }
+@inline pub fn V3.sub(a: V3, b: V3) -> V3 { v3(a.x - b.x, a.y - b.y, a.z - b.z) }
+@inline pub fn V3.scale(a: V3, s: f64) -> V3 { v3(a.x * s, a.y * s, a.z * s) }
+@inline pub fn V3.add_scaled(a: V3, b: V3, s: f64) -> V3 { v3(a.x + b.x * s, a.y + b.y * s, a.z + b.z * s) }
+@inline pub fn V3.length(a: V3) -> f64 { (a.x * a.x + a.y * a.y + a.z * a.z).sqrt() }
+@inline pub fn V3.cross(a: V3, b: V3) -> V3 {
+    v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+
+/// three's Vector3.applyQuaternion.
+@inline pub fn V3.rotate(v: V3, q: Q) -> V3 {
+    let tx = 2.0 * (q.y * v.z - q.z * v.y)
+    let ty = 2.0 * (q.z * v.x - q.x * v.z)
+    let tz = 2.0 * (q.x * v.y - q.y * v.x)
+    v3(
+        v.x + q.w * tx + q.y * tz - q.z * ty,
+        v.y + q.w * ty + q.z * tx - q.x * tz,
+        v.z + q.w * tz + q.x * ty - q.y * tx,
+    )
+}
+
+@inline pub fn Q.invert(q: Q) -> Q { Q { x: q.x * -1.0, y: q.y * -1.0, z: q.z * -1.0, w: q.w } }
+
+@inline pub fn Q.mul(a: Q, b: Q) -> Q {
+    Q {
+        x: a.x * b.w + a.w * b.x + a.y * b.z - a.z * b.y
+        y: a.y * b.w + a.w * b.y + a.z * b.x - a.x * b.z
+        z: a.z * b.w + a.w * b.z + a.x * b.y - a.y * b.x
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+    }
+}
+
+@inline pub fn Q.normalize(q: Q) -> Q {
+    let l = (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w).sqrt()
+    if l == 0.0 { return Q {} }
+    let i = 1.0 / l
+    Q { x: q.x * i, y: q.y * i, z: q.z * i, w: q.w * i }
+}
+
+pub fn Q.axis_angle(axis: V3, angle: f64) -> Q {
+    let half = angle / 2.0
+    let s = half.sin()
+    Q { x: axis.x * s, y: axis.y * s, z: axis.z * s, w: half.cos() }
+}
+
+/// JS Math.max / Math.min, including signed zeros.
+@inline pub fn fmax(a: f64, b: f64) -> f64 { a.maximum(b) }
+@inline pub fn fmin(a: f64, b: f64) -> f64 { a.minimum(b) }
+@inline pub fn clamp(v: f64, lo: f64, hi: f64) -> f64 { if v < lo { lo } else if v > hi { hi } else { v } }
+@inline pub fn sign(v: f64) -> f64 { if v > 0.0 { 1.0 } else if v < 0.0 { -1.0 } else { v } }
