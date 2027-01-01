@@ -174,8 +174,9 @@ no shader reads anything of them: the veil and the haze's shafts are left out wh
   base) and a 32³ volume of three octaves of rounded cellular noise (1 - d², the bulges), bytes built in a worker
   (`cloudNoise.worker.ts`, about 0.7 s) while the loading screen waits (`whenReady`, `CloudLayer.pendingCount`).
   `NOISE_STATS` holds their mean and spread (tested), so a push can be centred and given in metres.
-* **The march** (`cloudMarch.ts`): one ray per pixel of a target at half (High, Ultra) or 0.4 (Medium) of the canvas's
-  resolution, 96, 128 or 72 steps, fine detail out to 8, 12 or 5 km. The ray ignores the scene's depth: it runs from the camera
+* **The march** (`cloudMarch.ts`): one ray per pixel of a target at 0.35 (High) or 0.4 (Ultra) of the canvas's
+  resolution, 72 or 96 steps, fine detail out to 8 or 12 km (D-155; half the resolution and 96 or 128 steps cost up to 7.5 and
+  10.7 ms in the overcast). In the dev build `?cloudScale=&cloudSteps=&cloudDetail=&deckLight=` change them, to measure variants. The ray ignores the scene's depth: it runs from the camera
   through the cloud band to the clouds' far edge. Each sample is lit by the sun through the cloud toward it (six growing
   steps of the coarse density, which has the largest bulges but not the finer ones, the first 16 m so a bulge's flank sees
   the bulge; beyond the fine detail and in the overcast deck four steps over the same 0.9 km; behind nearly opaque cloud, where less than a fifth of

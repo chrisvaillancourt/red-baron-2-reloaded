@@ -441,6 +441,11 @@ export const SLAB_ROLL = {
   rag: 640,
   reach: 2 * 55 + 4 * 22 + 40,
 } as const;
+/**
+ * Above the rolled base by this much (m) the tears change no sample: a dense cell lifts the base at most 2·`hang`, the tear
+ * noise at most (1 - mean)/sd < 3 spreads of `tear`, and a sample 80 m over the base is fully inside the deck.
+ */
+export const TEAR_TOP_M = 2 * SLAB_ROLL.hang + 3 * SLAB_ROLL.tear + 80;
 /** How steep the rolled base can be (m a metre; the roll noise's gradient is at most 8.6 a period): for skipping under the deck. */
 export const SLAB_SLOPE = (SLAB_ROLL.lo * 8.6) / SLAB_ROLL.period;
 /** Lowest and highest the deck can reach (m), for the march's band. */
@@ -567,11 +572,16 @@ export function cloudDensity(
         .mul(0.65)
         .add(slabDetail ? vol(u.shape, q.div(SLAB.fine).add(vec3(0.5, 0, 0))).mul(0.35) : float(NOISE_STATS.shape.mean * 0.35));
       const cn = cells.sub(NOISE_STATS.shape.mean).div(SLAB.sd).toVar();
-      const rag = slabDetail
-        ? vol(u.shape, q.div(SLAB_ROLL.rag).add(vec3(0.21, 0, 0.63)))
-            .sub(NOISE_STATS.shape.mean)
-            .div(NOISE_STATS.shape.sd)
-        : float(0);
+      // The tears only move the base: above the highest they can lift it they change nothing, so the noise isn't read there.
+      const rag = float(0).toVar();
+      if (slabDetail)
+        If(q.y.lessThan(span.x.add(TEAR_TOP_M)), () => {
+          rag.assign(
+            vol(u.shape, q.div(SLAB_ROLL.rag).add(vec3(0.21, 0, 0.63)))
+              .sub(NOISE_STATS.shape.mean)
+              .div(NOISE_STATS.shape.sd),
+          );
+        });
       const base = span.x.sub(cn.clamp(-2, 2).mul(SLAB_ROLL.hang)).add(rag.mul(SLAB_ROLL.tear)).toVar();
       const inside = smoothstep(base.sub(40), base.add(80), q.y).mul(float(1).sub(smoothstep(span.y.sub(90), span.y, q.y)));
       const cover = min(u.slab.z.mul(SLAB.cover), 1);

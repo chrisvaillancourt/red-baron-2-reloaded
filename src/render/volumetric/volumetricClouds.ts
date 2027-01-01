@@ -43,6 +43,21 @@ export function volumetricOptions(q: QualityPreset): VolumetricOptions | null {
   return q.volumetricClouds;
 }
 
+/**
+ * In the dev build only, the URL can change the march to measure variants in one job: `?cloudScale=0.4&cloudSteps=72&
+ * cloudDetail=5000&deckLight=1.3`.
+ */
+function devTuned(o: VolumetricOptions, u: MarchUniforms): VolumetricOptions {
+  if (!import.meta.env?.DEV) return o;
+  const s = new URLSearchParams(globalThis.location?.search ?? '');
+  const num = (k: string, v: number) => {
+    const x = Number(s.get(k) || NaN);
+    return Number.isFinite(x) && x > 0 ? x : v;
+  };
+  u.deckLight.value = num('deckLight', u.deckLight.value);
+  return { scale: num('cloudScale', o.scale), steps: num('cloudSteps', o.steps), detailM: num('cloudDetail', o.detailM) };
+}
+
 function volume(data: Uint8Array, n: number): Data3DTexture {
   const t = new Data3DTexture(data, n, n, n);
   t.format = RedFormat;
@@ -113,6 +128,7 @@ export class VolumetricClouds {
     private readonly shadows: CloudShadows | null,
   ) {
     this.group.name = 'volumetric-clouds';
+    o = devTuned(o, this.u);
     this.weather = weather;
     this.field = new CloudField(weather);
     this.map = new CloudMap(mapSpan(q.cloudRadius));

@@ -81,6 +81,8 @@ export function createMarchUniforms() {
     /** The sky opposite the sun, which lights a face turned from the sun toward the eye. */
     skyAnti: uniform(new Vector3(0.4, 0.45, 0.5)),
     ground: uniform(new Vector3(0.05, 0.06, 0.04)),
+    /** Light of the overcast deck's samples, a share of what the heaps' light model gives (DECK_LIGHT). */
+    deckLight: uniform(1),
   };
 }
 export type MarchUniforms = ReturnType<typeof createMarchUniforms>;
@@ -364,7 +366,10 @@ export function createMarchMaterial(
             amb.mulAssign(open);
             // Sunlight scattered toward the eye: the phase integrates to 1 over the sphere, and a thick cloud
             // returns about as much as a white wall would (three's lights are irradiance), hence π rather than 4π.
-            const S = u.sun.mul(ms.mul(SUN_GAIN).mul(powder).add(diffused)).add(amb.mul(AMBIENT));
+            const S = u.sun
+              .mul(ms.mul(SUN_GAIN).mul(powder).add(diffused))
+              .add(amb.mul(AMBIENT))
+              .mul(mix(u.deckLight, float(1), heap));
             const tr = exp(st.mul(ds).negate());
             const w = T.mul(float(1).sub(tr)).toVar();
             col.addAssign(S.mul(w));

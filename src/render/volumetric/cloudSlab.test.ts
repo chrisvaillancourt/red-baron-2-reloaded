@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Weather } from '../../core/types';
 import { buildCloudNoise } from './cloudNoise';
-import { CloudMap, overcastSlab, slabCpu, slabExtent } from './cloudShape';
+import { CloudMap, NOISE_STATS, overcastSlab, SLAB_ROLL, slabCpu, slabExtent, TEAR_TOP_M } from './cloudShape';
 
 const noise = buildCloudNoise();
 const weather: Weather = { cloudCover: 0.9, cloudBaseM: 900, cloudTopM: 2480, wind: [5, 0, 1.5], visibilityM: 12_000, turbulence: 0.2 };
@@ -48,5 +48,12 @@ describe('the overcast deck', () => {
     for (let i = 1; i < bases.length; i++) steps += Math.abs(bases[i] - bases[i - 1]);
     // Lumpy within a few hundred metres (cells and tears), not one smooth sheet.
     expect(steps / (bases.length - 1)).toBeGreaterThan(6);
+  });
+});
+
+describe('the tears in the deck', () => {
+  it('lift the base no higher than TEAR_TOP_M, where the march stops reading them', () => {
+    const rag = (1 - NOISE_STATS.shape.mean) / NOISE_STATS.shape.sd;
+    expect(2 * SLAB_ROLL.hang + rag * SLAB_ROLL.tear + 80).toBeLessThanOrEqual(TEAR_TOP_M);
   });
 });
