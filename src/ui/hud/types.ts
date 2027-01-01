@@ -229,6 +229,8 @@ export interface HudMessageOptions {
 }
 
 export interface PauseCallbacks {
+  /** Why the game paused by itself, shown on the card. Left out when the player asked for it. */
+  reason?: string;
   onResume(): void;
   onEndFlight(): void;
   onQuit(): void;

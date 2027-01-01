@@ -4,7 +4,7 @@ Pure TypeScript (only `three` math classes). Import everything from `src/sim/ind
 
 | File | Purpose |
 |---|---|
-| `atmosphere.ts` | ISA density/temperature; `createFlightEnvironment(groundHeightAt, weather, maxGroundHeight?)` (wind scaled with height AGL, reference at 1000 m, plus a smooth gust field; call `env.advance(dt)` every fixed step). |
+| `atmosphere.ts` | ISA density/temperature; `createFlightEnvironment(groundHeightAt, weather, maxGroundHeight?)` (wind scaled with height AGL, reference at 1000 m, plus a smooth gust field that changes with place and time; `SimCore` calls `env.advance(dt)` every fixed step). |
 | `coefficients.ts` | Per-type aero/engine/handling coefficients derived from `AircraftSpec` and calibrated to its historical figures. Cached by spec object identity. |
 | `flightModel.ts` | `createFlightState`, `stepFlight` (6-DOF), attitude helpers, `getSimInternal`. |
 | `combat.ts` | `createCombatSystem(bus, getRealism, opts?)`: wires the parts in `combat/` and orders the step. Also exports `setGunnerTarget` / `getGunnerTarget`, `getStationAim`, `aimFlexibleGun`. |

@@ -16,7 +16,6 @@ import type {
 import type {
   AircraftEntity,
   AircraftId,
-  FlightEnvironment,
   GameSettings,
   Weather,
   GraphicsQuality,
@@ -27,6 +26,7 @@ import type {
 } from '../core/types';
 import type { Hud } from '../ui/hud/types';
 import type { HumanPilotParams } from '../ai/humanAim';
+import type { SimFlightEnvironment } from '../sim';
 
 export interface WorldRendererOptions {
   quality: GraphicsQuality;
@@ -53,7 +53,11 @@ export interface UiHandle {
 
 export interface GameModules {
   sim: SimModule;
-  createFlightEnvironment(groundHeightAt: (x: number, z: number) => number, weather: Weather, maxGroundHeight?: number): FlightEnvironment;
+  createFlightEnvironment(
+    groundHeightAt: (x: number, z: number) => number,
+    weather: Weather,
+    maxGroundHeight?: number,
+  ): SimFlightEnvironment;
   createCombatSystem(bus: EventBus, getRealism: () => RealismSettings): CombatSystem;
   /** Tell combat which entity a flexible (rear) gun should engage; null to hold fire. */
   setGunnerTarget(ac: AircraftEntity, targetId: number | null): void;

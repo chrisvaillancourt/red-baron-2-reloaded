@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import type { AircraftEntity, BalloonEntity, GameEvent, GroundTargetEntity } from '../core/types';
 import { setGunnerTarget } from './combat';
+import { ZONE_DAMAGE } from './combat/damage';
 import { SIM_FLAGS } from './flags';
 import { SIM_DT, getSimInternal, orientationFrom } from './flightModel';
 import { getHitModel } from './hitboxes';
@@ -108,6 +109,24 @@ describe('hits and kills', () => {
     expect(target.damage.destroyed).toBe(true);
     expect(target.outcome).not.toBeNull();
     expect(target.damage.lastAttackerId).toBe(1);
+  });
+
+  it.each(['pilot', 'gunner'] as const)('a round that finds the box but not the %s leaves his wound as it was', (zone) => {
+    const s = scenario();
+    let found = 0;
+    let missed = 0;
+    for (let i = 0; i < 60; i++) {
+      const ac = s.add(i + 1, 'bristol_f2b', i * 500, 0, 1000);
+      for (const wound of [0.3, 0.88]) {
+        ac.damage.zones[zone] = wound;
+        s.combat.damageAircraft(ac, zone, ZONE_DAMAGE[zone], null, 0);
+        if (ac.damage.zones[zone] > wound) found++;
+        else missed++;
+        expect(ac.damage.zones[zone]).toBeGreaterThanOrEqual(wound);
+      }
+    }
+    expect(found).toBeGreaterThan(0);
+    expect(missed).toBeGreaterThan(0);
   });
 
   describe('the engine block (SIM_FLAGS.damagePath)', () => {

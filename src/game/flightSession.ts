@@ -85,6 +85,7 @@ declare global {
   }
 }
 
+const PAD_LOST = 'The controller disconnected. Reconnect it, or carry on with the keyboard and mouse.';
 /** How long a lost WebGL context may stay lost before the flight is abandoned. */
 const CONTEXT_RESTORE_TIMEOUT_MS = 8000;
 
@@ -484,8 +485,8 @@ export class FlightSession {
     this.updateTouch();
   }
 
-  /** Pause/resume the simulation; `menu` shows the HUD pause card while paused. */
-  private setPaused(p: boolean, menu = true): void {
+  /** Pause/resume the simulation; `menu` shows the HUD pause card while paused, with the `reason` if the player didn't ask for it. */
+  private setPaused(p: boolean, menu = true, reason?: string): void {
     this.cancelInputs();
     this.paused = p;
     if (p && document.pointerLockElement) document.exitPointerLock?.();
@@ -500,6 +501,7 @@ export class FlightSession {
     this.hud.setVisible(true);
     if (!menu) return;
     this.hud.showPauseMenu({
+      reason,
       onResume: () => {
         this.audio.resume();
         this.setPaused(false);
@@ -677,6 +679,8 @@ export class FlightSession {
     const station = this.core.playerStation;
     const inp = this.input.update(dtReal, player && player.outcome === null ? player : null, this.rig.mouseSteers);
     this.handleCommands(inp.commands);
+    // Nobody is flying: wait for him to reconnect or find the keyboard.
+    if (this.input.consumeGamepadLoss() && player?.outcome === null && !this.paused) this.setPaused(true, true, PAD_LOST);
     const held = this.flightHeld;
     if (player && player.outcome === null && !held && station === this.core.playerStation) {
       // At a gun the AI pilot owns the controls; the player's input swings and fires the gun.

@@ -61,13 +61,9 @@ export function createDamage(ctx: CombatContext) {
       d.lastAttackerId = attackerId;
       c.lastHitTime = time;
     }
+    // A crew member's box is larger than the man: not every round finds him.
+    if ((zone === 'pilot' || zone === 'gunner') && rng() > 0.45) return;
     z[zone] = Math.min(1, z[zone] + amount);
-    if (zone === 'pilot' || zone === 'gunner') {
-      // The box is larger than the man: not every round finds him.
-      z[zone] = Math.max(0, z[zone] - amount);
-      if (rng() > 0.45) return;
-      z[zone] = Math.min(1, z[zone] + amount);
-    }
 
     switch (zone) {
       case 'engine':

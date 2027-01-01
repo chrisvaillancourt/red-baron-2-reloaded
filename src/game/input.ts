@@ -201,7 +201,7 @@ export class InputManager {
     return this.pad.current();
   }
 
-  /** Input reports loss; flight pause policy belongs to the session. */
+  /** True once after the pad that was flying is lost; the session decides what to do about it. */
   consumeGamepadLoss(): boolean {
     return this.pad.consumeLoss();
   }
