@@ -35,7 +35,7 @@ import {
   Vector3,
   type Object3D,
 } from 'three';
-import { RenderPipeline, WebGPURenderer } from 'three/webgpu';
+import { GPUTimer, RenderPipeline, WebGPURenderer } from 'three/webgpu';
 import { pass } from 'three/tsl';
 import { AERODROMES } from '../../data/aerodromes';
 import { TOWNS_WORLD } from '../../world/landuse';
@@ -407,10 +407,14 @@ const trial = {
     const updateMs = performance.now() - t0;
     await gpuDone();
     const t1 = performance.now();
+    // The GPU's own time, from the first painting pass to the end of the last (null without timestamp queries).
+    const timer = new GPUTimer(renderer);
+    timer.begin();
     if (painted) {
       painted.update(renderer, camera, terrain.group, budget);
       paintLast.cpuMs = performance.now() - t1;
     }
+    const gpu = await timer.end();
     await gpuDone();
     const paintMs = performance.now() - t1;
     clock.time += 1 / 60;
@@ -420,6 +424,7 @@ const trial = {
       paintMs: +paintMs.toFixed(2),
       cpuMs: +paintLast.cpuMs.toFixed(3),
       updateMs: +updateMs.toFixed(2),
+      gpuMs: gpu ? +gpu.delta.toFixed(3) : null,
       ...(painted ? painted.stats() : {}),
     };
   },
