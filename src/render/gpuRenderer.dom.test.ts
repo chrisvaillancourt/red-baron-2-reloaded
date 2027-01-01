@@ -41,3 +41,16 @@ describe('advanceNodeFrame', () => {
     expect(draws()).toBe(1);
   });
 });
+
+describe('a WebGL 2 that cannot draw into floating-point color buffers', () => {
+  it('is refused with a message saying so, not drawn black', async () => {
+    const proto = WebGL2RenderingContext.prototype;
+    const getExtension = proto.getExtension;
+    proto.getExtension = function (this: WebGL2RenderingContext, name: string) {
+      return /^EXT_color_buffer_(half_)?float$/.test(name) ? null : getExtension.call(this, name as never);
+    } as typeof getExtension;
+    made.push(() => (proto.getExtension = getExtension));
+    const canvas = Object.assign(document.createElement('canvas'), { width: 16, height: 16 });
+    await expect(createGpuRenderer(canvas, { antialias: false, backend: 'webgl' })).rejects.toThrow(/floating-point color/);
+  });
+});
