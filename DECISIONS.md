@@ -1998,3 +1998,15 @@ Step 3 of the plan. The ground pattern is painted into nested square textures ar
 - **Work in each frame is limited:** 96,000 texels and 4 tiles in flight, 360,000 after a jump. Without the limit, single frames of a dive took 25 ms.
 - **Where a level isn't painted yet, the pattern is computed as before.** Reading a coarser level instead was visibly blurred for half a second after a camera cut.
 - **Memory:** about 201 MB on Ultra, 127 MB on High and Medium, 57 MB on Low and phones. `?ground=computed` switches back, for comparison.
+
+## D-146 — Still things are refreshed only when they change
+
+The first version of the port spent about three times as much main-thread time on a drawing as the old renderer, for two reasons inside three r188. Nothing in the picture was the cause.
+
+- **Any node on a material makes three check and upload everything about an object in every drawing.** `settle(material)` (`src/render/nodes/settled.ts`) gives the terrain,
+  trees, rivers and airfield grass the rule that plain materials have: do it when something changed. It wraps a private method of three's, because there is no public way.
+  A test fails if an upgrade of three makes it do nothing. Aircraft are left out, since they move in every frame.
+- **A buffer marked as changing often is uploaded in every drawing, changed or not.** The marks are gone. Each layer says when its data changed.
+- **Values that every object shares** (haze, cloud shadows, the camera's position for the painted ground) are in three's `renderGroup`. Elsewhere, a still house kept the haze it was first
+  drawn with. Tests guard both the shared values and the terrain material.
+- **What is left is the number of objects:** about 3.5 µs for each draw call. In the twelve-aircraft fight, 280 of the 506 are aircraft parts.
