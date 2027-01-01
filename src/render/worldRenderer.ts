@@ -31,6 +31,7 @@ import { drawCalls } from './drawCalls';
 import { EffectsSystem } from './effects/effectsSystem';
 import { hourForTimeOfDay, seasonOf, sunPosition, turbidityFor } from './environment';
 import { groundStateFor } from './groundState';
+import { roofSnow } from './facades';
 import { balloonBurnState, createBalloonVisual, syncBalloonVisual } from './objects/balloon';
 import { CraterGridLoader } from './terrain/craterGridLoader';
 import { createGroundTargetVisual, setGroundTargetDestroyed } from './objects/groundTargets';
@@ -315,7 +316,9 @@ export class WorldRendererImpl implements WorldRenderer {
 
     // Season palette.
     this.terrainMaterial.setPalette(PALETTES[seasonOf(date).name]);
-    this.terrainMaterial.setGround(groundStateFor(date, timeOfDay, weather), this.sunDirection);
+    const ground = groundStateFor(date, timeOfDay, weather);
+    this.terrainMaterial.setGround(ground, this.sunDirection);
+    roofSnow.value = this.quality.richGround ? Math.min(1, ground.snow * 1.2) * (1 - 0.6 * ground.thaw) : 0;
     this.aerodromes.setGrassColor(PALETTES[seasonOf(date).name].pasture);
 
     if (dateChanged) {

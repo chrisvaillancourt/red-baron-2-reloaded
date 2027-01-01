@@ -33,15 +33,23 @@ import {
   normalize,
   positionGeometry,
   referenceAttribute,
+  renderGroup,
   select,
   sin,
   smoothstep,
   step,
   vec2,
   vec3,
+  uniform,
   vec4,
   vertexStage,
 } from 'three/tsl';
+
+/**
+ * Snow lying on the roofs, 0..1, so that they agree with the ground (groundState.ts; the world renderer sets it, and
+ * leaves it 0 on Low). In renderGroup: the town materials are settled.
+ */
+export const roofSnow = uniform(0).setGroup(renderGroup);
 
 type F = Node<'float'>;
 type V3 = Node<'vec3'>;
@@ -175,7 +183,10 @@ export function roofPattern(base: V3, local: V3, normal: V3, scale: V3, seed: F)
   const patchN = sineHash(floor(vec2(s.div(0.9), along.div(0.7))), seed.mul(31));
   tone = tone.mul(mix(float(1), patchN.mul(0.24).add(0.86), clamp(float(1).sub(fw.div(0.6)), 0, 1)));
   tone = tone.mul(smoothstep(0, 2.5, s).mul(0.1).add(0.9));
-  return select(abs(n.z).lessThan(0.5), base.mul(tone), base);
+  // Snow on the slopes, thinning to a ragged line at the eaves; the courses still show through a little.
+  const snowK = roofSnow.mul(smoothstep(0.1, patchN.mul(0.5).add(0.5), s)).mul(clamp(float(1).sub(fw.div(1.5)), 0.85, 1));
+  const tiled = mix(base.mul(tone), vec3(0.64, 0.66, 0.7).mul(tone.mul(0.25).add(0.75)), snowK);
+  return select(abs(n.z).lessThan(0.5), tiled, base);
 }
 
 type Pattern = typeof wallPattern;
