@@ -102,10 +102,15 @@ export class CloudAccumulation {
     keep: uniform(0),
   };
   private march: RenderTarget;
+  /**
+   * [0] last frame's result, read by the resolve; [1] this frame's, which everything else reads. Fixed roles with a
+   * copy back, not a ping-pong: a texture node given another texture makes three refresh every object that samples
+   * it in full (nodes/settled.ts), and the haze's shafts are sampled by the settled ground.
+   */
   private history: [RenderTarget, RenderTarget];
-  private flip = 0;
   private readonly quad: QuadMesh;
   private readonly resolveMat: NodeMaterial;
+  private readonly copyMat: NodeMaterial;
   private readonly cur = { col: texture(emptyTexture([0, 0, 0, 0])), mom: texture(emptyTexture([1e6, 0, 0, 1])) };
   private readonly hist = { col: texture(emptyTexture([0, 0, 0, 0])), mom: texture(emptyTexture([1e6, 0, 0, 1])) };
   /** What the slices read: the latest resolved result. */
@@ -123,6 +128,7 @@ export class CloudAccumulation {
     this.march = makeTarget(1, 1);
     this.history = [makeTarget(1, 1), makeTarget(1, 1)];
     this.resolveMat = this.createResolve();
+    this.copyMat = this.createCopy();
     this.quad = new QuadMesh(this.resolveMat);
     for (let k = 0; k < SLICES; k++) this.slices.push(this.createSlice(k, hazeFor));
   }
@@ -151,9 +157,8 @@ export class CloudAccumulation {
 
   /** After the march: blend into the history and point the slices and the veil at the result. */
   resolve(renderer: WebGPURenderer, camera: Camera, driftDelta: Vector3): void {
-    const src = this.history[this.flip];
-    const dst = this.history[1 - this.flip];
-    this.flip = 1 - this.flip;
+    const src = this.history[0];
+    const dst = this.history[1];
     const u = this.uniforms;
     u.invProj.value.copy(camera.projectionMatrixInverse);
     u.camWorld.value.copy(camera.matrixWorld);
@@ -169,6 +174,10 @@ export class CloudAccumulation {
     this.quad.material = this.resolveMat;
     renderer.setRenderTarget(dst);
     this.quad.render(renderer);
+    // Keep this frame's result as next frame's history.
+    this.quad.material = this.copyMat;
+    renderer.setRenderTarget(src);
+    this.quad.render(renderer);
     renderer.setRenderTarget(null);
     this.out.col.value = dst.textures[0];
     this.out.mom.value = dst.textures[1];
@@ -177,6 +186,19 @@ export class CloudAccumulation {
     veilMoments.value = dst.textures[1];
     hazeShafts.value = dst.textures[1];
     this.prevViewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  }
+
+  private createCopy(): NodeMaterial {
+    const Out = struct({ col: 'vec4', mom: 'vec4' });
+    const a = texture(this.history[1].textures[0]);
+    const b = texture(this.history[1].textures[1]);
+    const r = Fn(() => Out(a.sample(screenUV), b.sample(screenUV)))();
+    const mat = new NodeMaterial();
+    mat.name = 'CloudHistoryCopy';
+    mat.fragmentNode = outputStruct(r.get('col'), r.get('mom'));
+    mat.depthTest = false;
+    mat.depthWrite = false;
+    return mat;
   }
 
   private createResolve(): NodeMaterial {
@@ -275,6 +297,7 @@ export class CloudAccumulation {
     this.history[0].dispose();
     this.history[1].dispose();
     this.resolveMat.dispose();
+    this.copyMat.dispose();
     for (const s of this.slices) {
       s.geometry.dispose();
       (s.material as NodeMaterial).dispose();
