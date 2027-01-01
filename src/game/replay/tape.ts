@@ -69,8 +69,23 @@ export interface TapeSizes {
   bombs: number;
 }
 
+/**
+ * A bomb is on every frame from its release to its burst. The bomb ring has room for each bomb the
+ * flight carries to fall this long, so a raid keeps all of them (at most MAX_BOMB_BYTES).
+ */
+export const BOMB_FALL_S = 45;
+const MAX_BOMB_BYTES = 8_000_000;
+
+/** The rings of single records for a flight: events and tracers as they are, bombs by the load carried. */
+export function ringsFor(cast: TapeCast): Omit<TapeSizes, 'frames'> {
+  let carried = 0;
+  for (const a of cast.aircraft) for (const n of a.bombs ?? []) carried += n;
+  const bombs = Math.min(Math.floor(MAX_BOMB_BYTES / BOMB_BYTES), Math.max(DEFAULT_RINGS.bombs, carried * BOMB_FALL_S * SAMPLE_HZ));
+  return { ...DEFAULT_RINGS, bombs };
+}
+
 /** Ring capacities for a budget: the rings of single records first, then as many frames as fit. */
-export function planTape(cast: TapeCast, budget = BUDGET_BYTES, rings: Omit<TapeSizes, 'frames'> = DEFAULT_RINGS): TapeSizes {
+export function planTape(cast: TapeCast, budget = BUDGET_BYTES, rings: Omit<TapeSizes, 'frames'> = ringsFor(cast)): TapeSizes {
   const fixed = rings.events * EVENT_BYTES + rings.tracers * TRACER_BYTES + rings.bombs * BOMB_BYTES;
   const perFrame = frameBytes(cast);
   const frames = Math.max(2, Math.min(Math.ceil(WINDOW_S * SAMPLE_HZ) + 1, Math.floor((budget - fixed) / perFrame)));
@@ -93,7 +108,7 @@ function aircraftBytes(cast: TapeCast): number {
   return 50 + ZONE_COUNT + storesOf(cast) + enginesOf(cast);
 }
 function frameBytes(cast: TapeCast): number {
-  return 8 + 8 + 1 + cast.aircraft.length * aircraftBytes(cast) + cast.balloons.length * 14 + cast.groundTargets.length * 2;
+  return 8 + 8 + 2 + cast.aircraft.length * aircraftBytes(cast) + cast.balloons.length * 14 + cast.groundTargets.length * 2;
 }
 
 export class FlightTape {
@@ -128,7 +143,7 @@ export class FlightTape {
   readonly groundState: Uint8Array;
   /** Absolute index in the bomb ring of the frame's first bomb, and how many. */
   readonly bombFrom: Float64Array;
-  readonly bombCountAt: Uint8Array;
+  readonly bombCountAt: Uint16Array;
   // Events.
   readonly evTime: Float64Array;
   readonly evType: Uint8Array;
@@ -189,7 +204,7 @@ export class FlightTape {
     this.balloonState = new Uint8Array(n * cast.balloons.length * 2);
     this.groundState = new Uint8Array(n * cast.groundTargets.length * 2);
     this.bombFrom = new Float64Array(n);
-    this.bombCountAt = new Uint8Array(n);
+    this.bombCountAt = new Uint16Array(n);
     const e = sizes.events;
     this.evTime = new Float64Array(e);
     this.evType = new Uint8Array(e);
@@ -233,6 +248,9 @@ export class FlightTape {
   get firstTracer(): number {
     return Math.max(0, this.tracerCount - this.sizes.tracers);
   }
+  get firstBomb(): number {
+    return Math.max(0, this.bombCount - this.sizes.bombs);
+  }
 
   frameSlot(frame: number): number {
     return frame % this.sizes.frames;
@@ -242,15 +260,29 @@ export class FlightTape {
   }
 
   /**
-   * The earliest time the replay can show in full: the oldest frame, or later when the event or
-   * tracer ring has already dropped records from after it.
+   * The earliest time the replay can show in full: the oldest frame, or later when the event,
+   * tracer or bomb ring has already dropped records from after it.
    */
   get startTime(): number {
     if (this.frameCount === 0) return 0;
     let t = this.frameTime(this.firstFrame);
     if (this.eventCount > this.sizes.events) t = Math.max(t, this.evTime[this.firstEvent % this.sizes.events]);
     if (this.tracerCount > this.sizes.tracers) t = Math.max(t, this.trTime[this.firstTracer % this.sizes.tracers]);
+    if (this.bombCount > this.sizes.bombs) t = Math.max(t, this.frameTime(this.firstWholeBombFrame()));
     return t;
+  }
+
+  /** The first kept frame whose bombs in flight are all still in the bomb ring. */
+  private firstWholeBombFrame(): number {
+    const first = this.firstBomb;
+    let lo = this.firstFrame;
+    let hi = this.frameCount - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.bombFrom[this.frameSlot(mid)] >= first) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo;
   }
   get endTime(): number {
     return this.frameCount === 0 ? 0 : this.frameTime(this.frameCount - 1);

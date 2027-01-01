@@ -580,7 +580,9 @@ once, so a frame allocates nothing (`tape.test.ts` counts the garbage collection
 - Events: those that set off effects and sounds (`eventCodec.ts`), with their times. Radio,
   objectives and the mission's end are left out.
 - Bounded: 30 MB in all (`BUDGET_BYTES`). The rings of events (98,304), tracers (49,152) and
-  bombs (16,384) come first, about 6 MB; the frame ring gets the rest, up to 15 minutes
+  bombs come first, about 6 MB. The bomb ring has room for every bomb aboard at take-off to fall
+  for 45 s (`BOMB_FALL_S`; at least 16,384 records, at most 8 MB), so a raid keeps all its bombs:
+  five Breguets' 160 take about 5.5 MB. The frame ring gets the rest, up to 15 minutes
   (`WINDOW_S`). An aircraft takes about 60 bytes a frame, so a dogfight of five keeps 15 minutes
   in about 5.5 MB of frames, about 20 aircraft still fit 15 minutes, and 30 get about 11. Each ring drops its oldest records first, and
   `startTime` is the first moment all of them still cover.
@@ -589,7 +591,9 @@ once, so a frame allocates nothing (`tape.test.ts` counts the garbage collection
 shapes and puts them at any time: positions by cubic Hermite from the recorded velocities,
 orientations by each sample's angular velocity blended between the two (plain slerp was off by
 half a degree in a snap roll), and everything discrete from the last sample. Tracers are flown
-from the gun with the round's own drag and gravity at the sim's step. `advance(t, emit)` hands
+from the gun with the round's own drag and gravity at the sim's step, and bombs on from the last
+sample with the sim's own `stepBomb` (drag and wind), within a millimetre of where they fell
+(`bombs.test.ts`). `advance(t, emit)` hands
 each event between the last time and `t` over once, in order; `seek(t)` moves without any.
 `tape.test.ts` flies a dogfight in Node and checks the playback against the flight at every
 fifth step: flying aircraft within 2 cm and 1° at worst (0.2° at the 99th percentile), wrecks within

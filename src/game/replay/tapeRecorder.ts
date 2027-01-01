@@ -224,7 +224,7 @@ export class TapeRecorder {
   private writeBombs(f: number): void {
     const { tape } = this;
     const bombs = this.source.combat.bombs ?? NO_BOMBS;
-    const n = Math.min(255, bombs.length);
+    const n = Math.min(65535, bombs.length);
     tape.bombFrom[f] = tape.bombCount;
     tape.bombCountAt[f] = n;
     const cap = tape.sizes.bombs;

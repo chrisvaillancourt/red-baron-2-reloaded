@@ -27,6 +27,8 @@ export interface TapedFlight {
   truth: Truth[];
   /** The events the tape keeps, as the flight emitted them, with their times. */
   events: { t: number; e: GameEvent }[];
+  /** The bombs in flight every `every` steps, where the sim had them. */
+  bombs: { t: number; at: Vector3[] }[];
 }
 
 export interface TapedFlightOptions {
@@ -47,6 +49,7 @@ export function tapedQuickFlight(o: TapedFlightOptions): TapedFlight {
   });
   const recorder = new TapeRecorder(core, o.sizes);
   const truth: Truth[] = [];
+  const bombs: TapedFlight['bombs'] = [];
   const h = 1 / SIM_HZ;
   const every = o.every ?? 0;
   let n = 0;
@@ -63,7 +66,9 @@ export function tapedQuickFlight(o: TapedFlightOptions): TapedFlight {
           flying: a.outcome === null,
         });
       }
+      const falling = core.combat.bombs ?? [];
+      if (falling.length) bombs.push({ t: core.world.time, at: falling.map((b) => b.position.clone()) });
     }
   }
-  return { core, recorder, truth, events };
+  return { core, recorder, truth, events, bombs };
 }
