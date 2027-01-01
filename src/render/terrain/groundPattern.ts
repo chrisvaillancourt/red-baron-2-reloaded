@@ -859,14 +859,13 @@ function fieldsRich(ctx: Ctx): void {
       coarseKind(ctx, kind);
     })
     .ElseIf(kind.lessThan(0.5), () => {
-      // Grain: the lines of the drill's bouts and the binder's wheels, a sheen of wind over the ears.
+      // Grain: the lines of the drill's bouts and the binder's wheels, a sheen of wind over the ears. (Its drill rows,
+      // 0.18 m apart, are finer than the finest painted texel, 0.25 m: they would only ever be their mean.)
       ctx.exposed.assign(0.25);
       ctx.soil.assign(0.2);
       const tP = mix(float(14), float(22), h1);
       const tl = stripes(a.add(0.75), tP, 0.35, px).add(stripes(a.sub(0.75), tP, 0.35, px));
       fieldCol.mulAssign(float(1).sub(tl.sub(float(1.4).div(tP)).mul(0.16)));
-      const drill = ridges(a, 0.18, px);
-      fieldCol.mulAssign(drill.sub(0.5).mul(0.1).add(1));
       If(px.lessThan(12), () => {
         // Sheen: bands across the westerly wind, bent by gusts. Lit bands go golden (blue rises less).
         const pw = vec2(p.x.mul(0.94).add(p.y.mul(0.34)), p.y.mul(0.94).sub(p.x.mul(0.34)));
@@ -877,7 +876,6 @@ function fieldsRich(ctx: Ctx): void {
           .mul(fade(px, 3, 12));
         fieldCol.mulAssign(vec3(sheen, sheen, sheen.mul(0.4)).add(1));
       });
-      ctx.bump.addAssign(drill.sub(0.5).mul(0.03).mul(tillK));
     })
     .ElseIf(kind.lessThan(1.5), () => {
       // Roots (beet, potatoes, mangolds): green rows over dark soil.
@@ -930,20 +928,19 @@ function fieldsRich(ctx: Ctx): void {
       });
     })
     .ElseIf(kind.lessThan(3.5), () => {
-      // Plow: the furrow slices, lands of 9–16 m between dead furrows, clods, and chalk turned up in Artois.
+      // Plow: lands of 9–16 m between dead furrows, clods, and chalk turned up in Artois. (The single furrow slices,
+      // 0.3 m, would only ever be their mean at the finest painted texel, 0.25 m.)
       ctx.exposed.assign(0.7);
       ctx.soil.assign(1);
       const landP = mix(float(9), float(16), h1);
       const dead = stripes(a, landP, 0.35, px).toVar();
       const crown = ridges(a.add(landP.mul(0.5)), landP, px);
-      const slice = ridges(a, 0.3, px).toVar();
       fieldCol.mulAssign(
         float(1)
           .sub(dead.sub(float(0.7).div(landP)).mul(0.4))
-          .mul(crown.sub(0.5).mul(0.16).add(1))
-          .mul(slice.sub(0.5).mul(0.24).add(1)),
+          .mul(crown.sub(0.5).mul(0.16).add(1)),
       );
-      ctx.bump.addAssign(slice.sub(0.5).mul(0.08).sub(dead.mul(0.16)).add(crown.sub(0.5).mul(0.1)).mul(tillK));
+      ctx.bump.addAssign(crown.sub(0.5).mul(0.1).sub(dead.mul(0.16)).mul(tillK));
       If(px.lessThan(0.9), () => {
         const cl = tnoise(p.div(0.42).add(fid.mul(3)))
           .sub(0.5)
@@ -972,7 +969,7 @@ function fieldsRich(ctx: Ctx): void {
           .sub(fieldCol)
           .mul(streak),
       );
-      ctx.exposed.assign(slice.mul(0.5).add(crown.mul(0.5)).mul(float(1).sub(dead)));
+      ctx.exposed.assign(crown.mul(0.5).add(0.25).mul(float(1).sub(dead)));
     })
     .Else(() => {
       // Stubble: pale straw in the reaper's passes.

@@ -243,9 +243,9 @@ layout, regional field shapes, crop rows and land-use data are unchanged.
 pattern (`fields`) and its cost. The field layout is the same `fieldLayout`, which now also says how far a point is
 from the ends of its rows (`ends`), so hedges still stand on the painted edges.
 * Each of a season's six crop colors has a kind (`TerrainPalette.kinds`): grain (faint pairs of lines every 14–22 m
-  where the drill and the binder's wheels ran, the drill rows, and close up a sheen of bands across the westerly wind
+  where the drill and the binder's wheels ran, and close up a sheen of bands across the westerly wind
   bent by gusts), roots (green rows 0.55–0.72 m apart over dark soil), hay (mown and raked into swaths 3.6–5 m apart,
-  or built into haycocks every 9 m that stand up in the relief), plow (furrow slices 0.3 m, lands of 9–16 m between
+  or built into haycocks every 9 m that stand up in the relief), plow (lands of 9–16 m between
   dead furrows, clods close up, and in Artois faint warm streaks of chalk along the crowns of the lands) and stubble
   (the reaper's passes). Pasture is grazed unevenly. Every field has a headland 5–8 m wide where the rows turn and a
   ragged verge where the crop thins; damp hollows darken only when the ground is wet. Each feature is box-filtered
