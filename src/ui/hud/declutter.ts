@@ -67,7 +67,8 @@ export function declutter(i: DeclutterInput): DeclutterResult {
   }
   if (near(i.waypoint, i.target, DECLUTTER_PX.waypointNearTarget)) waypointOpacity = 0;
   const centreCluster = [i.aim, reticle, i.nose].filter(onScreen);
-  if (onScreen(i.waypoint) && centreCluster.some((c) => distPx(i.waypoint!, c, w, h) < DECLUTTER_PX.waypointLabelNearCentre)) waypointLabel = false;
+  if (onScreen(i.waypoint) && centreCluster.some((c) => distPx(i.waypoint!, c, w, h) < DECLUTTER_PX.waypointLabelNearCentre))
+    waypointLabel = false;
   if (waypointOpacity === 0) waypointLabel = false;
 
   return {

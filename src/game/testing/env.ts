@@ -10,7 +10,8 @@ function intEnv(name: string, raw: string | undefined, fallback: number, min: nu
   const s = trimmed(raw);
   if (s === undefined) return fallback;
   const n = Number(s);
-  if (!/^\d+$/.test(s) || !Number.isSafeInteger(n) || n < min) throw new Error(`${name} must be a ${what} integer, got ${JSON.stringify(raw)}.`);
+  if (!/^\d+$/.test(s) || !Number.isSafeInteger(n) || n < min)
+    throw new Error(`${name} must be a ${what} integer, got ${JSON.stringify(raw)}.`);
   return n;
 }
 
@@ -29,7 +30,8 @@ export function finiteEnv(name: string, raw: string | undefined, fallback: numbe
   const s = trimmed(raw);
   if (s === undefined) return fallback;
   const n = Number(s);
-  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s) || !Number.isFinite(n)) throw new Error(`${name} must be a finite number, got ${JSON.stringify(raw)}.`);
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s) || !Number.isFinite(n))
+    throw new Error(`${name} must be a finite number, got ${JSON.stringify(raw)}.`);
   return n;
 }
 
@@ -40,7 +42,8 @@ export function finiteEnv(name: string, raw: string | undefined, fallback: numbe
  */
 export function selectSets<T>(name: string, csv: string, table: Record<string, T[]>): T[] {
   return csv.split(',').flatMap((key) => {
-    if (!Object.hasOwn(table, key)) throw new Error(`${name} has unknown set ${JSON.stringify(key)}; use ${Object.keys(table).join(', ')}.`);
+    if (!Object.hasOwn(table, key))
+      throw new Error(`${name} has unknown set ${JSON.stringify(key)}; use ${Object.keys(table).join(', ')}.`);
     return table[key];
   });
 }

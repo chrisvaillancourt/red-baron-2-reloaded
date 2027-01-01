@@ -5,34 +5,60 @@ import { busyThreads, readTrace, START_MARK } from '../playtest/chrome-trace.mjs
 
 const MS = 1000; // trace times are in microseconds
 const START = 5_000_000;
-const [GAME, GPU, WORKER] = [{ pid: 1, tid: 1 }, { pid: 2, tid: 1 }, { pid: 1, tid: 2 }];
+const [GAME, GPU, WORKER] = [
+  { pid: 1, tid: 1 },
+  { pid: 2, tid: 1 },
+  { pid: 1, tid: 2 },
+];
 const named = (thread, process, name) => [
   { ph: 'M', name: 'process_name', pid: thread.pid, tid: 0, args: { name: process } },
   { ph: 'M', name: 'thread_name', ...thread, args: { name } },
 ];
 /** A task `at` ms into the measurement, `ms` long, using the processor for `cpu` ms of it. */
-const task = (thread, name, at, ms, { cpu = ms, cat = 'toplevel', args = {} } = {}) => ({ ph: 'X', name, cat, ...thread, ts: START + at * MS, dur: ms * MS, tdur: cpu * MS, args });
+const task = (thread, name, at, ms, { cpu = ms, cat = 'toplevel', args = {} } = {}) => ({
+  ph: 'X',
+  name,
+  cat,
+  ...thread,
+  ts: START + at * MS,
+  dur: ms * MS,
+  tdur: cpu * MS,
+  args,
+});
 const trace = (...events) => [
-  ...named(GAME, 'Renderer', 'CrRendererMain'), ...named(GPU, 'GPU Process', 'CrGpuMain'), ...named(WORKER, 'Renderer', 'DedicatedWorker thread'),
-  { ph: 'I', name: START_MARK, cat: 'blink.user_timing', ...GAME, ts: START }, ...events,
+  ...named(GAME, 'Renderer', 'CrRendererMain'),
+  ...named(GPU, 'GPU Process', 'CrGpuMain'),
+  ...named(WORKER, 'Renderer', 'DedicatedWorker thread'),
+  { ph: 'I', name: START_MARK, cat: 'blink.user_timing', ...GAME, ts: START },
+  ...events,
 ];
 /** Chrome's own layout: one event a line, with its metadata after the last event on the same line. */
-const written = (events) => gzipSync(`{"traceEvents":[\n${events.map((e) => JSON.stringify(e)).join(',\n')}],"metadata":{"os-name":"Mac"}}`);
+const written = (events) =>
+  gzipSync(`{"traceEvents":[\n${events.map((e) => JSON.stringify(e)).join(',\n')}],"metadata":{"os-name":"Mac"}}`);
 const GAP = { t: 300, ms: 100 }; // no frame from 200 to 300 ms
 
 test('names the work that filled the gap, down to the game function', () => {
-  const [first, ...rest] = busyThreads(trace(
-    task(GAME, 'RunTask', 205, 90),
-    task(GAME, 'HandlePostMessage', 206, 88),
-    task(GAME, 'FunctionCall', 206, 87, { cat: 'devtools.timeline', args: { data: { functionName: 'onTile', url: 'http://127.0.0.1:5000/src/render/towns.ts?t=1', lineNumber: 183 } } }),
-    task(GAME, 'v8.callFunction', 206, 10, { cat: 'v8' }),
-    task(GPU, 'RunTask', 210, 4),
-    task(GAME, 'RunTask', 301, 3),
-  ), GAP);
+  const [first, ...rest] = busyThreads(
+    trace(
+      task(GAME, 'RunTask', 205, 90),
+      task(GAME, 'HandlePostMessage', 206, 88),
+      task(GAME, 'FunctionCall', 206, 87, {
+        cat: 'devtools.timeline',
+        args: { data: { functionName: 'onTile', url: 'http://127.0.0.1:5000/src/render/towns.ts?t=1', lineNumber: 183 } },
+      }),
+      task(GAME, 'v8.callFunction', 206, 10, { cat: 'v8' }),
+      task(GPU, 'RunTask', 210, 4),
+      task(GAME, 'RunTask', 301, 3),
+    ),
+    GAP,
+  );
   assert.equal(first.thread, 'Renderer CrRendererMain');
   assert.equal(first.busyMs, 90); // nested events are not counted twice
   assert.deepEqual(first.longest, { at: 205, ms: 90, cpuMs: 90, what: 'RunTask > HandlePostMessage > FunctionCall onTile towns.ts:183' });
-  assert.deepEqual(rest.map((r) => [r.thread, r.busyMs]), [['GPU Process CrGpuMain', 4]]);
+  assert.deepEqual(
+    rest.map((r) => [r.thread, r.busyMs]),
+    [['GPU Process CrGpuMain', 4]],
+  );
 });
 
 test('tells a thread that was waiting from one that was working', () => {

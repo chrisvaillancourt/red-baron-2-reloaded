@@ -21,7 +21,8 @@ const digest = (numbers) => createHash('sha256').update(new Float64Array(numbers
 
 export default async function sceneryEquivalence({ load, input }) {
   const parts = input?.parts ?? PARTS;
-  if (!Array.isArray(parts) || !parts.length || parts.some((p) => !PARTS.includes(p))) throw new Error(`parts must be some of ${PARTS.join(', ')}`);
+  if (!Array.isArray(parts) || !parts.length || parts.some((p) => !PARTS.includes(p)))
+    throw new Error(`parts must be some of ${PARTS.join(', ')}`);
   const terrain = await load('src/world/terrain.ts');
   const front = await load('src/world/frontline.ts');
   const land = await load('src/world/landuse.ts');
@@ -47,9 +48,26 @@ export default async function sceneryEquivalence({ load, input }) {
           const coast = terrain.coastDistance(x, z);
           const crater = front.craterIntensityAt(x, z, date);
           const side = front.sideOfFrontAt(x, z, date);
-          row.push(terrain.terrainHeightAt(x, z), n.x, n.y, n.z, r.distance, r.floor, r.river?.width ?? -1, coast, wood, town,
-            land.aerodromeClearance(x, z), front.signedDistanceToFront(x, z, date), crater, front.battleFreshnessAt(x, z, date),
-            ...Object.keys(w).sort().map((k) => +w[k]), side === 'allied' ? 1 : 0);
+          row.push(
+            terrain.terrainHeightAt(x, z),
+            n.x,
+            n.y,
+            n.z,
+            r.distance,
+            r.floor,
+            r.river?.width ?? -1,
+            coast,
+            wood,
+            town,
+            land.aerodromeClearance(x, z),
+            front.signedDistanceToFront(x, z, date),
+            crater,
+            front.battleFreshnessAt(x, z, date),
+            ...Object.keys(w)
+              .sort()
+              .map((k) => +w[k]),
+            side === 'allied' ? 1 : 0,
+          );
           row.push(...[...land.landUseAt(x, z, date)].map((c) => c.charCodeAt(0)));
           counts.samples++;
           counts.wood += +(wood > 0.25);
@@ -65,7 +83,10 @@ export default async function sceneryEquivalence({ load, input }) {
       return { date, line: digest(line.points.flatMap((p) => [p.x, p.z])), rows };
     });
     // Floors here and below are near half the counts of 2026-12-30 or lower (30,780 samples, 124 of them in towns).
-    scopes.queries = { counts, minimums: { samples: 15_000, wood: 3000, town: 60, river: 500, sea: 300, cratered: 1000, allied: 5000, central: 5000 } };
+    scopes.queries = {
+      counts,
+      minimums: { samples: 15_000, wood: 3000, town: 60, river: 500, sea: 300, cratered: 1000, allied: 5000, central: 5000 },
+    };
   }
 
   if (parts.includes('network')) {
@@ -77,12 +98,22 @@ export default async function sceneryEquivalence({ load, input }) {
       rivers: rivers.map((r) => ({ name: r.name, digest: digest([r.width, ...r.points.flatMap((p) => [p.x, p.z]), ...r.floor]) })),
       craters: grids.map((g, i) => ({ date: DATES[i], grid: g ? digest(g[0]) : null, fresh: g ? digest(g[1]) : null })),
     };
-    scopes.network = { counts: { roads: network.length, rivers: rivers.length, grids: grids.filter(Boolean).length }, minimums: { roads: 50, rivers: 5, grids: 3 } };
+    scopes.network = {
+      counts: { roads: network.length, rivers: rivers.length, grids: grids.filter(Boolean).length },
+      minimums: { roads: 50, rivers: 5, grids: 3 },
+    };
   }
 
   // Ypres, Lens, Amiens, the Channel coast, Lille, Albert, Cambrai: front, hills, coast, city, rear.
-  const places = [[50.851, 2.885], [50.43, 2.83], [49.894, 2.3], [51.05, 2.4], [50.629, 3.057], [50.0, 2.65], [50.176, 3.235]]
-    .map(([lat, lon]) => latLonToWorld(lat, lon));
+  const places = [
+    [50.851, 2.885],
+    [50.43, 2.83],
+    [49.894, 2.3],
+    [51.05, 2.4],
+    [50.629, 3.057],
+    [50.0, 2.65],
+    [50.176, 3.235],
+  ].map(([lat, lon]) => latLonToWorld(lat, lon));
 
   if (parts.includes('chunks')) {
     const { buildChunk, buildChunkIndices } = await load('src/render/terrain/chunkBuilder.ts');
@@ -95,7 +126,11 @@ export default async function sceneryEquivalence({ load, input }) {
           const cx = (Math.floor(x / size) + 0.5) * size;
           const cz = (Math.floor(z / size) + 0.5) * size;
           const c = buildChunk({ id: chunks.length, cx, cz, size, date });
-          chunks.push({ at: `${cx},${cz}/${size}`, date, digest: digest([c.id, c.minY, c.maxY, ...c.positions, ...c.normals, ...c.land, ...c.front]) });
+          chunks.push({
+            at: `${cx},${cz}/${size}`,
+            date,
+            digest: digest([c.id, c.minY, c.maxY, ...c.positions, ...c.normals, ...c.land, ...c.front]),
+          });
           const some = (offset, over) => c.land.some((v, i) => i % 4 === offset && v > over);
           counts.chunks++;
           counts.wood += +some(0, 0.25);
@@ -139,7 +174,15 @@ export default async function sceneryEquivalence({ load, input }) {
         const cx = (Math.floor(x / TILE) + 0.5) * TILE;
         const cz = (Math.floor(z / TILE) + 0.5) * TILE;
         const tile = buildTownTile(cx, cz, date, k % 2 ? 9000 : 14_000);
-        tiles.push({ at: `${cx},${cz}`, date, digest: digest(Object.keys(tile).sort().flatMap((s) => [tile[s].n, ...tile[s].m, ...(tile[s].c ?? [])])) });
+        tiles.push({
+          at: `${cx},${cz}`,
+          date,
+          digest: digest(
+            Object.keys(tile)
+              .sort()
+              .flatMap((s) => [tile[s].n, ...tile[s].m, ...(tile[s].c ?? [])]),
+          ),
+        });
         counts.tiles++;
         for (const s of ['walls', 'ruins', 'churches', 'ruinedChurches']) counts[s] += tile[s].n;
       }

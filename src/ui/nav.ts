@@ -95,7 +95,7 @@ export function createNav(opts: NavOptions): Nav {
   let generation = 0;
   let highlighted: HTMLElement | null = null;
   let observedScope: HTMLElement | null = null;
-  const observer = new MutationObserver(records => structuralChange(records));
+  const observer = new MutationObserver((records) => structuralChange(records));
 
   function structuralChange(records: MutationRecord[]): boolean {
     for (const record of records) {
@@ -127,7 +127,12 @@ export function createNav(opts: NavOptions): Nav {
     if (!active || !scope) return;
     const all = focusables(scope);
     const auto = scope.querySelector<HTMLElement>('[data-autofocus]');
-    const target = preferred && all.includes(preferred) ? preferred : auto && all.includes(auto) ? auto : (all.find(e => e.closest('.tab-panel')) ?? all.find(e => !e.closest('.rb-header')) ?? all[0]);
+    const target =
+      preferred && all.includes(preferred)
+        ? preferred
+        : auto && all.includes(auto)
+          ? auto
+          : (all.find((e) => e.closest('.tab-panel')) ?? all.find((e) => !e.closest('.rb-header')) ?? all[0]);
     if (target) focusElement(target, true);
     else clearFocus();
   }
@@ -346,10 +351,16 @@ export function createNav(opts: NavOptions): Nav {
     const primary = opts.gamepadAllowed ? null : connectedPad();
     for (const [index, state] of pads) {
       const gp = connected[index];
-      if (!gp?.connected || gp.id !== state.id || (opts.gamepadAllowed ? !opts.gamepadAllowed(gp) : gp.index !== primary?.index || gp.id !== primary?.id)) forgetPad(index);
+      if (
+        !gp?.connected ||
+        gp.id !== state.id ||
+        (opts.gamepadAllowed ? !opts.gamepadAllowed(gp) : gp.index !== primary?.index || gp.id !== primary?.id)
+      )
+        forgetPad(index);
     }
     for (const gp of connected) {
-      if (!gp?.connected || (opts.gamepadAllowed ? !opts.gamepadAllowed(gp) : gp.index !== primary?.index || gp.id !== primary?.id)) continue;
+      if (!gp?.connected || (opts.gamepadAllowed ? !opts.gamepadAllowed(gp) : gp.index !== primary?.index || gp.id !== primary?.id))
+        continue;
       const b = (i: number) => !!gp.buttons[i]?.pressed;
       const ax = gp.axes[0] ?? 0;
       const ay = gp.axes[1] ?? 0;
@@ -360,7 +371,8 @@ export function createNav(opts: NavOptions): Nav {
       }
       // A held activation/direction cannot cross a menu, modal or session handoff.
       if (!state.armed) {
-        if (!gp.buttons.some(button => button.pressed || button.value > 0.4) && Math.abs(ax) < 0.6 && Math.abs(ay) < 0.6) state.armed = true;
+        if (!gp.buttons.some((button) => button.pressed || button.value > 0.4) && Math.abs(ax) < 0.6 && Math.abs(ay) < 0.6)
+          state.armed = true;
         continue;
       }
       const k = `${gp.index}:`;
@@ -373,11 +385,17 @@ export function createNav(opts: NavOptions): Nav {
       if (ownerChanged(scope, owner)) return;
       press(k + 'right', now, b(15) || ax > 0.6, () => move('right'));
       if (ownerChanged(scope, owner)) return;
-      press(k + 'a', now, b(0), () => {
-        const el = document.activeElement as HTMLElement | null;
-        if (el && scope.contains(el)) el.click();
-        else move('down');
-      }, false);
+      press(
+        k + 'a',
+        now,
+        b(0),
+        () => {
+          const el = document.activeElement as HTMLElement | null;
+          if (el && scope.contains(el)) el.click();
+          else move('down');
+        },
+        false,
+      );
       if (ownerChanged(scope, owner)) return;
       press(k + 'b', now, b(1), () => opts.onBack(), false);
       if (ownerChanged(scope, owner)) return;

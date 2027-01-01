@@ -96,7 +96,9 @@ export const AI_FIGHTER_TWO_SEATERS: ReadonlySet<AircraftId> = new Set<AircraftI
  */
 export function aircraftPool(side: Side, role: AircraftRole | 'recon', date: string): AircraftId[] {
   const roles: AircraftRole[] = role === 'recon' ? ['two-seater'] : role === 'bomber' ? ['bomber', 'two-seater'] : [role];
-  const ofSide = AIRCRAFT_LIST.filter((a) => NATION_SIDE[a.nation] === side && roles.includes(a.role) && (role === 'fighter' || !AI_FIGHTER_TWO_SEATERS.has(a.id)));
+  const ofSide = AIRCRAFT_LIST.filter(
+    (a) => NATION_SIDE[a.nation] === side && roles.includes(a.role) && (role === 'fighter' || !AI_FIGHTER_TWO_SEATERS.has(a.id)),
+  );
   const live = ofSide.filter((a) => inServiceOn(a, date));
   if (live.length) return live.map((a) => a.id);
   const earliest = ofSide.slice().sort((a, b) => (a.introduced < b.introduced ? -1 : 1));

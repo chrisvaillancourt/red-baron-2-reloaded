@@ -29,7 +29,14 @@ export function createTargets(ctx: CombatContext) {
         BALLOON_RADIUS * BALLOON_RADIUS
       )
         continue;
-      bus.emit({ type: 'bullet-hit', targetId: bl.id, shooterId: b.shooterId, position: b.position.clone(), zone: 'balloon', mountIndex: b.mountIndex });
+      bus.emit({
+        type: 'bullet-hit',
+        targetId: bl.id,
+        shooterId: b.shooterId,
+        position: b.position.clone(),
+        zone: 'balloon',
+        mountIndex: b.mountIndex,
+      });
       damageBalloon(bl, b.shooterId);
       return true;
     }
@@ -94,10 +101,18 @@ export function createTargets(ctx: CombatContext) {
       // Into the target's local frame (rotate by -heading about Y).
       const c = Math.cos(gt.heading);
       const s = Math.sin(gt.heading);
-      const ax = b.prev.x - p.x, az = b.prev.z - p.z;
+      const ax = b.prev.x - p.x,
+        az = b.prev.z - p.z;
       const t = segmentBox(ax * c + az * s, b.prev.y - p.y, -ax * s + az * c, dx * c + dz * s, b.position.y - p.y, -dx * s + dz * c, box);
       if (t < 0) continue;
-      bus.emit({ type: 'bullet-hit', targetId: gt.id, shooterId: b.shooterId, position: b.position.clone(), zone: 'ground', mountIndex: b.mountIndex });
+      bus.emit({
+        type: 'bullet-hit',
+        targetId: gt.id,
+        shooterId: b.shooterId,
+        position: b.position.clone(),
+        zone: 'ground',
+        mountIndex: b.mountIndex,
+      });
       damageGround(gt, GROUND_TARGET_BOXES[gt.type].damagePerHit, b.shooterId);
       return true;
     }

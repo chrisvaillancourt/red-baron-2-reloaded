@@ -96,16 +96,21 @@ function ruinGeometry(): BufferGeometry {
   const heap = new BoxGeometry(0.7, 0.18, 0.6);
   heap.translate(0.05, 0.09, 0);
   parts.push(heap);
-  const g = mergeGeometries(parts.map((p) => {
-    p.deleteAttribute('uv');
-    return p;
-  }));
+  const g = mergeGeometries(
+    parts.map((p) => {
+      p.deleteAttribute('uv');
+      return p;
+    }),
+  );
   return g;
 }
 
 /** Four-sided pyramid spire on the church tower, wound so its faces point up and out. */
 export function spireGeometry(): BufferGeometry {
-  const s = 3.4, h = 16, y0 = 22, t = y0 + h;
+  const s = 3.4,
+    h = 16,
+    y0 = 22,
+    t = y0 + h;
   const pv = [s, y0, -s, -s, y0, -s, 0, t, 0, s, y0, s, s, y0, -s, 0, t, 0, -s, y0, s, s, y0, s, 0, t, 0, -s, y0, -s, -s, y0, s, 0, t, 0];
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pv, 3));
@@ -124,7 +129,6 @@ function churchGeometry(): BufferGeometry {
   [nave, tower].forEach((g) => g.deleteAttribute('uv'));
   return mergeGeometries([nave, naveRoof, tower, spire].map((g) => (g.index ? g.toNonIndexed() : g)));
 }
-
 
 // --- layer ---------------------------------------------------------------------
 

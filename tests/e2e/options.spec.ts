@@ -23,7 +23,7 @@ test('options persist, keys rebind, and Esc backs out of every menu', async ({ p
   // Keyboard only: follow the current menu without pinning an entry's ordinal.
   const options = page.getByRole('button', { name: /Options/ });
   const entries = await page.locator('.title-menu button').count();
-  for (let step = 0; step < entries && !(await options.evaluate(button => button === document.activeElement)); step++) {
+  for (let step = 0; step < entries && !(await options.evaluate((button) => button === document.activeElement)); step++) {
     await page.keyboard.press('ArrowDown');
   }
   await expect(options).toBeFocused();

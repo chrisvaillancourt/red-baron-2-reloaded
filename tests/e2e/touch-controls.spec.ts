@@ -9,7 +9,11 @@ async function centre(page: Page, selector: string, id: number): Promise<TouchPo
   if (!rect) throw new Error(`No visible touch target: ${selector}`);
   return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, id };
 }
-async function touch(cdp: CDPSession, type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', touchPoints: TouchPoint[]): Promise<void> {
+async function touch(
+  cdp: CDPSession,
+  type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel',
+  touchPoints: TouchPoint[],
+): Promise<void> {
   await cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
 }
 async function action(page: Page, command: string): Promise<void> {
@@ -43,7 +47,9 @@ test('touch-only raid route: crew, bombs, map, pause menu and debrief', async ({
   await expect.poll(() => page.evaluate(() => window.__rb2!.session!.cameraMode)).toBe('bombsight');
   const before = await page.evaluate(() => window.__rb2!.session!.player!.bombs!.reduce((sum, count) => sum + count, 0));
   await action(page, 'releaseBomb');
-  await expect.poll(() => page.evaluate(() => window.__rb2!.session!.player!.bombs!.reduce((sum, count) => sum + count, 0))).toBeLessThan(before);
+  await expect
+    .poll(() => page.evaluate(() => window.__rb2!.session!.player!.bombs!.reduce((sum, count) => sum + count, 0)))
+    .toBeLessThan(before);
   await action(page, 'stationPilot');
   await expect.poll(() => page.evaluate(() => window.__rb2!.session!.station)).toBe('pilot');
 
@@ -140,16 +146,23 @@ test('controller Back closes a captured map without applying flight input', asyn
   const context = await browser.newContext({ baseURL, viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
   try {
     await context.addInitScript(() => {
-      const pad = { index: 0, id: 'hybrid controller', connected: true, mapping: 'standard', axes: [0, 0, 0, 0],
-        buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
+      const pad = {
+        index: 0,
+        id: 'hybrid controller',
+        connected: true,
+        mapping: 'standard',
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+      };
       Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
     });
     const page = await context.newPage();
     await startRaid(page);
     await page.locator('[data-touch="toggle"]').tap();
-    const back = (pressed: boolean) => page.evaluate((held) => {
-      Object.assign(navigator.getGamepads()[0]!.buttons[8], { pressed: held });
-    }, pressed);
+    const back = (pressed: boolean) =>
+      page.evaluate((held) => {
+        Object.assign(navigator.getGamepads()[0]!.buttons[8], { pressed: held });
+      }, pressed);
     await waitFrames(page);
     await back(true);
     await expect(page.locator('.hud-map')).toBeVisible();

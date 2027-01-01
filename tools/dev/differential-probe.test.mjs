@@ -15,14 +15,24 @@ const candidate = fileURLToPath(new URL('./fixtures/differential/candidate', imp
 const cli = fileURLToPath(new URL('./differential-probe.mjs', import.meta.url));
 
 function assertVerdict(report, expected) {
-  assert.equal(report.verdict, expected, report.verdict === expected ? undefined :
-    inspect(report, { depth: null, maxArrayLength: null, maxStringLength: null }));
+  assert.equal(
+    report.verdict,
+    expected,
+    report.verdict === expected ? undefined : inspect(report, { depth: null, maxArrayLength: null, maxStringLength: null }),
+  );
 }
 
 function assertExit(run, expected) {
-  assert.equal(run.status, expected, run.status === expected ? undefined :
-    inspect({ status: run.status, signal: run.signal, error: run.error, stdout: run.stdout, stderr: run.stderr },
-      { depth: null, maxStringLength: null }));
+  assert.equal(
+    run.status,
+    expected,
+    run.status === expected
+      ? undefined
+      : inspect(
+          { status: run.status, signal: run.signal, error: run.error, stdout: run.stdout, stderr: run.stderr },
+          { depth: null, maxStringLength: null },
+        ),
+  );
 }
 
 test('same root runs scenario, inputs and lazy singleton from scratch in each process', async () => {
@@ -31,7 +41,11 @@ test('same root runs scenario, inputs and lazy singleton from scratch in each pr
   const result = await compareRoots(options);
   assertVerdict(result, 'equal');
   assert.deepEqual(result.baseline.result, {
-    scenarioCalls: 1, inputCalls: 1, cold: false, warm: true, observations: [1, 2],
+    scenarioCalls: 1,
+    inputCalls: 1,
+    cold: false,
+    warm: true,
+    observations: [1, 2],
   });
   assert.notEqual(result.baseline.pid, result.candidate.pid);
   assert.equal(input.calls, 0);
@@ -47,7 +61,10 @@ test('same root runs scenario, inputs and lazy singleton from scratch in each pr
 });
 
 test('CLI reports changed observations, exact checkout evidence, and mismatch exit', () => {
-  const run = spawnSync(process.execPath, [cli, '--baseline', baseline, '--candidate', candidate, '--scenario', scenario], { encoding: 'utf8', cwd: root });
+  const run = spawnSync(process.execPath, [cli, '--baseline', baseline, '--candidate', candidate, '--scenario', scenario], {
+    encoding: 'utf8',
+    cwd: root,
+  });
   assertExit(run, 1);
   const report = JSON.parse(run.stdout);
   assertVerdict(report, 'different');
@@ -62,8 +79,12 @@ test('CLI reports changed observations, exact checkout evidence, and mismatch ex
 // A throwaway checkout shaped like the repo: a committed src/ input and manifest.
 function scratchCheckout() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'rb2r-probe-evidence-')));
-  const git = (...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=probe', '-c', 'user.email=probe@example.invalid',
-    '-c', 'commit.gpgsign=false', ...args], { stdio: 'pipe' });
+  const git = (...args) =>
+    execFileSync(
+      'git',
+      ['-C', dir, '-c', 'user.name=probe', '-c', 'user.email=probe@example.invalid', '-c', 'commit.gpgsign=false', ...args],
+      { stdio: 'pipe' },
+    );
   git('init', '-q');
   mkdirSync(join(dir, 'src'));
   writeFileSync(join(dir, 'src/input.ts'), 'export const value = 1;\n');
@@ -101,25 +122,45 @@ test('an edit to a scenario input during a run still fails the comparison', asyn
 
 test('errors, nonzero exit, late exit, missing result and timeout never compare equal', async () => {
   for (const mode of ['throw', 'exit', 'late-exit', 'no-result', 'hang']) {
-    const report = await compareRoots({ baseline, candidate: baseline, scenario, input: { mode }, timeoutMs: mode === 'hang' ? 2000 : 60000 });
+    const report = await compareRoots({
+      baseline,
+      candidate: baseline,
+      scenario,
+      input: { mode },
+      timeoutMs: mode === 'hang' ? 2000 : 60000,
+    });
     assertVerdict(report, 'failed');
     assert.equal(report.baseline.ok, false, mode);
-    assert.match(report.baseline.error, mode === 'throw' ? /scenario exploded/ : mode === 'hang' ? /timed out/ : mode === 'no-result' ? /without a result/ : /exit.*[79]/);
+    assert.match(
+      report.baseline.error,
+      mode === 'throw' ? /scenario exploded/ : mode === 'hang' ? /timed out/ : mode === 'no-result' ? /without a result/ : /exit.*[79]/,
+    );
   }
 });
 
 test('special number identities survive IPC, input cloning and CLI JSON', async () => {
-  for (const [mode, expected] of [['nan', NaN], ['infinity', Infinity], ['negative-zero', -0]]) {
+  for (const [mode, expected] of [
+    ['nan', NaN],
+    ['infinity', Infinity],
+    ['negative-zero', -0],
+  ]) {
     const report = await compareRoots({ baseline, candidate: baseline, scenario, input: { mode } });
     assertVerdict(report, 'equal');
     assert.ok(Object.is(report.baseline.result.value, expected), mode);
   }
   const inputReport = await compareRoots({ baseline, candidate: baseline, scenario, input: { mode: 'echo', value: -0 } });
   assert.ok(Object.is(inputReport.baseline.result.value, -0));
-  const run = spawnSync(process.execPath, [cli, '--baseline', baseline, '--candidate', baseline, '--scenario', scenario, '--input', '{"mode":"specials"}'], { encoding: 'utf8', cwd: root });
+  const run = spawnSync(
+    process.execPath,
+    [cli, '--baseline', baseline, '--candidate', baseline, '--scenario', scenario, '--input', '{"mode":"specials"}'],
+    { encoding: 'utf8', cwd: root },
+  );
   assertExit(run, 0);
   assert.deepEqual(JSON.parse(run.stdout).baseline.result, [
-    { $number: 'NaN' }, { $number: 'Infinity' }, { $number: '-Infinity' }, { $number: '-0' },
+    { $number: 'NaN' },
+    { $number: 'Infinity' },
+    { $number: '-Infinity' },
+    { $number: '-0' },
   ]);
 });
 
@@ -157,8 +198,12 @@ function assertCoverage(name, tally) {
 
 test('a scenario below its declared coverage minimum fails on both sides, never equal (F-115)', async () => {
   const minimums = { 'bullet-hit': 5, 'aircraft-destroyed': 1 };
-  const short = await compareRoots({ baseline, candidate: baseline, scenario,
-    input: { mode: 'coverage', counts: { 'bullet-hit': 0, 'aircraft-destroyed': 1 }, minimums } });
+  const short = await compareRoots({
+    baseline,
+    candidate: baseline,
+    scenario,
+    input: { mode: 'coverage', counts: { 'bullet-hit': 0, 'aircraft-destroyed': 1 }, minimums },
+  });
   assertVerdict(short, 'failed');
   for (const side of [short.baseline, short.candidate]) {
     assert.equal(side.ok, false);
@@ -169,14 +214,22 @@ test('a scenario below its declared coverage minimum fails on both sides, never 
   const missing = await compareRoots({ baseline, candidate: baseline, scenario, input: { mode: 'coverage', counts: {}, minimums } });
   assertVerdict(missing, 'failed');
   assert.match(missing.candidate.error, /run bullet-hit 0 < 5; run aircraft-destroyed 0 < 1/);
-  const met = await compareRoots({ baseline, candidate: baseline, scenario,
-    input: { mode: 'coverage', counts: { 'bullet-hit': 5, 'aircraft-destroyed': 2 }, minimums } });
+  const met = await compareRoots({
+    baseline,
+    candidate: baseline,
+    scenario,
+    input: { mode: 'coverage', counts: { 'bullet-hit': 5, 'aircraft-destroyed': 2 }, minimums },
+  });
   assertVerdict(met, 'equal');
   assertCoverage('fixture', met.baseline.result.tally);
 });
 
 test('CLI scenario exceptions exit with failure and retain useful diagnostics', () => {
-  const run = spawnSync(process.execPath, [cli, '--baseline', baseline, '--candidate', baseline, '--scenario', scenario, '--input', '{"mode":"throw"}'], { encoding: 'utf8', cwd: root });
+  const run = spawnSync(
+    process.execPath,
+    [cli, '--baseline', baseline, '--candidate', baseline, '--scenario', scenario, '--input', '{"mode":"throw"}'],
+    { encoding: 'utf8', cwd: root },
+  );
   assertExit(run, 2);
   const report = JSON.parse(run.stdout);
   assertVerdict(report, 'failed');
@@ -186,7 +239,8 @@ test('CLI scenario exceptions exit with failure and retain useful diagnostics', 
 test('real leaf, full world, generated-mission and combat graphs are equal and meet their coverage minimums with identical lazy setup', async () => {
   for (const name of ['geo-equivalence', 'world-equivalence', 'mission-equivalence', 'combat-equivalence']) {
     const report = await compareRoots({
-      baseline: root, candidate: root,
+      baseline: root,
+      candidate: root,
       scenario: fileURLToPath(new URL(`./scenarios/${name}.mjs`, import.meta.url)),
       input: name === 'combat-equivalence' ? null : { seed: 42 },
     });
@@ -198,32 +252,56 @@ test('real leaf, full world, generated-mission and combat graphs are equal and m
     }
     if (name === 'mission-equivalence') {
       const { career, quick } = report.baseline.result;
-      assert.deepEqual([...career, ...quick].filter((m) => m.error), []);
+      assert.deepEqual(
+        [...career, ...quick].filter((m) => m.error),
+        [],
+      );
       assert.ok(new Set(career.map((m) => m.type)).size >= 8, 'every career mission type is generated');
-      assert.deepEqual([...new Set(quick.map((m) => m.type))].sort(),
-        ['balloon-attack', 'bombing', 'dogfight', 'escort', 'ground-attack', 'intercept']);
+      assert.deepEqual([...new Set(quick.map((m) => m.type))].sort(), [
+        'balloon-attack',
+        'bombing',
+        'dogfight',
+        'escort',
+        'ground-attack',
+        'intercept',
+      ]);
     }
   }
 });
 
 test('AI equivalence default suite reproduces exactly in fresh processes', { timeout: 120000 }, async () => {
   const aiScenario = fileURLToPath(new URL('./scenarios/ai-equivalence.mjs', import.meta.url));
-  const report = await compareRoots({ baseline: root, candidate: root, scenario: aiScenario, input: { suite: 'default' }, timeoutMs: 120000 });
+  const report = await compareRoots({
+    baseline: root,
+    candidate: root,
+    scenario: aiScenario,
+    input: { suite: 'default' },
+    timeoutMs: 120000,
+  });
   // Equal here catches nondeterminism (unseeded Math.random, run-dependent Map/Set order).
   assertVerdict(report, 'equal');
   const { cases } = report.baseline.result;
   assert.ok(cases.length > 0);
   for (const c of cases) {
     assert.ok(c.samples.length > 0, c.id);
-    assert.ok(c.samples.every((s) => s.aircraft.length > 0), c.id);
+    assert.ok(
+      c.samples.every((s) => s.aircraft.length > 0),
+      c.id,
+    );
   }
   // Not trivially quiet: the furballs shoot, hit and kill, so combat paths are in the trace.
   const furballs = cases.filter((c) => c.kind === 'furball');
   assert.ok(furballs.some((c) => (c.tally.events['bullet-hit'] ?? 0) > 0));
   assert.ok(furballs.some((c) => (c.tally.events['aircraft-destroyed'] ?? 0) > 0));
-  assert.ok(cases.some((c) => c.kind === 'quick'), 'SimCore game path covered');
+  assert.ok(
+    cases.some((c) => c.kind === 'quick'),
+    'SimCore game path covered',
+  );
   assertCoverage('ai-equivalence', report.baseline.result.tally);
-  assert.deepEqual(Object.keys(report.baseline.result.tally), cases.map((c) => c.id));
+  assert.deepEqual(
+    Object.keys(report.baseline.result.tally),
+    cases.map((c) => c.id),
+  );
   const empty = await compareRoots({ baseline: root, candidate: root, scenario: aiScenario, input: {} });
   assertVerdict(empty, 'failed');
 });

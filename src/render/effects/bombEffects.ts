@@ -49,7 +49,8 @@ function fallingBombSize(b: BombView, world: WorldQuery): BombDimensions {
   return d;
 }
 const BY_MASS = new Map<number, BombDimensions>();
-for (const spec of AIRCRAFT_LIST) for (const st of spec.bombs ?? []) if (!BY_MASS.has(st.massKg)) BY_MASS.set(st.massKg, bombDimensions(st));
+for (const spec of AIRCRAFT_LIST)
+  for (const st of spec.bombs ?? []) if (!BY_MASS.has(st.massKg)) BY_MASS.set(st.massKg, bombDimensions(st));
 
 /** Crater radius, m, for a charge (about 2.6 m for the P.u.W. 50 kg's 23 kg). */
 export function craterRadius(explosiveKg: number): number {
@@ -94,7 +95,7 @@ function craterTexture(): CanvasTexture {
   ctx.fillRect(0, 0, 128, 128);
   // Clods and splashes of spoil, so no two craters read as a perfect disc.
   let s = 7;
-  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 120; i++) {
     const a = r() * Math.PI * 2;
     const d = 22 + r() * 34;
@@ -150,7 +151,14 @@ export class BombEffects {
     this.craterGeo.setAttribute('normal', new BufferAttribute(nrm, 3));
     this.craterGeo.setIndex(new BufferAttribute(idx, 1));
     this.craterGeo.setDrawRange(0, 0);
-    this.craterMat = new MeshLambertMaterial({ map: typeof document !== 'undefined' ? craterTexture() : null, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.craterMat = new MeshLambertMaterial({
+      map: typeof document !== 'undefined' ? craterTexture() : null,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
     this.craters = new Mesh(this.craterGeo, this.craterMat);
     this.craters.name = 'BombCraters';
     this.craters.frustumCulled = false;

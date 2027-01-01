@@ -252,7 +252,13 @@ export class PlayerCrew {
     if (this.atGun) {
       const st = this.station;
       if (!st || !this.aim) return;
-      p.stationInputs = stationInputsFor(st, this.aim.body(this.aimTmp), p.state.orientation, { fire: this.fire, releaseBomb: this.releaseHeld, clearJam: first && this.jamPending }, p.stationInputs);
+      p.stationInputs = stationInputsFor(
+        st,
+        this.aim.body(this.aimTmp),
+        p.state.orientation,
+        { fire: this.fire, releaseBomb: this.releaseHeld, clearJam: first && this.jamPending },
+        p.stationInputs,
+      );
     } else {
       p.controls.releaseBomb = this.releaseHeld && bombAimerStation(p.spec)?.id === 'pilot';
     }
@@ -324,7 +330,11 @@ export class PlayerCrew {
     }
     if (p.bombs && p.spec.bombs) {
       const next = nextBombStore(p);
-      const bombs: HudBombs = { left: bombsLeft(p.bombs), total: p.spec.bombs.reduce((a, b) => a + b.count, 0), next: next < 0 ? null : p.spec.bombs[next].name };
+      const bombs: HudBombs = {
+        left: bombsLeft(p.bombs),
+        total: p.spec.bombs.reduce((a, b) => a + b.count, 0),
+        next: next < 0 ? null : p.spec.bombs[next].name,
+      };
       out.bombs = bombs;
     }
     if (st && st.id !== 'pilot') out.stationGuns = st.guns;
@@ -377,7 +387,9 @@ export class PlayerCrew {
     const bomb = p.spec.bombs?.[store];
     const impact = bomb ? predictBombImpact(p, world.env, store) : null;
     const kg = bomb?.explosiveKg ?? 0;
-    const targets = world.groundTargets.filter((g) => !g.destroyed && g.side !== p.side).map((g) => ({ id: g.id, position: g.position, radiusM: releaseRadiusM(g.type, kg) }));
+    const targets = world.groundTargets
+      .filter((g) => !g.destroyed && g.side !== p.side)
+      .map((g) => ({ id: g.id, position: g.position, radiusM: releaseRadiusM(g.type, kg) }));
     const solution = impact ? releaseSolution(impact.point, s.velocity, targets) : null;
     this.sight = { impact: impact?.point ?? null, solution };
     if (impact) {

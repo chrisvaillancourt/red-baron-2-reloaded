@@ -18,7 +18,9 @@ export function dopplerFactor(srcPos: Vec3Like, srcVel: Vec3Like, lisPos: Vec3Li
   const dz = lisPos.z - srcPos.z;
   const d = Math.hypot(dx, dy, dz);
   if (d < 1e-3) return 1;
-  const ux = dx / d, uy = dy / d, uz = dz / d; // source -> listener
+  const ux = dx / d,
+    uy = dy / d,
+    uz = dz / d; // source -> listener
   const vs = srcVel.x * ux + srcVel.y * uy + srcVel.z * uz; // source approaching listener
   const vl = -(lisVel.x * ux + lisVel.y * uy + lisVel.z * uz); // listener approaching source
   const f = (c + Math.min(vl, c * 0.5)) / (c - Math.min(vs, c * 0.5));

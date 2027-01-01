@@ -25,7 +25,12 @@ function peakAoa(aircraft: AircraftId, level: FlightModelLevel): { peakAoaDeg: n
     // Aim held 110 deg round to the right, near level: a sustained maximum turn.
     const f = new Vector3(0, 0, -1).applyQuaternion(a.state.orientation).setY(0).normalize();
     const right = new Vector3(-f.z, 0, f.x);
-    const aim = f.clone().multiplyScalar(Math.cos((110 * Math.PI) / 180)).addScaledVector(right, Math.sin((110 * Math.PI) / 180)).setY(0.05).normalize();
+    const aim = f
+      .clone()
+      .multiplyScalar(Math.cos((110 * Math.PI) / 180))
+      .addScaledVector(right, Math.sin((110 * Math.PI) / 180))
+      .setY(0.05)
+      .normalize();
     const out = { pitch: 0, roll: 0, yaw: 0 };
     mouseAimAssist(a, aim, st, w, level, dt, out);
     a.controls.pitch = out.pitch;
@@ -65,4 +70,3 @@ describe('instructor stall margin', () => {
     });
   }
 });
-

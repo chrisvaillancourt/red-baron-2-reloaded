@@ -35,7 +35,9 @@ const HUMAN = humanPilotFromEnv(process.env);
 
 describe.skipIf(!SOAK.includes('tailhold'))('tail-hold survey', () => {
   it('reports how defenders deal with an enemy on their tail', () => {
-    const lines: string[] = [`tailhold set=${SET} reps=${REPS} AI_TACTICS=${process.env.AI_TACTICS ?? '(default)'} player=${HUMAN ? 'human-like' : 'veteran'}`];
+    const lines: string[] = [
+      `tailhold set=${SET} reps=${REPS} AI_TACTICS=${process.env.AI_TACTICS ?? '(default)'} player=${HUMAN ? 'human-like' : 'veteran'}`,
+    ];
     for (const s of selectSets('AI_TH_SET', SET, TAILHOLD_SETS)) {
       const acc = new Map<string, TailHoldAcc>();
       const accP = new Map<string, TailHoldAcc>();

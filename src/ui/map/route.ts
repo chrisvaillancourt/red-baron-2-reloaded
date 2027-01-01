@@ -35,7 +35,10 @@ export function drawRoute({ ctx, view, W, H, u, sx, sy, trace }: Sheet): void {
   }
   // Waypoints that land on (almost) the same spot — "Cross the lines" and "Recross the
   // lines" often do — share one circle ("1·3") and one tag, instead of stacking.
-  const groups = groupWaypoints(route.map((w) => ({ x: sx(w.x), y: sy(w.z) })), 16 * u);
+  const groups = groupWaypoints(
+    route.map((w) => ({ x: sx(w.x), y: sy(w.z) })),
+    16 * u,
+  );
   const radius = (g: number[]) => (g.includes(view.activeWaypoint ?? -1) ? 11 : 9) * u * (g.length > 1 ? 1.35 : 1);
   groups.forEach((g) => {
     const w = route[g[0]];
@@ -74,7 +77,8 @@ export function drawRoute({ ctx, view, W, H, u, sx, sy, trace }: Sheet): void {
             if (!label) return '';
             // The landing waypoint sits on the (already labelled) home field: just say "Land".
             if (w.action === 'land') return 'Land';
-            const alt = view.units === 'metric' ? `${Math.round(w.altitude / 100) * 100} m` : `${Math.round((w.altitude * 3.28084) / 500) * 500} ft`;
+            const alt =
+              view.units === 'metric' ? `${Math.round(w.altitude / 100) * 100} m` : `${Math.round((w.altitude * 3.28084) / 500) * 500} ft`;
             return `${label} · ${alt}`;
           })
           .filter(Boolean),
@@ -90,7 +94,16 @@ export function drawRoute({ ctx, view, W, H, u, sx, sy, trace }: Sheet): void {
     ctx.textBaseline = 'middle';
     const tw = ctx.measureText(text).width + 6 * u;
     const own = taken[gi];
-    const box = placeLabel(x, y, radius(g), tw, 14 * u, 3 * u, taken.filter((t) => t !== own), bounds);
+    const box = placeLabel(
+      x,
+      y,
+      radius(g),
+      tw,
+      14 * u,
+      3 * u,
+      taken.filter((t) => t !== own),
+      bounds,
+    );
     taken.push(box);
     ctx.fillStyle = 'rgba(255,250,235,0.85)';
     ctx.fillRect(box.x, box.y, box.w, box.h);

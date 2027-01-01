@@ -186,7 +186,11 @@ export class PostFx {
     const geo = new BufferGeometry();
     geo.setAttribute('position', new Float32BufferAttribute([-1, 3, 0, -1, -1, 0, 3, -1, 0], 3));
     geo.setAttribute('uv', new Float32BufferAttribute([0, 2, 0, 0, 2, 0], 2));
-    this.prefilter = pass(PREFILTER_FRAG, { tSrc: { value: null }, uTexel: { value: new Vector2() }, uThreshold: { value: options.bloomThreshold } });
+    this.prefilter = pass(PREFILTER_FRAG, {
+      tSrc: { value: null },
+      uTexel: { value: new Vector2() },
+      uThreshold: { value: options.bloomThreshold },
+    });
     this.down = pass(DOWN_FRAG, { tSrc: { value: null }, uTexel: { value: new Vector2() } });
     this.up = pass(UP_FRAG, { tSmall: { value: null }, tSame: { value: null }, uTexel: { value: new Vector2() } });
     this.composite = pass(

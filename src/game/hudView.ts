@@ -53,7 +53,13 @@ export function pinToEdge(p: HudScreenPoint): HudScreenPoint {
   return { x: 0.5 + Math.sin(a) * 0.46, y: 0.5 - Math.cos(a) * 0.4, onScreen: true };
 }
 
-const GUN_NAMES: Record<GunType, string> = { spandau: 'Spandau', parabellum: 'Parabellum', vickers: 'Vickers', lewis: 'Lewis', hotchkiss: 'Hotchkiss' };
+const GUN_NAMES: Record<GunType, string> = {
+  spandau: 'Spandau',
+  parabellum: 'Parabellum',
+  vickers: 'Vickers',
+  lewis: 'Lewis',
+  hotchkiss: 'Hotchkiss',
+};
 
 const HUD_VIEW: Record<CameraMode, HudCameraView> = {
   cockpit: 'cockpit',
@@ -116,7 +122,10 @@ function describeTarget(e: Entity, i: HudBuildInput): HudTarget {
     // Lead point for the fixed guns (relaxed flight model only).
     const muzzle = 800;
     const tof = range / muzzle;
-    const leadPos = pos.clone().addScaledVector(e.state.velocity, tof).addScaledVector(p.velocity, -tof * 0.1);
+    const leadPos = pos
+      .clone()
+      .addScaledVector(e.state.velocity, tof)
+      .addScaledVector(p.velocity, -tof * 0.1);
     return {
       name: e.callsign,
       type: e.spec.name,
@@ -132,16 +141,33 @@ function describeTarget(e: Entity, i: HudBuildInput): HudTarget {
     };
   }
   if (e.kind === 'balloon') {
-    return { name: 'Observation balloon', type: 'Observation balloon', kind: 'balloon', friendly: e.side === i.player.side, range, closure, screen, damage: 1 - e.health };
+    return {
+      name: 'Observation balloon',
+      type: 'Observation balloon',
+      kind: 'balloon',
+      friendly: e.side === i.player.side,
+      range,
+      closure,
+      screen,
+      damage: 1 - e.health,
+    };
   }
   const t = e.type.replace(/-/g, ' ');
-  return { name: t[0].toUpperCase() + t.slice(1), type: 'Ground target', kind: 'ground', friendly: e.side === i.player.side, range, closure, screen, damage: 1 - e.health };
+  return {
+    name: t[0].toUpperCase() + t.slice(1),
+    type: 'Ground target',
+    kind: 'ground',
+    friendly: e.side === i.player.side,
+    range,
+    closure,
+    screen,
+    damage: 1 - e.health,
+  };
 }
 
 function pickTarget(i: HudBuildInput): Entity | null {
   const { world, player } = i;
-  const alive = (e: Entity | undefined): e is Entity =>
-    !!e && (e.kind === 'aircraft' ? e.outcome === null : !e.destroyed);
+  const alive = (e: Entity | undefined): e is Entity => !!e && (e.kind === 'aircraft' ? e.outcome === null : !e.destroyed);
   const byId = (id: number | null) => (id === null ? undefined : world.getEntity(id));
   const padlocked = byId(i.padlockId);
   if (alive(padlocked)) return padlocked;
@@ -254,7 +280,9 @@ export function buildHudView(i: HudBuildInput): HudView {
   if (flight && i.waypointIndex < flight.waypoints.length) {
     const wp = flight.waypoints[i.waypointIndex];
     const pos = new Vector3(wp.x, wp.altitude, wp.z);
-    const label = wp.label ?? (wp.action === 'land' ? 'Home' : wp.action === 'patrol' ? 'Patrol' : wp.action.startsWith('attack') ? 'Target' : 'Waypoint');
+    const label =
+      wp.label ??
+      (wp.action === 'land' ? 'Home' : wp.action === 'patrol' ? 'Patrol' : wp.action.startsWith('attack') ? 'Target' : 'Waypoint');
     waypoint = {
       index: i.waypointIndex,
       total: flight.waypoints.length,
@@ -316,7 +344,13 @@ export function buildHudView(i: HudBuildInput): HudView {
     target: target ? describeTarget(target, i) : null,
     padlock: {
       active: i.cameraMode === 'padlock' && !!padlocked,
-      name: padlocked ? (padlocked.kind === 'aircraft' ? padlocked.callsign : padlocked.kind === 'balloon' ? 'Balloon' : padlocked.type) : undefined,
+      name: padlocked
+        ? padlocked.kind === 'aircraft'
+          ? padlocked.callsign
+          : padlocked.kind === 'balloon'
+            ? 'Balloon'
+            : padlocked.type
+        : undefined,
       lost: i.padlockObstructed,
     },
     threats: threats(i),

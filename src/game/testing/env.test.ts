@@ -46,7 +46,9 @@ describe('finiteEnv', () => {
 });
 
 describe('selectSets', () => {
-  const a = { id: 'a' }, b = { id: 'b' }, c = { id: 'c' };
+  const a = { id: 'a' },
+    b = { id: 'b' },
+    c = { id: 'c' };
   const table = { mirror: [a, b], low: [c] };
 
   it('keeps CSV order and returns the table objects themselves', () => {

@@ -137,7 +137,13 @@ export const ENGINE_DETUNE = [1, 1.013, 0.992, 1.006];
  * (absent: every engine shares the aircraft's damage); an engine at 1 is dead and only its
  * windmilling propeller is heard, as the visual spins it (`windmillRpm`).
  */
-export function engineParamsFor(p: EngineVoiceParams, index: number, count: number, engines: readonly number[] | undefined, windmillRpm: number): EngineVoiceParams {
+export function engineParamsFor(
+  p: EngineVoiceParams,
+  index: number,
+  count: number,
+  engines: readonly number[] | undefined,
+  windmillRpm: number,
+): EngineVoiceParams {
   const dmg = engines?.[index];
   const dead = p.dead || (dmg ?? 0) >= 1;
   const rpm = dead ? Math.min(p.rpm, windmillRpm) : p.rpm;
@@ -155,7 +161,13 @@ export function engineParamsFor(p: EngineVoiceParams, index: number, count: numb
 export class MultiEngineVoice {
   readonly voices: EngineVoice[];
 
-  constructor(ctx: BaseAudioContext, bank: SoundBank, readonly kind: EngineKind, readonly count: number, dest: AudioNode) {
+  constructor(
+    ctx: BaseAudioContext,
+    bank: SoundBank,
+    readonly kind: EngineKind,
+    readonly count: number,
+    dest: AudioNode,
+  ) {
     this.voices = Array.from({ length: Math.max(1, count) }, () => new EngineVoice(ctx, bank, kind, dest));
   }
 

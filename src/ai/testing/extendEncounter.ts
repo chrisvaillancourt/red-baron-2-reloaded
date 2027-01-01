@@ -30,8 +30,15 @@ export function runExtendEncounter(o: ExtendEncounter = {}) {
   const w = new SimWorld({ seed: 1 });
   const a = w.addAircraft({ id: 1, aircraftId: 'sopwith_camel', side: 'allied', x: 0, z: halfRange, alt: 2000, heading: 0, speed: 45 });
   const b = w.addAircraft({
-    id: 2, aircraftId: 'sopwith_camel', side: 'central', x: o.offsetX ?? 12, z: -halfRange,
-    alt: 2000 + (o.offsetY ?? 0), heading: Math.PI, speed: 45, controller: o.lone ? 'player' : 'ai',
+    id: 2,
+    aircraftId: 'sopwith_camel',
+    side: 'central',
+    x: o.offsetX ?? 12,
+    z: -halfRange,
+    alt: 2000 + (o.offsetY ?? 0),
+    heading: Math.PI,
+    speed: 45,
+    controller: o.lone ? 'player' : 'ai',
   });
   const rollAbout = (r: number) => new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), r);
   a.state.orientation.multiply(rollAbout(roll));
@@ -40,8 +47,15 @@ export function runExtendEncounter(o: ExtendEncounter = {}) {
   if (!o.lone) pilots.push(w.addAI(b, 'regular', { seed: 2 }));
   if (o.third !== undefined) {
     const c = w.addAircraft({
-      id: 3, aircraftId: 'sopwith_camel', side: 'allied', x: o.third * 22, z: halfRange + 30, alt: 2010,
-      heading: 0, speed: 45, flightId: 'other-allied',
+      id: 3,
+      aircraftId: 'sopwith_camel',
+      side: 'allied',
+      x: o.third * 22,
+      z: halfRange + 30,
+      alt: 2010,
+      heading: 0,
+      speed: 45,
+      flightId: 'other-allied',
     });
     c.state.orientation.multiply(rollAbout(-roll));
     w.addAI(c, 'regular', { seed: 3 });
@@ -64,26 +78,32 @@ export function extendGrids(): Record<string, ExtendEncounter[]> {
   const add = (k: string, e: ExtendEncounter) => (g[k] ??= []).push(e);
   // Mixed rolls (knife-edge both ways, steep, inverted): 495 cases.
   for (const roll of [-Math.PI / 2, Math.PI / 2, (-2 * Math.PI) / 3, -Math.PI / 3, Math.PI])
-    for (const offsetY of [-10, 0, 10]) for (let offsetX = 0; offsetX <= 40; offsetX += 4)
-      for (const halfRange of [49.5, 70, 90]) add('mixed', { offsetX, offsetY, roll, halfRange });
+    for (const offsetY of [-10, 0, 10])
+      for (let offsetX = 0; offsetX <= 40; offsetX += 4)
+        for (const halfRange of [49.5, 70, 90]) add('mixed', { offsetX, offsetY, roll, halfRange });
   // Hard: each on the other's lift side: 750 cases.
-  for (const roll of [-1.2, -1.4, -1.57, -1.75, -1.95]) for (const offsetY of [-4, 0, 4])
-    for (let offsetX = 2; offsetX <= 30; offsetX += 3) for (const halfRange of [55, 62, 75, 85, 100])
-      add('hard', { offsetX, offsetY, roll, halfRange });
+  for (const roll of [-1.2, -1.4, -1.57, -1.75, -1.95])
+    for (const offsetY of [-4, 0, 4])
+      for (let offsetX = 2; offsetX <= 30; offsetX += 3)
+        for (const halfRange of [55, 62, 75, 85, 100]) add('hard', { offsetX, offsetY, roll, halfRange });
   // The round-2 review grids: 840 + 81 + 243 + 243 cases.
-  for (const roll of [-1.1, -1.3, -1.5, -Math.PI / 2, -1.7, -1.9, -2.1]) for (const offsetX of [4, 8, 12, 16, 20, 24])
-    for (const offsetY of [-12, -6, 0, 6, 12]) for (const halfRange of [40, 49.5, 60, 75])
-      add('review-pair', { offsetX, offsetY, roll, halfRange });
+  for (const roll of [-1.1, -1.3, -1.5, -Math.PI / 2, -1.7, -1.9, -2.1])
+    for (const offsetX of [4, 8, 12, 16, 20, 24])
+      for (const offsetY of [-12, -6, 0, 6, 12])
+        for (const halfRange of [40, 49.5, 60, 75]) add('review-pair', { offsetX, offsetY, roll, halfRange });
   const small = (f: (roll: number, offsetX: number, offsetY: number, halfRange: number) => void) => {
-    for (const roll of [-1.3, -Math.PI / 2, -1.9]) for (const offsetX of [8, 12, 20]) for (const offsetY of [-6, 0, 6])
-      for (const halfRange of [49.5, 60, 75]) f(roll, offsetX, offsetY, halfRange);
+    for (const roll of [-1.3, -Math.PI / 2, -1.9])
+      for (const offsetX of [8, 12, 20])
+        for (const offsetY of [-6, 0, 6]) for (const halfRange of [49.5, 60, 75]) f(roll, offsetX, offsetY, halfRange);
   };
   small((roll, offsetX, offsetY, halfRange) => add('review-lone', { offsetX, offsetY, roll, halfRange, lone: true }));
   small((roll, offsetX, offsetY, halfRange) => {
     for (const third of [-1, 0, 1]) add('review-three', { offsetX, offsetY, roll, halfRange, third });
   });
-  for (const roll of [-1.1, -1.5, -1.9]) for (const rollB of [-1.2, -1.6, -2]) for (const offsetX of [8, 12, 20])
-    for (const offsetY of [-6, 0, 6]) for (const halfRange of [49.5, 60, 75])
-      add('review-unequal', { offsetX, offsetY, roll, rollB, halfRange });
+  for (const roll of [-1.1, -1.5, -1.9])
+    for (const rollB of [-1.2, -1.6, -2])
+      for (const offsetX of [8, 12, 20])
+        for (const offsetY of [-6, 0, 6])
+          for (const halfRange of [49.5, 60, 75]) add('review-unequal', { offsetX, offsetY, roll, rollB, halfRange });
   return g;
 }

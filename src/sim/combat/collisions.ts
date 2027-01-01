@@ -6,7 +6,11 @@ import type { CombatContext, Combatant } from './context';
 import type { Damage } from './damage';
 import type { Targets } from './targets';
 
-export function createCollisions(ctx: CombatContext, { damageAircraft, destroy, isProtected, structuralFailure }: Damage, { igniteBalloon }: Targets) {
+export function createCollisions(
+  ctx: CombatContext,
+  { damageAircraft, destroy, isProtected, structuralFailure }: Damage,
+  { igniteBalloon }: Targets,
+) {
   const { bus, rng } = ctx;
   const collidedAt = new Map<number, number>();
   const apart = new Vector3();

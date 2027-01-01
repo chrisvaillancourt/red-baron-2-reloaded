@@ -150,7 +150,12 @@ export class CloudField {
           }
         }
     if (!best) return null;
-    return { x: best.cx + w.wind[0] * t, y: (best.base + best.top) / 2, z: best.cz + w.wind[2] * t, radius: Math.min(best.rx, best.rz) * 0.75 };
+    return {
+      x: best.cx + w.wind[0] * t,
+      y: (best.base + best.top) / 2,
+      z: best.cz + w.wind[2] * t,
+      radius: Math.min(best.rx, best.rz) * 0.75,
+    };
   }
 
   /**

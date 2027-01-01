@@ -15,14 +15,7 @@
  */
 import { Quaternion, Vector3 } from 'three';
 import type { AircraftEntity, AircraftSpec, FlightEnvironment, FlightState, RealismSettings } from '../core/types';
-import {
-  dragCoefficient,
-  getCoefficients,
-  liftCoefficient,
-  powerAtAltitude,
-  propThrust,
-  type FlightCoefficients,
-} from './coefficients';
+import { dragCoefficient, getCoefficients, liftCoefficient, powerAtAltitude, propThrust, type FlightCoefficients } from './coefficients';
 import { G } from './atmosphere';
 import { bombMassNotAboard } from './bombs';
 
@@ -225,7 +218,15 @@ const _multi = { power: 0, thrust: 0, drag: 0, yaw: 0 };
  * damage, and a dead one windmills. Thrust and propeller drag act at each nacelle, so an
  * engine out yaws the aircraft toward it: `yaw` is the body-y moment (N m, + nose left).
  */
-function multiEngine(ac: AircraftEntity, co: FlightCoefficients, altitude: number, it: SimInternal, uFwd: number, qd: number, fuelOk: boolean) {
+function multiEngine(
+  ac: AircraftEntity,
+  co: FlightCoefficients,
+  altitude: number,
+  it: SimInternal,
+  uFwd: number,
+  qd: number,
+  fuelOk: boolean,
+) {
   const n = ac.spec.performance.engineCount ?? 1;
   const perEngine = powerAtAltitude(co, altitude) / n;
   const disc = co.propDiscArea / n;
@@ -529,9 +530,7 @@ function stepOnce(ac: AircraftEntity, env: FlightEnvironment, realism: RealismSe
 
   if (realism.autoRudder || relaxed) {
     // Coordinate turns in the air; on the ground, damp yaw to stop ground loops.
-    yawIn = s.onGround
-      ? clamp(yawIn - rRate * 4, -1, 1)
-      : clamp(yawIn + clamp(beta * 5, -0.8, 0.8) + 0.12 * rollIn, -1, 1);
+    yawIn = s.onGround ? clamp(yawIn - rRate * 4, -1, 1) : clamp(yawIn + clamp(beta * 5, -0.8, 0.8) + 0.12 * rollIn, -1, 1);
   }
   let rDot =
     co.yawAuthority * qTail * yawIn * controlEff +
@@ -546,7 +545,7 @@ function stepOnce(ac: AircraftEntity, env: FlightEnvironment, realism: RealismSe
 
   // Stall break: wing drop on entry (sharper for Albatros/Nieuport-type sections).
   if (stalled && !it.wasStalled && !relaxed && !s.onGround) {
-    const bias = Math.abs(rRate) > 0.05 ? Math.sign(rRate) : ((it.seed >> 3) & 1 ? 1 : -1);
+    const bias = Math.abs(rRate) > 0.05 ? Math.sign(rRate) : (it.seed >> 3) & 1 ? 1 : -1;
     s.angularVelocity.z -= bias * co.stallSharpness * 0.6; // roll toward bias (p = -wz)
   }
   it.wasStalled = stalled;
@@ -614,7 +613,8 @@ function stepOnce(ac: AircraftEntity, env: FlightEnvironment, realism: RealismSe
         crash = 'crashed';
         break;
       }
-      if (isTip) dmg.zones[cp.r.x < 0 ? 'leftWing' : 'rightWing'] = Math.min(0.9, dmg.zones[cp.r.x < 0 ? 'leftWing' : 'rightWing'] + dt * 0.5);
+      if (isTip)
+        dmg.zones[cp.r.x < 0 ? 'leftWing' : 'rightWing'] = Math.min(0.9, dmg.zones[cp.r.x < 0 ? 'leftWing' : 'rightWing'] + dt * 0.5);
     } else if (cp.kind === 'wheel') {
       const sinkLimit = relaxed ? 7 : authentic ? 3.8 : 4.8;
       if (_vp.y < -sinkLimit || hSpeed > Math.max(48, co.vStallSL * 2.3)) {

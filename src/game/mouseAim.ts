@@ -34,7 +34,10 @@ export function createMouseAimState(): MouseAimState {
  * margin on both (it used to derive the stall margin from caution, which gave relaxed the
  * narrowest, an ace's 1.0 deg).
  */
-export const INSTRUCTOR: Record<FlightModelLevel, { maxG: number; caution: number; stallMarginDeg: number; maxPerformance: boolean; minAgl: number }> = {
+export const INSTRUCTOR: Record<
+  FlightModelLevel,
+  { maxG: number; caution: number; stallMarginDeg: number; maxPerformance: boolean; minAgl: number }
+> = {
   relaxed: { maxG: 5, caution: 1, stallMarginDeg: 3.2, maxPerformance: true, minAgl: 90 },
   standard: { maxG: 5.2, caution: 0.85, stallMarginDeg: 1.8, maxPerformance: true, minAgl: 60 },
   authentic: { maxG: 6.2, caution: 0.6, stallMarginDeg: 1.3, maxPerformance: true, minAgl: 35 },

@@ -65,8 +65,26 @@ describe('early-war two-seaters on the real flight model', { timeout: 60_000 }, 
         const me = world.addAircraft({ aircraftId: c.id, side, x: 0, z: 0, alt: 1500, heading: 0, flightId: 'r', skill: 'regular' });
         // Head-on from ahead, or sitting on the tail slightly high.
         const att = c.ahead
-          ? world.addAircraft({ aircraftId: c.enemy, side: enemySide, x: 20, z: -900, alt: 1520, heading: Math.PI, flightId: 'h', skill: 'novice' })
-          : world.addAircraft({ aircraftId: c.enemy, side: enemySide, x: 30, z: 450, alt: 1540, heading: 0, flightId: 'h', skill: 'novice' });
+          ? world.addAircraft({
+              aircraftId: c.enemy,
+              side: enemySide,
+              x: 20,
+              z: -900,
+              alt: 1520,
+              heading: Math.PI,
+              flightId: 'h',
+              skill: 'novice',
+            })
+          : world.addAircraft({
+              aircraftId: c.enemy,
+              side: enemySide,
+              x: 30,
+              z: 450,
+              alt: 1540,
+              heading: 0,
+              flightId: 'h',
+              skill: 'novice',
+            });
         world.addAI(me, 'regular', { task: 'recon', seed });
         world.addAI(att, 'novice', { seed: seed + 10 });
         runSim(world, 60, { onStep: () => !!att.outcome || !!me.outcome });

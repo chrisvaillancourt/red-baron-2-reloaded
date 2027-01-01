@@ -74,7 +74,10 @@ function summarise(rows: Row[]): void {
   log('\nSUMMARY type | n | contact% | median contact s | success% | kills/mission | returned% | killed% | captured% | wounded% | timeout');
   for (const [type, rs] of [...byType].sort()) {
     const n = rs.length;
-    const contacts = rs.map((r) => r.rep.firstContact).filter((x): x is number => x !== null).sort((a, b) => a - b);
+    const contacts = rs
+      .map((r) => r.rep.firstContact)
+      .filter((x): x is number => x !== null)
+      .sort((a, b) => a - b);
     const pct = (f: (r: Row) => boolean) => `${Math.round((100 * rs.filter(f).length) / n)}%`;
     log(
       [
@@ -98,13 +101,33 @@ function summarise(rows: Row[]): void {
     const c = r.rep.playerLossCause?.replace(/^(enemy-fire|flak\/ground)\(.*\)$/, '$1') ?? null;
     if (c) causes.set(c, (causes.get(c) ?? 0) + 1);
   }
-  log(`LOSS CAUSES (${rows.length} missions): ${[...causes].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c} ${n}`).join(' | ') || 'none'}`);
+  log(
+    `LOSS CAUSES (${rows.length} missions): ${
+      [...causes]
+        .sort((a, b) => b[1] - a[1])
+        .map(([c, n]) => `${c} ${n}`)
+        .join(' | ') || 'none'
+    }`,
+  );
   const coll = new Map<string, number>();
-  for (const r of rows) for (const c of r.rep.collisions) {
-    const k = c.split(' ').slice(0, 2).join(' ').replace(/ \d+deg$/, '') + (/ (1[3-8]\d)deg/.test(c) ? ' head-on' : '');
-    coll.set(k, (coll.get(k) ?? 0) + 1);
-  }
-  log(`COLLISIONS (${rows.length} missions): ${[...coll].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c} ${n}`).join(' | ') || 'none'}`);
+  for (const r of rows)
+    for (const c of r.rep.collisions) {
+      const k =
+        c
+          .split(' ')
+          .slice(0, 2)
+          .join(' ')
+          .replace(/ \d+deg$/, '') + (/ (1[3-8]\d)deg/.test(c) ? ' head-on' : '');
+      coll.set(k, (coll.get(k) ?? 0) + 1);
+    }
+  log(
+    `COLLISIONS (${rows.length} missions): ${
+      [...coll]
+        .sort((a, b) => b[1] - a[1])
+        .map(([c, n]) => `${c} ${n}`)
+        .join(' | ') || 'none'
+    }`,
+  );
   const claims = rows.reduce((s, r) => s + r.rep.result.claims.length, 0);
   log(`CLAIMS per mission ${(claims / Math.max(1, rows.length)).toFixed(2)}`);
   // 95% intervals, and the line tools/dev/ab.mjs reads (FRICTION F-9).
@@ -176,8 +199,34 @@ for (const type of ['dogfight', 'balloon-attack', 'escort', 'intercept', 'ground
   QUICK.push(
     // The Quick Mission screen's defaults (src/data/quickDefaults.ts), flown as every type.
     { ...QUICK_DEFAULTS, label: `default ${type}`, type },
-    { label: `camel v dr1 ${type}`, type, playerAircraft: 'sopwith_camel', enemyAircraft: 'fokker_dri', enemyCount: 3, wingmen: 2, enemySkill: 'regular', wingmanSkill: 'regular', altitudeM: 2000, startPosition: 'random', timeOfDay: 'midday', cloudCover: 0.3 },
-    { label: `dvii v spad ${type}`, type, playerAircraft: 'fokker_dvii', enemyAircraft: 'spad_xiii', enemyCount: 2, wingmen: 1, enemySkill: 'veteran', wingmanSkill: 'regular', altitudeM: 2500, startPosition: 'head-on', timeOfDay: 'afternoon', cloudCover: 0.5 },
+    {
+      label: `camel v dr1 ${type}`,
+      type,
+      playerAircraft: 'sopwith_camel',
+      enemyAircraft: 'fokker_dri',
+      enemyCount: 3,
+      wingmen: 2,
+      enemySkill: 'regular',
+      wingmanSkill: 'regular',
+      altitudeM: 2000,
+      startPosition: 'random',
+      timeOfDay: 'midday',
+      cloudCover: 0.3,
+    },
+    {
+      label: `dvii v spad ${type}`,
+      type,
+      playerAircraft: 'fokker_dvii',
+      enemyAircraft: 'spad_xiii',
+      enemyCount: 2,
+      wingmen: 1,
+      enemySkill: 'veteran',
+      wingmanSkill: 'regular',
+      altitudeM: 2500,
+      startPosition: 'head-on',
+      timeOfDay: 'afternoon',
+      cloudCover: 0.5,
+    },
   );
 }
 
@@ -187,12 +236,19 @@ describe.skipIf(!MODES.includes('quick'))('autoplay: quick missions', () => {
     () => {
       if (OUT) writeFileSync(OUT, `# autoplay quick run ${new Date().toISOString()} reps=${QUICK_REPS}\n`);
       const rows: Row[] = [];
-      const setups = QUICK.filter((q) => (!QUICK_SETUPS.length || QUICK_SETUPS.some((s) => q.label.includes(s))) && (!QUICK_TYPES.length || QUICK_TYPES.includes(q.type)));
+      const setups = QUICK.filter(
+        (q) =>
+          (!QUICK_SETUPS.length || QUICK_SETUPS.some((s) => q.label.includes(s))) && (!QUICK_TYPES.length || QUICK_TYPES.includes(q.type)),
+      );
       for (let rep = 0; rep < QUICK_REPS; rep++) {
         for (const q of setups) {
           const m: MissionDefinition = buildQuickMission(q, 1000 + rep * 97 + QUICK.indexOf(q));
           const r = runAutoplay(m, { maxTime: MAX_TIME });
-          const row: Row = { label: `quick ${q.label} #${rep}`, type: `q-${q.type}${QUICK_BY_SETUP ? `-${q.label.split(' ')[0]}` : ''}`, rep: r };
+          const row: Row = {
+            label: `quick ${q.label} #${rep}`,
+            type: `q-${q.type}${QUICK_BY_SETUP ? `-${q.label.split(' ')[0]}` : ''}`,
+            rep: r,
+          };
           rows.push(row);
           log(describeRow(row));
           expect(r.badSpawns).toEqual([]);

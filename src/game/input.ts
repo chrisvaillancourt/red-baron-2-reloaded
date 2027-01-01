@@ -120,14 +120,18 @@ export class InputManager {
     this.pad = new FlightPad(getControls, initialPad);
   }
 
-  get enabled(): boolean { return this._enabled; }
+  get enabled(): boolean {
+    return this._enabled;
+  }
   set enabled(value: boolean) {
     if (this._enabled === value) return;
     this._enabled = value;
     this.cancelTransientInput();
   }
 
-  get touchActive(): boolean { return this._touchActive; }
+  get touchActive(): boolean {
+    return this._touchActive;
+  }
   set touchActive(value: boolean) {
     if (this._touchActive === value) return;
     this._touchActive = value;
@@ -139,7 +143,9 @@ export class InputManager {
    * swing the gun (`InputFrame.stationAim`), the left button and fire key fire it, and the
    * right button drags the view. Flight controls come from the AI pilot meanwhile.
    */
-  get stationMode(): boolean { return this._stationMode; }
+  get stationMode(): boolean {
+    return this._stationMode;
+  }
   set stationMode(value: boolean) {
     if (this._stationMode === value) return;
     this._stationMode = value;
@@ -152,7 +158,9 @@ export class InputManager {
    * across it waits for release (no bomb, no target cycle), while keys, mouse, aim, sticks and
    * triggers carry on.
    */
-  get bombsightMode(): boolean { return this._bombsightMode; }
+  get bombsightMode(): boolean {
+    return this._bombsightMode;
+  }
   set bombsightMode(value: boolean) {
     if (this._bombsightMode === value) return;
     this._bombsightMode = value;
@@ -160,12 +168,18 @@ export class InputManager {
   }
 
   /** The owning pad has produced input since it armed (held launch controls don't count). */
-  get padUsed(): boolean { return this.pad.used; }
+  get padUsed(): boolean {
+    return this.pad.used;
+  }
 
-  get gamepadOwner(): PadOwner | null { return this.pad.owner; }
+  get gamepadOwner(): PadOwner | null {
+    return this.pad.owner;
+  }
 
   /** Which control table the owning pad follows. */
-  get padScheme(): PadScheme { return this.pad.scheme; }
+  get padScheme(): PadScheme {
+    return this.pad.scheme;
+  }
 
   /** Current pinned pad, for a session-scoped menu (never another pad). */
   getGamepad(): Gamepad | null {
@@ -213,11 +227,16 @@ export class InputManager {
     listen(window, 'mouseup', (e: MouseEvent) => {
       if (mouseLive()) this.mouseButtons = e.buttons;
     });
-    listen(this.element, 'wheel', (e: WheelEvent) => {
-      if (!mouseLive()) return;
-      this.wheel += e.deltaY;
-      e.preventDefault();
-    }, { passive: false });
+    listen(
+      this.element,
+      'wheel',
+      (e: WheelEvent) => {
+        if (!mouseLive()) return;
+        this.wheel += e.deltaY;
+        e.preventDefault();
+      },
+      { passive: false },
+    );
     listen(this.element, 'contextmenu', (e) => e.preventDefault());
   }
 
@@ -234,7 +253,9 @@ export class InputManager {
     this.pad.lever.release();
   }
 
-  get throttleValue(): number { return this.throttle; }
+  get throttleValue(): number {
+    return this.throttle;
+  }
 
   /** The UI supplies normalized intent, never synthetic keyboard/mouse events. */
   setTouchState(change: Partial<TouchInputState>): void {
@@ -332,7 +353,14 @@ export class InputManager {
       const inv = cs.invertPitch ? -1 : 1;
       stationAim = stationAimDelta(
         // readGamepad has applied invert pitch to the pad already; stationAimDelta applies it once.
-        { mouseDX: aims ? dx : 0, mouseDY: aims ? dy : 0, keyAz: keysPushed.roll, keyEl: keysPushed.pitch, padAz: stick.roll + touch.roll, padEl: stick.pitch * inv - touch.pitch },
+        {
+          mouseDX: aims ? dx : 0,
+          mouseDY: aims ? dy : 0,
+          keyAz: keysPushed.roll,
+          keyEl: keysPushed.pitch,
+          padAz: stick.roll + touch.roll,
+          padEl: stick.pitch * inv - touch.pitch,
+        },
         cs,
         dt,
       );
@@ -364,11 +392,13 @@ export class InputManager {
     }
     const { keys } = this;
     const inv = cs.invertPitch ? -1 : 1;
-    const axes: Readonly<Axes> = this.stationMode ? CENTRED : {
-      pitch: clamp(keys.pitch * inv + stick.pitch + mouse.pitch + touch.pitch * inv, -1, 1),
-      roll: clamp(keys.roll + stick.roll + mouse.roll + touch.roll, -1, 1),
-      yaw: clamp(keys.yaw + stick.yaw + mouse.yaw + touch.yaw, -1, 1),
-    };
+    const axes: Readonly<Axes> = this.stationMode
+      ? CENTRED
+      : {
+          pitch: clamp(keys.pitch * inv + stick.pitch + mouse.pitch + touch.pitch * inv, -1, 1),
+          roll: clamp(keys.roll + stick.roll + mouse.roll + touch.roll, -1, 1),
+          yaw: clamp(keys.yaw + stick.yaw + mouse.yaw + touch.yaw, -1, 1),
+        };
     return {
       controls: {
         ...axes,

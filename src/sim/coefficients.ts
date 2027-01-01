@@ -293,17 +293,16 @@ export function calibrationProblems(spec: AircraftSpec): string[] {
 
   // The 28 bisections leave a saturated result just inside its bound.
   const boundStatus = (value: number, min: number, max: number): string =>
-    Math.abs(value - min) < 1e-8 ? 'lower bound saturated' :
-      Math.abs(value - max) < 1e-8 ? 'upper bound saturated' : 'not saturated';
+    Math.abs(value - min) < 1e-8 ? 'lower bound saturated' : Math.abs(value - max) < 1e-8 ? 'upper bound saturated' : 'not saturated';
   const ratio = co.propDesignV / co.vMax;
   return [
     `${spec.id}: calibration outside tolerance (${failed.join(', ')}). ` +
-    `speed requested ${p.maxSpeedKmh.toFixed(2)} km/h, achieved ${speed.toFixed(2)} km/h at ${p.maxSpeedAltM} m (${(speedDeviation * 100).toFixed(2)}% deviation, tolerance ±3%); ` +
-    `climb requested ${p.climbTo3000mMin.toFixed(2)} min, achieved ${co.predicted.timeTo3000Min.toFixed(2)} min to 3000 m (${(climbDeviation * 100).toFixed(2)}% deviation, tolerance ±10%); ` +
-    `ceiling requested ${p.ceilingM.toFixed(2)} m, achieved ${co.predicted.ceilingM.toFixed(2)} m (${(ceilingDeviation * 100).toFixed(2)}% deviation, tolerance ±10%). ` +
-    `propDesignV/vMax ${ratio.toFixed(6)} in [${PROP_DESIGN_RATIO_MIN}, ${PROP_DESIGN_RATIO_MAX}] (${boundStatus(ratio, PROP_DESIGN_RATIO_MIN, PROP_DESIGN_RATIO_MAX)}); ` +
-    `lapseN ${co.lapseN.toFixed(6)} in [${LAPSE_N_MIN}, ${LAPSE_N_MAX}] (${boundStatus(co.lapseN, LAPSE_N_MIN, LAPSE_N_MAX)}). ` +
-    'Climb and ceiling are coupled while cd0 pins speed. Check physically consistent source figures and loaded mass; do not widen test tolerances.',
+      `speed requested ${p.maxSpeedKmh.toFixed(2)} km/h, achieved ${speed.toFixed(2)} km/h at ${p.maxSpeedAltM} m (${(speedDeviation * 100).toFixed(2)}% deviation, tolerance ±3%); ` +
+      `climb requested ${p.climbTo3000mMin.toFixed(2)} min, achieved ${co.predicted.timeTo3000Min.toFixed(2)} min to 3000 m (${(climbDeviation * 100).toFixed(2)}% deviation, tolerance ±10%); ` +
+      `ceiling requested ${p.ceilingM.toFixed(2)} m, achieved ${co.predicted.ceilingM.toFixed(2)} m (${(ceilingDeviation * 100).toFixed(2)}% deviation, tolerance ±10%). ` +
+      `propDesignV/vMax ${ratio.toFixed(6)} in [${PROP_DESIGN_RATIO_MIN}, ${PROP_DESIGN_RATIO_MAX}] (${boundStatus(ratio, PROP_DESIGN_RATIO_MIN, PROP_DESIGN_RATIO_MAX)}); ` +
+      `lapseN ${co.lapseN.toFixed(6)} in [${LAPSE_N_MIN}, ${LAPSE_N_MAX}] (${boundStatus(co.lapseN, LAPSE_N_MIN, LAPSE_N_MAX)}). ` +
+      'Climb and ceiling are coupled while cd0 pins speed. Check physically consistent source figures and loaded mass; do not widen test tolerances.',
   ];
 }
 
@@ -318,7 +317,7 @@ export function deriveCoefficients(spec: AircraftSpec): FlightCoefficients {
   const aspectRatioEff = ((g.span * g.span) / p.wingArea) * layoutFactor;
   const e = 0.75;
   const kInduced = 1 / (Math.PI * e * aspectRatioEff);
-  const clAlpha = (2 * Math.PI * aspectRatioEff) / (aspectRatioEff + 2.4) * 0.92;
+  const clAlpha = ((2 * Math.PI * aspectRatioEff) / (aspectRatioEff + 2.4)) * 0.92;
   let clMax = { monoplane: 1.05, parasol: 1.2, biplane: 1.2, sesquiplane: 1.15, triplane: 1.35 }[g.layout];
   let stallSharpness = { monoplane: 0.8, parasol: 0.5, biplane: 0.7, sesquiplane: 0.75, triplane: 0.25 }[g.layout];
   // Fokker's thick cantilever sections (D.VII, D.VIII, Dr.I) had high, benign stalls.

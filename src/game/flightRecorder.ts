@@ -54,15 +54,21 @@ export class FlightRecorder {
     const world = core.world;
     const player = world.player;
     this.loss = new LossCauseTracker(world, player, () => (player ? phaseOf(core.ai.get(player.id)) : '?'));
-    this.entries = new EntryTracker(world, (id) => core.ai.get(id), (a) => String(a.id), undefined, {
-      // Combat time is reported for the player only; skip the per-aircraft turn bookkeeping.
-      combatOf: (a) => a === player,
-      seenBy: (target, shooter) => (player && target.id === player.id && opts.playerKnows ? opts.playerKnows(shooter.id) : undefined),
-      onPass: (p) => {
-        if (!player || p.shooter.side === player.side || this.firstPass.has(p.shooter.id)) return;
-        this.firstPass.set(p.shooter.id, p);
+    this.entries = new EntryTracker(
+      world,
+      (id) => core.ai.get(id),
+      (a) => String(a.id),
+      undefined,
+      {
+        // Combat time is reported for the player only; skip the per-aircraft turn bookkeeping.
+        combatOf: (a) => a === player,
+        seenBy: (target, shooter) => (player && target.id === player.id && opts.playerKnows ? opts.playerKnows(shooter.id) : undefined),
+        onPass: (p) => {
+          if (!player || p.shooter.side === player.side || this.firstPass.has(p.shooter.id)) return;
+          this.firstPass.set(p.shooter.id, p);
+        },
       },
-    });
+    );
     this.aim = new AimTracker(world, player);
     this.stationTime = player && crewStations(player.spec).length > 1 ? {} : null;
     this.lastStepT = world.time;
@@ -187,7 +193,14 @@ function enemyEntry(a: AircraftEntity, p: PassRecord | undefined, player: Aircra
     skill: a.skill,
     outcome: a.outcome ?? 'in-flight',
     firstPass: p
-      ? { t: round1(p.time), atPlayer: p.target.id === player.id, heightAdvM: Math.round(p.heightAdvM), above: p.above, upSun: p.upSun, seen: p.seen }
+      ? {
+          t: round1(p.time),
+          atPlayer: p.target.id === player.id,
+          heightAdvM: Math.round(p.heightAdvM),
+          above: p.above,
+          upSun: p.upSun,
+          seen: p.seen,
+        }
       : null,
   };
 }

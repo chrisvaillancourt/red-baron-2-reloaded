@@ -49,11 +49,18 @@ const part = <T extends HTMLElement = HTMLElement>(m: Mounted, name: string) => 
 const action = (m: Mounted, name: string) => m.host.querySelector<HTMLButtonElement>(`[data-touch-action="${name}"]`)!;
 /** The page as the pilot meets it: each part that is up, with its text and state. */
 function page(m: Mounted): string[] {
-  const named = [...m.host.querySelectorAll<HTMLElement>('[data-touch]:not([data-touch="controls"], [data-touch="flight"], [data-touch="sheet"])')];
-  return named.filter((e) => e.checkVisibility()).map((e) => {
-    const state = [...['aria-pressed', 'aria-expanded'].filter((a) => e.getAttribute(a) === 'true').map((a) => a.slice(5)), ...((e as HTMLButtonElement).disabled ? ['disabled'] : [])];
-    return [`${e.dataset.touch}:`, e instanceof HTMLInputElement ? e.value : e.textContent, ...state].join(' ');
-  });
+  const named = [
+    ...m.host.querySelectorAll<HTMLElement>('[data-touch]:not([data-touch="controls"], [data-touch="flight"], [data-touch="sheet"])'),
+  ];
+  return named
+    .filter((e) => e.checkVisibility())
+    .map((e) => {
+      const state = [
+        ...['aria-pressed', 'aria-expanded'].filter((a) => e.getAttribute(a) === 'true').map((a) => a.slice(5)),
+        ...((e as HTMLButtonElement).disabled ? ['disabled'] : []),
+      ];
+      return [`${e.dataset.touch}:`, e instanceof HTMLInputElement ? e.value : e.textContent, ...state].join(' ');
+    });
 }
 /** Turns the controls on, as a pilot without a touch screen does. */
 function mountOn(change: Partial<TouchControlView> = {}): Mounted {
@@ -69,7 +76,14 @@ const PADS = ['stick: Stick / aim', 'rudderLeft: Rudder left', 'rudderRight: Rud
 describe('touch controls', () => {
   it('come up and go away with the toggle', () => {
     const m = mountOn();
-    expect(page(m)).toEqual(['menu: Menu', 'station: Pilot', 'toggle: Hide touch controls pressed', ...PADS, 'throttle-value: 30%', 'throttle: 30']);
+    expect(page(m)).toEqual([
+      'menu: Menu',
+      'station: Pilot',
+      'toggle: Hide touch controls pressed',
+      ...PADS,
+      'throttle-value: 30%',
+      'throttle: 30',
+    ]);
     expect(m.host.className).toBe('rb-touch-active rb-touch-menu-available');
     part(m, 'toggle').click();
     m.update();
@@ -145,7 +159,10 @@ describe('touch controls', () => {
     part(m, 'fire').focus();
     await userEvent.keyboard('{ >}');
     m.update();
-    expect([m.state.fire, page(m).filter((l) => l.endsWith('pressed'))]).toEqual([true, ['toggle: Hide touch controls pressed', 'fire: Fire pressed']]);
+    expect([m.state.fire, page(m).filter((l) => l.endsWith('pressed'))]).toEqual([
+      true,
+      ['toggle: Hide touch controls pressed', 'fire: Fire pressed'],
+    ]);
     await userEvent.keyboard('{/ }');
     m.update();
     expect([m.state.fire, page(m).filter((l) => l.endsWith('pressed'))]).toEqual([false, ['toggle: Hide touch controls pressed']]);

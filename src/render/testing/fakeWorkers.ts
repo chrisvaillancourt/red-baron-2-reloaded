@@ -42,62 +42,65 @@ export async function installFakeWorkers<Request>(): Promise<FakeWorker<Request>
   vi.unstubAllGlobals();
 
   const workers: FakeWorker<Request>[] = [];
-  vi.stubGlobal('Worker', class implements FakeWorker<Request> {
-    onmessage: OnMessage = null;
-    onerror: ((e: Event) => void) | null = null;
-    readonly script: string;
-    readonly inbox: Request[] = [];
-    terminated = false;
-    private failed = false;
+  vi.stubGlobal(
+    'Worker',
+    class implements FakeWorker<Request> {
+      onmessage: OnMessage = null;
+      onerror: ((e: Event) => void) | null = null;
+      readonly script: string;
+      readonly inbox: Request[] = [];
+      terminated = false;
+      private failed = false;
 
-    constructor(url: URL) {
-      this.script = url.pathname.split('/').pop()!;
-      if (!scopes.has(this.script)) throw new Error(`No worker script ${this.script}`);
-      workers.push(this);
-    }
-
-    postMessage(message: Request): void {
-      this.inbox.push(structuredClone(message));
-    }
-
-    terminate(): void {
-      this.terminated = true;
-    }
-
-    answer(n = this.inbox.length): void {
-      const scope = scopes.get(this.script)!;
-      for (; n > 0 && this.inbox.length && !this.failed && !this.terminated; n--) {
-        const replies: unknown[] = [];
-        let notSent: unknown;
-        scope.postMessage = (data, transfer) => {
-          try {
-            // As between threads: a buffer handed over is gone, and handing it over twice throws.
-            replies.push(structuredClone(data, { transfer }));
-          } catch (error) {
-            throw (notSent = error);
-          }
-        };
-        try {
-          scope.onmessage!({ data: this.inbox.shift() } as MessageEvent);
-        } catch {
-          this.report();
-        }
-        if (notSent) throw notSent; // A bug in the script, which the page would hide by building it again.
-        for (const data of replies) this.onmessage?.({ data } as MessageEvent);
+      constructor(url: URL) {
+        this.script = url.pathname.split('/').pop()!;
+        if (!scopes.has(this.script)) throw new Error(`No worker script ${this.script}`);
+        workers.push(this);
       }
-    }
 
-    fail(): boolean {
-      if (this.failed) return true;
-      this.failed = true;
-      return this.report();
-    }
+      postMessage(message: Request): void {
+        this.inbox.push(structuredClone(message));
+      }
 
-    private report(): boolean {
-      const error = new Event('error', { cancelable: true });
-      this.onerror?.(error);
-      return error.defaultPrevented;
-    }
-  });
+      terminate(): void {
+        this.terminated = true;
+      }
+
+      answer(n = this.inbox.length): void {
+        const scope = scopes.get(this.script)!;
+        for (; n > 0 && this.inbox.length && !this.failed && !this.terminated; n--) {
+          const replies: unknown[] = [];
+          let notSent: unknown;
+          scope.postMessage = (data, transfer) => {
+            try {
+              // As between threads: a buffer handed over is gone, and handing it over twice throws.
+              replies.push(structuredClone(data, { transfer }));
+            } catch (error) {
+              throw (notSent = error);
+            }
+          };
+          try {
+            scope.onmessage!({ data: this.inbox.shift() } as MessageEvent);
+          } catch {
+            this.report();
+          }
+          if (notSent) throw notSent; // A bug in the script, which the page would hide by building it again.
+          for (const data of replies) this.onmessage?.({ data } as MessageEvent);
+        }
+      }
+
+      fail(): boolean {
+        if (this.failed) return true;
+        this.failed = true;
+        return this.report();
+      }
+
+      private report(): boolean {
+        const error = new Event('error', { cancelable: true });
+        this.onerror?.(error);
+        return error.defaultPrevented;
+      }
+    },
+  );
   return workers;
 }

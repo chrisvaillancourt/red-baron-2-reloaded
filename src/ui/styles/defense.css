@@ -15,25 +15,25 @@
 .defense-orders h2,
 .defense-choices h2,
 .defense-report-paper h2 {
-  margin: 0 0 .35em;
+  margin: 0 0 0.35em;
   font-family: var(--font-display);
 }
 .defense-orders h3,
 .defense-report-paper h3 {
   font-variant: small-caps;
-  letter-spacing: .06em;
+  letter-spacing: 0.06em;
   border-bottom: 1px solid var(--ink-faint);
-  margin: 1em 0 .3em;
+  margin: 1em 0 0.3em;
 }
 .defense-orders p,
 .defense-choices p {
-  margin: .6em 0;
+  margin: 0.6em 0;
 }
 .defense-choices .muted {
-  font-size: .85em;
+  font-size: 0.85em;
 }
 .defense-choices .field {
-  margin: 1em 0 .4em;
+  margin: 1em 0 0.4em;
 }
 .defense-choices .input {
   width: 100%;
@@ -46,24 +46,24 @@
   flex-wrap: wrap;
 }
 .defense-masthead .engraved {
-  font-size: .8em;
+  font-size: 0.8em;
 }
 .defense-assets {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1em;
-  font-size: .9em;
+  font-size: 0.9em;
 }
 .defense-links {
   display: flex;
-  gap: .6em;
+  gap: 0.6em;
   flex-wrap: wrap;
 }
 .defense-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: .8em;
+  gap: 0.8em;
   flex: none;
   flex-wrap: wrap;
 }
@@ -79,7 +79,7 @@
 .defense-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9em, 1fr));
-  gap: .8em;
+  gap: 0.8em;
   margin: 1em 0;
 }
 .defense-asset-table {
@@ -89,14 +89,14 @@
 .defense-asset-table th,
 .defense-asset-table td {
   text-align: left;
-  padding: .35em .6em;
+  padding: 0.35em 0.6em;
   border-bottom: 1px dotted var(--ink-faint);
 }
 .defense-details {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: .3em 1.5em;
-  font-size: .9em;
+  gap: 0.3em 1.5em;
+  font-size: 0.9em;
 }
 .defense-details dd {
   margin: 0;
@@ -116,7 +116,7 @@
 .scr-title .title-left {
   min-height: 0;
   overflow: auto;
-  padding: .3em;
+  padding: 0.3em;
 }
 .scr-title .title-menu {
   flex-shrink: 0;
@@ -136,7 +136,7 @@
   .scr-defense-report .rb-content,
   .scr-gunner-guide .rb-content {
     padding: 1em;
-    gap: .7em;
+    gap: 0.7em;
   }
   .defense-orders,
   .defense-choices,

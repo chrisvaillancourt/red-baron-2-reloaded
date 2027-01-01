@@ -30,7 +30,10 @@ export function wrapAzimuth(az: number): number {
 /** The next (`dir` +1) or previous (-1) station after `current`, wrapping; the pilot's seat when alone. */
 export function cycleStation(stations: readonly CrewStation[], current: CrewStationId, dir: 1 | -1): CrewStationId {
   if (stations.length === 0) return 'pilot';
-  const i = Math.max(0, stations.findIndex((s) => s.id === current));
+  const i = Math.max(
+    0,
+    stations.findIndex((s) => s.id === current),
+  );
   return stations[(i + dir + stations.length) % stations.length].id;
 }
 
@@ -112,7 +115,15 @@ export function clampToArcs(arcs: readonly FireArc[], azimuthDeg: number, elevat
 
 /** Where a gunner first points: over the tail, else ahead, abeam or below, whichever his arcs allow. */
 export function initialAim(arcs: readonly FireArc[]): { azimuthDeg: number; elevationDeg: number } {
-  const candidates: [number, number][] = [[180, 15], [0, 5], [90, 10], [-90, 10], [180, -30], [0, -30], [0, 45]];
+  const candidates: [number, number][] = [
+    [180, 15],
+    [0, 5],
+    [90, 10],
+    [-90, 10],
+    [180, -30],
+    [0, -30],
+    [0, 45],
+  ];
   for (const [az, el] of candidates) {
     const v = aimBodyVector(az, el, _a);
     if (inFireArcs(arcs, v.x, v.y, v.z)) return { azimuthDeg: az, elevationDeg: el };
@@ -191,7 +202,10 @@ export function arcBoundary(arcs: readonly FireArc[], stepDeg = 2): ArcEdge[] {
     const span = full ? 360 : (((a1 - a0) % 360) + 360) % 360;
     const n = Math.max(1, Math.ceil(span / stepDeg));
     // Floor and ceiling, unless they are the poles.
-    for (const [e, sign] of [[e0, -1], [e1, 1]] as const) {
+    for (const [e, sign] of [
+      [e0, -1],
+      [e1, 1],
+    ] as const) {
       if (Math.abs(e) >= 89.9) continue;
       const pts: [number, number][] = [];
       for (let i = 0; i <= n; i++) pts.push([a0 + (span * i) / n, e]);
@@ -200,7 +214,10 @@ export function arcBoundary(arcs: readonly FireArc[], stepDeg = 2): ArcEdge[] {
     if (full) continue;
     // The two sides.
     const m = Math.max(1, Math.ceil((e1 - e0) / stepDeg));
-    for (const [a, sign] of [[a0, -1], [a0 + span, 1]] as const) {
+    for (const [a, sign] of [
+      [a0, -1],
+      [a0 + span, 1],
+    ] as const) {
       const pts: [number, number][] = [];
       for (let i = 0; i <= m; i++) pts.push([a, e0 + ((e1 - e0) * i) / m]);
       trace(pts, ([az, el]) => [az + (sign * eps) / Math.max(0.05, Math.cos(el * D2R)), el]);
@@ -221,7 +238,13 @@ export interface StationButtons {
  * the aircraft's orientation, and the player's buttons. Only a bomb-aimer station releases.
  * Pass `into` to update the aircraft's existing inputs in place.
  */
-export function stationInputsFor(station: CrewStation, aimBody: Vector3, orientation: Quaternion, b: StationButtons, into?: StationInputs): StationInputs {
+export function stationInputsFor(
+  station: CrewStation,
+  aimBody: Vector3,
+  orientation: Quaternion,
+  b: StationButtons,
+  into?: StationInputs,
+): StationInputs {
   const si = into ?? { station: station.id, aim: new Vector3(), fire: false, releaseBomb: false, clearJam: false };
   si.station = station.id;
   si.aim.copy(aimBody).applyQuaternion(orientation).normalize();

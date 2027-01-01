@@ -2,7 +2,14 @@ import { expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../core/settings';
 import { DefenseGamepad } from './defenseGamepad';
 
-const pad = (index = 0, id = 'Xbox') => ({ index, id, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) });
+const pad = (index = 0, id = 'Xbox') => ({
+  index,
+  id,
+  connected: true,
+  mapping: 'standard',
+  axes: [0, 0, 0, 0],
+  buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+});
 const controls = { ...DEFAULT_SETTINGS.controls, gamepadEnabled: true };
 
 it('a held trigger cannot cross station, disconnect or replacement-controller ownership', () => {

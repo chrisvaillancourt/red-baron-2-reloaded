@@ -85,18 +85,59 @@ controls.enableDamping = true;
 
 function makeEntity(id: AircraftId, livery: Livery): AircraftEntity {
   const spec = getAircraft(id);
-  const zones = Object.fromEntries(['engine', 'fuelTank', 'pilot', 'gunner', 'leftWing', 'rightWing', 'tail', 'fuselage', 'controls', 'guns'].map((z) => [z, 0])) as Record<DamageZone, number>;
+  const zones = Object.fromEntries(
+    ['engine', 'fuelTank', 'pilot', 'gunner', 'leftWing', 'rightWing', 'tail', 'fuselage', 'controls', 'guns'].map((z) => [z, 0]),
+  ) as Record<DamageZone, number>;
   return {
-    id: 1, kind: 'aircraft', spec, side: spec.nation === 'germany' ? 'central' : 'allied', nation: spec.nation, livery,
-    callsign: spec.name, skill: 'regular', flightId: 'dev', controller: 'none',
+    id: 1,
+    kind: 'aircraft',
+    spec,
+    side: spec.nation === 'germany' ? 'central' : 'allied',
+    nation: spec.nation,
+    livery,
+    callsign: spec.name,
+    skill: 'regular',
+    flightId: 'dev',
+    controller: 'none',
     controls: { pitch: 0, roll: 0, yaw: 0, throttle: 0, blip: false, fireGuns: false, clearJam: false },
     state: {
-      position: new Vector3(), velocity: new Vector3(), orientation: new Quaternion(), angularVelocity: new Vector3(),
-      airspeed: 0, altitude: 0, heightAboveGround: 0, aoa: 0, sideslip: 0, gLoad: 1, engineRpm: 0,
-      fuelL: spec.performance.fuelCapacityL * 0.7, onGround: true, stalled: false,
+      position: new Vector3(),
+      velocity: new Vector3(),
+      orientation: new Quaternion(),
+      angularVelocity: new Vector3(),
+      airspeed: 0,
+      altitude: 0,
+      heightAboveGround: 0,
+      aoa: 0,
+      sideslip: 0,
+      gLoad: 1,
+      engineRpm: 0,
+      fuelL: spec.performance.fuelCapacityL * 0.7,
+      onGround: true,
+      stalled: false,
     },
-    guns: spec.guns.map((g, i) => ({ mountIndex: i, roundsLeft: g.rounds, sparesLeft: g.spareDrums, jammed: false, jamClearProgress: 0, heat: 0, cooldown: 0, reloading: 0 })),
-    damage: { zones, onFire: false, smoking: false, fuelLeak: false, engineDead: false, pilotWounded: false, pilotKilled: false, structuralFailure: false, destroyed: false, lastAttackerId: null },
+    guns: spec.guns.map((g, i) => ({
+      mountIndex: i,
+      roundsLeft: g.rounds,
+      sparesLeft: g.spareDrums,
+      jammed: false,
+      jamClearProgress: 0,
+      heat: 0,
+      cooldown: 0,
+      reloading: 0,
+    })),
+    damage: {
+      zones,
+      onFire: false,
+      smoking: false,
+      fuelLeak: false,
+      engineDead: false,
+      pilotWounded: false,
+      pilotKilled: false,
+      structuralFailure: false,
+      destroyed: false,
+      lastAttackerId: null,
+    },
     outcome: null,
     bombs: spec.bombs?.map((b) => b.count),
   };
@@ -182,7 +223,8 @@ function placePose(t: number) {
 function applyDamage() {
   if (!entity) return;
   const d = state.damage;
-  for (const z of ['leftWing', 'rightWing', 'tail', 'fuselage', 'engine'] as DamageZone[]) entity.damage.zones[z] = d * (z === 'leftWing' ? 1 : 0.6);
+  for (const z of ['leftWing', 'rightWing', 'tail', 'fuselage', 'engine'] as DamageZone[])
+    entity.damage.zones[z] = d * (z === 'leftWing' ? 1 : 0.6);
   entity.damage.onFire = d > 0.9;
 }
 
@@ -190,7 +232,9 @@ function applyDamage() {
 const ui = document.getElementById('ui')!;
 ui.innerHTML = `
   <label>Aircraft <select id="ac">${AIRCRAFT_LIST.map((s) => `<option value="${s.id}">${s.name}</option>`).join('')}</select></label>
-  <label>Livery <select id="liv"><option>Default</option><option>Factory</option>${Object.keys(SAMPLE_LIVERIES).map((k) => `<option>${k}</option>`).join('')}</select></label>
+  <label>Livery <select id="liv"><option>Default</option><option>Factory</option>${Object.keys(SAMPLE_LIVERIES)
+    .map((k) => `<option>${k}</option>`)
+    .join('')}</select></label>
   <label>Surface quality <select id="quality">${['low', 'medium', 'high', 'ultra'].map((q) => `<option>${q}</option>`).join('')}</select></label>
   <label>RPM <input id="rpm" type="range" min="0" max="1600" value="0"></label>
   <label><input id="wig" type="checkbox"> controls</label>
@@ -203,16 +247,41 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 $<HTMLSelectElement>('ac').value = state.id;
 $<HTMLSelectElement>('liv').value = state.livery;
 $<HTMLSelectElement>('quality').value = state.quality;
-$<HTMLSelectElement>('ac').onchange = (e) => { state.id = (e.target as HTMLSelectElement).value as AircraftId; void load(); };
-$<HTMLSelectElement>('liv').onchange = (e) => { state.livery = (e.target as HTMLSelectElement).value; void load(); };
-$<HTMLSelectElement>('quality').onchange = (e) => { state.quality = (e.target as HTMLSelectElement).value as GraphicsQuality; void load(); };
-$<HTMLInputElement>('rpm').oninput = (e) => { state.rpm = +(e.target as HTMLInputElement).value; };
-$<HTMLInputElement>('wig').onchange = (e) => { state.wiggle = (e.target as HTMLInputElement).checked; };
-$<HTMLInputElement>('fire').onchange = (e) => { state.firing = (e.target as HTMLInputElement).checked; };
+$<HTMLSelectElement>('ac').onchange = (e) => {
+  state.id = (e.target as HTMLSelectElement).value as AircraftId;
+  void load();
+};
+$<HTMLSelectElement>('liv').onchange = (e) => {
+  state.livery = (e.target as HTMLSelectElement).value;
+  void load();
+};
+$<HTMLSelectElement>('quality').onchange = (e) => {
+  state.quality = (e.target as HTMLSelectElement).value as GraphicsQuality;
+  void load();
+};
+$<HTMLInputElement>('rpm').oninput = (e) => {
+  state.rpm = +(e.target as HTMLInputElement).value;
+};
+$<HTMLInputElement>('wig').onchange = (e) => {
+  state.wiggle = (e.target as HTMLInputElement).checked;
+};
+$<HTMLInputElement>('fire').onchange = (e) => {
+  state.firing = (e.target as HTMLInputElement).checked;
+};
 $<HTMLInputElement>('cock').onchange = (e) => setCockpit((e.target as HTMLInputElement).checked);
-$<HTMLInputElement>('fly').onchange = (e) => { state.flying = (e.target as HTMLInputElement).checked; };
-$<HTMLInputElement>('dmg').oninput = (e) => { state.damage = +(e.target as HTMLInputElement).value; applyDamage(); };
-$<HTMLButtonElement>('brk').onclick = () => { if (entity) { entity.damage.zones.leftWing = 1; entity.damage.structuralFailure = true; } };
+$<HTMLInputElement>('fly').onchange = (e) => {
+  state.flying = (e.target as HTMLInputElement).checked;
+};
+$<HTMLInputElement>('dmg').oninput = (e) => {
+  state.damage = +(e.target as HTMLInputElement).value;
+  applyDamage();
+};
+$<HTMLButtonElement>('brk').onclick = () => {
+  if (entity) {
+    entity.damage.zones.leftWing = 1;
+    entity.damage.structuralFailure = true;
+  }
+};
 
 function setCockpit(on: boolean) {
   state.cockpit = on;
@@ -280,7 +349,9 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
-renderer.domElement.addEventListener('pointerdown', () => { state.turntable = false; });
+renderer.domElement.addEventListener('pointerdown', () => {
+  state.turntable = false;
+});
 
 /** Body-frame unit vector for a FireArc azimuth/elevation (degrees). */
 function dirFromAngles(azDeg: number, elDeg: number): Vector3 {
@@ -290,7 +361,9 @@ function dirFromAngles(azDeg: number, elDeg: number): Vector3 {
 }
 
 declare global {
-  interface Window { __hangar: unknown }
+  interface Window {
+    __hangar: unknown;
+  }
 }
 window.__hangar = {
   async show(id: AircraftId, livery = 'Default', opts: Partial<typeof state> = {}) {
@@ -322,7 +395,10 @@ window.__hangar = {
     applyDamage();
   },
   breakWing() {
-    if (entity) { entity.damage.zones.leftWing = 1; entity.damage.structuralFailure = true; }
+    if (entity) {
+      entity.damage.zones.leftWing = 1;
+      entity.damage.structuralFailure = true;
+    }
   },
   ready: () => !!visual,
   /** Diagnostics for screenshots: draw calls and triangles of the last frame. */

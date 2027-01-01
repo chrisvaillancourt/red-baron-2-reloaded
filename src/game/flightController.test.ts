@@ -8,8 +8,12 @@ function fakeHud() {
   const calls: (HudControllerOptions | null)[] = [];
   return {
     calls,
-    get options() { return calls[calls.length - 1] ?? null; },
-    setControllerOptions: (o: HudControllerOptions | null) => { calls.push(o); },
+    get options() {
+      return calls[calls.length - 1] ?? null;
+    },
+    setControllerOptions: (o: HudControllerOptions | null) => {
+      calls.push(o);
+    },
   };
 }
 const gp = (index: number, id: string) => ({ index, id, mapping: 'standard', connected: true }) as unknown as Gamepad;

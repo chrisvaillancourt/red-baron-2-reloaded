@@ -10,7 +10,13 @@ function setup() {
   const albatros = makeAircraft({ id: 2, aircraftId: 'albatros_dv', side: 'central', x: 0, z: 400, alt: 2300, heading: 0 });
   const world = { time: 0, aircraft: [brisfit, albatros] as AircraftEntity[] };
   const passes: PassRecord[] = [];
-  const t = new EntryTracker(world, () => undefined, (a) => String(a.id), undefined, { onPass: (p) => passes.push(p) });
+  const t = new EntryTracker(
+    world,
+    () => undefined,
+    (a) => String(a.id),
+    undefined,
+    { onPass: (p) => passes.push(p) },
+  );
   return { brisfit, albatros, world, passes, t };
 }
 

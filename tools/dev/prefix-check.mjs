@@ -40,7 +40,14 @@ function repoPath(root, file) {
   return rel.split('\\').join('/');
 }
 
-const atHead = (root, rel) => { try { git(root, 'cat-file', '-e', `HEAD:${rel}`); return true; } catch { return false; } };
+const atHead = (root, rel) => {
+  try {
+    git(root, 'cat-file', '-e', `HEAD:${rel}`);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /** Whether the working-tree `rel` differs from HEAD's (added, changed or deleted). */
 function differsFromHead(root, rel) {
@@ -59,7 +66,13 @@ const MISSING_SYMBOL = /__vite_ssr_import_\d+__|\bis not a (function|constructor
 export function classify(report, tests, directory, exitCode) {
   if (!report) return { verdict: 'inconclusive', reason: 'Vitest wrote no JSON report', files: [] };
   // Vitest reports real paths; the temp directory may sit behind a symlink (macOS /var).
-  const real = (p) => { try { return realpathSync(p); } catch { return p; } };
+  const real = (p) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
   const top = real(directory);
   const files = (report.testResults ?? []).map((file) => {
     const assertions = file.assertionResults ?? [];
@@ -68,27 +81,32 @@ export function classify(report, tests, directory, exitCode) {
     return {
       file: relative(top, real(file.name)).split('\\').join('/'),
       status: loadError ? 'load-error' : failed.length ? 'failed' : 'passed',
-      message: loadError ? (file.message || 'failed with no test results') : undefined,
+      message: loadError ? file.message || 'failed with no test results' : undefined,
       failed: failed.map((a) => a.fullName ?? a.title),
-      missingSymbol: failed
-        .filter((a) => (a.failureMessages ?? []).some((m) => MISSING_SYMBOL.test(m)))
-        .map((a) => a.fullName ?? a.title),
+      missingSymbol: failed.filter((a) => (a.failureMessages ?? []).some((m) => MISSING_SYMBOL.test(m))).map((a) => a.fullName ?? a.title),
       passed: assertions.filter((a) => a.status === 'passed').length,
     };
   });
   const missing = tests.filter((t) => !files.some((f) => f.file === t));
-  if (missing.length) return { verdict: 'inconclusive', reason: `Vitest did not run ${missing.join(', ')} (outside its include patterns?)`, files };
+  if (missing.length)
+    return { verdict: 'inconclusive', reason: `Vitest did not run ${missing.join(', ')} (outside its include patterns?)`, files };
   const broken = files.filter((f) => f.status === 'load-error');
   if (broken.length) {
-    return { verdict: 'inconclusive', files,
-      reason: `${broken.map((f) => f.file).join(', ')} failed to load at HEAD, so no assertion ran there (a module or setup error)` };
+    return {
+      verdict: 'inconclusive',
+      files,
+      reason: `${broken.map((f) => f.file).join(', ')} failed to load at HEAD, so no assertion ran there (a module or setup error)`,
+    };
   }
   // Vitest compiles a missing named import to `undefined`, so the file loads and the test
   // fails calling it. That proves the symbol is absent at HEAD, not that the behaviour is.
   const missingSymbol = files.flatMap((f) => f.missingSymbol);
   if (missingSymbol.length) {
-    return { verdict: 'inconclusive', files,
-      reason: `${missingSymbol.join('; ')}: a symbol the test uses is missing at HEAD; add a stub that exports it first` };
+    return {
+      verdict: 'inconclusive',
+      files,
+      reason: `${missingSymbol.join('; ')}: a symbol the test uses is missing at HEAD; add a stub that exports it first`,
+    };
   }
   if (files.some((f) => f.status === 'failed')) return { verdict: 'red', files };
   if (exitCode !== 0) return { verdict: 'inconclusive', reason: `Vitest exited ${exitCode} with no failed test (unhandled error?)`, files };
@@ -100,7 +118,11 @@ async function main(args) {
   const split = args.indexOf('--');
   if (split < 0) usage(2, 'separate the test files from the source files with --');
   let root;
-  try { root = git(process.cwd(), 'rev-parse', '--show-toplevel'); } catch { usage(2, 'not inside a Git repository'); }
+  try {
+    root = git(process.cwd(), 'rev-parse', '--show-toplevel');
+  } catch {
+    usage(2, 'not inside a Git repository');
+  }
   const tests = args.slice(0, split).map((f) => repoPath(root, f));
   const sources = args.slice(split + 1).map((f) => repoPath(root, f));
   if (!tests.length) usage(2, 'give at least one test file before --');
@@ -109,15 +131,21 @@ async function main(args) {
     if (!existsSync(join(root, t)) || !statSync(join(root, t)).isFile()) usage(2, `test file ${t} does not exist`);
     if (sources.includes(t)) usage(2, `${t} is named as both a test and a source`);
   }
-  for (const s of sources) if (!existsSync(join(root, s)) && !atHead(root, s)) usage(2, `source file ${s} exists neither in the working tree nor at HEAD`);
+  for (const s of sources)
+    if (!existsSync(join(root, s)) && !atHead(root, s)) usage(2, `source file ${s} exists neither in the working tree nor at HEAD`);
   const head = git(root, 'rev-parse', 'HEAD');
   const changedSources = sources.filter((s) => differsFromHead(root, s));
-  if (!changedSources.length) say('prefix-check: warning: no named source differs from HEAD, so a red here does not show your fix turns it green');
+  if (!changedSources.length)
+    say('prefix-check: warning: no named source differs from HEAD, so a red here does not show your fix turns it green');
 
   const logs = join(root, 'tools/dev/scratch/prefix-check', new Date().toISOString().replace(/[:.]/g, '-'));
   mkdirSync(logs, { recursive: true });
   let interrupted = null;
-  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted ??= signal; stopAll(signal); });
+  for (const signal of ['SIGINT', 'SIGTERM'])
+    process.on(signal, () => {
+      interrupted ??= signal;
+      stopAll(signal);
+    });
 
   const env = isolatedEnv(root);
   const result = { head, tests, sources, changedSources, verdict: 'not-run', reason: null, files: [], logs, cleanup: null };
@@ -130,8 +158,19 @@ async function main(args) {
       }
       const steps = [
         installGate(say),
-        ['vitest', 'pnpm', ['exec', 'vitest', 'run', '--reporter=default', '--reporter=json',
-          `--outputFile.json=${join(directory, '..', 'vitest.json')}`, ...tests]],
+        [
+          'vitest',
+          'pnpm',
+          [
+            'exec',
+            'vitest',
+            'run',
+            '--reporter=default',
+            '--reporter=json',
+            `--outputFile.json=${join(directory, '..', 'vitest.json')}`,
+            ...tests,
+          ],
+        ],
       ];
       for (const [name, command, commandArgs] of steps) {
         if (interrupted) return;
@@ -142,15 +181,33 @@ async function main(args) {
         if (name === 'install' && outcome.code !== 0) {
           result.verdict = 'inconclusive';
           result.reason = `install failed (${outcome.error ?? `exit ${outcome.code}`}); log: ${log}`;
-          say((outcome.error ?? outcome.output).trimEnd().split('\n').slice(-EXCERPT_LINES).map((l) => `    | ${l}`).join('\n'));
+          say(
+            (outcome.error ?? outcome.output)
+              .trimEnd()
+              .split('\n')
+              .slice(-EXCERPT_LINES)
+              .map((l) => `    | ${l}`)
+              .join('\n'),
+          );
           return;
         }
         if (name === 'vitest') {
           let report = null;
-          try { report = JSON.parse(await readFile(join(directory, '..', 'vitest.json'), 'utf8')); } catch { /* none */ }
+          try {
+            report = JSON.parse(await readFile(join(directory, '..', 'vitest.json'), 'utf8'));
+          } catch {
+            /* none */
+          }
           Object.assign(result, classify(report, tests, directory, outcome.code), { log });
           if (result.verdict !== 'passed') {
-            say(outcome.output.trimEnd().split('\n').slice(-EXCERPT_LINES).map((l) => `    | ${l}`).join('\n'));
+            say(
+              outcome.output
+                .trimEnd()
+                .split('\n')
+                .slice(-EXCERPT_LINES)
+                .map((l) => `    | ${l}`)
+                .join('\n'),
+            );
           }
         }
       }
@@ -161,7 +218,10 @@ async function main(args) {
     result.reason = `setup failed: ${error.message}`;
     result.cleanup = error.cleanup ?? 'unknown';
   }
-  if (interrupted) { result.verdict = 'interrupted'; result.reason = `interrupted by ${interrupted}`; }
+  if (interrupted) {
+    result.verdict = 'interrupted';
+    result.reason = `interrupted by ${interrupted}`;
+  }
   if (result.cleanup && result.cleanup !== 'removed') say(`  cleanup: ${result.cleanup}`);
 
   const text = {
@@ -173,8 +233,8 @@ async function main(args) {
   say(`prefix-check: ${text}`);
   for (const f of result.files) say(`  ${f.status.padEnd(10)} ${f.file}${f.failed.length ? `: ${f.failed.join('; ')}` : ''}`);
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-  process.exitCode = interrupted === 'SIGINT' ? 130 : interrupted === 'SIGTERM' ? 143
-    : result.verdict === 'red' ? 0 : result.verdict === 'passed' ? 1 : 2;
+  process.exitCode =
+    interrupted === 'SIGINT' ? 130 : interrupted === 'SIGTERM' ? 143 : result.verdict === 'red' ? 0 : result.verdict === 'passed' ? 1 : 2;
 }
 
 if (import.meta.main) await main(process.argv.slice(2));

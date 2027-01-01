@@ -5,22 +5,33 @@ import { constants } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { automationLaunchOptions, waitAnimations, waitDefenseTime, waitForDefenseReady, waitFrames, withAutomationPage } from './browser-automation.mjs';
+import {
+  automationLaunchOptions,
+  waitAnimations,
+  waitDefenseTime,
+  waitForDefenseReady,
+  waitFrames,
+  withAutomationPage,
+} from './browser-automation.mjs';
 
 const ROOT = await realpath(fileURLToPath(new URL('../../', import.meta.url)));
 const USAGE = 'pnpm smoke:defense --port <owned strict-port dev server> [--out <workspace directory>]';
 let options;
 try {
   options = parseArgs({ options: { port: { type: 'string' }, out: { type: 'string' }, help: { type: 'boolean', short: 'h' } } }).values;
-  if (options.help) { console.log(USAGE); process.exit(0); }
+  if (options.help) {
+    console.log(USAGE);
+    process.exit(0);
+  }
   const port = Number(options.port);
-  if (!options.port || !Number.isInteger(port) || port < 1 || port > 65535 || port === 5173) throw new Error('Supply an explicit automation port, not the human port 5173.');
+  if (!options.port || !Number.isInteger(port) || port < 1 || port > 65535 || port === 5173)
+    throw new Error('Supply an explicit automation port, not the human port 5173.');
 } catch (error) {
   console.error(`${error.message}\n${USAGE}`);
   process.exit(2);
 }
 const out = resolve(ROOT, options.out ?? 'tools/dev/scratch/direct-playwright-smoke');
-const insideWorkspace = path => {
+const insideWorkspace = (path) => {
   const fromRoot = relative(ROOT, path);
   return fromRoot !== '..' && !fromRoot.startsWith(`..${sep}`) && !isAbsolute(fromRoot);
 };
@@ -53,9 +64,10 @@ const started = performance.now();
 const report = { status: 'running', url, launch: automationLaunchOptions(), checkpoint: 'launch', errors: [], passes: [] };
 let ownedBrowser;
 
-const writeArtifact = (name, bytes) => writeFile(resolve(out, name), bytes, {
-  flag: constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
-});
+const writeArtifact = (name, bytes) =>
+  writeFile(resolve(out, name), bytes, {
+    flag: constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
+  });
 
 async function snapshot(page) {
   return page.evaluate(() => {
@@ -65,15 +77,32 @@ async function snapshot(page) {
     const rect = d.canvas.getBoundingClientRect();
     const camera = d.scene?.camera;
     return {
-      options: { ...state.options }, phase: state.phase, raid: state.raid,
-      time: state.time, raidTime: state.raidTime, paused: d.paused,
-      selected: state.selected, fuze: state.fuzeRange, capture: document.pointerLockElement === d.canvas,
-      pose: camera && [camera.rotation.x, camera.rotation.y, camera.rotation.z], fov: camera?.fov,
-      counters: { credits: state.credits, score: state.score, kills: state.kills, bombsIntercepted: state.bombsIntercepted, raidsSurvived: state.raidsSurvived },
+      options: { ...state.options },
+      phase: state.phase,
+      raid: state.raid,
+      time: state.time,
+      raidTime: state.raidTime,
+      paused: d.paused,
+      selected: state.selected,
+      fuze: state.fuzeRange,
+      capture: document.pointerLockElement === d.canvas,
+      pose: camera && [camera.rotation.x, camera.rotation.y, camera.rotation.z],
+      fov: camera?.fov,
+      counters: {
+        credits: state.credits,
+        score: state.score,
+        kills: state.kills,
+        bombsIntercepted: state.bombsIntercepted,
+        raidsSurvived: state.raidsSurvived,
+      },
       upgrades: { ...state.upgrades },
-      weapons: Object.fromEntries(Object.entries(state.weapons).map(([id, gun]) => [id, { ammo: gun.ammo, capacity: gun.capacity, reloadLeft: gun.reloadLeft }])),
+      weapons: Object.fromEntries(
+        Object.entries(state.weapons).map(([id, gun]) => [id, { ammo: gun.ammo, capacity: gun.capacity, reloadLeft: gun.reloadLeft }]),
+      ),
       target: d.target && { id: d.target.id, health: d.target.health },
-      viewport: [innerWidth, innerHeight], dpr: devicePixelRatio, pads: navigator.getGamepads().length,
+      viewport: [innerWidth, innerHeight],
+      dpr: devicePixelRatio,
+      pads: navigator.getGamepads().length,
       canvas: { css: [rect.width, rect.height], backing: [d.canvas.width, d.canvas.height], aspect: camera?.aspect },
     };
   });
@@ -86,8 +115,10 @@ try {
     report.browserSetupMs = Math.round(performance.now() - started);
     page.setDefaultTimeout(5000);
     page.setDefaultNavigationTimeout(15000);
-    page.on('pageerror', error => report.errors.push({ kind: 'pageerror', message: error.message }));
-    page.on('console', message => { if (message.type() === 'error') report.errors.push({ kind: 'console', message: message.text() }); });
+    page.on('pageerror', (error) => report.errors.push({ kind: 'pageerror', message: error.message }));
+    page.on('console', (message) => {
+      if (message.type() === 'error') report.errors.push({ kind: 'console', message: message.text() });
+    });
     const checkErrors = () => assert.deepEqual(report.errors, [], 'Browser errors fail the smoke');
     async function raid(label) {
       report.checkpoint = label;
@@ -116,11 +147,20 @@ try {
       return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     }
     async function settledViewport(width, height) {
-      await page.waitForFunction(({ width, height }) => {
-        const d = window.__rb2Defense;
-        const rect = d?.canvas.getBoundingClientRect();
-        return innerWidth === width && innerHeight === height && rect?.width === width && rect.height === height && Math.abs(d.scene.camera.aspect - width / height) < 1e-6;
-      }, { width, height });
+      await page.waitForFunction(
+        ({ width, height }) => {
+          const d = window.__rb2Defense;
+          const rect = d?.canvas.getBoundingClientRect();
+          return (
+            innerWidth === width &&
+            innerHeight === height &&
+            rect?.width === width &&
+            rect.height === height &&
+            Math.abs(d.scene.camera.aspect - width / height) < 1e-6
+          );
+        },
+        { width, height },
+      );
     }
     async function capture(name) {
       const state = await raid(`screenshot ${name}`);
@@ -137,12 +177,15 @@ try {
     async function select(code, weapon) {
       await raid(`select ${weapon}`);
       await page.keyboard.press(code);
-      await page.waitForFunction(weapon => window.__rb2Defense.state.selected === weapon, weapon);
+      await page.waitForFunction((weapon) => window.__rb2Defense.state.selected === weapon, weapon);
     }
     async function keyboardFire(weapon) {
       const before = await raid(`keyboard fire ${weapon}`);
       await page.keyboard.down('Space');
-      await page.waitForFunction(({ weapon, ammo }) => window.__rb2Defense.state.weapons[weapon].ammo < ammo, { weapon, ammo: before.weapons[weapon].ammo });
+      await page.waitForFunction(({ weapon, ammo }) => window.__rb2Defense.state.weapons[weapon].ammo < ammo, {
+        weapon,
+        ammo: before.weapons[weapon].ammo,
+      });
       await page.keyboard.up('Space');
       const after = await raid(`fired ${weapon}`);
       assert.equal(after.selected, weapon);
@@ -152,8 +195,14 @@ try {
     try {
       const cdp = await browser.newBrowserCDPSession();
       try {
-        report.browser = { version: browser.version(), userAgent: (await cdp.send('Browser.getVersion')).userAgent, gpu: (await cdp.send('SystemInfo.getInfo')).gpu.devices };
-      } finally { await cdp.detach(); }
+        report.browser = {
+          version: browser.version(),
+          userAgent: (await cdp.send('Browser.getVersion')).userAgent,
+          gpu: (await cdp.send('SystemInfo.getInfo')).gpu.devices,
+        };
+      } finally {
+        await cdp.detach();
+      }
       report.checkpoint = 'initial navigation';
       await page.goto(url);
       await page.getByRole('button', { name: /Airfield Defense/ }).click();
@@ -177,9 +226,16 @@ try {
         assert.equal(fresh.capture, false);
         assert.equal(fresh.time, 0);
         assert.equal(fresh.raidTime, 0);
-        assert.ok(Object.values(fresh.counters).every(value => value === 0), 'Replay counters must reset');
-        assert.ok(Object.values(fresh.upgrades).every(value => value === 0), 'Run upgrades must reset');
-        for (const gun of Object.values(fresh.weapons)) assert.equal(gun.ammo, gun.capacity, 'Each run starts with full authoritative capacity');
+        assert.ok(
+          Object.values(fresh.counters).every((value) => value === 0),
+          'Replay counters must reset',
+        );
+        assert.ok(
+          Object.values(fresh.upgrades).every((value) => value === 0),
+          'Run upgrades must reset',
+        );
+        for (const gun of Object.values(fresh.weapons))
+          assert.equal(gun.ammo, gun.capacity, 'Each run starts with full authoritative capacity');
         pass.fresh = fresh;
         await settledViewport(1280, 720);
         const pointer = await resume();
@@ -187,30 +243,35 @@ try {
         let before = await raid('mouse aim');
         // Keep the exercise relative to the trusted click, not a viewport jump.
         await page.mouse.move(pointer.x + 12, pointer.y);
-        await page.waitForFunction(pose => {
+        await page.waitForFunction((pose) => {
           const r = window.__rb2Defense.scene.camera.rotation;
           return r.x !== pose[0] || r.y !== pose[1] || r.z !== pose[2];
         }, before.pose);
         pass.mouseAim = { before: before.pose, after: (await snapshot(page)).pose };
         before = await raid('held arrow aim');
         await page.keyboard.down('ArrowLeft');
-        await page.waitForFunction(pose => window.__rb2Defense.scene.camera.rotation.y !== pose[1], before.pose);
+        await page.waitForFunction((pose) => window.__rb2Defense.scene.camera.rotation.y !== pose[1], before.pose);
         await page.keyboard.up('ArrowLeft');
         pass.arrowAim = { before: before.pose, after: (await snapshot(page)).pose };
 
         before = await raid('mouse chord');
         await page.mouse.down({ button: 'right' });
-        await page.waitForFunction(fov => window.__rb2Defense.scene.camera.fov < fov, before.fov);
+        await page.waitForFunction((fov) => window.__rb2Defense.scene.camera.fov < fov, before.fov);
         await page.mouse.down({ button: 'left' });
-        await page.waitForFunction(ammo => window.__rb2Defense.state.weapons.mg.ammo < ammo, before.weapons.mg.ammo);
+        await page.waitForFunction((ammo) => window.__rb2Defense.state.weapons.mg.ammo < ammo, before.weapons.mg.ammo);
         await page.mouse.up({ button: 'left' });
         const released = await snapshot(page);
         await waitDefenseTime(page, 0.18);
         assert.equal((await raid('independent chord release')).weapons.mg.ammo, released.weapons.mg.ammo);
         assert.ok((await snapshot(page)).fov < before.fov, 'Right focus remains held after left release');
         await page.mouse.up({ button: 'right' });
-        await page.waitForFunction(fov => window.__rb2Defense.scene.camera.fov === fov, before.fov);
-        pass.mouseChord = { normalFov: before.fov, focusedFov: released.fov, ammoBefore: before.weapons.mg.ammo, ammoAfter: released.weapons.mg.ammo };
+        await page.waitForFunction((fov) => window.__rb2Defense.scene.camera.fov === fov, before.fov);
+        pass.mouseChord = {
+          normalFov: before.fov,
+          focusedFov: released.fov,
+          ammoBefore: before.weapons.mg.ammo,
+          ammoAfter: released.weapons.mg.ammo,
+        };
         pass.guns.push(await keyboardFire('mg'));
         report.checkpoint = 'R reload';
         await page.keyboard.press('KeyR');
@@ -227,17 +288,17 @@ try {
 
         before = await raid('wheel fuze');
         await page.mouse.wheel(0, 120);
-        await page.waitForFunction(fuze => window.__rb2Defense.state.fuzeRange !== fuze, before.fuze);
+        await page.waitForFunction((fuze) => window.__rb2Defense.state.fuzeRange !== fuze, before.fuze);
         const wheeled = await raid('F range');
         assert.ok(wheeled.target?.health > 0, 'F must range a real tracked threat');
         await page.keyboard.press('KeyF');
-        await page.waitForFunction(fuze => window.__rb2Defense.state.fuzeRange !== fuze, wheeled.fuze);
+        await page.waitForFunction((fuze) => window.__rb2Defense.state.fuzeRange !== fuze, wheeled.fuze);
         pass.range = { wheelBefore: before.fuze, wheelAfter: wheeled.fuze, target: wheeled.target, ranged: (await snapshot(page)).fuze };
 
         await select('Digit1', 'mg');
         before = await raid('held fire before pause');
         await page.keyboard.down('Space');
-        await page.waitForFunction(ammo => window.__rb2Defense.state.weapons.mg.ammo < ammo, before.weapons.mg.ammo);
+        await page.waitForFunction((ammo) => window.__rb2Defense.state.weapons.mg.ammo < ammo, before.weapons.mg.ammo);
         await pause();
         await page.keyboard.up('Space');
         const paused = await snapshot(page);
@@ -256,7 +317,7 @@ try {
         const slider = page.getByRole('slider', { name: 'Flak airburst distance' });
         await slider.focus();
         await slider.press('ArrowRight');
-        await page.waitForFunction(fuze => window.__rb2Defense.state.fuzeRange !== fuze, before.fuze);
+        await page.waitForFunction((fuze) => window.__rb2Defense.state.fuzeRange !== fuze, before.fuze);
         pass.slider = { before: before.fuze, after: (await snapshot(page)).fuze };
         await page.locator('.defense-canvas').focus();
         await pause();
@@ -279,7 +340,12 @@ try {
         assert.equal((await result.locator('[data-defense-seed]').textContent()).trim(), '1917');
         assert.equal(await result.getByText('Regular', { exact: true }).isVisible(), true);
         assert.equal(await result.getByText('Visual hint only', { exact: true }).isVisible(), true);
-        const teardown = await page.evaluate(() => ({ hook: !!window.__rb2Defense, canvas: !!document.querySelector('.defense-canvas'), host: !!document.querySelector('[data-session="airfield-defense"]'), capture: !!document.pointerLockElement }));
+        const teardown = await page.evaluate(() => ({
+          hook: !!window.__rb2Defense,
+          canvas: !!document.querySelector('.defense-canvas'),
+          host: !!document.querySelector('[data-session="airfield-defense"]'),
+          capture: !!document.pointerLockElement,
+        }));
         assert.deepEqual(teardown, { hook: false, canvas: false, host: false, capture: false });
         pass.teardown = teardown;
         checkErrors();
@@ -288,8 +354,16 @@ try {
       checkErrors();
     } catch (error) {
       report.failure = error?.stack ?? String(error);
-      try { report.lastObservation = await snapshot(page); } catch (observationError) { report.observationError = String(observationError); }
-      try { await writeArtifact('failure.png', await page.screenshot({ fullPage: false })); } catch (captureError) { report.failureCaptureError = String(captureError); }
+      try {
+        report.lastObservation = await snapshot(page);
+      } catch (observationError) {
+        report.observationError = String(observationError);
+      }
+      try {
+        await writeArtifact('failure.png', await page.screenshot({ fullPage: false }));
+      } catch (captureError) {
+        report.failureCaptureError = String(captureError);
+      }
       throw error;
     }
   });
@@ -297,12 +371,31 @@ try {
 } catch (error) {
   report.status = 'failed';
   report.failure = error?.stack ?? String(error);
-  if (error instanceof AggregateError) report.failures = error.errors.map(value => value?.stack ?? String(value));
+  if (error instanceof AggregateError) report.failures = error.errors.map((value) => value?.stack ?? String(value));
   process.exitCode = 1;
 } finally {
   report.totalMs = Math.round(performance.now() - started);
   report.browserClosed = ownedBrowser ? !ownedBrowser.isConnected() : null;
-  try { await writeArtifact('report.json', JSON.stringify(report, null, 2)); }
-  catch (artifactError) { console.error(`Could not save report: ${artifactError.message}`); process.exitCode = 1; }
-  console.log(JSON.stringify({ status: report.status, checkpoint: report.checkpoint, browserSetupMs: report.browserSetupMs, readyMs: report.passes.map(pass => pass.readyMs), totalMs: report.totalMs, browserClosed: report.browserClosed, report: resolve(out, 'report.json'), failure: report.failure }, null, 2));
+  try {
+    await writeArtifact('report.json', JSON.stringify(report, null, 2));
+  } catch (artifactError) {
+    console.error(`Could not save report: ${artifactError.message}`);
+    process.exitCode = 1;
+  }
+  console.log(
+    JSON.stringify(
+      {
+        status: report.status,
+        checkpoint: report.checkpoint,
+        browserSetupMs: report.browserSetupMs,
+        readyMs: report.passes.map((pass) => pass.readyMs),
+        totalMs: report.totalMs,
+        browserClosed: report.browserClosed,
+        report: resolve(out, 'report.json'),
+        failure: report.failure,
+      },
+      null,
+      2,
+    ),
+  );
 }

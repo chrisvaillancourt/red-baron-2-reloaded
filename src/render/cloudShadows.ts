@@ -9,7 +9,18 @@
  * weather or sun changes. Shaders add the GLSL in CLOUD_SHADOW_GLSL and read
  * `cloudShadow(worldXZ)` (0 = sunlit, 1 = fully shaded).
  */
-import { ClampToEdgeWrapping, DataTexture, LinearFilter, RedFormat, UnsignedByteType, Vector2, Vector3, Vector4, type IUniform, type Material } from 'three';
+import {
+  ClampToEdgeWrapping,
+  DataTexture,
+  LinearFilter,
+  RedFormat,
+  UnsignedByteType,
+  Vector2,
+  Vector3,
+  Vector4,
+  type IUniform,
+  type Material,
+} from 'three';
 import type { Weather } from '../core/types';
 import { CLOUD_CELL, CloudField, cloudDrift, cloudHash } from '../world/clouds';
 
@@ -58,9 +69,11 @@ export function addCloudShadows(material: Material, uniforms: Record<string, IUn
   material.onBeforeCompile = (shader, renderer) => {
     prev.call(material, shader, renderer);
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = 'varying vec2 vCsWorld;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
+    shader.vertexShader =
+      'varying vec2 vCsWorld;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
       {
         vec4 csw = vec4(transformed, 1.0);
         #ifdef USE_INSTANCING
@@ -68,16 +81,19 @@ export function addCloudShadows(material: Material, uniforms: Record<string, IUn
         #endif
         vCsWorld = (modelMatrix * csw).xz;
       }`,
-    );
-    shader.fragmentShader = 'varying vec2 vCsWorld;\n' + CLOUD_SHADOW_GLSL + shader.fragmentShader.replace(
-      '#include <lights_fragment_end>',
-      `#include <lights_fragment_end>
+      );
+    shader.fragmentShader =
+      'varying vec2 vCsWorld;\n' +
+      CLOUD_SHADOW_GLSL +
+      shader.fragmentShader.replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
       {
         float cs = cloudShadow(vCsWorld);
         reflectedLight.directDiffuse *= 1.0 - cs;
         reflectedLight.directSpecular *= 1.0 - cs;
       }`,
-    );
+      );
   };
   material.customProgramCacheKey = () => `${prevKey}|cloud-shadows-v1`;
   material.needsUpdate = true;

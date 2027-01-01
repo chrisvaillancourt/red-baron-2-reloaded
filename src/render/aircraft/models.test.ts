@@ -36,8 +36,7 @@ describe('aircraft GLB models', () => {
         const a = index ? index.getX(i) : i;
         const b = index ? index.getX(i + 1) : i + 1;
         const c = index ? index.getX(i + 2) : i + 2;
-        area += Math.abs((uv.getX(b) - uv.getX(a)) * (uv.getY(c) - uv.getY(a)) -
-          (uv.getY(b) - uv.getY(a)) * (uv.getX(c) - uv.getX(a)));
+        area += Math.abs((uv.getX(b) - uv.getX(a)) * (uv.getY(c) - uv.getY(a)) - (uv.getY(b) - uv.getY(a)) * (uv.getX(c) - uv.getX(a)));
       }
       expect(area, `${mesh.material.name} must not sample a single texel`).toBeGreaterThan(1e-6);
       checked.add(mesh.material.name);
@@ -53,15 +52,30 @@ describe('aircraft GLB models', () => {
       const root = scene.getObjectByName(`Aircraft_${spec.id}`)!;
       expect(root).toBeTruthy();
       const twin = (spec.performance.engineCount ?? 1) >= 2;
-      const props = twin ? ['Propeller_L', 'Propeller_R', 'PropBlades_L', 'PropBlades_R', 'Engine_L', 'Engine_R'] : ['Propeller', 'PropBlades'];
-      for (const n of ['Exterior', ...props, 'Elevator', 'Rudder', 'Pilot', 'Cockpit', 'EyePoint', 'Contact_WheelL', 'Contact_WheelR', 'Contact_Skid', 'Fuselage'])
+      const props = twin
+        ? ['Propeller_L', 'Propeller_R', 'PropBlades_L', 'PropBlades_R', 'Engine_L', 'Engine_R']
+        : ['Propeller', 'PropBlades'];
+      for (const n of [
+        'Exterior',
+        ...props,
+        'Elevator',
+        'Rudder',
+        'Pilot',
+        'Cockpit',
+        'EyePoint',
+        'Contact_WheelL',
+        'Contact_WheelR',
+        'Contact_Skid',
+        'Fuselage',
+      ])
         expect(root.getObjectByName(n), n).toBeTruthy();
       // Every gunner's station: its gun mount and its eye point (AircraftVisual.stationEyes).
       for (const st of crewStations(spec)) {
         if (st.id === 'pilot') continue;
         expect(root.getObjectByName(`Gun_${st.id}`), `Gun_${st.id}`).toBeTruthy();
         expect(root.getObjectByName(`EyePoint_${st.id}`), `EyePoint_${st.id}`).toBeTruthy();
-        for (const g of st.guns) expect(root.getObjectByName(`Muzzle_${g}`)!.parent!.name, `Muzzle_${g}`).toMatch(new RegExp(`^Gun_${st.id}`));
+        for (const g of st.guns)
+          expect(root.getObjectByName(`Muzzle_${g}`)!.parent!.name, `Muzzle_${g}`).toMatch(new RegExp(`^Gun_${st.id}`));
       }
       // Bombs on racks, one mesh per bomb (the runtime merges each store); the O/400 carries its inside.
       if (spec.bombs && !INTERNAL_BOMBS.has(spec.id)) {
@@ -75,7 +89,8 @@ describe('aircraft GLB models', () => {
         expect(root.getObjectByName('Aileron_R')).toBeTruthy();
       }
       for (let i = 0; i < spec.guns.length; i++) expect(root.getObjectByName(`Muzzle_${i}`), `Muzzle_${i}`).toBeTruthy();
-      for (const g of ['Gauge_RPM', 'Gauge_Alt', 'Gauge_Speed', 'Gauge_Compass', 'Gauge_Fuel']) expect(root.getObjectByName(g), g).toBeTruthy();
+      for (const g of ['Gauge_RPM', 'Gauge_Alt', 'Gauge_Speed', 'Gauge_Compass', 'Gauge_Fuel'])
+        expect(root.getObjectByName(g), g).toBeTruthy();
 
       const mats = new Set<string>();
       let tris = 0;
@@ -86,7 +101,8 @@ describe('aircraft GLB models', () => {
         const idx = m.geometry.getIndex();
         tris += (idx ? idx.count : m.geometry.getAttribute('position').count) / 3;
       });
-      for (const m of ['Livery_Fuselage', 'Livery_WingTop', 'Livery_WingBottom', 'Livery_Tail', 'Metal', 'Wood']) expect(mats.has(m), m).toBe(true);
+      for (const m of ['Livery_Fuselage', 'Livery_WingTop', 'Livery_WingBottom', 'Livery_Tail', 'Metal', 'Wood'])
+        expect(mats.has(m), m).toBe(true);
       expect(tris).toBeGreaterThan(3000);
       expect(tris).toBeLessThan(12000);
 
@@ -231,7 +247,19 @@ describe('procedural fallback model', () => {
   it('provides the same named nodes as the GLBs', () => {
     for (const spec of AIRCRAFT_LIST) {
       const root = buildFallbackModel(spec);
-      for (const n of ['Exterior', 'Propeller', 'Elevator', 'Rudder', 'Aileron_L', 'Aileron_R', 'Pilot', 'Cockpit', 'EyePoint', 'Contact_Skid', 'Fuselage'])
+      for (const n of [
+        'Exterior',
+        'Propeller',
+        'Elevator',
+        'Rudder',
+        'Aileron_L',
+        'Aileron_R',
+        'Pilot',
+        'Cockpit',
+        'EyePoint',
+        'Contact_Skid',
+        'Fuselage',
+      ])
         expect(root.getObjectByName(n), `${spec.id}:${n}`).toBeTruthy();
       for (let i = 0; i < spec.guns.length; i++) expect(root.getObjectByName(`Muzzle_${i}`)).toBeTruthy();
       expect(root.userData.uv_span_ref).toBe(spec.geometry.span);

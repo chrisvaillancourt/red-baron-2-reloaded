@@ -31,7 +31,9 @@ export function connectedPad(): Gamepad | null {
 export function connectedFlightStick(): Gamepad | null {
   try {
     for (const pad of globalThis.navigator?.getGamepads?.() ?? []) if (pad?.connected && isFlightStick(pad)) return pad;
-  } catch { /* No Gamepad API access. */ }
+  } catch {
+    /* No Gamepad API access. */
+  }
   return null;
 }
 

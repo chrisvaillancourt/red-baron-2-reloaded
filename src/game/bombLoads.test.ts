@@ -20,7 +20,7 @@ describe('bomb loads', () => {
     expect(fighter.world.player!.bombs).toBeUndefined();
   });
 
-  it('loads a flight tasked to bomb, and the player\'s flight on a bombing raid, but not escorts', () => {
+  it("loads a flight tasked to bomb, and the player's flight on a bombing raid, but not escorts", () => {
     const m = dh4BombRun();
     const { flight } = playerMember(m);
     expect(sortieCarriesBombs(m, flight)).toBe(true);
@@ -29,7 +29,10 @@ describe('bomb loads', () => {
   });
 
   it('loads every bomber of a quick raid, the player at the gun included, and none of the fighters', () => {
-    const m = buildQuickMission({ ...QUICK_DEFAULTS, type: 'bombing', playerAircraft: 'dh4', playerStation: 'observer', wingmen: 2, escortCount: 2 }, 3);
+    const m = buildQuickMission(
+      { ...QUICK_DEFAULTS, type: 'bombing', playerAircraft: 'dh4', playerStation: 'observer', wingmen: 2, escortCount: 2 },
+      3,
+    );
     const w = new SimCore(headlessModules, m, realism).world;
     const bombers = w.aircraft.filter((a) => a.spec.id === 'dh4');
     expect(bombers.length).toBe(3);

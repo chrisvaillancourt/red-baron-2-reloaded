@@ -7,7 +7,8 @@ export function validateValue(value, path = '$', ancestors = new Set()) {
   const array = Array.isArray(value);
   const prototype = Object.getPrototypeOf(value);
   if (array && prototype !== Array.prototype) throw new Error(`${path}: return a plain array, not an Array subclass`);
-  if (!array && prototype !== Object.prototype && prototype !== null) throw new Error(`${path}: return a plain object, not a class instance`);
+  if (!array && prototype !== Object.prototype && prototype !== null)
+    throw new Error(`${path}: return a plain object, not a class instance`);
   ancestors.add(value);
   if (array) {
     for (let i = 0; i < value.length; i++) {
@@ -20,7 +21,8 @@ export function validateValue(value, path = '$', ancestors = new Set()) {
     if (array && (key === 'length' || (typeof key === 'string' && /^(0|[1-9]\d*)$/.test(key) && Number(key) < value.length))) continue;
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (key === '$number') throw new Error(`${path}: $number is reserved for lossless CLI number encoding`);
-    if (typeof key !== 'string' || !descriptor.enumerable || !('value' in descriptor) || array) throw new Error(`${path}: symbol, hidden, accessor or extra array properties are not lossless JSON`);
+    if (typeof key !== 'string' || !descriptor.enumerable || !('value' in descriptor) || array)
+      throw new Error(`${path}: symbol, hidden, accessor or extra array properties are not lossless JSON`);
     validateValue(descriptor.value, `${path}[${JSON.stringify(key)}]`, ancestors);
   }
   ancestors.delete(value);
@@ -36,7 +38,13 @@ export function firstDifference(a, b, path = '$') {
   for (const key of keys) {
     const child = Array.isArray(a) ? `${path}[${key}]` : `${path}[${JSON.stringify(key)}]`;
     if (!Object.hasOwn(a, key) || !Object.hasOwn(b, key)) {
-      return { path: child, baselinePresent: Object.hasOwn(a, key), candidatePresent: Object.hasOwn(b, key), baseline: a[key] ?? null, candidate: b[key] ?? null };
+      return {
+        path: child,
+        baselinePresent: Object.hasOwn(a, key),
+        candidatePresent: Object.hasOwn(b, key),
+        baseline: a[key] ?? null,
+        candidate: b[key] ?? null,
+      };
     }
     const difference = firstDifference(a[key], b[key], child);
     if (difference) return difference;

@@ -17,7 +17,19 @@ function heldButtons(pad: PadLike): number {
  * Reuses its frame; held controls must return to neutral after ownership changes.
  */
 export class DefenseGamepad {
-  readonly frame = { connected: false, lost: false, fire: false, focus: false, yaw: 0, pitch: 0, station: 0, reload: false, range: false, pause: false, fuze: 0 };
+  readonly frame = {
+    connected: false,
+    lost: false,
+    fire: false,
+    focus: false,
+    yaw: 0,
+    pitch: 0,
+    station: 0,
+    reload: false,
+    range: false,
+    pause: false,
+    fuze: 0,
+  };
   private index = -1;
   private id = '';
   private armed = false;
@@ -45,7 +57,10 @@ export class DefenseGamepad {
     if (controls.gamepadEnabled) {
       for (const candidate of pads) {
         if (!candidate?.connected || candidate.mapping !== 'standard') continue;
-        if (candidate.index === this.index && candidate.id === this.id) { pad = candidate; break; }
+        if (candidate.index === this.index && candidate.id === this.id) {
+          pad = candidate;
+          break;
+        }
         if (!pad) pad = candidate;
       }
     }
@@ -64,7 +79,8 @@ export class DefenseGamepad {
     // A fresh Menu press always works, including while fire awaits neutral.
     this.frame.pause = !!(edges & (1 << 9));
     if (!this.armed) {
-      if (!held && Math.abs(pad.axes[0] ?? 0) <= controls.gamepadDeadzone && Math.abs(pad.axes[1] ?? 0) <= controls.gamepadDeadzone) this.armed = true;
+      if (!held && Math.abs(pad.axes[0] ?? 0) <= controls.gamepadDeadzone && Math.abs(pad.axes[1] ?? 0) <= controls.gamepadDeadzone)
+        this.armed = true;
       return this.frame;
     }
     this.frame.fire = !!(held & (1 << 7));

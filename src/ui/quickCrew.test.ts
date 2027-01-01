@@ -4,7 +4,8 @@ import { AIRCRAFT } from '../data/aircraft';
 import { QUICK_DEFAULTS } from '../data/quickDefaults';
 import { quickPlayerAircraft, sanitizeQuickOptions } from './quickCrew';
 
-const me = (m: ReturnType<typeof buildQuickMission>) => m.flights.flatMap((f) => f.members.map((x) => ({ f, x }))).find((e) => e.x.isPlayer)!;
+const me = (m: ReturnType<typeof buildQuickMission>) =>
+  m.flights.flatMap((f) => f.members.map((x) => ({ f, x }))).find((e) => e.x.isPlayer)!;
 
 describe('quick mission crew options', () => {
   it('offers bomb carriers for a raid and flyable types for everything else', () => {
@@ -35,13 +36,19 @@ describe('quick mission crew options', () => {
     expect(german.nation).toBe('germany');
     expect(german.introduced >= '1917-01-01').toBe(true);
     // A Nieuport 11 pilot (1916) gets the Voisin of his day, not a 1917 type.
-    expect(AIRCRAFT[sanitizeQuickOptions({ ...QUICK_DEFAULTS, playerAircraft: 'nieuport_11', type: 'bombing' }).playerAircraft].id).toBe('voisin_iii');
+    expect(AIRCRAFT[sanitizeQuickOptions({ ...QUICK_DEFAULTS, playerAircraft: 'nieuport_11', type: 'bombing' }).playerAircraft].id).toBe(
+      'voisin_iii',
+    );
     const back = sanitizeQuickOptions({ ...QUICK_DEFAULTS, playerAircraft: 'dh4', playerStation: 'observer', type: 'dogfight' });
     expect(back.playerAircraft).toBe('dh4');
     expect(back.playerStation).toBe('observer');
-    expect(sanitizeQuickOptions({ ...QUICK_DEFAULTS, type: 'bombing', playerAircraft: 'dh4', playerStation: 'observer' }).playerStation).toBe('observer');
+    expect(
+      sanitizeQuickOptions({ ...QUICK_DEFAULTS, type: 'bombing', playerAircraft: 'dh4', playerStation: 'observer' }).playerStation,
+    ).toBe('observer');
     expect(sanitizeQuickOptions({ ...QUICK_DEFAULTS, playerStation: 'observer' }).playerStation).toBeUndefined(); // a Camel
-    expect(sanitizeQuickOptions({ ...QUICK_DEFAULTS, playerAircraft: 'bristol_f2b', playerStation: 'observer' }).playerStation).toBe('observer');
+    expect(sanitizeQuickOptions({ ...QUICK_DEFAULTS, playerAircraft: 'bristol_f2b', playerStation: 'observer' }).playerStation).toBe(
+      'observer',
+    );
   });
 
   it('the builder puts the player at the chosen seat, leaving the pilot seat unmarked', () => {

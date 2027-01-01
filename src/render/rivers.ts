@@ -71,9 +71,11 @@ export class RiverRibbons {
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i - 1)];
       const b = pts[Math.min(pts.length - 1, i + 1)];
-      const dx = b.x - a.x, dz = b.z - a.z;
+      const dx = b.x - a.x,
+        dz = b.z - a.z;
       const l = Math.hypot(dx, dz) || 1;
-      const nx = -dz / l, nz = dx / l;
+      const nx = -dz / l,
+        nz = dx / l;
       const y = floor[i] + 0.15;
       pos.push(pts[i].x + nx * hw - cx, y, pts[i].z + nz * hw - cz, pts[i].x - nx * hw - cx, y, pts[i].z - nz * hw - cz);
       if (i > 0) {

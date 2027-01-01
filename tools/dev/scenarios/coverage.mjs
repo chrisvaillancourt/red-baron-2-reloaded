@@ -25,7 +25,9 @@ export function requireCoverage(scenario, scopes) {
     tally[scope] = { counts: { ...counts, ...seen }, minimums: { ...minimums } };
   }
   if (short.length) {
-    throw new Error(`${scenario}: coverage is below its declared minimum, so an equal verdict would prove nothing about these paths: ${short.join('; ')}`);
+    throw new Error(
+      `${scenario}: coverage is below its declared minimum, so an equal verdict would prove nothing about these paths: ${short.join('; ')}`,
+    );
   }
   return tally;
 }

@@ -92,7 +92,9 @@ test('debrief: rate the flight and copy the flight report', async ({ page, conte
   await expect(noteInput).not.toBeFocused();
   await expect(noteInput).toHaveValue('Headed straight for them.');
   // The rating and the note (saved on blur) reach the same file.
-  await expect.poll(() => (JSON.parse(readFileSync(savedPath, 'utf8')) as Report).note, { timeout: 10_000 }).toBe('Headed straight for them.');
+  await expect
+    .poll(() => (JSON.parse(readFileSync(savedPath, 'utf8')) as Report).note, { timeout: 10_000 })
+    .toBe('Headed straight for them.');
   checkReport(JSON.parse(readFileSync(savedPath, 'utf8')) as Report);
   await page.screenshot({ path: 'test-results/flight-report-debrief.png' });
 
@@ -121,7 +123,8 @@ test('debrief: rate the flight and copy the flight report', async ({ page, conte
   await page.click('[data-testid="copy-flight-report"]');
   await expect(page.locator('text=Flight report copied')).toBeVisible();
   const fromClipboard = JSON.parse(await page.evaluate(() => navigator.clipboard.readText())) as Report;
-  checkReport(fromClipboard);  expect({ ...fromClipboard, createdAt: '' }).toEqual({ ...fromBox, createdAt: '' });
+  checkReport(fromClipboard);
+  expect({ ...fromClipboard, createdAt: '' }).toEqual({ ...fromBox, createdAt: '' });
 
   expect(errors).toEqual([]);
 });

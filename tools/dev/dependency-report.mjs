@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const HOW = 'https://github.com/chrisvaillancourt/red-baron-2-reloaded/blob/main/DECISIONS.md#d-131--dependencies-are-updated-monthly-by-hand-on-a-reminder';
+const HOW =
+  'https://github.com/chrisvaillancourt/red-baron-2-reloaded/blob/main/DECISIONS.md#d-131--dependencies-are-updated-monthly-by-hand-on-a-reminder';
 
 /** True when version `a` is newer than `b`. */
 export function isNewer(a, b) {
@@ -36,7 +37,10 @@ export function actionsIn(yaml) {
 /** The newest Node LTS, and the security releases of our own major version that are newer than `now`. */
 export function nodeStatus(index, now) {
   const releases = index.map((r) => ({ ...r, version: r.version.replace(/^v/, '') }));
-  const latest = releases.filter((r) => r.lts).map((r) => r.version).reduce((a, b) => (isNewer(b, a) ? b : a));
+  const latest = releases
+    .filter((r) => r.lts)
+    .map((r) => r.version)
+    .reduce((a, b) => (isNewer(b, a) ? b : a));
   const security = releases
     .filter((r) => r.security && r.version.split('.')[0] === now.split('.')[0] && isNewer(r.version, now))
     .map((r) => r.version);
@@ -74,7 +78,11 @@ const read = (path) => readFileSync(join(ROOT, path), 'utf8');
 function pnpmJson(...args) {
   const r = spawnSync('pnpm', [...args, '--json'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   let out;
-  try { out = JSON.parse(r.stdout); } catch { /* reported below */ }
+  try {
+    out = JSON.parse(r.stdout);
+  } catch {
+    /* reported below */
+  }
   if (!out || out.error) throw new Error(`pnpm ${args[0]} failed: ${out?.error?.message ?? r.stderr ?? r.error}`);
   return out;
 }
@@ -93,7 +101,9 @@ function advisories(ecosystem, name, version) {
 
 async function main() {
   const pkg = JSON.parse(read('package.json'));
-  const workflows = readdirSync(join(ROOT, '.github/workflows')).map((f) => read(`.github/workflows/${f}`)).join('\n');
+  const workflows = readdirSync(join(ROOT, '.github/workflows'))
+    .map((f) => read(`.github/workflows/${f}`))
+    .join('\n');
   const today = new Date().toISOString().slice(0, 10);
 
   const nodeNow = pkg.devEngines.runtime.version;

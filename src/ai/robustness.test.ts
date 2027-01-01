@@ -10,7 +10,14 @@ import type { ModelVariant } from './testing/pointMassModel';
 import { makeAircraft, runScenario, TestWorld, TEST_REALISM } from './testing/testWorld';
 
 function ai(ac: AircraftEntity, skill: SkillLevel, extra: Partial<Parameters<typeof createAIController>[1]> = {}): AIPilot {
-  return createAIController(ac, { role: ac.side === 'allied' ? 'friendly' : 'enemy', task: 'fighter-sweep', skill, realism: TEST_REALISM, controlLaw: 'generic', ...extra });
+  return createAIController(ac, {
+    role: ac.side === 'allied' ? 'friendly' : 'enemy',
+    task: 'fighter-sweep',
+    skill,
+    realism: TEST_REALISM,
+    controlLaw: 'generic',
+    ...extra,
+  });
 }
 
 const VARIANTS: [string, ModelVariant][] = [
@@ -28,8 +35,15 @@ describe('robustness to an unfamiliar flight model', () => {
         { x: 6000, z: -6000, altitude: 1200, action: 'fly' },
       ];
       const f: MissionFlight = {
-        id: 'w', role: 'friendly', side: 'allied', nation: 'britain', aircraftId: 'se5a', members: [],
-        start: { x: 0, z: 0, altitude: 1500, heading: 0, airspeed: 50 }, waypoints: wps, task: 'fighter-sweep',
+        id: 'w',
+        role: 'friendly',
+        side: 'allied',
+        nation: 'britain',
+        aircraftId: 'se5a',
+        members: [],
+        start: { x: 0, z: 0, altitude: 1500, heading: 0, airspeed: 50 },
+        waypoints: wps,
+        task: 'fighter-sweep',
       };
       const world = new TestWorld({ frontX: 50000, flights: [f], ground: (x, z) => 150 + 120 * Math.sin(x / 900) * Math.cos(z / 700) });
       const nav = makeAircraft({ side: 'allied', x: 0, z: 0, alt: 1500, heading: 0, flightId: 'w' });
@@ -42,11 +56,15 @@ describe('robustness to an unfamiliar flight model', () => {
       ];
       world.aircraft.push(...fighters);
       const skills: SkillLevel[] = ['ace', 'novice', 'veteran', 'regular'];
-      const ctls = new Map<number, AIController>([[nav.id, ai(nav, 'regular')], ...fighters.map((a, i) => [a.id, ai(a, skills[i], { seed: 70 + i })] as [number, AIController])]);
+      const ctls = new Map<number, AIController>([
+        [nav.id, ai(nav, 'regular')],
+        ...fighters.map((a, i) => [a.id, ai(a, skills[i], { seed: 70 + i })] as [number, AIController]),
+      ]);
       const minDist = wps.map(() => Infinity);
       runScenario(world, ctls, 240, {
         variant,
-        onStep: () => wps.forEach((w, i) => (minDist[i] = Math.min(minDist[i], Math.hypot(w.x - nav.state.position.x, w.z - nav.state.position.z)))),
+        onStep: () =>
+          wps.forEach((w, i) => (minDist[i] = Math.min(minDist[i], Math.hypot(w.x - nav.state.position.x, w.z - nav.state.position.z)))),
       });
       for (const d of minDist) expect(d).toBeLessThan(900);
       for (const a of world.aircraft) expect(a.outcome, `${a.spec.id} ${(ctls.get(a.id) as AIPilot).debugState}`).toBeNull();
@@ -59,7 +77,15 @@ describe('robustness to an unfamiliar flight model', () => {
     const b = makeAircraft({ aircraftId: 'albatros_dv', side: 'central', x: 150, z: -800, alt: 1500, heading: Math.PI, flightId: 'b' });
     world.aircraft.push(a, b);
     const ca = ai(a, 'ace', { seed: 3 });
-    runScenario(world, new Map<number, AIController>([[a.id, ca], [b.id, ai(b, 'veteran', { seed: 4 })]]), 90, { aiEvery: 1 });
+    runScenario(
+      world,
+      new Map<number, AIController>([
+        [a.id, ca],
+        [b.id, ai(b, 'veteran', { seed: 4 })],
+      ]),
+      90,
+      { aiEvery: 1 },
+    );
     expect(a.outcome).toBeNull();
     expect(b.outcome).toBeNull();
     expect(ca.stats.gunsSolutionTime).toBeGreaterThan(0);
@@ -70,11 +96,27 @@ describe('ground attack', () => {
   it('makes strafing runs on an enemy battery and pulls out safely', () => {
     const wps: Waypoint[] = [{ x: 7000, z: 0, altitude: 800, action: 'attack-ground' }];
     const f: MissionFlight = {
-      id: 'g', role: 'friendly', side: 'allied', nation: 'britain', aircraftId: 'sopwith_camel', members: [],
-      start: { x: 0, z: 0, altitude: 800, heading: Math.PI / 2, airspeed: 45 }, waypoints: wps, task: 'ground-attack',
+      id: 'g',
+      role: 'friendly',
+      side: 'allied',
+      nation: 'britain',
+      aircraftId: 'sopwith_camel',
+      members: [],
+      start: { x: 0, z: 0, altitude: 800, heading: Math.PI / 2, airspeed: 45 },
+      waypoints: wps,
+      task: 'ground-attack',
     };
     const world = new TestWorld({ frontX: 3000, flights: [f] });
-    world.groundTargets.push({ id: 800, kind: 'ground', type: 'artillery', side: 'central', position: new Vector3(7200, 50, 150), heading: 0, health: 1, destroyed: false });
+    world.groundTargets.push({
+      id: 800,
+      kind: 'ground',
+      type: 'artillery',
+      side: 'central',
+      position: new Vector3(7200, 50, 150),
+      heading: 0,
+      health: 1,
+      destroyed: false,
+    });
     const ac = makeAircraft({ aircraftId: 'sopwith_camel', side: 'allied', x: 0, z: 0, alt: 800, heading: Math.PI / 2, flightId: 'g' });
     world.aircraft.push(ac);
     const ctl = ai(ac, 'veteran', { task: 'ground-attack' });

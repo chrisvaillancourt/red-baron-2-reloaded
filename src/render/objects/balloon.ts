@@ -70,7 +70,8 @@ export function createBalloonVisual(b: BalloonEntity): Group {
     }
   } else {
     // Drachen: long sausage with hemispherical ends and a curved steering bag.
-    const L = 24, R = 4.2;
+    const L = 24,
+      R = 4.2;
     const cyl = new Mesh(new CylinderGeometry(R, R, L, 24, 1, true), mat);
     cyl.rotation.x = Math.PI / 2;
     const n1 = new Mesh(new SphereGeometry(R, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat);
@@ -81,7 +82,11 @@ export function createBalloonVisual(b: BalloonEntity): Group {
     n2.position.z = L / 2;
     body.add(cyl, n1, n2);
     body.rotation.x = -0.35; // nose-up attitude
-    const bagCurve = new CatmullRomCurve3([new Vector3(0, -R * 0.4, L * 0.1), new Vector3(0, -R * 1.25, L * 0.45), new Vector3(0, -R * 0.2, L * 0.62)]);
+    const bagCurve = new CatmullRomCurve3([
+      new Vector3(0, -R * 0.4, L * 0.1),
+      new Vector3(0, -R * 1.25, L * 0.45),
+      new Vector3(0, -R * 0.2, L * 0.62),
+    ]);
     const bag = new Mesh(new TubeGeometry(bagCurve, 16, 1.4, 10, false), mat);
     body.add(bag);
     body.children.forEach((m) => (m.castShadow = true));
@@ -92,7 +97,15 @@ export function createBalloonVisual(b: BalloonEntity): Group {
   basket.name = 'basket';
   g.add(basket);
   const rig: number[] = [];
-  for (const [x, z] of [[-3, -8], [3, -8], [-3, 6], [3, 6], [0, -12], [0, 10]]) rig.push(x, -3.5, z, 0, -11.5, 0);
+  for (const [x, z] of [
+    [-3, -8],
+    [3, -8],
+    [-3, 6],
+    [3, 6],
+    [0, -12],
+    [0, 10],
+  ])
+    rig.push(x, -3.5, z, 0, -11.5, 0);
   const rg = new BufferGeometry();
   rg.setAttribute('position', new Float32BufferAttribute(rig, 3));
   g.add(new LineSegments(rg, ropeMat));

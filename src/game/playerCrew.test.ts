@@ -33,7 +33,14 @@ function setup(mission = bristolFight()) {
   const messages: string[] = [];
   const synced: AircraftEntity[] = [];
   const input = { stationMode: false, syncTo: (ac: AircraftEntity) => synced.push(ac), cancelTransientInput: () => {} };
-  const crew = new PlayerCrew({ core, rig, input, message: (t) => messages.push(t), bindings: () => DEFAULT_KEY_BINDINGS, visual: () => undefined });
+  const crew = new PlayerCrew({
+    core,
+    rig,
+    input,
+    message: (t) => messages.push(t),
+    bindings: () => DEFAULT_KEY_BINDINGS,
+    visual: () => undefined,
+  });
   return { core, rig, input, crew, messages, synced, player: core.world.player! };
 }
 
@@ -61,7 +68,10 @@ describe('PlayerCrew seat switching', () => {
     expect(t.synced).toEqual([t.player]); // the input takes over where the AI left the controls
   });
 
-  it.each([['LB', 4], ['RB', 5]] as const)('keeps pilot control after a fresh crew B+%s press', (_bumper, buttonIndex) => {
+  it.each([
+    ['LB', 4],
+    ['RB', 5],
+  ] as const)('keeps pilot control after a fresh crew B+%s press', (_bumper, buttonIndex) => {
     const t = setup(bristolFight('observer'));
     t.crew.start();
     step(t.core, t.crew, 60);
@@ -148,7 +158,10 @@ describe('PlayerCrew seat switching', () => {
     const t = setup(bristolFight('observer'));
     t.crew.start();
     const before = { ...t.player.controls };
-    t.crew.pilotControls(frame({ controls: { pitch: 1, roll: 1, yaw: 0, throttle: 0.1, blip: false, fireGuns: true, clearJam: false } }), t.player.controls);
+    t.crew.pilotControls(
+      frame({ controls: { pitch: 1, roll: 1, yaw: 0, throttle: 0.1, blip: false, fireGuns: true, clearJam: false } }),
+      t.player.controls,
+    );
     expect(t.player.controls).toEqual(before);
   });
 
@@ -205,7 +218,9 @@ describe('PlayerCrew bombs', () => {
   it('R in the D.H.4 pilot seat says the observer aims, and releases nothing', () => {
     const t = setup(dh4BombRun());
     t.player.controls.releaseBomb = true; // as the session copies a held R into the controls
-    t.crew.applyInput(frame({ controls: { pitch: 0, roll: 0, yaw: 0, throttle: 0.8, blip: false, fireGuns: false, clearJam: false, releaseBomb: true } }));
+    t.crew.applyInput(
+      frame({ controls: { pitch: 0, roll: 0, yaw: 0, throttle: 0.8, blip: false, fireGuns: false, clearJam: false, releaseBomb: true } }),
+    );
     t.crew.command('releaseBomb', 0);
     t.crew.beforeStep(true);
     expect(t.player.controls.releaseBomb).toBe(false);
@@ -231,11 +246,18 @@ describe('PlayerCrew bombs', () => {
     expect(t.player.controls.releaseBomb).toBe(false);
   });
 
-  it('F6 from the gun on a type whose pilot aims the bombs goes to the pilot\'s bombsight', () => {
+  it("F6 from the gun on a type whose pilot aims the bombs goes to the pilot's bombsight", () => {
     const t = setup(bristolFight());
     const base = getAircraft('bristol_f2b');
     const [pilot, observer] = crewStations(base);
-    t.player.spec = { ...base, bombs: [{ name: '20 lb Cooper', massKg: 9, explosiveKg: 2, count: 4 }], crewStations: [{ ...pilot, bombAimer: true }, { ...observer, bombAimer: undefined }] };
+    t.player.spec = {
+      ...base,
+      bombs: [{ name: '20 lb Cooper', massKg: 9, explosiveKg: 2, count: 4 }],
+      crewStations: [
+        { ...pilot, bombAimer: true },
+        { ...observer, bombAimer: undefined },
+      ],
+    };
     loadBombs(t.player);
     t.crew.command('stationNext', 0);
     expect(t.core.playerStation).toBe('observer');
@@ -244,7 +266,7 @@ describe('PlayerCrew bombs', () => {
     expect(t.rig.mode).toBe('bombsight');
   });
 
-  it('a release key held while taking the aimer\'s seat drops nothing until pressed again', () => {
+  it("a release key held while taking the aimer's seat drops nothing until pressed again", () => {
     const t = setup(dh4BombRun());
     const c = { pitch: 0, roll: 0, yaw: 0, throttle: 0.8, blip: false, fireGuns: false, clearJam: false };
     t.crew.applyInput(frame({ controls: { ...c, releaseBomb: true } }));

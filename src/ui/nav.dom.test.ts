@@ -29,7 +29,7 @@ describe('nav in a real layout engine', () => {
       <button id="disabled" disabled>Disabled</button>
       <div id="skip" tabindex="-1">Skipped</div>
       <div id="tabbable" tabindex="0">Tabbable</div>`);
-    expect(focusables(scope).map(e => e.id)).toEqual(['shown', 'tabbable']);
+    expect(focusables(scope).map((e) => e.id)).toEqual(['shown', 'tabbable']);
   });
 
   it('moves focus spatially with the arrow keys', async () => {

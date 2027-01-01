@@ -57,7 +57,9 @@ async function fly(page: Page, aircraft = 'sopwith_camel'): Promise<void> {
 }
 
 async function settled(page: Page): Promise<{ result?: unknown; error?: string }> {
-  await page.waitForFunction(() => (window as Win).__result !== undefined || (window as Win).__error !== undefined, undefined, { timeout: 30_000 });
+  await page.waitForFunction(() => (window as Win).__result !== undefined || (window as Win).__error !== undefined, undefined, {
+    timeout: 30_000,
+  });
   return page.evaluate(() => ({ result: (window as Win).__result, error: (window as Win).__error }));
 }
 
@@ -84,7 +86,9 @@ test('an error inside a frame interrupts the flight cleanly and the app stays us
 test('a mid-flight error launched from the menus shows only the interrupted card, not the start-failure toast', async ({ page }) => {
   collectErrors(page, [/Flight session failed/, /injected frame fault/, /flight failed/]);
   await page.goto('/');
-  await page.waitForFunction(() => document.querySelector('.rb-screen')?.getAttribute('data-screen') === 'title', undefined, { timeout: 30_000 });
+  await page.waitForFunction(() => document.querySelector('.rb-screen')?.getAttribute('data-screen') === 'title', undefined, {
+    timeout: 30_000,
+  });
   await page.click('text=Quick Mission');
   await page.click('text=To the briefing');
   await page.click('button:has-text("Take off")');
@@ -167,7 +171,13 @@ test('closing the tab mid-flight neither loses nor advances the career', async (
   await bootApp(page);
   const before = await page.evaluate(() => {
     const s = window.__rb2!.services!;
-    const p = s.campaign.createPilot({ firstName: 'Interrupted', lastName: 'Flight', nation: 'germany', startDate: '1917-04-10', difficulty: 'pilot' });
+    const p = s.campaign.createPilot({
+      firstName: 'Interrupted',
+      lastName: 'Flight',
+      nation: 'germany',
+      startDate: '1917-04-10',
+      difficulty: 'pilot',
+    });
     const m = s.campaign.generateMission(p);
     const host = document.createElement('div');
     host.style.cssText = 'position:fixed;inset:0;z-index:1000';

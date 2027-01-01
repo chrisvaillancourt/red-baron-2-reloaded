@@ -17,8 +17,14 @@ import { bristolFight } from './testing/crewMissions';
 afterEach(() => vi.unstubAllGlobals());
 
 function device() {
-  return { index: 0, id: 'map pad', connected: true, mapping: 'standard', axes: [0, 0, 0, 0],
-    buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+  return {
+    index: 0,
+    id: 'map pad',
+    connected: true,
+    mapping: 'standard',
+    axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+  };
 }
 
 function desktopSession(pads: ReturnType<typeof device>[]) {
@@ -33,11 +39,20 @@ function desktopSession(pads: ReturnType<typeof device>[]) {
   input.attach();
   const rig = new CameraRig(70, 16 / 9);
   const crew = new PlayerCrew({ core, input, rig, message: () => {}, bindings: () => DEFAULT_KEY_BINDINGS, visual: () => undefined });
-  const session = new FlightSession({} as never, {} as never, mission, settings, {} as never) as unknown as { tick(now: number): void; mapOpen: boolean };
+  const session = new FlightSession({} as never, {} as never, mission, settings, {} as never) as unknown as {
+    tick(now: number): void;
+    mapOpen: boolean;
+  };
   const stepped: ControlInputs[] = [];
   const stop = new Error('first simulation step');
   Object.assign(session, {
-    core, world: core.world, combat: core.combat, director: core.director, input, rig, crew,
+    core,
+    world: core.world,
+    combat: core.combat,
+    director: core.director,
+    input,
+    rig,
+    crew,
     hud: { menuOpen: false, showMap: () => {} },
     step: () => {
       stepped.push({ ...core.world.player!.controls });

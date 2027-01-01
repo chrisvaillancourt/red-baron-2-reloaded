@@ -30,7 +30,12 @@ export class NearMisses {
    * slower one, so this takes the nearest point of its path since the last look instead of where
    * it happens to be now. `onPass` gets that point, measured from the listener, for this call only.
    */
-  update(bullets: readonly BulletView[], ownSide: BulletView['side'], listener: Vector3, onPass: (from: Vector3, distance: number) => void): void {
+  update(
+    bullets: readonly BulletView[],
+    ownSide: BulletView['side'],
+    listener: Vector3,
+    onPass: (from: Vector3, distance: number) => void,
+  ): void {
     // After a jump every path would seem to cross the gap, so this look only notes where they are.
     const jumped = this.heardFrom.distanceTo(listener) > LISTENER_JUMP;
     this.heardFrom.copy(listener);

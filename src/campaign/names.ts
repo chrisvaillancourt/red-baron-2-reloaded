@@ -44,7 +44,15 @@ const SKILL_TABLE: Record<CareerDifficulty, readonly (readonly [SkillLevel, numb
 const RANK_SERVICE: Record<string, Nation> = { n124: 'france' };
 
 /** Deterministic roster of squadron mates for the pilot's current quarter. */
-export function squadronRoster(pilotSeed: number, squadronId: string, nation: Nation, date: string, difficulty: CareerDifficulty, size = 8, excludeSurname?: string): RosterPilot[] {
+export function squadronRoster(
+  pilotSeed: number,
+  squadronId: string,
+  nation: Nation,
+  date: string,
+  difficulty: CareerDifficulty,
+  size = 8,
+  excludeSurname?: string,
+): RosterPilot[] {
   const quarter = `${date.slice(0, 4)}Q${Math.floor((Number(date.slice(5, 7)) - 1) / 3)}`;
   const rng = new Rng(seedFrom(pilotSeed, squadronId, quarter));
   const ranks = ranksFor(RANK_SERVICE[squadronId] ?? nation);
@@ -57,7 +65,20 @@ export function squadronRoster(pilotSeed: number, squadronId: string, nation: Na
     const last = rng.pick(LAST[nation]);
     if (used.has(last)) continue;
     used.add(last);
-    const rankOrder = Math.max(0, Math.min(ranks.length - 1, start.order + rng.weighted([[-2, 1], [-1, 2], [0, 5], [1, 2], [2, 0.5]] as const)));
+    const rankOrder = Math.max(
+      0,
+      Math.min(
+        ranks.length - 1,
+        start.order +
+          rng.weighted([
+            [-2, 1],
+            [-1, 2],
+            [0, 5],
+            [1, 2],
+            [2, 0.5],
+          ] as const),
+      ),
+    );
     const rank = ranks[rankOrder];
     out.push({ name: `${rank.abbrev} ${first[0]}. ${last}`, skill: rng.weighted(SKILL_TABLE[difficulty]) });
   }

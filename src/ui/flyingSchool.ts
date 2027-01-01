@@ -78,7 +78,9 @@ export function showFlyingSchool(ctx: UiContext): Promise<boolean> {
     VI: { pad: ['View / Back', 'Menu / Start', 'D-pad ← / →'], stick: ['map', 'pause', 'timeNormal', 'timeCompress'] },
   };
   const padRow = (n: string, scheme: PadScheme) =>
-    prompts.filter((p) => PAD_LESSONS[n]?.[scheme].includes(p.action ?? p.glyph)).flatMap((p, i) => [i ? ' · ' : '', padGlyph(p.glyph), ` ${p.pilot}`]);
+    prompts
+      .filter((p) => PAD_LESSONS[n]?.[scheme].includes(p.action ?? p.glyph))
+      .flatMap((p, i) => [i ? ' · ' : '', padGlyph(p.glyph), ` ${p.pilot}`]);
   const bombButton = pad && prompts.find((p) => p.bombsight);
   const lesson = (n: string, title: string, text: Node | string, ...k: (Node | string)[]) =>
     h(
@@ -114,16 +116,75 @@ export function showFlyingSchool(ctx: UiContext): Promise<boolean> {
         ' or ',
         ...stickKeys(1),
       ),
-      lesson('II', 'Engine', 'Throttle up for the climb, back for the glide. A rotary engine runs flat out: blip the ignition to slow down.', ...keys('throttleUp', 1), ' ', ...keys('throttleDown', 1), ' ', ...keys('blip', 1), ' · mouse wheel'),
-      lesson('III', 'Guns', 'Fire in short bursts from close range — the guns converge at about 150 m. If a gun jams, hammer the breech until it clears.', ...keys('fire', 1), ' · left button · jam ', ...keys('clearJam', 1)),
-      lesson('IV', 'Keep your eyes on him', 'Padlock view turns your head to follow the enemy. Cycle targets to choose which one.', ...keys('viewPadlock', 1), ' padlock · ', ...keys('nextTarget', 1), ' next target'),
-      lesson('V', 'Views', 'The cockpit is where the fighting is done; the outside views help you learn your machine.', ...keys('viewCockpit', 1), ' cockpit · ', ...keys('viewChase', 1), ' chase'),
-      lesson('VI', 'Coming home', 'Land at your aerodrome, or end the flight over friendly ground when no enemy is near. The map shows your route.', ...keys('endFlight', 1), ' end flight · ', ...keys('map', 1), ' map · ', ...keys('pause', 1), ' pause'),
+      lesson(
+        'II',
+        'Engine',
+        'Throttle up for the climb, back for the glide. A rotary engine runs flat out: blip the ignition to slow down.',
+        ...keys('throttleUp', 1),
+        ' ',
+        ...keys('throttleDown', 1),
+        ' ',
+        ...keys('blip', 1),
+        ' · mouse wheel',
+      ),
+      lesson(
+        'III',
+        'Guns',
+        'Fire in short bursts from close range — the guns converge at about 150 m. If a gun jams, hammer the breech until it clears.',
+        ...keys('fire', 1),
+        ' · left button · jam ',
+        ...keys('clearJam', 1),
+      ),
+      lesson(
+        'IV',
+        'Keep your eyes on him',
+        'Padlock view turns your head to follow the enemy. Cycle targets to choose which one.',
+        ...keys('viewPadlock', 1),
+        ' padlock · ',
+        ...keys('nextTarget', 1),
+        ' next target',
+      ),
+      lesson(
+        'V',
+        'Views',
+        'The cockpit is where the fighting is done; the outside views help you learn your machine.',
+        ...keys('viewCockpit', 1),
+        ' cockpit · ',
+        ...keys('viewChase', 1),
+        ' chase',
+      ),
+      lesson(
+        'VI',
+        'Coming home',
+        'Land at your aerodrome, or end the flight over friendly ground when no enemy is near. The map shows your route.',
+        ...keys('endFlight', 1),
+        ' end flight · ',
+        ...keys('map', 1),
+        ' map · ',
+        ...keys('pause', 1),
+        ' pause',
+      ),
     ),
     pad ? h('p', { class: 'typed fs-intro fs-pad' }, controllerFlightHint(true, false, stick)) : null,
-    bombButton ? h('p', { class: 'typed fs-intro fs-pad' }, `In bombsight view, ${bombButton.name} ${bombButton.bombsight}. ${stick ? `${stickButtonFor(stick, 'pause') ?? 'Esc'} pauses; on the pause card, 2 resumes.` : 'Menu pauses; on the pause card, B resumes.'} Guns and bomb racks depend on the aircraft and sortie.`) : null,
-    h('p', { class: 'typed fs-intro' }, 'Keyboard, mouse and touch controls remain available. Text fields, names, custom seeds and key-binding capture use the keyboard; standard-controller navigation can adjust native selects and ranges.'),
-    touch ? h('p', { class: 'typed fs-intro' }, 'Touch controls appear automatically; Hide touch controls turns them off and Touch controls brings them back. Menu stays available even with the HUD hidden. Its scrollable action sheet pauses your flight and includes crew stations, bombsight, bomb release and wingman orders. At a crew station the AI pilot flies; hand back with Menu → Pilot station.') : null,
+    bombButton
+      ? h(
+          'p',
+          { class: 'typed fs-intro fs-pad' },
+          `In bombsight view, ${bombButton.name} ${bombButton.bombsight}. ${stick ? `${stickButtonFor(stick, 'pause') ?? 'Esc'} pauses; on the pause card, 2 resumes.` : 'Menu pauses; on the pause card, B resumes.'} Guns and bomb racks depend on the aircraft and sortie.`,
+        )
+      : null,
+    h(
+      'p',
+      { class: 'typed fs-intro' },
+      'Keyboard, mouse and touch controls remain available. Text fields, names, custom seeds and key-binding capture use the keyboard; standard-controller navigation can adjust native selects and ranges.',
+    ),
+    touch
+      ? h(
+          'p',
+          { class: 'typed fs-intro' },
+          'Touch controls appear automatically; Hide touch controls turns them off and Touch controls brings them back. Menu stays available even with the HUD hidden. Its scrollable action sheet pauses your flight and includes crew stations, bombsight, bomb release and wingman orders. At a crew station the AI pilot flies; hand back with Menu → Pilot station.',
+        )
+      : null,
   );
 
   return ctx.confirm({ title: 'Flying School', body, confirmLabel: 'Understood — take off', infoOnly: true, className: 'wide' });

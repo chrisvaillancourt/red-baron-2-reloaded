@@ -94,7 +94,11 @@ const _prev = new Vector3();
  * Integrates at 60 Hz (combat runs at the sim rate; they agree within about a metre).
  * Null when there is nothing to release, or it would not reach the ground in 120 s.
  */
-export function predictBombImpact(ac: AircraftEntity, env: FlightEnvironment, storeIndex?: number): { point: Vector3; time: number } | null {
+export function predictBombImpact(
+  ac: AircraftEntity,
+  env: FlightEnvironment,
+  storeIndex?: number,
+): { point: Vector3; time: number } | null {
   const i = storeIndex ?? nextBombStore(ac);
   const store = ac.spec.bombs?.[i];
   if (!store) return null;
@@ -187,4 +191,3 @@ export function recordBomb(ac: AircraftEntity, kind: 'dropped' | 'hits'): void {
   if (!s) stats.set(ac, (s = { dropped: 0, hits: 0 }));
   s[kind]++;
 }
-

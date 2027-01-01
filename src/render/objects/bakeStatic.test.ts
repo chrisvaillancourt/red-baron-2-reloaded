@@ -1,4 +1,16 @@
-import { Box3, BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, SphereGeometry, Texture, Vector3, type Object3D } from 'three';
+import {
+  Box3,
+  BoxGeometry,
+  BufferGeometry,
+  Float32BufferAttribute,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  SphereGeometry,
+  Texture,
+  Vector3,
+  type Object3D,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import type { GroundTargetType } from '../../core/types';
 import { bakeStatic } from './bakeStatic';
@@ -14,7 +26,8 @@ const meshes = (o: Object3D): Mesh[] => {
   });
   return out;
 };
-const drawn = (list: readonly Mesh[]): number => list.reduce((n, m) => n + (m.geometry.index?.count ?? m.geometry.attributes.position.count), 0);
+const drawn = (list: readonly Mesh[]): number =>
+  list.reduce((n, m) => n + (m.geometry.index?.count ?? m.geometry.attributes.position.count), 0);
 
 describe('bakeStatic', () => {
   it('draws the same shape with one mesh per material', () => {

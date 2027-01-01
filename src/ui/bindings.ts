@@ -153,8 +153,7 @@ export function unbind(bindings: Bindings, action: string, slot: number): Bindin
 /** All codes bound to more than one action: code -> actions. */
 export function duplicateBindings(bindings: Bindings): Map<string, string[]> {
   const byCode = new Map<string, string[]>();
-  for (const [action, codes] of Object.entries(bindings))
-    for (const c of codes) byCode.set(c, [...(byCode.get(c) ?? []), action]);
+  for (const [action, codes] of Object.entries(bindings)) for (const c of codes) byCode.set(c, [...(byCode.get(c) ?? []), action]);
   for (const [c, actions] of byCode) if (actions.length < 2) byCode.delete(c);
   return byCode;
 }

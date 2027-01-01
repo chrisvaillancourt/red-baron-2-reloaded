@@ -33,7 +33,9 @@ function corners(root: Object3D, list: Mesh[]): Vector3[] {
     const pos = m.geometry.getAttribute('position');
     const index = m.geometry.getIndex();
     const at = toRoot.clone().multiply(m.matrixWorld);
-    return Array.from({ length: index?.count ?? pos.count }, (_, i) => new Vector3().fromBufferAttribute(pos, index ? index.getX(i) : i).applyMatrix4(at));
+    return Array.from({ length: index?.count ?? pos.count }, (_, i) =>
+      new Vector3().fromBufferAttribute(pos, index ? index.getX(i) : i).applyMatrix4(at),
+    );
   });
 }
 
@@ -53,7 +55,10 @@ describe('fixed aircraft parts drawn together', () => {
       expect(new Set(undrawn.map(name))).toEqual(new Set(baked.map(name)));
       for (const m of baked) {
         const is = corners(after, [m]);
-        const was = corners(after, undrawn.filter((u) => name(u) === name(m)));
+        const was = corners(
+          after,
+          undrawn.filter((u) => name(u) === name(m)),
+        );
         expect(is.length).toBe(was.length);
         // Textures are put on later, and need these.
         expect(Object.keys(m.geometry.attributes)).toEqual(expect.arrayContaining(['normal', 'uv']));
@@ -62,21 +67,34 @@ describe('fixed aircraft parts drawn together', () => {
 
       // Worth it, and nothing that moves is among them.
       expect(meshes(after, true).length).toBeLessThanOrEqual(meshes(before, true).length - 15);
-      for (const m of undrawn) for (let o: Object3D | null = m; o && o !== after; o = o.parent) {
-        expect(o.name).not.toMatch(/^(Wing|Aileron|Elevator|Rudder|Stabilizer|Fin|Prop|Rotary|Bomb|Gun_|Pilot|Gunner)/);
-      }
+      for (const m of undrawn)
+        for (let o: Object3D | null = m; o && o !== after; o = o.parent) {
+          expect(o.name).not.toMatch(/^(Wing|Aileron|Elevator|Rudder|Stabilizer|Fin|Prop|Rotary|Bomb|Gun_|Pilot|Gunner)/);
+        }
 
       // Paint still belongs to the zone it chars with, and holes still go on the parts.
       for (const m of baked.filter((b) => name(b).startsWith('Livery_'))) {
         for (const part of undrawn.filter((u) => name(u) === name(m))) expect(zoneOf(part)).toBe(zoneOf(m));
       }
-      const holed = (root: Object3D) => [...meshes(root, true), ...meshes(root, false)].filter(takesHoles).map((m) => m.name).sort();
+      const holed = (root: Object3D) =>
+        [...meshes(root, true), ...meshes(root, false)]
+          .filter(takesHoles)
+          .map((m) => m.name)
+          .sort();
       expect(holed(after)).toEqual(holed(before));
 
       // For live gauges, exactly the five faces come back in place of the one mesh.
-      const drawnGauges = () => meshes(after, true).filter((m) => m.visible && name(m).startsWith('Gauge')).map((m) => m.name).sort();
+      const drawnGauges = () =>
+        meshes(after, true)
+          .filter((m) => m.visible && name(m).startsWith('Gauge'))
+          .map((m) => m.name)
+          .sort();
       expect(drawnGauges()).toHaveLength(1);
-      expect(separateGauges(after).map((m) => m.name).sort()).toEqual([...GAUGE_KINDS].sort());
+      expect(
+        separateGauges(after)
+          .map((m) => m.name)
+          .sort(),
+      ).toEqual([...GAUGE_KINDS].sort());
       expect(drawnGauges()).toEqual([...GAUGE_KINDS].sort());
     });
   }

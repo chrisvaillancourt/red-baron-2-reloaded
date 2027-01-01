@@ -7,7 +7,7 @@ describe('height cache', () => {
   it('tracks the exact terrain closely across the sector and on aerodromes', () => {
     const cache = createHeightCache(terrainHeightAt);
     let seed = 12345;
-    const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
     const errs: number[] = [];
     // Clustered samples (tiles are expensive to build; keep the test fast).
     for (let c = 0; c < 6; c++) {
@@ -44,7 +44,10 @@ describe('height cache', () => {
 
   it('samples only the corners of the cell asked about, and each one once', () => {
     const asked: string[] = [];
-    const cache = createHeightCache((x, z) => { asked.push(`${x},${z}`); return x + z; });
+    const cache = createHeightCache((x, z) => {
+      asked.push(`${x},${z}`);
+      return x + z;
+    });
     // No query may pay for a whole tile: that was a 4-5 ms hitch each time a flight reached new ground.
     expect(cache(16, 16)).toBe(32);
     expect(asked.sort()).toEqual(['0,0', '0,32', '32,0', '32,32']);
@@ -56,7 +59,10 @@ describe('height cache', () => {
 
   it('retains a frequently sampled tile while evicting cold tiles at the bound', () => {
     let calls = 0;
-    const cache = createHeightCache((x, z) => { calls++; return x + z; });
+    const cache = createHeightCache((x, z) => {
+      calls++;
+      return x + z;
+    });
     expect(cache(16, 16)).toBe(32);
     for (let tx = 1; tx <= 1200; tx++) {
       cache(tx * 1024 + 16, 16);
@@ -74,13 +80,17 @@ describe('height cache', () => {
 
   it('prefetches inclusive square bounds and refreshes already cached tiles', () => {
     let calls = 0;
-    const cache = createHeightCache((x, z) => { calls++; return x + z; });
+    const cache = createHeightCache((x, z) => {
+      calls++;
+      return x + z;
+    });
     cache.prefetch(0, 0, 1024);
     expect(cache.tileCount).toBe(9);
     const prefetched = calls;
-    for (const x of [-1000, 16, 1040]) for (const z of [-1000, 16, 1040]) {
-      expect(cache(x, z)).toBe(x + z);
-    }
+    for (const x of [-1000, 16, 1040])
+      for (const z of [-1000, 16, 1040]) {
+        expect(cache(x, z)).toBe(x + z);
+      }
     expect(calls).toBe(prefetched);
     for (let tx = 2; tx <= 592; tx++) cache(tx * 1024, 0);
     expect(cache.tileCount).toBe(600);

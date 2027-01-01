@@ -4,8 +4,13 @@ import type { BulletView } from '../core/interfaces';
 import { NearMisses } from './nearMiss';
 
 type Bullet = { -readonly [K in keyof BulletView]: BulletView[K] };
-const bullet = (x: number, side: BulletView['side'] = 'central'): Bullet =>
-  ({ position: new Vector3(x, 0, -200), velocity: new Vector3(0, 0, 820), tracer: false, side, age: 0 });
+const bullet = (x: number, side: BulletView['side'] = 'central'): Bullet => ({
+  position: new Vector3(x, 0, -200),
+  velocity: new Vector3(0, 0, 820),
+  tracer: false,
+  side,
+  age: 0,
+});
 
 /** Fly bullets for half a second past a listener who moves too, at `fps`; the distance of each pass. */
 function passes(bullets: Bullet[], fps: number): number[] {

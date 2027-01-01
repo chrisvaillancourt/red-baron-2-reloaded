@@ -14,7 +14,17 @@ import { createNav } from '../nav';
 import type { Hud, HudControllerOptions, PauseCallbacks } from './types';
 
 /** The cards' share of the HUD's contract (types.ts). */
-type CardMethods = 'menuOpen' | 'menuKind' | 'setControllerOptions' | 'handleMenuBack' | 'showWingmanMenu' | 'showPauseMenu' | 'hidePauseMenu' | 'showEndFlightPrompt' | 'hideEndFlightPrompt' | 'showMap';
+type CardMethods =
+  | 'menuOpen'
+  | 'menuKind'
+  | 'setControllerOptions'
+  | 'handleMenuBack'
+  | 'showWingmanMenu'
+  | 'showPauseMenu'
+  | 'hidePauseMenu'
+  | 'showEndFlightPrompt'
+  | 'hideEndFlightPrompt'
+  | 'showMap';
 
 export interface HudCards extends Pick<Hud, CardMethods> {
   /** Every frame: an open map's hint follows controllers being plugged in and out. */
@@ -33,7 +43,9 @@ export function createHudCards(root: HTMLElement, settings: GameSettings): HudCa
   let cardBack: (() => void) | null = null;
   const nav = createNav({
     scope: () => controllerOptions?.foregroundOverlay() ?? activeCard ?? (controllerOptions?.mapCapturesInput() ? map?.host : null) ?? null,
-    onBack: () => { handleMenuBack(); },
+    onBack: () => {
+      handleMenuBack();
+    },
     onTab: () => {},
     gamepadEnabled: () => settings.controls.gamepadEnabled && controllerOptions !== null,
     gamepadAllowed: (pad) => controllerOptions?.gamepadAllowed(pad) ?? false,
@@ -112,7 +124,9 @@ export function createHudCards(root: HTMLElement, settings: GameSettings): HudCa
             break;
           }
         }
-      } catch { /* Keyboard close remains available without the Gamepad API. */ }
+      } catch {
+        /* Keyboard close remains available without the Gamepad API. */
+      }
     }
     // A map the pilot flies under keeps Close map out of pad and keyboard focus (mouse only).
     map.setTabIndex(controllerOptions?.mapCapturesInput() ? 0 : -1);
@@ -124,22 +138,40 @@ export function createHudCards(root: HTMLElement, settings: GameSettings): HudCa
     const options = controllerOptions;
     if (!options || options.foregroundOverlay()) return;
     const back = h('button', { onClick: () => cards.showPauseMenu(cb) }, 'Back to pause');
-    const groups = ACTION_GROUPS.map((group) => h('section', { class: 'hud-action-group' },
-      h('h3', null, group.label),
-      h('div', { class: 'menu' }, ...group.actions.map(([action, label]) =>
-        h('button', {
-          dataset: { flightAction: action },
-          onClick: () => {
-            const owner = controllerOptions;
-            if (!owner || owner.foregroundOverlay()) return;
-            closeCard();
-            owner.onAction(action);
-          },
-        }, label)))));
-    const card = h('div', { class: 'hud-card hud-actions', role: 'dialog', 'aria-label': 'Flight actions' },
+    const groups = ACTION_GROUPS.map((group) =>
+      h(
+        'section',
+        { class: 'hud-action-group' },
+        h('h3', null, group.label),
+        h(
+          'div',
+          { class: 'menu' },
+          ...group.actions.map(([action, label]) =>
+            h(
+              'button',
+              {
+                dataset: { flightAction: action },
+                onClick: () => {
+                  const owner = controllerOptions;
+                  if (!owner || owner.foregroundOverlay()) return;
+                  closeCard();
+                  owner.onAction(action);
+                },
+              },
+              label,
+            ),
+          ),
+        ),
+      ),
+    );
+    const card = h(
+      'div',
+      { class: 'hud-card hud-actions', role: 'dialog', 'aria-label': 'Flight actions' },
       h('h2', null, 'Flight actions'),
       h('p', null, 'Flight paused. Choose a command to return to flight.'),
-      ...groups, h('div', { class: 'row' }, back));
+      ...groups,
+      h('div', { class: 'row' }, back),
+    );
     openCard(card, 'actions', () => cards.showPauseMenu(cb));
   }
 
@@ -165,7 +197,8 @@ export function createHudCards(root: HTMLElement, settings: GameSettings): HudCa
       orders = null;
       if (!open) return;
       const b = settings.controls.keyBindings;
-      const row = (label: string, action: string) => h('div', { class: 'o' }, h('span', null, label), h('kbd', null, codeLabel(b[action]?.[0] ?? '?')));
+      const row = (label: string, action: string) =>
+        h('div', { class: 'o' }, h('span', null, label), h('kbd', null, codeLabel(b[action]?.[0] ?? '?')));
       orders = h(
         'div',
         { class: 'hud-orders' },
@@ -226,8 +259,18 @@ export function createHudCards(root: HTMLElement, settings: GameSettings): HudCa
         h('h2', null, 'End the flight?'),
         o.safe
           ? h('p', null, 'You are over friendly ground with no enemy near. The flight will be recorded as returned safely.')
-          : h('p', { class: 'warn' }, o.reason ?? 'It is not safe to end the flight here.', ' Ending now may be recorded as a forced landing — or worse.'),
-        h('div', { class: 'row' }, h('button', { onClick: () => (closeCard(), o.onCancel()) }, 'Keep flying'), h('button', { class: `primary ${o.safe ? '' : 'danger'}`, onClick: () => (closeCard(), o.onConfirm()) }, 'End flight')),
+          : h(
+              'p',
+              { class: 'warn' },
+              o.reason ?? 'It is not safe to end the flight here.',
+              ' Ending now may be recorded as a forced landing — or worse.',
+            ),
+        h(
+          'div',
+          { class: 'row' },
+          h('button', { onClick: () => (closeCard(), o.onCancel()) }, 'Keep flying'),
+          h('button', { class: `primary ${o.safe ? '' : 'danger'}`, onClick: () => (closeCard(), o.onConfirm()) }, 'End flight'),
+        ),
       );
       openCard(card, 'end-flight', () => (closeCard(), o.onCancel()), card.querySelector<HTMLButtonElement>('button')!);
     },

@@ -30,7 +30,13 @@ export function reportFileName(r: FlightReport): string {
   const player = flights.find((f) => f.role === 'player-flight');
   const enemies = flights.filter((f) => f.role === 'enemy');
   const enemyCount = enemies.reduce((n, f) => n + (Array.isArray(f.members) ? f.members.length : 0), 0);
-  const parts = [slug(String(r.mission.type)), slug(String(player?.aircraftId ?? 'unknown')), 'v', String(enemyCount), slug(String(enemies[0]?.aircraftId ?? 'none'))];
+  const parts = [
+    slug(String(r.mission.type)),
+    slug(String(player?.aircraftId ?? 'unknown')),
+    'v',
+    String(enemyCount),
+    slug(String(enemies[0]?.aircraftId ?? 'none')),
+  ];
   return `${stamp}-${parts.join('-')}.json`.replace(/[^a-z0-9.-]/g, '-');
 }
 

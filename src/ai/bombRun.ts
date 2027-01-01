@@ -8,7 +8,20 @@ import type { AircraftEntity, Waypoint } from '../core/types';
 import { crewStations } from '../data/crew';
 import { getBombStats, predictBombImpact } from '../sim/bombs';
 import type { SteerCommand } from './autopilot';
-import { bombsAboard, canBomb, chooseAimTarget, MAX_RUNS, RELEASE_CROSS_M, REVERSE_OUT_M, RUN_FACING, RUN_HOLD_S, RUN_MIN_TURN_IN_M, RUN_START_M, STICK_INTERVAL_S, TARGET_AREA_M } from './bombing';
+import {
+  bombsAboard,
+  canBomb,
+  chooseAimTarget,
+  MAX_RUNS,
+  RELEASE_CROSS_M,
+  REVERSE_OUT_M,
+  RUN_FACING,
+  RUN_HOLD_S,
+  RUN_MIN_TURN_IN_M,
+  RUN_START_M,
+  STICK_INTERVAL_S,
+  TARGET_AREA_M,
+} from './bombing';
 import { hasMateInFormation, type Formation } from './formation';
 import { clamp, DEG, forwardOf } from './math';
 import { limitTurnDemand, toPointSteer } from './navigation';
@@ -58,7 +71,9 @@ export class BombRun {
    * Returns false when there is nothing left to bomb.
    */
   steerRun(self: AircraftEntity, world: WorldQuery, wp: Waypoint, steer: SteerCommand): boolean {
-    let targets = world.groundTargets.filter((g) => !g.destroyed && g.side !== self.side && Math.hypot(g.position.x - wp.x, g.position.z - wp.z) < TARGET_AREA_M);
+    let targets = world.groundTargets.filter(
+      (g) => !g.destroyed && g.side !== self.side && Math.hypot(g.position.x - wp.x, g.position.z - wp.z) < TARGET_AREA_M,
+    );
     // Flak is there to defend the target, not to be it (as for strafers).
     const real = targets.filter((g) => g.type !== 'aa-gun');
     if (real.length) targets = real;

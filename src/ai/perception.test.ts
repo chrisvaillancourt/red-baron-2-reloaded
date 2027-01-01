@@ -207,7 +207,13 @@ describe('perception cost', () => {
     for (let i = 0; i < 16; i++) {
       const side = i < 8 ? 'allied' : 'central';
       // A furball spread over 3 km inside the cloud band.
-      const ac = makeAircraft({ side, x: (i % 4) * 900 - 1300, z: Math.floor(i / 4) * 800 - 1200, alt: 1600 + (i % 5) * 150, heading: (i * 1.3) % 6.28 });
+      const ac = makeAircraft({
+        side,
+        x: (i % 4) * 900 - 1300,
+        z: Math.floor(i / 4) * 800 - 1200,
+        alt: 1600 + (i % 5) * 150,
+        heading: (i * 1.3) % 6.28,
+      });
       world.aircraft.push(ac);
       pers.push(new Perception(makeSkillProfile(1), ac));
     }
@@ -225,7 +231,9 @@ describe('perception cost', () => {
     }
     const ms = Math.min(...times); // a busy machine can only slow a round down
     const budget = 1.5; // ms for 16 sweeps (256 pairs); an aircraft sweeps every 0.2-0.9 s
-    console.info(`[perf] perception round, 16 aircraft in cumulus: ${(ms * 1000).toFixed(0)} µs (budget ${budget * 1000} µs${PERF_STRICT ? ', strict' : ', 3x headroom'})`);
+    console.info(
+      `[perf] perception round, 16 aircraft in cumulus: ${(ms * 1000).toFixed(0)} µs (budget ${budget * 1000} µs${PERF_STRICT ? ', strict' : ', 3x headroom'})`,
+    );
     expect(ms).toBeLessThan(PERF_STRICT ? budget : budget * 3);
   }, 60_000); // ~70 ms of work locally; slow CI runners need headroom over Vitest's 5 s default
 });

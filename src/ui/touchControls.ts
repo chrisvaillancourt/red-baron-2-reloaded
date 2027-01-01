@@ -5,7 +5,12 @@ import { live, liveClass, liveStyle, liveText } from './live';
 import './touchControls.css';
 
 type Gesture = 'stick' | 'look' | 'rudderLeft' | 'rudderRight' | 'fire' | 'blip';
-interface Owner { element: HTMLElement; gesture: Gesture; x: number; y: number }
+interface Owner {
+  element: HTMLElement;
+  gesture: Gesture;
+  x: number;
+  y: number;
+}
 
 /** Gesture ownership lives here; normalized rates and commands cross the game seam. */
 export function createTouchControls(container: HTMLElement, sink: TouchControlSink): TouchControls {
@@ -26,13 +31,27 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
   const pendingClicks = new Map<HTMLButtonElement, { pointer: number; epoch: number; ready: boolean }>();
   const root = h('div', { class: 'rb-touch-controls', dataset: { touch: 'controls' }, 'aria-label': 'Touch flight controls' });
   const menu = h('button', { type: 'button', dataset: { touch: 'menu' }, 'aria-expanded': 'false' }, 'Menu');
-  const toggle = h('button', { type: 'button', class: 'touch-toggle', dataset: { touch: 'toggle' }, 'aria-pressed': 'false' }, 'Touch controls');
+  const toggle = h(
+    'button',
+    { type: 'button', class: 'touch-toggle', dataset: { touch: 'toggle' }, 'aria-pressed': 'false' },
+    'Touch controls',
+  );
   const station = h('span', { class: 'touch-station', dataset: { touch: 'station' } }, 'Pilot');
   const toolbar = h('div', { class: 'touch-toolbar' }, menu, station, toggle);
   const stickDot = h('span', { class: 'touch-pad-dot', 'aria-hidden': 'true' });
   const lookDot = h('span', { class: 'touch-pad-dot', 'aria-hidden': 'true' });
-  const stick = h('div', { class: 'touch-pad touch-stick', dataset: { touch: 'stick' }, role: 'group', 'aria-label': 'Flight stick or gun aim' }, h('span', { class: 'touch-pad-label' }, 'Stick / aim'), stickDot);
-  const look = h('div', { class: 'touch-pad touch-look', dataset: { touch: 'look' }, role: 'group', 'aria-label': 'Look around' }, h('span', { class: 'touch-pad-label' }, 'Look'), lookDot);
+  const stick = h(
+    'div',
+    { class: 'touch-pad touch-stick', dataset: { touch: 'stick' }, role: 'group', 'aria-label': 'Flight stick or gun aim' },
+    h('span', { class: 'touch-pad-label' }, 'Stick / aim'),
+    stickDot,
+  );
+  const look = h(
+    'div',
+    { class: 'touch-pad touch-look', dataset: { touch: 'look' }, role: 'group', 'aria-label': 'Look around' },
+    h('span', { class: 'touch-pad-label' }, 'Look'),
+    lookDot,
+  );
   const holdButton = (gesture: Gesture, label: string) => {
     const button = h('button', { type: 'button', class: 'touch-hold', dataset: { touch: gesture }, 'aria-pressed': 'false' }, label);
     heldButtons.set(gesture, {
@@ -47,16 +66,31 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
   const fire = holdButton('fire', 'Fire');
   const blip = holdButton('blip', 'Blip');
   const throttleValue = h('output', { dataset: { touch: 'throttle-value' } }, '0%');
-  const throttle = h('input', { type: 'range', min: '0', max: '100', step: '1', value: '0', dataset: { touch: 'throttle' }, 'aria-label': 'Throttle' });
+  const throttle = h('input', {
+    type: 'range',
+    min: '0',
+    max: '100',
+    step: '1',
+    value: '0',
+    dataset: { touch: 'throttle' },
+    'aria-label': 'Throttle',
+  });
   const throttleBox = h('label', { class: 'touch-throttle' }, h('span', null, 'Throttle ', throttleValue), throttle);
-  const flight = h('div', { class: 'touch-flight', dataset: { touch: 'flight' } },
+  const flight = h(
+    'div',
+    { class: 'touch-flight', dataset: { touch: 'flight' } },
     h('div', { class: 'touch-left' }, stick, rudders),
-    h('div', { class: 'touch-right' }, h('div', { class: 'touch-weapons' }, fire, blip), look, throttleBox));
+    h('div', { class: 'touch-right' }, h('div', { class: 'touch-weapons' }, fire, blip), look, throttleBox),
+  );
   const cancelButton = h('button', { type: 'button', dataset: { touch: 'resume' } }, 'Return to flight');
   const sheetBody = h('div', { class: 'touch-sheet-body' });
-  const sheet = h('section', { class: 'touch-sheet', dataset: { touch: 'sheet' }, role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Flight actions' },
+  const sheet = h(
+    'section',
+    { class: 'touch-sheet', dataset: { touch: 'sheet' }, role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Flight actions' },
     h('header', null, h('h2', null, 'Flight actions'), h('p', null, 'Flight paused while this menu is open.')),
-    sheetBody, h('footer', null, cancelButton));
+    sheetBody,
+    h('footer', null, cancelButton),
+  );
   const backdrop = h('div', { class: 'touch-sheet-backdrop' }, sheet);
   backdrop.hidden = true;
   root.append(toolbar, flight, backdrop);
@@ -69,7 +103,8 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
   const setCarried = live((hasCrew: boolean, hasBombs: boolean) => {
     for (const button of sheetBody.querySelectorAll<HTMLButtonElement>('[data-touch-action]')) {
       const action = button.dataset.touchAction;
-      button.disabled = (action?.startsWith('station') && !hasCrew) || ((action === 'viewBombsight' || action === 'releaseBomb') && !hasBombs);
+      button.disabled =
+        (action?.startsWith('station') && !hasCrew) || ((action === 'viewBombsight' || action === 'releaseBomb') && !hasBombs);
     }
   });
   const moveStickDot = liveStyle(stickDot, 'transform');
@@ -106,12 +141,23 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
   }
   const canFly = () => enabled && !view.blocked && !sheetOpen && !disposed;
   function publish(): void {
-    let stickX = 0, stickY = 0, lookX = 0, lookY = 0;
-    let left = keyHolds.has('rudderLeft'), right = keyHolds.has('rudderRight');
-    let fireHeld = keyHolds.has('fire'), blipHeld = keyHolds.has('blip');
+    let stickX = 0,
+      stickY = 0,
+      lookX = 0,
+      lookY = 0;
+    let left = keyHolds.has('rudderLeft'),
+      right = keyHolds.has('rudderRight');
+    let fireHeld = keyHolds.has('fire'),
+      blipHeld = keyHolds.has('blip');
     for (const owner of owners.values()) {
-      if (owner.gesture === 'stick') { stickX = owner.x; stickY = owner.y; }
-      if (owner.gesture === 'look') { lookX = owner.x; lookY = owner.y; }
+      if (owner.gesture === 'stick') {
+        stickX = owner.x;
+        stickY = owner.y;
+      }
+      if (owner.gesture === 'look') {
+        lookX = owner.x;
+        lookY = owner.y;
+      }
       if (owner.gesture === 'rudderLeft') left = true;
       if (owner.gesture === 'rudderRight') right = true;
       if (owner.gesture === 'fire') fireHeld = true;
@@ -179,7 +225,10 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
     let x = (event.clientX - rect.left - rect.width / 2) / radius;
     let y = (event.clientY - rect.top - rect.height / 2) / radius;
     const length = Math.hypot(x, y);
-    if (length > 1) { x /= length; y /= length; }
+    if (length > 1) {
+      x /= length;
+      y /= length;
+    }
     // Small neutral zone without changing the screen-axis convention.
     owner.x = Math.abs(x) < 0.08 ? 0 : x;
     owner.y = Math.abs(y) < 0.08 ? 0 : y;
@@ -231,7 +280,9 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
         keyHolds.delete(gesture);
         publish();
       });
-      listen(element, 'blur', () => { if (keyHolds.delete(gesture)) publish(); });
+      listen(element, 'blur', () => {
+        if (keyHolds.delete(gesture)) publish();
+      });
       listen(element, 'click', (event) => event.preventDefault());
     }
   }
@@ -249,9 +300,12 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
       const pending = pendingClicks.get(button);
       if (!pending || pending.pointer !== event.pointerId) return;
       const rect = button.getBoundingClientRect();
-      pending.ready = event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
+      pending.ready =
+        event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
     });
-    const discard: EventListener = () => { pendingClicks.delete(button); };
+    const discard: EventListener = () => {
+      pendingClicks.delete(button);
+    };
     listen(button, 'pointercancel', discard);
     listen(button, 'lostpointercapture', () => {
       // Touch buttons have implicit capture. Its normal release follows pointerup
@@ -270,11 +324,22 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
   bindGesture(stick, 'stick');
   bindGesture(look, 'look');
   for (const [gesture, { button }] of heldButtons) bindGesture(button, gesture);
-  bindAction(toggle, () => { preference = !enabled; syncActive(); });
+  bindAction(toggle, () => {
+    preference = !enabled;
+    syncActive();
+  });
   bindAction(menu, () => {
     if (!enabled && !touchCapable) return;
-    if (sheetOpen) { clearGestures(); closeSheet(); return; }
-    if (view.blocked) { clearGestures(); sink.command('pause'); return; }
+    if (sheetOpen) {
+      clearGestures();
+      closeSheet();
+      return;
+    }
+    if (view.blocked) {
+      clearGestures();
+      sink.command('pause');
+      return;
+    }
     clearGestures();
     sheetOpen = true;
     backdrop.hidden = false;
@@ -283,7 +348,10 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
     render();
     cancelButton.focus();
   });
-  bindAction(cancelButton, () => { clearGestures(); closeSheet(); });
+  bindAction(cancelButton, () => {
+    clearGestures();
+    closeSheet();
+  });
   for (const group of ACTION_GROUPS) {
     const buttons = group.actions.map(([action, label]) => {
       const button = h('button', { type: 'button', dataset: { touchAction: action } }, label);
@@ -295,20 +363,31 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
       });
       return button;
     });
-    sheetBody.append(h('section', { class: 'touch-action-group' }, h('h3', null, group.label), h('div', { class: 'touch-action-grid' }, ...buttons)));
+    sheetBody.append(
+      h('section', { class: 'touch-action-group' }, h('h3', null, group.label), h('div', { class: 'touch-action-grid' }, ...buttons)),
+    );
   }
   listen(throttle, 'pointerdown', (raw) => {
     if (!canFly()) return;
     throttlePointers.add((raw as PointerEvent).pointerId);
     sink.gesture();
   });
-  const releaseThrottle: EventListener = (raw) => { throttlePointers.delete((raw as PointerEvent).pointerId); };
+  const releaseThrottle: EventListener = (raw) => {
+    throttlePointers.delete((raw as PointerEvent).pointerId);
+  };
   listen(window, 'pointerup', releaseThrottle);
   listen(window, 'pointercancel', releaseThrottle);
   listen(throttle, 'lostpointercapture', releaseThrottle);
-  listen(throttle, 'keydown', () => { throttleKeyboard = true; sink.gesture(); });
-  listen(throttle, 'keyup', () => { throttleKeyboard = false; });
-  listen(throttle, 'blur', () => { throttleKeyboard = false; });
+  listen(throttle, 'keydown', () => {
+    throttleKeyboard = true;
+    sink.gesture();
+  });
+  listen(throttle, 'keyup', () => {
+    throttleKeyboard = false;
+  });
+  listen(throttle, 'blur', () => {
+    throttleKeyboard = false;
+  });
   listen(throttle, 'input', () => {
     if (!canFly() || (!throttlePointers.size && !throttleKeyboard)) return;
     sink.throttle(throttle.valueAsNumber / 100);
@@ -318,12 +397,22 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
   listen(root, 'keydown', (raw) => {
     const event = raw as KeyboardEvent;
     event.stopPropagation();
-    if (sheetOpen && event.key === 'Escape') { event.preventDefault(); cancel(); }
+    if (sheetOpen && event.key === 'Escape') {
+      event.preventDefault();
+      cancel();
+    }
     if (sheetOpen && event.key === 'Tab') {
       const buttons = Array.from(sheet.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
-      const first = buttons[0], last = buttons[buttons.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-      if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+      const first = buttons[0],
+        last = buttons[buttons.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      }
+      if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
     }
   });
   listen(root, 'keyup', (event) => event.stopPropagation());
@@ -334,10 +423,18 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
   }
   listen(window, 'blur', cancel);
   listen(window, 'resize', cancel);
-  listen(document, 'visibilitychange', () => { if (document.hidden) cancel(); });
-  listen(coarse, 'change', () => { touchCapable = coarse.matches || navigator.maxTouchPoints > 0; syncActive(); });
+  listen(document, 'visibilitychange', () => {
+    if (document.hidden) cancel();
+  });
+  listen(coarse, 'change', () => {
+    touchCapable = coarse.matches || navigator.maxTouchPoints > 0;
+    syncActive();
+  });
   listen(window, 'pointerdown', (raw) => {
-    if ((raw as PointerEvent).pointerType === 'touch' && !touchCapable) { touchCapable = true; syncActive(); }
+    if ((raw as PointerEvent).pointerType === 'touch' && !touchCapable) {
+      touchCapable = true;
+      syncActive();
+    }
   });
   render();
   return {

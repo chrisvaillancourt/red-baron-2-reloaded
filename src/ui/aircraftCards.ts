@@ -38,7 +38,10 @@ export function agility(spec: AircraftSpec): number {
   const p = spec.performance;
   const loading = p.massLoaded / p.wingArea; // kg/m^2, ~25..45
   const loadingScore = 1 - (loading - 24) / 26;
-  return Math.max(0, Math.min(1, 0.45 * ((p.rollRate + p.pitchRate) / 2) + 0.55 * loadingScore + (spec.geometry.layout === 'triplane' ? 0.1 : 0)));
+  return Math.max(
+    0,
+    Math.min(1, 0.45 * ((p.rollRate + p.pitchRate) / 2) + 0.55 * loadingScore + (spec.geometry.layout === 'triplane' ? 0.1 : 0)),
+  );
 }
 
 export function specSheet(spec: AircraftSpec, units: UnitPrefs, livery?: Livery): HTMLElement {
@@ -54,11 +57,19 @@ export function specSheet(spec: AircraftSpec, units: UnitPrefs, livery?: Livery)
       ...bar('Speed', (p.maxSpeedKmh - 120) / 110, formatSpeed(kmh, units.speed)),
       ...bar('Climb', (32 - p.climbTo3000mMin) / 25, `${p.climbTo3000mMin.toFixed(1)} min to ${formatAltitude(3000, units.system)}`),
       ...bar('Ceiling', (p.ceilingM - 3000) / 4200, formatAltitude(p.ceilingM, units.system)),
-      ...bar('Agility', agility(spec), agility(spec) > 0.72 ? 'superb' : agility(spec) > 0.55 ? 'good' : agility(spec) > 0.4 ? 'fair' : 'poor'),
+      ...bar(
+        'Agility',
+        agility(spec),
+        agility(spec) > 0.72 ? 'superb' : agility(spec) > 0.55 ? 'good' : agility(spec) > 0.4 ? 'fair' : 'poor',
+      ),
       ...bar('Firepower', spec.guns.filter((g) => g.mount !== 'flexible').length / 2, gunSummary(spec)),
       ...bar('Strength', p.structuralStrength, p.structuralStrength > 0.9 ? 'rugged' : p.structuralStrength > 0.7 ? 'sound' : 'fragile'),
     ),
     h('p', { class: 'spec-desc' }, spec.description),
-    h('p', { class: 'typed muted', style: 'font-size:.75em;margin:.4em 0 0' }, `${spec.manufacturer} · ${p.engineName}, ${p.enginePowerHp} hp · span ${spec.geometry.span.toFixed(2)} m · ${p.massLoaded} kg loaded`),
+    h(
+      'p',
+      { class: 'typed muted', style: 'font-size:.75em;margin:.4em 0 0' },
+      `${spec.manufacturer} · ${p.engineName}, ${p.enginePowerHp} hp · span ${spec.geometry.span.toFixed(2)} m · ${p.massLoaded} kg loaded`,
+    ),
   );
 }

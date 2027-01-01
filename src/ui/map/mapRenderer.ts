@@ -52,7 +52,15 @@ export function missionMapView(m: MissionDefinition, units: UnitSystem, aspect =
     ...m.balloons.map((b) => ({ kind: 'balloon' as const, x: b.x, z: b.z, side: b.side })),
     ...m.groundTargets.map((g) => ({ kind: 'ground' as const, x: g.x, z: g.z, side: g.side, label: g.type.replace(/-/g, ' ') })),
   ];
-  if (player) markers.push({ kind: 'aircraft', x: player.start.x, z: player.start.z, heading: player.start.heading, side: player.side, isPlayer: true });
+  if (player)
+    markers.push({
+      kind: 'aircraft',
+      x: player.start.x,
+      z: player.start.z,
+      heading: player.start.heading,
+      side: player.side,
+      isPlayer: true,
+    });
   return {
     date: m.date,
     units,

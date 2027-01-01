@@ -14,9 +14,12 @@ import { createServer } from 'vite';
 const HERE = fileURLToPath(new URL('../../', import.meta.url));
 const { values: o } = parseArgs({
   options: {
-    plane: { type: 'string', default: 'bristol_f2b' }, enemy: { type: 'string', default: 'albatros_dv' },
-    graphics: { type: 'string', default: 'high' }, port: { type: 'string', default: '5174' },
-    root: { type: 'string', default: HERE }, open: { type: 'boolean', default: true },
+    plane: { type: 'string', default: 'bristol_f2b' },
+    enemy: { type: 'string', default: 'albatros_dv' },
+    graphics: { type: 'string', default: 'high' },
+    port: { type: 'string', default: '5174' },
+    root: { type: 'string', default: HERE },
+    open: { type: 'boolean', default: true },
   },
   allowNegative: true,
 });
@@ -29,10 +32,14 @@ const server = await createServer({
   root,
   configFile: resolve(root, 'vite.config.ts'),
   server: { port: Number(o.port), strictPort: true, hmr: false, open: o.open && path, fs: { allow: [root, HERE] } },
-  plugins: [{
-    name: 'damage-demo',
-    transformIndexHtml: () => [{ tag: 'script', attrs: { type: 'module', src: `/@fs${resolve(HERE, 'tools/playtest/damage-demo-page.js')}` }, injectTo: 'body' }],
-  }],
+  plugins: [
+    {
+      name: 'damage-demo',
+      transformIndexHtml: () => [
+        { tag: 'script', attrs: { type: 'module', src: `/@fs${resolve(HERE, 'tools/playtest/damage-demo-page.js')}` }, injectTo: 'body' },
+      ],
+    },
+  ],
 });
 await server.listen();
 console.log(`Code from ${root}\n  http://localhost:${o.port}${path}\nCtrl-C stops it.`);

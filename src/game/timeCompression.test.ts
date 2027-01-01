@@ -16,7 +16,13 @@ function ctx(o: Partial<CompressionContext> = {}): CompressionContext {
   };
 }
 
-function target(side: 'allied' | 'central', x: number, z: number, type: GroundTargetEntity['type'] = 'truck', destroyed = false): GroundTargetEntity {
+function target(
+  side: 'allied' | 'central',
+  x: number,
+  z: number,
+  type: GroundTargetEntity['type'] = 'truck',
+  destroyed = false,
+): GroundTargetEntity {
   return { id: 1, kind: 'ground', type, side, position: new Vector3(x, 0, z), heading: 0, health: 1, destroyed };
 }
 
@@ -55,7 +61,12 @@ describe('compressionBlock', () => {
 });
 
 describe('ThreatWatch', () => {
-  const player = { id: 7, side: 'allied' as const, state: { position: new Vector3(0, 1500, 0) }, damage: { zones: { engine: 0, pilot: 0 } } };
+  const player = {
+    id: 7,
+    side: 'allied' as const,
+    state: { position: new Vector3(0, 1500, 0) },
+    damage: { zones: { engine: 0, pilot: 0 } },
+  };
 
   it('records hits on the player, silent damage, near flak and near-miss bullets', () => {
     const w = new ThreatWatch();
@@ -79,7 +90,14 @@ describe('ThreatWatch', () => {
     expect(w4.secondsSince(5)).toBe(Infinity);
 
     const w5 = new ThreatWatch();
-    w5.update(player, [{ position: new Vector3(20, 1500, 0), side: 'central' }, { position: new Vector3(5, 1500, 0), side: 'allied' }], 3);
+    w5.update(
+      player,
+      [
+        { position: new Vector3(20, 1500, 0), side: 'central' },
+        { position: new Vector3(5, 1500, 0), side: 'allied' },
+      ],
+      3,
+    );
     expect(w5.secondsSince(3)).toBe(0);
     const w6 = new ThreatWatch();
     w6.update(player, [{ position: new Vector3(5, 1500, 0), side: 'allied' }], 3);

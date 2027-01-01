@@ -42,7 +42,10 @@ const page = await browser.newPage({ viewport: { width, height }, deviceScaleFac
 const errors = [];
 page.on('pageerror', (e) => errors.push(`${page.url()}: ${e.message}`));
 // Missing Blender art (public/art/*.jpg) 404s by design until the art lands.
-page.on('console', (m) => m.type() === 'error' && !m.text().startsWith('Failed to load resource') && errors.push(`${page.url()}: ${m.text()}`));
+page.on(
+  'console',
+  (m) => m.type() === 'error' && !m.text().startsWith('Failed to load resource') && errors.push(`${page.url()}: ${m.text()}`),
+);
 for (const [name, query, advance] of shots) {
   if (filter && !name.includes(filter)) continue;
   await page.goto(`${base}/dev/ui.html?${query}`);

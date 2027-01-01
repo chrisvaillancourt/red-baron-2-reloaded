@@ -22,7 +22,12 @@ const MASTHEAD: Record<Nation, string> = {
 };
 
 const PRICE: Record<Nation, string> = { britain: 'One Penny', germany: '10 Pfennig', france: '10 Centimes', usa: 'Two Cents' };
-const TELEGRAPH: Record<Nation, string> = { britain: 'Post Office Telegraphs', germany: 'Reichstelegraph', france: 'Télégramme officiel', usa: 'Telegram' };
+const TELEGRAPH: Record<Nation, string> = {
+  britain: 'Post Office Telegraphs',
+  germany: 'Reichstelegraph',
+  france: 'Télégramme officiel',
+  usa: 'Telegram',
+};
 
 const MINISTRY: Record<Nation, string> = {
   britain: 'War Office, London',
@@ -104,7 +109,14 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
           'div',
           { class: 'telegram' },
           h('div', { class: 't-head' }, h('span', null, TELEGRAPH[nation]), h('span', null, formatDate(mission.date))),
-          h('div', { class: 't-body' }, h('span', { class: 'strip' }, line), h('br'), h('br'), h('span', { class: 'strip' }, `— ${MINISTRY[nation].toUpperCase()}`)),
+          h(
+            'div',
+            { class: 't-body' },
+            h('span', { class: 'strip' }, line),
+            h('br'),
+            h('br'),
+            h('span', { class: 'strip' }, `— ${MINISTRY[nation].toUpperCase()}`),
+          ),
         );
       },
     });
@@ -124,9 +136,19 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
         h(
           'div',
           { class: 'hdr' },
-          h('div', null, h('div', { class: 'engraved muted', style: 'font-size:.8em' }, 'Combat Report'), h('h2', null, mission.title), h('div', { class: 'typed muted' }, `${FATE_LABEL[fate]} · ${formatDate(mission.date)}`)),
+          h(
+            'div',
+            null,
+            h('div', { class: 'engraved muted', style: 'font-size:.8em' }, 'Combat Report'),
+            h('h2', null, mission.title),
+            h('div', { class: 'typed muted' }, `${FATE_LABEL[fate]} · ${formatDate(mission.date)}`),
+          ),
           // An abandoned flight is never credited, even with its objectives ticked; say why.
-          stamp(success ? 'Mission Successful' : result.aborted ? 'Mission Abandoned' : 'Mission Failed', success ? 'green' : '', 'big slam outcome'),
+          stamp(
+            success ? 'Mission Successful' : result.aborted ? 'Mission Abandoned' : 'Mission Failed',
+            success ? 'green' : '',
+            'big slam outcome',
+          ),
         ),
         h('hr', { class: 'rule double' }),
         h(
@@ -135,48 +157,64 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
           h(
             'div',
             { class: 'report-main' },
-        h('div', { class: 'field-label' }, 'Claims'),
-        h(
-          'div',
-          { class: 'claims' },
-          ...(claims.length
-            ? claims.map((c) =>
-                h(
+            h('div', { class: 'field-label' }, 'Claims'),
+            h(
+              'div',
+              { class: 'claims' },
+              ...(claims.length
+                ? claims.map((c) =>
+                    h(
+                      'div',
+                      { class: 'claim' },
+                      h('span', null, `${victimName(c)}${c.victimAceId ? ' (ace)' : ''}${c.shared ? ' (shared)' : ''}`),
+                      report
+                        ? stamp(c.confirmed ? 'Confirmed' : 'Unconfirmed', c.confirmed ? '' : 'blue', 'slam')
+                        : stamp('Claimed', 'blue'),
+                    ),
+                  )
+                : [h('div', { class: 'typed muted' }, 'No claims submitted.')]),
+            ),
+            h(
+              'div',
+              { class: 'report-stats' },
+              statBox(formatDuration(result.flightTimeS), 'Time aloft'),
+              statBox(result.roundsFired, 'Rounds fired'),
+              statBox(result.hits, 'Hits'),
+              statBox(percent(acc), 'Accuracy'),
+              // A bombing sortie: what the aircraft dropped, and the bursts that reached a target.
+              result.bombsDropped !== undefined ? statBox(result.bombsDropped, 'Bombs dropped') : null,
+              result.bombsDropped !== undefined ? statBox(result.bombHits ?? 0, 'Bomb hits') : null,
+            ),
+            mission.objectives.length
+              ? h(
+                  'ul',
+                  { class: 'objectives' },
+                  ...mission.objectives.map((o) => {
+                    const done = result.objectives.find((r) => r.id === o.id)?.completed;
+                    return h('li', { class: `${o.primary ? 'primary' : ''} ${done ? 'done' : ''}` }, o.description);
+                  }),
+                )
+              : null,
+            result.friendlyLosses.length
+              ? h(
                   'div',
-                  { class: 'claim' },
-                  h('span', null, `${victimName(c)}${c.victimAceId ? ' (ace)' : ''}${c.shared ? ' (shared)' : ''}`),
-                  report ? stamp(c.confirmed ? 'Confirmed' : 'Unconfirmed', c.confirmed ? '' : 'blue', 'slam') : stamp('Claimed', 'blue'),
-                ),
-              )
-            : [h('div', { class: 'typed muted' }, 'No claims submitted.')]),
-        ),
-        h(
-          'div',
-          { class: 'report-stats' },
-          statBox(formatDuration(result.flightTimeS), 'Time aloft'),
-          statBox(result.roundsFired, 'Rounds fired'),
-          statBox(result.hits, 'Hits'),
-          statBox(percent(acc), 'Accuracy'),
-          // A bombing sortie: what the aircraft dropped, and the bursts that reached a target.
-          result.bombsDropped !== undefined ? statBox(result.bombsDropped, 'Bombs dropped') : null,
-          result.bombsDropped !== undefined ? statBox(result.bombHits ?? 0, 'Bomb hits') : null,
-        ),
-        mission.objectives.length
-          ? h(
-              'ul',
-              { class: 'objectives' },
-              ...mission.objectives.map((o) => {
-                const done = result.objectives.find((r) => r.id === o.id)?.completed;
-                return h('li', { class: `${o.primary ? 'primary' : ''} ${done ? 'done' : ''}` }, o.description);
-              }),
-            )
-          : null,
-        result.friendlyLosses.length
-          ? h('div', null, h('div', { class: 'field-label' }, 'Losses'), h('div', { class: 'typed', style: 'font-size:.9em' }, result.friendlyLosses.map((l) => `${l.name} — ${FATE_LABEL[l.fate].toLowerCase()}`).join('; ')))
-          : null,
+                  null,
+                  h('div', { class: 'field-label' }, 'Losses'),
+                  h(
+                    'div',
+                    { class: 'typed', style: 'font-size:.9em' },
+                    result.friendlyLosses.map((l) => `${l.name} — ${FATE_LABEL[l.fate].toLowerCase()}`).join('; '),
+                  ),
+                )
+              : null,
           ),
           report?.narrative.length
-            ? h('div', { class: 'report-side' }, h('div', { class: 'field-label' }, 'Remarks of the commanding officer'), h('div', { class: 'narrative' }, ...report.narrative.map((t) => h('p', takesDropCap(t) ? null : { class: 'no-cap' }, t))))
+            ? h(
+                'div',
+                { class: 'report-side' },
+                h('div', { class: 'field-label' }, 'Remarks of the commanding officer'),
+                h('div', { class: 'narrative' }, ...report.narrative.map((t) => h('p', takesDropCap(t) ? null : { class: 'no-cap' }, t))),
+              )
             : null,
         ),
         h('div', { class: 'report-foot' }, playtestStrip(), continueBtn()),
@@ -238,7 +276,11 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
         },
       ),
       input,
-      h('button', { class: 'btn small', type: 'button', 'data-testid': 'copy-flight-report', onClick: () => void copyFlightReport() }, 'Copy flight report'),
+      h(
+        'button',
+        { class: 'btn small', type: 'button', 'data-testid': 'copy-flight-report', onClick: () => void copyFlightReport() },
+        'Copy flight report',
+      ),
       savedLabel,
     );
   }
@@ -305,7 +347,11 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
       ctx.toast('Flight report copied. Paste it into the chat or save it under playtests/.');
     } catch {
       // Refused (permissions, an insecure origin): show it for copying by hand.
-      const box = h('textarea', { class: 'flight-report-text', readonly: '', rows: '14', 'aria-label': 'Flight report', spellcheck: 'false' }, text);
+      const box = h(
+        'textarea',
+        { class: 'flight-report-text', readonly: '', rows: '14', 'aria-label': 'Flight report', spellcheck: 'false' },
+        text,
+      );
       requestAnimationFrame(() => box.select());
       ctx.toast('The clipboard refused the report: copy it from the box.');
       await ctx.confirm({ title: 'Flight report', body: box, infoOnly: true, confirmLabel: 'Done', className: 'wide' });
@@ -321,14 +367,28 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
           'div',
           { class: 'newspaper' },
           h('div', { class: 'masthead' }, MASTHEAD[nation]),
-          h('div', { class: 'dateline' }, h('span', null, formatDate(mission.date)), h('span', null, 'Special War Edition'), h('span', null, PRICE[nation])),
+          h(
+            'div',
+            { class: 'dateline' },
+            h('span', null, formatDate(mission.date)),
+            h('span', null, 'Special War Edition'),
+            h('span', null, PRICE[nation]),
+          ),
           h('div', { class: 'headline' }, report.newspaperHeadline),
           h(
             'div',
             { class: 'cols' },
-            h('p', null, `From our correspondent at the front. — ${name}${squadron ? ` of ${squadron.name}` : ''} was in action again this week in the skies above the lines.`),
+            h(
+              'p',
+              null,
+              `From our correspondent at the front. — ${name}${squadron ? ` of ${squadron.name}` : ''} was in action again this week in the skies above the lines.`,
+            ),
             h('p', null, newspaperBody(report)),
-            h('p', null, `The ${serviceName(nation, mission.date, pilot?.squadronId)} continues to hold the upper hand, and the public may take heart from the daring of these young men of the air.`),
+            h(
+              'p',
+              null,
+              `The ${serviceName(nation, mission.date, pilot?.squadronId)} continues to hold the upper hand, and the public may take heart from the daring of these young men of the air.`,
+            ),
           ),
           h('div', { style: 'text-align:right;margin-top:1em' }, continueBtn()),
         ),
@@ -348,8 +408,18 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
           h('div', { class: 'c-kicker' }, 'By order of the General Staff'),
           h('h2', null, 'Promotion'),
           h('div', { class: 'photo' }, svg(pilotPortrait(nation, 140))),
-          h('div', { class: 'rank-insignia' }, h('span', { class: 'from' }, rankDisplay(fromRankId).title), '→', h('span', null, rankDisplay(toRankId).title)),
-          h('p', { class: 'typed', style: 'max-width:30em' }, `${pilot ? `${pilot.firstName} ${pilot.lastName}` : 'You'} is promoted to the rank of ${rankDisplay(toRankId).title}, with effect from ${formatDate(mission.date)}.`),
+          h(
+            'div',
+            { class: 'rank-insignia' },
+            h('span', { class: 'from' }, rankDisplay(fromRankId).title),
+            '→',
+            h('span', null, rankDisplay(toRankId).title),
+          ),
+          h(
+            'p',
+            { class: 'typed', style: 'max-width:30em' },
+            `${pilot ? `${pilot.firstName} ${pilot.lastName}` : 'You'} is promoted to the rank of ${rankDisplay(toRankId).title}, with effect from ${formatDate(mission.date)}.`,
+          ),
           continueBtn(true),
         ),
     });
@@ -370,11 +440,21 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
           'div',
           { class: 'memorial' },
           fate === 'killed' ? svg(cross) : svg(pilotPortrait(nation, 110, 'memorial')),
-          h('div', { class: 'c-kicker engraved', style: 'color:var(--brass-hi)' }, fate === 'killed' ? 'Killed in action' : fate === 'captured' ? 'Prisoner of War' : 'The war is over'),
+          h(
+            'div',
+            { class: 'c-kicker engraved', style: 'color:var(--brass-hi)' },
+            fate === 'killed' ? 'Killed in action' : fate === 'captured' ? 'Prisoner of War' : 'The war is over',
+          ),
           h('h2', null, pilot ? `${pilot.firstName} ${pilot.lastName}` : name),
           h('div', { class: 'typed' }, `${pilot ? rankDisplay(pilot.rankId).title : ''}${squadron ? `, ${squadron.name}` : ''}`),
-          h('div', { class: 'typed' }, `${count(pilot?.missionsFlown ?? 0, 'sortie')} · ${count(confirmed, 'confirmed victory', 'confirmed victories')} · ${count(pilot?.medals.length ?? 0, 'decoration')}`),
-          fate === 'killed' ? null : h('p', { class: 'epilogue' }, fate === 'captured' ? 'Held as a prisoner until the Armistice.' : 'You survived the war.'),
+          h(
+            'div',
+            { class: 'typed' },
+            `${count(pilot?.missionsFlown ?? 0, 'sortie')} · ${count(confirmed, 'confirmed victory', 'confirmed victories')} · ${count(pilot?.medals.length ?? 0, 'decoration')}`,
+          ),
+          fate === 'killed'
+            ? null
+            : h('p', { class: 'epilogue' }, fate === 'captured' ? 'Held as a prisoner until the Armistice.' : 'You survived the war.'),
           continueBtn(true, 'Close the record'),
         );
       },
@@ -454,7 +534,11 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
           h('div', { class: 'c-kicker' }, 'Awarded'),
           h('h2', null, d.name),
           medal,
-          h('div', { class: 'citation paper' }, m.citation || d.description || `For conspicuous gallantry and devotion to duty in the air.`),
+          h(
+            'div',
+            { class: 'citation paper' },
+            m.citation || d.description || `For conspicuous gallantry and devotion to duty in the air.`,
+          ),
           continueBtn(true),
         );
       },

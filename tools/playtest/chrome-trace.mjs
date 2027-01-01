@@ -5,8 +5,11 @@ import { gunzipSync } from 'node:zlib';
 const CATEGORIES = [
   'toplevel', // every task, on every thread of every Chrome process
   'devtools.timeline', // names the game function a task ran; garbage collections
-  'v8', 'disabled-by-default-v8.gc',
-  'gpu', 'gpu.angle', 'disabled-by-default-gpu.service',
+  'v8',
+  'disabled-by-default-v8.gc',
+  'gpu',
+  'gpu.angle',
+  'disabled-by-default-gpu.service',
   'viz', // Chrome's own frame clock
   'blink.user_timing', // START_MARK
 ];
@@ -19,11 +22,18 @@ export async function startTrace(browser) {
   await cdp.send('Tracing.start', {
     transferMode: 'ReturnAsStream',
     streamCompression: 'gzip',
-    traceConfig: { recordMode: 'recordUntilFull', traceBufferSizeInKb: 1024 * 1024, includedCategories: CATEGORIES, excludedCategories: ['*'] },
+    traceConfig: {
+      recordMode: 'recordUntilFull',
+      traceBufferSizeInKb: 1024 * 1024,
+      includedCategories: CATEGORIES,
+      excludedCategories: ['*'],
+    },
   });
   return {
     async stop() {
-      const complete = new Promise((r) => { cdp.once('Tracing.tracingComplete', r); });
+      const complete = new Promise((r) => {
+        cdp.once('Tracing.tracingComplete', r);
+      });
       await cdp.send('Tracing.end');
       const { stream, dataLossOccurred } = await complete;
       const parts = [];
@@ -129,7 +139,8 @@ function busyTime(tasks, from, to) {
 /** An event's name, with the game function or the message it handled when the trace gives one. */
 function describe(e) {
   const d = e.args?.data;
-  if (d?.functionName || d?.url) return `${e.name} ${d.functionName || '(anonymous)'} ${(d.url ?? '').split('/').at(-1).split('?')[0]}:${d.lineNumber}`;
+  if (d?.functionName || d?.url)
+    return `${e.name} ${d.functionName || '(anonymous)'} ${(d.url ?? '').split('/').at(-1).split('?')[0]}:${d.lineNumber}`;
   const from = e.args?.src_func ?? e.args?.chrome_mojo_event_info?.mojo_interface_tag;
   return from ? `${e.name} (${from})` : e.name;
 }

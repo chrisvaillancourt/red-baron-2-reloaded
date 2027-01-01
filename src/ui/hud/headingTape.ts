@@ -16,7 +16,9 @@ export function createHeadingTape(): Instrument {
     if (d % 30 === 0) {
       const n = ((d % 360) + 360) % 360;
       const card = n === 0 ? 'N' : n === 90 ? 'E' : n === 180 ? 'S' : n === 270 ? 'W' : null;
-      strip.append(h('div', { class: `lbl ${card ? 'card' : ''}`, style: `left:${x}em` }, h('span', null, card ?? String(n / 10).padStart(2, '0'))));
+      strip.append(
+        h('div', { class: `lbl ${card ? 'card' : ''}`, style: `left:${x}em` }, h('span', null, card ?? String(n / 10).padStart(2, '0'))),
+      );
     }
   }
   tape.append(strip);

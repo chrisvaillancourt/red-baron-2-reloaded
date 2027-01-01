@@ -28,7 +28,16 @@ function duel(seed: number, from: Vector3) {
   const wing = world.addAircraft({ aircraftId: 'dh4', side: 'allied', x: -36, z: 45, alt: 2506, heading: EAST, flightId: 'b' });
   world.addAI(wing, 'regular', { role: 'friendly', task: 'bomb', leaderId: bomber.id, formationSlot: 1 });
   const hdg = Math.atan2(-from.x, from.z); // toward the bomber: forward (sin h, -cos h) = -from
-  const dv = world.addAircraft({ aircraftId: 'fokker_dvii', side: 'central', x: from.x, z: from.z, alt: 2500 + from.y, heading: hdg, flightId: 'e', skill: 'veteran' });
+  const dv = world.addAircraft({
+    aircraftId: 'fokker_dvii',
+    side: 'central',
+    x: from.x,
+    z: from.z,
+    alt: 2500 + from.y,
+    heading: hdg,
+    flightId: 'e',
+    skill: 'veteran',
+  });
   world.addAI(dv, 'veteran', { role: 'enemy', task: 'defend' });
   return { world, bombers: [bomber, wing], dv };
 }
@@ -68,7 +77,7 @@ function blindShare(on: boolean) {
 }
 
 describe('fighters against bombers on the real flight model', { timeout: 60_000 }, () => {
-  it('attackers keep out of a bomber\'s fields of fire and take fewer hits from its gunner', () => {
+  it("attackers keep out of a bomber's fields of fire and take fewer hits from its gunner", () => {
     const off = blindShare(false);
     const on = blindShare(true);
     process.stdout.write(`blind spot off: ${JSON.stringify(off)}\nblind spot on:  ${JSON.stringify(on)}\n`);
@@ -84,7 +93,16 @@ describe('fighters against bombers on the real flight model', { timeout: 60_000 
     world.addFlight(routeFlight('b', 'allied', 'dh4', far, { task: 'bomb' }));
     world.addFlight(routeFlight('x', 'allied', 'sopwith_camel', far, { task: 'escort', escortFlightId: 'b' }));
     world.addFlight(routeFlight('e', 'central', 'albatros_dv', [], { task: 'defend' }));
-    const dv = world.addAircraft({ aircraftId: 'albatros_dv', side: 'central', x: 0, z: 0, alt: 2500, heading: EAST, flightId: 'e', skill: 'veteran' });
+    const dv = world.addAircraft({
+      aircraftId: 'albatros_dv',
+      side: 'central',
+      x: 0,
+      z: 0,
+      alt: 2500,
+      heading: EAST,
+      flightId: 'e',
+      skill: 'veteran',
+    });
     const ctl = world.addAI(dv, 'veteran', { role: 'enemy', task: 'defend' });
     // The escort crosses 250 m ahead, the bombers are 2.5 km out: both northbound.
     const camel = world.addAircraft({ aircraftId: 'sopwith_camel', side: 'allied', x: 250, z: 60, alt: 2520, heading: 0, flightId: 'x' });
@@ -117,7 +135,8 @@ function escorted(seed: number) {
   const esc = world.addAI(camel, 'regular', { role: 'friendly', task: 'escort' });
   return { world, bombers: [lead, wing], camel, esc };
 }
-const fromBombers = (a: AircraftEntity, bombers: AircraftEntity[]) => Math.min(...bombers.filter((b) => b.outcome === null).map((b) => b.state.position.distanceTo(a.state.position)));
+const fromBombers = (a: AircraftEntity, bombers: AircraftEntity[]) =>
+  Math.min(...bombers.filter((b) => b.outcome === null).map((b) => b.state.position.distanceTo(a.state.position)));
 
 describe('escorts on the real flight model', { timeout: 60_000 }, () => {
   it('stay with their bombers while an enemy scout only shadows them', () => {
@@ -125,7 +144,15 @@ describe('escorts on the real flight model', { timeout: 60_000 }, () => {
       const { world, bombers, camel, esc } = escorted(seed);
       // A D.V flying alongside 1.3 km off, not attacking (a recon task never engages).
       world.addFlight(routeFlight('e', 'central', 'albatros_dv', far, { task: 'recon' }));
-      const dv = world.addAircraft({ aircraftId: 'albatros_dv', side: 'central', x: 200, z: -1300, alt: 2600, heading: EAST, flightId: 'e' });
+      const dv = world.addAircraft({
+        aircraftId: 'albatros_dv',
+        side: 'central',
+        x: 200,
+        z: -1300,
+        alt: 2600,
+        heading: EAST,
+        flightId: 'e',
+      });
       world.addAI(dv, 'regular', { role: 'enemy', task: 'recon' });
       let chased = 0;
       let farthest = 0;
@@ -146,7 +173,16 @@ describe('escorts on the real flight model', { timeout: 60_000 }, () => {
       const { world, esc } = escorted(seed);
       world.addFlight(routeFlight('e', 'central', 'albatros_dv', [], { task: 'defend' }));
       // Coming in from ahead and above to attack the formation.
-      const dv = world.addAircraft({ aircraftId: 'albatros_dv', side: 'central', x: 2200, z: 300, alt: 2700, heading: -EAST, flightId: 'e', skill: 'veteran' });
+      const dv = world.addAircraft({
+        aircraftId: 'albatros_dv',
+        side: 'central',
+        x: 2200,
+        z: 300,
+        alt: 2700,
+        heading: -EAST,
+        flightId: 'e',
+        skill: 'veteran',
+      });
       world.addAI(dv, 'veteran', { role: 'enemy', task: 'defend' });
       let on = false;
       runSim(world, 90, { onStep: () => void (on ||= esc.targetId === dv.id) });

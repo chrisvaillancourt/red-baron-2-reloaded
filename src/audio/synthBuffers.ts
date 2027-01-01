@@ -4,18 +4,7 @@
  * (sampleRate, seed) returning mono Float32Arrays, so they are testable in Node.
  */
 import type { GunType } from '../core/types';
-import {
-  biquad,
-  brownNoise,
-  envelope,
-  makeLoopable,
-  mixInto,
-  normalize,
-  pinkNoise,
-  removeDc,
-  rng,
-  whiteNoise,
-} from './dsp';
+import { biquad, brownNoise, envelope, makeLoopable, mixInto, normalize, pinkNoise, removeDc, rng, whiteNoise } from './dsp';
 
 // ---------------------------------------------------------------------------
 // Engines
@@ -51,13 +40,61 @@ interface EngineProfile {
 
 export const ENGINE_PROFILES: Record<EngineKind, EngineProfile> = {
   // Le Rhône / Clerget / Oberursel / Gnome: open exhaust ports spraying castor oil. Raw, lumpy, rasping.
-  rotary9: { pulsesPerRev: 4.5, cylinders: 9, decay: 0.0045, ring: 520, ringQ: 3, noiseMix: 0.6, thump: 95, ampVar: 0.35, cylSpread: 0.3, jitter: 0.06, rasp: 0.35 },
+  rotary9: {
+    pulsesPerRev: 4.5,
+    cylinders: 9,
+    decay: 0.0045,
+    ring: 520,
+    ringQ: 3,
+    noiseMix: 0.6,
+    thump: 95,
+    ampVar: 0.35,
+    cylSpread: 0.3,
+    jitter: 0.06,
+    rasp: 0.35,
+  },
   // Mercedes D.III / BMW / RAF 4a / Beardmore-type straight sixes: steady, deep throb.
-  inline6: { pulsesPerRev: 3, cylinders: 6, decay: 0.011, ring: 190, ringQ: 2.2, noiseMix: 0.3, thump: 60, ampVar: 0.1, cylSpread: 0.08, jitter: 0.015, rasp: 0.08 },
+  inline6: {
+    pulsesPerRev: 3,
+    cylinders: 6,
+    decay: 0.011,
+    ring: 190,
+    ringQ: 2.2,
+    noiseMix: 0.3,
+    thump: 60,
+    ampVar: 0.1,
+    cylSpread: 0.08,
+    jitter: 0.015,
+    rasp: 0.08,
+  },
   // Hispano-Suiza / Wolseley Viper V8: higher, buzzier drone.
-  v8: { pulsesPerRev: 4, cylinders: 8, decay: 0.008, ring: 300, ringQ: 2.5, noiseMix: 0.35, thump: 75, ampVar: 0.12, cylSpread: 0.12, jitter: 0.02, rasp: 0.12 },
+  v8: {
+    pulsesPerRev: 4,
+    cylinders: 8,
+    decay: 0.008,
+    ring: 300,
+    ringQ: 2.5,
+    noiseMix: 0.35,
+    thump: 75,
+    ampVar: 0.12,
+    cylSpread: 0.12,
+    jitter: 0.02,
+    rasp: 0.12,
+  },
   // Rolls-Royce Falcon / Eagle V12: smooth, powerful roar.
-  v12: { pulsesPerRev: 6, cylinders: 12, decay: 0.009, ring: 240, ringQ: 2, noiseMix: 0.35, thump: 65, ampVar: 0.07, cylSpread: 0.05, jitter: 0.012, rasp: 0.1 },
+  v12: {
+    pulsesPerRev: 6,
+    cylinders: 12,
+    decay: 0.009,
+    ring: 240,
+    ringQ: 2,
+    noiseMix: 0.35,
+    thump: 65,
+    ampVar: 0.07,
+    cylSpread: 0.05,
+    jitter: 0.012,
+    rasp: 0.1,
+  },
 };
 
 /** Map an aircraft's engine name/type to a synthesis profile. */
@@ -134,15 +171,85 @@ interface GunProfile {
 
 const GUN_PROFILES: Record<GunType, GunProfile> = {
   // Water-jacketed Vickers: heavy, muffled "thud".
-  vickers: { crackFreq: 1200, crackQ: 1.1, crackDecay: 0.022, bodyFrom: 150, bodyTo: 55, bodyDecay: 0.06, bodyGain: 1.0, clickFreq: 3400, clickDelay: 0.022, clickGain: 0.25, ring: 0, ringDecay: 0, length: 0.2 },
+  vickers: {
+    crackFreq: 1200,
+    crackQ: 1.1,
+    crackDecay: 0.022,
+    bodyFrom: 150,
+    bodyTo: 55,
+    bodyDecay: 0.06,
+    bodyGain: 1.0,
+    clickFreq: 3400,
+    clickDelay: 0.022,
+    clickGain: 0.25,
+    ring: 0,
+    ringDecay: 0,
+    length: 0.2,
+  },
   // LMG 08/15: sharper, a touch higher than the Vickers.
-  spandau: { crackFreq: 1750, crackQ: 1.2, crackDecay: 0.018, bodyFrom: 175, bodyTo: 62, bodyDecay: 0.05, bodyGain: 0.9, clickFreq: 4200, clickDelay: 0.016, clickGain: 0.3, ring: 0, ringDecay: 0, length: 0.18 },
+  spandau: {
+    crackFreq: 1750,
+    crackQ: 1.2,
+    crackDecay: 0.018,
+    bodyFrom: 175,
+    bodyTo: 62,
+    bodyDecay: 0.05,
+    bodyGain: 0.9,
+    clickFreq: 4200,
+    clickDelay: 0.016,
+    clickGain: 0.3,
+    ring: 0,
+    ringDecay: 0,
+    length: 0.18,
+  },
   // Air-cooled Lewis: lighter bark with a ringing aluminium shroud.
-  lewis: { crackFreq: 2400, crackQ: 1.3, crackDecay: 0.014, bodyFrom: 210, bodyTo: 85, bodyDecay: 0.035, bodyGain: 0.7, clickFreq: 5000, clickDelay: 0.012, clickGain: 0.3, ring: 880, ringDecay: 0.04, length: 0.16 },
+  lewis: {
+    crackFreq: 2400,
+    crackQ: 1.3,
+    crackDecay: 0.014,
+    bodyFrom: 210,
+    bodyTo: 85,
+    bodyDecay: 0.035,
+    bodyGain: 0.7,
+    clickFreq: 5000,
+    clickDelay: 0.012,
+    clickGain: 0.3,
+    ring: 880,
+    ringDecay: 0.04,
+    length: 0.16,
+  },
   // Parabellum: fast, bright rattle.
   // Hotchkiss (Voisin III): air-cooled with finned barrel, a slow, dry, heavy knock.
-  hotchkiss: { crackFreq: 1500, crackQ: 1.1, crackDecay: 0.02, bodyFrom: 165, bodyTo: 60, bodyDecay: 0.055, bodyGain: 0.95, clickFreq: 3800, clickDelay: 0.024, clickGain: 0.35, ring: 0, ringDecay: 0, length: 0.2 },
-  parabellum: { crackFreq: 2800, crackQ: 1.4, crackDecay: 0.012, bodyFrom: 230, bodyTo: 95, bodyDecay: 0.03, bodyGain: 0.65, clickFreq: 5300, clickDelay: 0.01, clickGain: 0.35, ring: 0, ringDecay: 0, length: 0.14 },
+  hotchkiss: {
+    crackFreq: 1500,
+    crackQ: 1.1,
+    crackDecay: 0.02,
+    bodyFrom: 165,
+    bodyTo: 60,
+    bodyDecay: 0.055,
+    bodyGain: 0.95,
+    clickFreq: 3800,
+    clickDelay: 0.024,
+    clickGain: 0.35,
+    ring: 0,
+    ringDecay: 0,
+    length: 0.2,
+  },
+  parabellum: {
+    crackFreq: 2800,
+    crackQ: 1.4,
+    crackDecay: 0.012,
+    bodyFrom: 230,
+    bodyTo: 95,
+    bodyDecay: 0.03,
+    bodyGain: 0.65,
+    clickFreq: 5300,
+    clickDelay: 0.01,
+    clickGain: 0.35,
+    ring: 0,
+    ringDecay: 0,
+    length: 0.14,
+  },
 };
 
 export function gunShot(type: GunType, sampleRate: number, seed = 1): Float32Array {
@@ -532,7 +639,10 @@ export function uiSound(kind: UiSound, sampleRate: number, seed = 1): Float32Arr
   };
   switch (kind) {
     case 'click': {
-      const out = tone(Math.round(0.05 * sampleRate), [[1900, 0.6, 0.012, 0], [3800, 0.2, 0.006, 0]]);
+      const out = tone(Math.round(0.05 * sampleRate), [
+        [1900, 0.6, 0.012, 0],
+        [3800, 0.2, 0.006, 0],
+      ]);
       const c = biquad(whiteNoise(Math.round(0.003 * sampleRate), rand), 'highpass', 2500, 0.7, sampleRate);
       mixInto(out, c, 0, 0.6);
       return normalize(out, 0.5);
@@ -541,11 +651,22 @@ export function uiSound(kind: UiSound, sampleRate: number, seed = 1): Float32Arr
       return normalize(tone(Math.round(0.03 * sampleRate), [[3100, 0.4, 0.006, 0]]), 0.25);
     case 'confirm':
       return normalize(
-        tone(Math.round(0.45 * sampleRate), [[660, 0.6, 0.12, 0], [1320, 0.2, 0.06, 0], [990, 0.6, 0.18, 0.09], [1980, 0.2, 0.08, 0.09]]),
+        tone(Math.round(0.45 * sampleRate), [
+          [660, 0.6, 0.12, 0],
+          [1320, 0.2, 0.06, 0],
+          [990, 0.6, 0.18, 0.09],
+          [1980, 0.2, 0.08, 0.09],
+        ]),
         0.5,
       );
     case 'back':
-      return normalize(tone(Math.round(0.35 * sampleRate), [[700, 0.6, 0.08, 0], [470, 0.6, 0.12, 0.07]]), 0.45);
+      return normalize(
+        tone(Math.round(0.35 * sampleRate), [
+          [700, 0.6, 0.08, 0],
+          [470, 0.6, 0.12, 0.07],
+        ]),
+        0.45,
+      );
     case 'typewriter': {
       const n = Math.round(0.08 * sampleRate);
       const out = biquad(whiteNoise(n, rand), 'highpass', 1400 + 800 * rand(), 0.8, sampleRate);
