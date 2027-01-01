@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WebGPU trial — Red Baron II: Reloaded</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font: 12px/1.4 ui-monospace, Menlo, monospace; }
+      canvas { display: block; width: 100vw; height: 100vh; }
+      #info { position: fixed; top: 8px; left: 8px; background: rgba(20, 18, 14, 0.78); color: #e8dfc8; padding: 6px 10px; border-radius: 6px; white-space: pre; max-width: 92vw; overflow: hidden; }
+      #info.hidden { display: none; }
+      #errors { color: #ff9c8a; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div id="info"><span id="stats">starting…</span><div id="errors"></div></div>
+    <script type="module" src="/src/render/dev/gpuTrial.ts"></script>
+  </body>
+</html>

@@ -5,16 +5,11 @@
  * season's leaf tone. Crowns carry a `crown` attribute of 1 (trunks 0), which the material uses in
  * winter to turn them into a see-through tangle of bare twigs.
  */
-import {
-  BufferGeometry,
-  Color,
-  CylinderGeometry,
-  Float32BufferAttribute,
-  IcosahedronGeometry,
-  MeshStandardMaterial,
-  OctahedronGeometry,
-} from 'three';
+import { BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, IcosahedronGeometry, OctahedronGeometry } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Fn, attribute, float, mix, renderGroup, uniform } from 'three/tsl';
+import { MeshStandardNodeMaterial, type NodeBuilder } from 'three/webgpu';
+import { settle } from './nodes/settled';
 import type { Season } from './treeCells';
 
 function paint(g: BufferGeometry, c: Color): BufferGeometry {
@@ -161,24 +156,32 @@ export function pollardGeometry(): BufferGeometry {
 
 /** The tree material, with its winter look: crowns see-through twigs (alpha-to-coverage, no sorting). */
 export interface TreeMaterial {
-  material: MeshStandardMaterial;
+  material: MeshStandardNodeMaterial;
   setSeason(s: Season): void;
 }
 
+/**
+ * Vertex colors, and in winter crowns become a sparse tangle of bare twigs.
+ * Alpha 0.38 where the geometry's `crown` attribute is 1, drawn with alpha-to-coverage: the multisampled
+ * target keeps about that share of each crown pixel's samples, so canopies are see-through with no
+ * transparency sorting. Not blended: the material stays opaque (`transparent` false), and three blends only
+ * transparent materials.
+ *
+ * Without multisampling (presets without anti-aliasing) alpha-to-coverage does nothing, and the alpha would
+ * only reach the canvas; so the alpha is 1 there, chosen when the shader is built from the target's sample
+ * count, as three's own `shapeCircle` does. Three builds a separate shader for each case (RenderObject's
+ * cache key carries `alphaToCoverage && currentSamples > 0`).
+ *
+ * Settled (nodes/settled.ts): trees don't move, and `bare` must be in renderGroup.
+ */
 export function treeMaterial(): TreeMaterial {
-  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-  const bare = { value: 0 };
-  // Alpha-to-coverage (MSAA) gives stable see-through canopies without transparency sorting; opaque when MSAA is off.
+  const bare = uniform(0).setGroup(renderGroup);
+  const material = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+  material.name = 'trees';
   material.alphaToCoverage = true;
-  material.onBeforeCompile = (sh) => {
-    sh.uniforms.uBare = bare;
-    sh.vertexShader =
-      'attribute float crown;\nvarying float vCrown;\n' +
-      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrown = crown;');
-    sh.fragmentShader =
-      'uniform float uBare;\nvarying float vCrown;\n' +
-      sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a = mix(1.0, 0.38, uBare * vCrown);');
-  };
-  material.customProgramCacheKey = () => 'rb2-trees-v1';
+  settle(material);
+  material.opacityNode = Fn((builder: NodeBuilder) =>
+    builder.renderer.currentSamples > 0 ? mix(float(1), float(0.38), bare.mul(attribute<'float'>('crown', 'float'))) : float(1),
+  )();
   return { material, setSeason: (s) => void (bare.value = s === 'winter' ? 1 : 0) };
 }

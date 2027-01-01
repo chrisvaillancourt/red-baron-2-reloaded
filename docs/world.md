@@ -71,7 +71,7 @@ segment in the same run.
 Where the picture is going next: [visuals plan](visuals.md).
 
 ```ts
-const world = createWorldRenderer(canvas, { quality: settings.graphics, date: mission.date });
+const world = await createWorldRenderer(canvas, { quality: settings.graphics, date: mission.date }); // rejects if it can't start
 const camera = new PerspectiveCamera(fov, aspect, world.near, world.far); // reversed-Z (log-depth fallback)
 world.setEnvironment(mission.date, mission.timeOfDay, mission.weather);
 bus.onAny((e) => world.handleEvent(e));
@@ -80,6 +80,14 @@ world.update(dt, camera, worldQuery, combat.bullets);
 world.render(camera);
 ```
 
+* **Renderer** (step 2 of the [visuals plan](visuals.md), in progress): three's `WebGPURenderer`, on native WebGPU or its WebGL 2 fallback (`gpuRenderer.ts`). It starts asynchronously, so `createWorldRenderer` resolves once it can draw; a flight or battery canceled meanwhile disposes what it gets. `?renderer=webgpu` or `?renderer=webgl` in the URL forces a backend in any build (`E2E_RENDERER` does it for the browser tests); `world.stats()` and flight reports give `backend` and `depth` (reversed on WebGPU and on the fallback with `EXT_clip_control`, logarithmic without; there the shader writes the depth and polygon offset does nothing, so decals (bullet holes, rivers) pull their depth a little nearer the eye with `logDepthOffset` in `nodes/shared.ts`.) Flat things on the ground (town lanes, garden plots, roads, craters, mown grass) share a stack of heights, `ON_GROUND` in `groundLayers.ts`, and one rule, `lieOnGround`, that raises them all 0.2 mm more for each metre of distance. So the higher one shows from every angle and in every depth mode, and the rise hides under a quarter of a pixel of a hedge standing on a garden plot. Polygon offset, which grows with the slope, hid such hedges. Each `render()` starts a new node frame (`advanceNodeFrame`): three starts one only in its own animation loop, and a pass draws its scene once per node frame, so without it a second draw in a frame would show the old picture. Every material is a node material, in its own module; what the camera-facing effects share (the GLSL noise, a camera-facing billboard) is in `nodes/shared.ts`. The spotting dot is a quad sized to `DOT_PX` CSS pixels each frame, since WebGPU draws points one pixel wide; each pixel filters its gradient over a footprint 1.2 device pixels in radius, so it spreads over a few pixels as the WebGL point sprite's mipmaps did instead of sitting in one dark pixel (`spotDot.ts` has the measurements).
+* **Losing the graphics card:** three restores neither backend's device. A lost device calls `world.onDeviceLost` once and nothing is drawn after. A flight then holds still, builds a new renderer and world on a new canvas beneath its first one (which keeps the input listeners, focus and pointer lock for the whole flight) with the same aircraft, streams the terrain and prewarms, and goes on, as often as it happens (up to 4 new renderers a flight; `world.lost` also shows a loss that came before the handler was set). It ends, with its result, only if that fails (docs/game.md, "Errors"). Airfield Defense ends the battery, as before, whether it was playing or loading.
+* **Shaders before take-off:** `await world.prewarm(camera)` reveals everything, runs `compileAsync`, draws one frame through `render()` (so the pipelines built match the flight's: the post pass target and sample count, the lights, the shadow map) and waits for the graphics card to finish (`waitForGpu`). A cold first frame takes seconds of compiling on the fallback and seconds of GPU work on WebGPU; both stay behind the loading screen.
+* **Writing a material: what three does with it in every drawing** (three r188; measured in the held `perf:layers` views). Three keeps no main-thread cost for an object that hasn't changed, except in these cases:
+  * **A node property refreshes the object fully in every drawing.** An object whose material has any node property (`colorNode`, `positionNode`, `opacityNode`...) has its nodes updated and every uniform buffer compared and uploaded in every `render()`, moved or not (`NodeMaterialObserver.needsRefresh`, `hasNode`). A plain material gets that only when the object moves or its material changes. For a node material on something that never moves, call `settle(material)` (`nodes/settled.ts`). Then every uniform of its own that changes after it is built must be in `renderGroup` (`uniform(x).setGroup(renderGroup)`), and none may use `onObjectUpdate`. A texture it reads may change: the object still gets a full refresh then. The terrain, trees, rivers and the aerodrome grass are settled. Don't settle what moves in every frame, such as aircraft, effects and clouds: three refreshes those fully anyway.
+  * **Uniforms shared by every object go in `renderGroup`.** In the default objectGroup a uniform is uploaded only with an object's full refresh. A still object with a plain or settled material would then keep the value it was first drawn with. Haze, cloud shadows, the sun's colour and the camera axes are in `renderGroup`, where three keeps its own camera, light and fog uniforms.
+  * **`DynamicDrawUsage` uploads a buffer in every `render()`, changed or not** (`Attributes.update`), and a frame makes several: the shadow map, the scene pass and the glow. Leave buffers static and set `needsUpdate` (with `addUpdateRange` for part of one) when you rewrite them. Thirteen such buffers in the tracers, particles and clouds cost 0.4 to 0.7 ms of main thread a drawing on WebGPU in the `low` and `woods` views.
+* Haze (`haze.ts`): the scene is linear until tone mapping at the end, so haze mixes in a perceptual space, `pow(mix(pow(c, g), pow(fog, g), k), 1/g)` with g = 1/7, the exponent closest to the old display-space mix over typical ground, cloud and sky colors (0.012 mean display error; 1/2.2 gives 0.023, a linear mix 0.053; `haze.test.ts`). The fog color is `displayToLinear` of the old display fog color. Three's materials get it from `scene.fogNode`; custom node materials call `applyHaze(rgb, distance)`.
 * Add aircraft visuals etc. to `world.scene`. Sun shadows follow the camera (±220 m), so only nearby casters matter; set `castShadow` on aircraft.
 * Loading screen: keep calling `update()` with the start camera and `await world.whenReady()` (resolves when no terrain chunks, near tree cells, town tiles within `townDetailDistance` or bushy hedgerow cells within 450 m are pending; farther town tiles and hedges stream in during the first seconds of flight, nearest first). A worker that fails, such as one whose script won't load, never holds it up: its share goes to the other workers or is built on the main thread, a little each frame.
 * Balloons: `scene.add(world.createBalloonVisual(b))`; `update()` syncs position, tether length and burning state for every visual it created (keyed by balloon id).
@@ -88,11 +96,14 @@ world.render(camera);
 * Flak colour follows the ground under the burst: black over central ground (German archie), white-grey over allied.
 * `world.sunDirection`, `world.stats()` (fps, draw calls, triangles, terrain chunks, per-subsystem CPU ms), `world.effects` (direct calls: `explosion`, `flak`, `sparks`...).
 * Quality presets: `src/render/quality.ts` (terrain LOD, mask resolution, shadows, tree radius/density, cloud puff budget, building distance, far plane, particle cap, post effects).
-* Post effects (`post/postFx.ts`, D-123): after the scene renders to the canvas as before, the frame is copied to a texture and composited back with a color grade (`post/grade.ts`, from sun height, overcast and visibility), vignette, film grain and, on High/Ultra, a soft bloom on bright pixels. It works on display values, so the custom shaders keep their display-space fog. Low has none; Medium has no bloom. `__rb2render.post.enabled = false` in the dev console, or `nopost=1` on `dev/world.html`, compares with and without (about 0.3–0.6 ms a frame at 1280×720 on the dev Mac; uncapped runs were noisy).
-* Cloud shadows (`cloudShadows.ts`, D-124): cumulus bodies from `world/clouds.ts` are splatted as soft multi-lobe blobs, offset along the sun by their height, into a 256² texture (44 km square) in the clouds' drifting frame. Shaders subtract the wind drift each frame, so shadows glide without rebuilds; the texture is rebuilt when the camera travels 3 km or the weather changes. Terrain, trees, towns and aerodromes darken only their direct sunlight through `cloudShadow()` (`addCloudShadows(material, uniforms)` for any lit three material). Off on clear days, under full overcast and with the sun below ~5°.
+* Post effects (`post/postFx.ts`): three's `RenderPipeline`. A scene pass in half float, with 4× multisampling when the preset has anti-aliasing. It stores `5.2c / (1 + 5.2c)` on each channel instead of the linear light c (`post/sceneEncoding.ts`), because the graphics card averages what is stored, in anti-aliased edges and see-through effects, and averages of linear light let a bright sky swallow thin dark things such as distant aircraft. Materials write plain linear light (the pass's context encodes every node material's output), and whatever reads the pass's texture must call `sceneDecode`; tone mapping (ACES, exposure 1) and sRGB; on High and Ultra a glow, screen-blended: three's bloom blur of a bright pass on display values (D-123's, brightest channel above 0.86 with a soft knee), so a white sky adds at most what it did on WebGL and the glow stays on the sun, fire and flashes (a bright pass on the linear picture took the whole bright sky and veiled dark things in front of it); then the color grade (`post/grade.ts`, from sun height, overcast and visibility), vignette and film grain on display values. Low has none; Medium has no bloom. An overlay (`world.overlay`: Airfield Defense's guns) is a second pass with its own camera and depth, laid over the first by its alpha before the glow. `__rb2render.post.enabled = false` in the dev console, or `nopost=1` on `dev/world.html`, draws straight to the canvas without effects.
+* Cloud shadows (`cloudShadows.ts`, D-124): cumulus bodies from `world/clouds.ts` are splatted as soft multi-lobe blobs, offset along the sun by their height, into a 256² texture (44 km square) in the clouds' drifting frame. Shaders subtract the wind drift each frame, so shadows glide without rebuilds; the texture is rebuilt when the camera travels 3 km or the weather changes. `shadeSunlight(sun, uniforms)` (`cloudShadowNodes.ts`) dims the sun's own light by `cloudShadow(world x, z)`, so every lit material, aircraft included, darkens only its direct sunlight. Off on clear days, under full overcast and with the sun below ~5°.
 * Ground grain (`terrain/detailTexture.ts`): a 256² tileable texture generated at startup (R fine grain, G clumps, each centred on 0.5) is sampled at 2.6 m and 21 m in the terrain shader as a brightness modulation and a small bump. Mipmaps average it to 0.5 with distance, so it fades out on its own and stays crisp at grazing angles with anisotropic filtering. Crop fields also get ridge-and-furrow relief and along-row growth streaks; pasture gets tussocks. Both are masked out of churned ground, woods and towns.
-* House detail (`facades.ts`): the instanced walls get windows, a door, shutters on some houses, sills and rising damp, laid out in metres from the instance scale (more bays on longer walls, a window row per 2.9 m storey where the whole window fits under the eaves; about one building in eight stays a plain barn). Roofs get tile courses and patchy weathering. Every feature is box-filtered by its pixel footprint, so it fades to its average tone from altitude. Ruins use a separate plain material.
+* House detail (`facades.ts`): the instanced walls get windows, a door, shutters on some houses, sills and rising damp, laid out in metres from the instance scale (more bays on longer walls, a window row per 2.9 m storey where the whole window fits under the eaves; about one building in eight stays a plain barn). Roofs get tile courses and patchy weathering. Every feature is box-filtered by its pixel footprint, so it fades to its average tone from altitude. Ruins use a separate plain material. `FacadeMaterial` and `RoofTileMaterial` are node materials that paint after the instance color (`setupDiffuseColor`), read scale and seed from the instance matrix (`referenceAttribute`), and never branch, so `fwidth` is legal in WGSL.
 * Aerodrome landing grounds (`aerodromes.ts` `wearGrass`): the mown decal is slightly desaturated with patchy growth, a worn landing lane by the T, a scuffed apron before the hangars, and a ragged ~25 m alpha-feathered edge into the fields (transparent, no depth write).
+* Winter trees (`trees.ts` `treeMaterial`): bare crowns are alpha 0.38 drawn with alpha-to-coverage, so they are see-through without sorting and never blended. Without multisampling (Low) the alpha is 1, chosen when the shader is built.
+* Aircraft ground bounce (`aircraft/aircraftVisual.ts` `addGroundBounce`): sunlight off the fields, by `clamp(0.5 - 0.5 n.y)`, is added to the indirect light as a `lightMapNode`, which three keeps when it converts a plain material.
+* River ribbons lift with distance (3 mm per meter, at most 10 m, `positionNode`) so coarse terrain can't bite into them.
 
 * First use happens behind the loading screen: `prewarm(camera)` draws the scene once with everything visible, because three compiles a shader the first time something is drawn with it, 70–110 ms in the middle of a fight. Call it last, whether or not `whenReady()` came in time, with everything a flight draws already in `scene`, and give an effect that appears later (a decal, a pooled mesh) a hidden stand-in from the start.
 * Scenery layers look at the world again only when the camera has moved (5 m for terrain, 20–40 m for ribbons, trees and towns) or a build has landed. Scanning every frame made 40 MB of garbage a second, and collecting it cost a 10 ms pause every 15–20 s. For the same reason the terrain keeps its quadtree between rescans, and a rescan that finds every chunk loaded allocates next to nothing.
@@ -101,7 +112,7 @@ world.render(camera);
 * Anything placed in large numbers goes through `SceneryBatches` (`sceneryBatches.ts`): the layer hands over a cell of packed instance matrices and colours once, and each kind in each cell becomes an `InstancedMesh` drawn from the cell's own arrays, uploaded once and culled by three in every view, shadow maps included. The cell's distance chooses a near or a far shape. Far cells are drawn together, in squares of 2 km for trees, one mesh for each far shape, made again from copies of their arrays when one of their cells comes, goes or changes shape: a mesh for every far cell and kind cost the main thread more than it saved in the fight at 1,500 m, where every tree is far. Trees and hedgerows use it; towns can join.
 
 ### Components
-Sky (`sky.ts`, Preetham with a CPU port for matching haze), terrain (`terrain/`: quadtree LOD built in a worker pool, land-use shader, feature mask for water/roads), sea, river & road ribbons (near camera), towns/farms/ruins (`towns.ts`, instanced per 8 km tile, released two tiles beyond building distance), trees (`trees.ts`, streamed 500 m cells, one batch per cell and kind: detailed trees within 1.3 km, counting height above 50 m as distance, and one simple crown beyond; stumps keep their shape; roadside poplars stop 1.2 radii from a place and where its ground is painted, where its houses and gardens stand), aerodromes, clouds (billboard cumulus + overcast deck, in-cloud whiteout), effects (`effects/`: particles, tracers, event handling, bombs).
+Sky (`sky.ts`, Preetham with a CPU port for matching haze), terrain (`terrain/`: quadtree LOD built in a worker pool, land-use shader, feature mask for water/roads), sea, river & road ribbons (near camera), towns/farms/ruins (`towns.ts`, instanced per 8 km tile, released two tiles beyond building distance), trees (`trees.ts`, streamed 500 m cells, one batch per cell and kind: detailed trees within 1.3 km, counting height above 50 m as distance, and one simple crown beyond; stumps keep their shape; roadside poplars stop 1.2 radii from a place and where its ground is painted, where its houses and gardens stand), aerodromes, clouds (billboard cumulus + two overcast sheets, the one on the camera's side drawn last, in-cloud whiteout), effects (`effects/`: particles, tracers, event handling, bombs).
 
 **Builds in workers** (`workerPool.ts`). Terrain chunks (up to four workers, two requests
 each), crater grids (one worker), tree cells (one, six requests), hedgerow cells (one, three
@@ -192,7 +203,7 @@ drawn-in ends, dark at the foot and light on top, near the camera; a 14-triangle
 Height and thickness vary smoothly along the line, taller in Flanders, with gaps and gates. Now and
 then a tree stands in the hedge, at least 28 m from the next: mostly pollards, some tall oaks, the tree
 layer's shapes in its material, bare in winter (`treeShapes.ts`; a `SceneryBatches` shape may bring its
-own material). The layout is the shader's own (`FIELD_GLSL` in `terrain/fieldPattern.ts`), ported to the processor
+own material). The layout is the shader's own (`fieldLayout` in `terrain/groundPattern.ts`), ported to the processor
 in `world/fields.ts`. Everything that decides a furlong or a field (angle, strip width, kind, pasture,
 hedge) comes from 32-bit integer hashes, which every card computes bit for bit, and strips turn about
 their furlong's own corner rather than the world origin, so a card that rounds differently moves a
@@ -206,8 +217,8 @@ farm is built; a track stays in its farm's tile) and rivers, or in woods; a stre
 instance colours (bare brown-grey in winter). At most 4,000 stretches and 150 trees a cell. Drawn to
 `hedgeRadius` (Low none, Medium 900 m, High 1,400 m, Ultra 2,000 m), counting height above 50 m as
 distance, and not at all above 1,800 m, where the painted lines carry the pattern. `pnpm test`
-draws `FIELD_GLSL` in headless Chrome and fails if it and `fields.ts` disagree
-(`fieldPattern.dom.test.ts`); `tools/dev/fields-vs-shader.mjs` compares wider areas on the real card in one GPU job.
+draws `fieldLayout` in headless Chrome and fails if it and `fields.ts` disagree
+(`fieldLayout.dom.test.ts`).
 
 Hedgerow cell build times (same machine, four cells each): Flanders 23–39 ms, with 800–900
 stretches; Artois and the Somme 12–23 ms, with 60–230. One worker builds them, nearest first.
@@ -226,6 +237,48 @@ pulled toward the seasonal local average to reduce the quilt effect. Broad soil
 moisture variation crosses parcel boundaries, with stronger patchy growth inside
 each field. This reuses the existing noise samples and distance fades; parcel
 layout, regional field shapes, crop rows and land-use data are unchanged.
+
+**Painted ground** (`terrain/paintedGround.ts`, `terrain/paintedGroundPlan.ts`; visuals plan step 3). The ground
+pattern (`groundPattern.ts`, still its only home) is painted once into nested square levels around the camera, and the
+terrain material (`terrainNodeMaterial.ts`, `ground: 'painted'`) reads it and lights it. Lighting, shadows, cloud
+shadows, ripples on water and the tiling grain stay live. The game paints on every preset; `?ground=computed` in the
+URL draws the computed pattern for every pixel instead, for comparison (`requestedGround` in `quality.ts`; the perf
+checks take `--ground`, compare:builds `--before-ground` and `--after-ground`).
+* Levels: `size` × `size` texels each, a 2D array render target; level k's texel is 0.25 m · 2^k, so each covers twice
+  the ground of the one inside it. `quality.ts` `paintedSize`: 2048 on Ultra, 1536 on High and Medium, 1024 on Low and
+  on phones (a coarse main pointer with touch), with as many levels as reach 60 km (`paintedGroundFor`): 9 levels of
+  2048 (226 MB), 10 of 1536 (142 MB), 10 of 1024 (63 MB). A texel holds the colour (square root, 8 bits a channel) with
+  the wetness in alpha, and the relief (16-bit float) in a second attachment: 6 bytes.
+  World texel (i, j) lives at texture texel (i mod size, j mod size), so a level that follows the camera keeps what it
+  has and paints only the new strips. It moves in steps of size/128 texels, whole texels, so nothing swims; when several levels would move in one frame,
+  the coarser wait a frame or two, up to twice the step, so a frame paints at most about two levels' strips.
+* Painting: the visible terrain chunks (their `aLand`, `aFront`) are drawn again from straight above, orthographic and
+  scissored, into the texels due, with the pattern's footprint set to the level's texel. Each tile is a draw of the
+  chunks under it, so the count of tiles a frame matters as much as the texels. New strips are painted at once, one tile
+  per piece the wrap-around cuts (about 30,000 texels a frame in fast flight). After a jump (a cut, a teleport) a
+  level whose new strips exceed a quarter of it, or would take a frame past 180 k texels of strips (`stripCap`, half
+  the recovery budget: a fly-by cut of 260 m once painted 1.17 million at once), stops being read and is repainted in rows,
+  coarsest first, with the stale land it kept, within 360 k texels a frame (`recoveryBudget`, about 1 ms on an M3 Max). Until then a pixel that wants a level not yet
+  painted reads the next coarser one that is, so the ground close by is soft for a moment after a cut.
+* Stale land use, while the old picture stays readable: a chunk that appears marks its square stale in blocks of
+  size/16 texels, only in the levels it can be read in (the finest from the camera's pixel angle and its distance, the
+  coarsest from the grazing footprint at its far corner and the camera's height, two levels more for a camera that comes
+  lower or goes farther) and only in those whose texels are finer than the coarser chunk's vertex spacing (a swap shows
+  nowhere else). Stale blocks are
+  repainted finest level first and nearest the camera first, neighbours in a row merged into one tile, within 96 k
+  texels (`budget`, about 0.3 ms) and four tiles a frame. `invalidateAll()` (a new palette, only when it changes)
+  marks every block stale; `reset()` and `setMask()` (a new date) forget everything.
+* Reading: the level of the pixel's footprint (the same `px` as the computed pattern) less half a level, so that thin
+  lines at shallow angles stay as crisp as computed, but never finer than a level covers, blended with the next level
+  so no edge shows. Beyond the coarsest level, deep in the haze, its edge goes on. The pattern is never in this
+  material's shader, not even in a branch: a phone pays for all of a shader's code (D-145), and a test guards it.
+* In the game (`worldRenderer.ts`): `render()` calls `painted.update(renderer, camera, terrain.group)` before drawing
+  (its main-thread time is `stats().cpu.paint`), `whenReady()` paints the levels whole around the last updated
+  camera behind the loading screen, so the paint pipeline is built there, and `dispose()` frees the levels. A new world
+  renderer after a lost device builds its own. Airfield Defense draws through the same world renderer. The terrain
+  group must sit at the origin.
+* On the trial page: `ground=painted`, `pg=<size>,<levels>` and `debug=levels` to draw which pixels read a level
+  coarser than their footprint asks for (red: beyond a finer level's reach; green: the finer level isn't painted yet). `__trial.step` returns the painting's GPU-inclusive and main-thread time of one frame.
 
 **Canopy lighting** (`trees.ts`). Detailed tree crowns retain their smooth radial
 normals when their silhouette vertices are jittered. Recomputing normals on the

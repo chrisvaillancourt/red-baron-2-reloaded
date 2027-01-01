@@ -220,6 +220,10 @@ class BatterySession implements DefenseDebug {
       return;
     }
     this.scene = scene;
+    const lost = () => this.abort(new Error('Graphics context lost during airfield defense. Please start a new defense.'));
+    scene.onDeviceLost = lost;
+    // Lost after loading but before that handler was set.
+    if (scene.lost) return lost();
     this.bindInput();
     const resize = () => {
       const { width, height } = this.root.getBoundingClientRect();

@@ -18,14 +18,17 @@ import {
   type Material,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { addFacades, addRoofTiles } from './facades';
+import { MeshStandardNodeMaterial } from 'three/webgpu';
+import { FacadeMaterial, RoofTileMaterial } from './facades';
 import { seasonOf } from './environment';
 import { hedgeGeometry } from './hedgeShapes';
+import { settle } from './nodes/settled';
+import { lieOnGround } from './nodes/shared';
 import type { QualityPreset } from './quality';
 import { StillGroup } from './stillGroup';
 import { orchardTreeGeometry, treeMaterial } from './treeShapes';
 import { buildTownTile, TILE, type InstanceSet, type TownTileData, type TownTileRequest } from './townTiles';
-import { warmsWithStandIns } from './prewarm';
+import { instancedStandIns, warmsWithStandIns } from './prewarm';
 import { WorkerPool } from './workerPool';
 import { terrainHeightAt } from '../world/terrain';
 
@@ -161,8 +164,8 @@ export class TownLayer {
   private readonly roofGeo = gableRoof();
   private readonly ruinGeo = ruinGeometry();
   private readonly churchGeo = churchGeometry();
-  private readonly wallMat = new MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
-  private readonly roofMat = new MeshStandardMaterial({ roughness: 0.8, metalness: 0 });
+  private readonly wallMat = new FacadeMaterial({ roughness: 0.92, metalness: 0 });
+  private readonly roofMat = new RoofTileMaterial({ roughness: 0.8, metalness: 0 });
   private readonly churchMat = new MeshStandardMaterial({ roughness: 0.9, vertexColors: true });
   /** Ruins share the wall look without windows (their walls are broken stubs). */
   private readonly ruinMat = new MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
@@ -173,13 +176,8 @@ export class TownLayer {
   private readonly laneGeo = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2).deleteAttribute('uv');
   /** Hedges: shaded by their vertex colours, toned by the instance colour. */
   private readonly greenMat = new MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: true });
-  private readonly laneMat = new MeshStandardMaterial({
-    roughness: 0.95,
-    metalness: 0,
-    polygonOffset: true,
-    polygonOffsetFactor: -3,
-    polygonOffsetUnits: -3,
-  });
+  /** Settled: besides the camera it reads nothing that changes. */
+  private readonly laneMat = settle(lieOnGround(new MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 })));
 
   /** Lit materials, for renderer-wide shading such as cloud shadows. */
   litMaterials(): Material[] {
@@ -207,7 +205,7 @@ export class TownLayer {
     this.date = date;
     this.fruitLook.setSeason(seasonOf(date).name);
     this.group.name = 'towns';
-    // Hidden, empty stand-ins, one for each way addTile draws (geometry, material, shadows, colours): warming up the
+    // Hidden, empty stand-ins for each way addTile draws (geometry, material, shadows, colours): warming up the
     // shaders (prewarm.ts) draws these instead of every tile, whose hidden gardens and lanes would be millions of
     // triangles, and finds every program before any tile has come.
     const standIns: InstancedMesh[] = [];
@@ -222,18 +220,10 @@ export class TownLayer {
       [this.fruitGeo, this.fruitLook.material, true, true],
       [this.laneGeo, this.laneMat, true, true],
     ] as const) {
-      const m = new InstancedMesh(geo, mat, 1);
-      if (colors) m.setColorAt(0, new Color(1, 1, 1));
-      m.count = 0;
-      m.visible = false;
-      m.receiveShadow = shadows;
-      m.name = 'stand-in';
-      this.group.add(m);
-      standIns.push(m);
+      standIns.push(...instancedStandIns(geo, mat, { receiveShadow: shadows, colors }));
     }
+    this.group.add(...standIns);
     warmsWithStandIns(this.group, standIns);
-    addFacades(this.wallMat);
-    addRoofTiles(this.roofMat);
     this.pool = new WorkerPool({
       name: 'towns',
       workers: 1,
@@ -333,7 +323,7 @@ export class TownLayer {
 
   private addTile(t: Tile, d: TownTileData): void {
     t.built = true;
-    const add = (geo: BufferGeometry, mat: MeshStandardMaterial, s: InstanceSet, shadows: boolean, into = t.group) => {
+    const add = (geo: BufferGeometry, mat: Material, s: InstanceSet, shadows: boolean, into = t.group) => {
       if (!s.n) return;
       const im = new InstancedMesh(geo, mat, s.n);
       im.instanceMatrix.array.set(s.m);

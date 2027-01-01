@@ -52,6 +52,34 @@ describe('drawEverythingOnce', () => {
     expect(state()).toEqual(before);
   });
 
+  it('draws what is shown all around, terrain and scenery too, not only what the camera faces', () => {
+    const s = new Scene();
+    const mat = new MeshBasicMaterial();
+    const mesh = (visible: boolean) => Object.assign(new Mesh(new BoxGeometry(), mat), { visible });
+    const terrain = new Group();
+    const layer = new Group();
+    const tile = new Group();
+    const hiddenTile = Object.assign(new Group(), { visible: false });
+    const [chunk, cached, house, garden, far] = [mesh(true), mesh(false), mesh(true), mesh(false), mesh(true)];
+    terrain.add(chunk, cached);
+    tile.add(house, garden);
+    hiddenTile.add(far);
+    layer.add(tile, hiddenTile);
+    warmsWithStandIns(layer, []);
+    s.add(terrain, layer);
+    const culled = () => [chunk, cached, house, garden, far].map((m) => m.frustumCulled);
+    const visible = () => [chunk, cached, house, garden, hiddenTile].map((m) => m.visible);
+    const shownBefore = visible();
+    let during: boolean[] = [];
+    drawEverythingOnce(s, terrain, () => {
+      during = culled();
+      expect(visible()).toEqual(shownBefore);
+    });
+    // Shown ones are drawn wherever they are; hidden ones are left alone.
+    expect(during).toEqual([false, true, false, true, true]);
+    expect(culled()).toEqual([true, true, true, true, true]);
+  });
+
   it('restores the scene when drawing throws', () => {
     const { s, terrain, state } = scene();
     const before = state();

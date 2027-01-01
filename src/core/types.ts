@@ -651,6 +651,8 @@ export interface MissionResult {
   bombsDropped?: number;
   /** Of those, bombs that damaged a ground target. */
   bombHits?: number;
+  /** The flight ended early because the graphics device was lost and no new renderer could start. Additive. */
+  graphicsLost?: boolean;
 }
 
 /** An enemy aircraft in the flight report, with the geometry of its first firing pass. */
@@ -722,6 +724,13 @@ export interface FlightDisplay {
    * draws every page at 30 fps: below 20% charge or whenever unplugged, as the player set it.
    */
   battery?: { charging: boolean; percent: number };
+  /** Which of WebGPURenderer's backends drew the flight, and its depth buffer (absent from older builds). */
+  renderer?: RendererInfo;
+}
+
+export interface RendererInfo {
+  backend: 'webgpu' | 'webgl';
+  depth: 'reversed' | 'logarithmic' | 'standard';
 }
 
 /**

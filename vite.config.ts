@@ -2,7 +2,8 @@
 import { execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { defineConfig, type Plugin } from 'vite';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { defineConfig, runnerImport, type Plugin } from 'vite';
 import { playwright } from '@vitest/browser-playwright';
 
 /** Same as REPORT_SINK_PATH in src/core/reportSink.ts (reportSink.test.ts checks they match). */
@@ -38,46 +39,65 @@ function buildSha(): string {
 }
 
 /**
- * Dev server only (D-084): the debrief POSTs each flight report here, and it is saved to
- * playtests/inbox/ (git-ignored), or to $RB2R_REPORTS_DIR (e2e points it at test-results/). A production
- * build has no such endpoint. The validation lives in src/core/reportSink.ts, loaded through
- * Vite (ssrLoadModule) so this config imports nothing from src.
+ * The debrief POSTs each flight report here (D-084), and it is saved to playtests/inbox/ (git-ignored), or to
+ * $RB2R_REPORTS_DIR (e2e points it at test-results/). Under `pnpm dev`, and under `pnpm preview:phone`, whose
+ * build sends reports too; the live site has no such endpoint and its build doesn't ask. The validation lives in
+ * src/core/reportSink.ts, loaded through Vite so this config imports nothing from src.
  */
 function flightReportSink(): Plugin {
   const dir = process.env.RB2R_REPORTS_DIR ?? 'playtests/inbox';
+  type Sink = typeof import('./src/core/reportSink');
+  const saveWith = (loadSink: () => Promise<Sink>, log: (line: string) => void) => (req: IncomingMessage, res: ServerResponse) => {
+    const reply = (status: number, body: object) => {
+      res.statusCode = status;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify(body));
+    };
+    if (req.method !== 'POST') return reply(405, { error: 'POST a flight report.' });
+    let body = '';
+    let tooBig = false;
+    req.setEncoding('utf8');
+    req.on('data', (chunk: string) => {
+      if (tooBig) return;
+      body += chunk;
+      if (body.length > READ_LIMIT) tooBig = true;
+    });
+    req.on('end', async () => {
+      try {
+        const sink = await loadSink();
+        const r = sink.acceptFlightReport(tooBig ? 'x'.repeat(sink.REPORT_BODY_MAX + 1) : body, (file, text) => {
+          mkdirSync(dir, { recursive: true });
+          writeFileSync(join(dir, file), text);
+        });
+        if (r.status === 200) log(`flight report saved: ${join(dir, r.body.file!)}`);
+        reply(r.status, r.status === 200 ? { ...r.body, dir } : r.body);
+      } catch (e) {
+        reply(500, { error: (e as Error).message });
+      }
+    });
+  };
   return {
     name: 'rb2r-flight-report-sink',
     apply: 'serve',
     configureServer(server) {
-      server.middlewares.use(REPORT_SINK_PATH, (req, res) => {
-        const reply = (status: number, body: object) => {
-          res.statusCode = status;
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify(body));
-        };
-        if (req.method !== 'POST') return reply(405, { error: 'POST a flight report.' });
-        let body = '';
-        let tooBig = false;
-        req.setEncoding('utf8');
-        req.on('data', (chunk: string) => {
-          if (tooBig) return;
-          body += chunk;
-          if (body.length > READ_LIMIT) tooBig = true;
-        });
-        req.on('end', async () => {
-          try {
-            const sink = (await server.ssrLoadModule('/src/core/reportSink.ts')) as typeof import('./src/core/reportSink');
-            const r = sink.acceptFlightReport(tooBig ? 'x'.repeat(sink.REPORT_BODY_MAX + 1) : body, (file, text) => {
-              mkdirSync(dir, { recursive: true });
-              writeFileSync(join(dir, file), text);
-            });
-            if (r.status === 200) server.config.logger.info(`flight report saved: ${join(dir, r.body.file!)}`);
-            reply(r.status, r.status === 200 ? { ...r.body, dir } : r.body);
-          } catch (e) {
-            reply(500, { error: (e as Error).message });
-          }
-        });
-      });
+      server.middlewares.use(
+        REPORT_SINK_PATH,
+        saveWith(
+          () => server.ssrLoadModule('/src/core/reportSink.ts') as Promise<Sink>,
+          (line) => server.config.logger.info(line),
+        ),
+      );
+    },
+    configurePreviewServer(server) {
+      const { root } = server.config;
+      server.middlewares.use(
+        REPORT_SINK_PATH,
+        saveWith(
+          async () =>
+            (await runnerImport<Sink>(join(root, 'src/core/reportSink.ts'), { root, configFile: false, logLevel: 'silent' })).module,
+          (line) => console.log(line),
+        ),
+      );
     },
   };
 }

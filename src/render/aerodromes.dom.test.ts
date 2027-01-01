@@ -2,7 +2,7 @@
 import { Mesh, Scene, Vector3, type Object3D } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Weather } from '../core/types';
-import { AerodromeLayer } from './aerodromes';
+import { AerodromeLayer, bessonneauGeometry } from './aerodromes';
 
 const weather = (wind: [number, number, number]): Weather => ({
   cloudCover: 0,
@@ -11,6 +11,20 @@ const weather = (wind: [number, number, number]): Weather => ({
   wind,
   visibilityM: 30000,
   turbulence: 0,
+});
+
+describe('bessonneauGeometry', () => {
+  it('faces outward everywhere, or the canvas shades itself', () => {
+    const g = bessonneauGeometry();
+    const { position, normal } = g.attributes;
+    const inside = new Vector3(0, 2, 0);
+    const at = new Vector3();
+    const n = new Vector3();
+    for (let i = 0; i < position.count; i++) {
+      at.fromBufferAttribute(position, i).sub(inside);
+      expect(n.fromBufferAttribute(normal, i).dot(at)).toBeGreaterThan(0);
+    }
+  });
 });
 
 describe('AerodromeLayer', () => {

@@ -3,9 +3,13 @@
  * terrain LOD resolves the flat valley floor. Farther away the terrain
  * shader's feature mask carries the water.
  */
-import { BufferGeometry, Float32BufferAttribute, Mesh, MeshStandardMaterial, Vector3 } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Mesh, Vector3 } from 'three';
+import { cameraPosition, distance, min, modelWorldMatrix, positionGeometry, vec3, vec4 } from 'three/tsl';
+import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { StillGroup } from './stillGroup';
 import { riverPolylines } from '../world/terrain';
+import { logDepthOffset } from './nodes/shared';
+import { settle } from './nodes/settled';
 
 const PIECE = 1500; // metres of river per mesh
 /** 3D distance within which the terrain LOD is fine enough to resolve the valley floor under the ribbon. */
@@ -24,28 +28,26 @@ export class RiverRibbons {
   readonly group = new StillGroup();
   private readonly pieces: Piece[] = [];
   private readonly checkedAt = new Vector3(Infinity, 0, 0);
-  private readonly material = new MeshStandardMaterial({
-    color: 0x28393d,
-    roughness: 0.06,
-    metalness: 0,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
+  private readonly material = logDepthOffset(
+    new MeshStandardNodeMaterial({
+      color: 0x28393d,
+      roughness: 0.06,
+      metalness: 0,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
+    0.001,
+  );
 
   constructor() {
     this.group.name = 'rivers';
     // Lift the water with distance (≈3 mm per metre, < 2 px on screen) so coarser
     // terrain LOD triangles between valley-floor vertices can't bite chunks out of it.
-    this.material.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace(
-        '#include <project_vertex>',
-        `vec4 rbW = modelMatrix * vec4(transformed, 1.0);
-        transformed.y += min(10.0, distance(rbW.xyz, cameraPosition) * 0.003);
-        #include <project_vertex>`,
-      );
-    };
-    this.material.customProgramCacheKey = () => 'rb2-river-v1';
+    this.material.name = 'rivers';
+    const world = modelWorldMatrix.mul(vec4(positionGeometry, 1)).xyz;
+    this.material.positionNode = positionGeometry.add(vec3(0, min(10, distance(world, cameraPosition).mul(0.003)), 0));
+    settle(this.material); // still ribbons; cameraPosition is three's own renderGroup uniform
     for (const r of riverPolylines()) {
       const pts = r.points;
       // Arc-length split into pieces.

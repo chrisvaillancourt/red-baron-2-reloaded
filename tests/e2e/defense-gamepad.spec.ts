@@ -35,10 +35,17 @@ async function reachResupply(page: Page): Promise<void> {
   await waitForDefenseReady(page);
   await page.getByRole('button', { name: 'Use controller', exact: true }).click();
   // Consume scheduled groups, then let the actual model open resupply.
-  await page.evaluate(() => {
-    Object.assign(window.__rb2Defense!.state, { raidTime: 1e6 });
+  const jumpedAt = await page.evaluate(() => {
+    const { state } = window.__rb2Defense!;
+    Object.assign(state, { raidTime: 1e6 });
+    return state.time;
   });
-  await page.waitForFunction(() => window.__rb2Defense!.state.threats.length > 0);
+  // A step after the jump, not just a threat: on a slow machine the first group is there before it, and the others
+  // would still come after the field is cleared.
+  await page.waitForFunction((t) => {
+    const { state } = window.__rb2Defense!;
+    return state.time > t && state.threats.length > 0;
+  }, jumpedAt);
   await page.evaluate(() => {
     const state = window.__rb2Defense!.state;
     for (const objects of [state.threats, state.bombs, state.projectiles]) Object.assign(objects, { length: 0 });

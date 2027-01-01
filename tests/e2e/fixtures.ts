@@ -1,4 +1,4 @@
-import { expect, test as base, type Browser, type Locator, type Page } from '@playwright/test';
+import { expect, test as base, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { disableGamepads, waitAnimations, waitFrames } from '../../tools/playtest/browser-automation.mjs';
 
 export { expect, type CDPSession, type Page } from '@playwright/test';
@@ -17,22 +17,52 @@ export {
 type DrawWindow = Window & { __drawing?: boolean };
 
 /**
- * Leave out every draw to the screen unless `__drawing` is set. The game's own code still runs, and its shaders are still
- * compiled. Drawing into a texture stays on, because the game does that once and keeps the result.
+ * Leave out every draw of the picture unless `__drawing` is set. The game's own code still runs, and its shaders are still
+ * compiled. The picture is what goes to the screen, and what goes frame after frame into a target with a depth buffer:
+ * the scene pass, which the post effects read, and the shadow maps. Other draws into a texture stay on, because the
+ * game does those once and keeps the result (the painted ground, the sky's reflections).
  */
 const DRAW_ON_DEMAND = () => {
   const gl = WebGL2RenderingContext.prototype;
-  const intoTexture = new WeakMap<WebGL2RenderingContext, boolean>();
+  /** What is bound for drawing; null is the screen. */
+  const bound = new WeakMap<WebGL2RenderingContext, WebGLFramebuffer | null>();
+  /** Targets with a depth buffer: in how many frames each was drawn into, and the last of them. */
+  const withDepth = new WeakMap<WebGLFramebuffer, { frames: number; last: number }>();
+  let frame = 0;
+  const count = () => {
+    frame++;
+    requestAnimationFrame(count);
+  };
+  requestAnimationFrame(count);
+  const methods = gl as unknown as Record<string, (...args: unknown[]) => void>;
   const bind = gl.bindFramebuffer;
   gl.bindFramebuffer = function (target, framebuffer) {
-    if (target !== this.READ_FRAMEBUFFER) intoTexture.set(this, framebuffer !== null);
+    if (target !== this.READ_FRAMEBUFFER) bound.set(this, framebuffer);
     bind.call(this, target, framebuffer);
   };
-  const methods = gl as unknown as Record<string, (...args: unknown[]) => void>;
+  for (const name of ['framebufferRenderbuffer', 'framebufferTexture2D', 'framebufferTextureLayer']) {
+    const attach = methods[name];
+    methods[name] = function (this: WebGL2RenderingContext, ...args) {
+      const into = bound.get(this);
+      const depth = args[1] === this.DEPTH_ATTACHMENT || args[1] === this.DEPTH_STENCIL_ATTACHMENT;
+      if (into && depth && !withDepth.has(into)) withDepth.set(into, { frames: 0, last: -1 });
+      attach.apply(this, args);
+    };
+  }
+  const kept = (into: WebGLFramebuffer | null | undefined): boolean => {
+    if (!into) return false;
+    const seen = withDepth.get(into);
+    if (!seen) return true;
+    if (seen.last !== frame) {
+      seen.last = frame;
+      seen.frames++;
+    }
+    return seen.frames <= 3;
+  };
   for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements']) {
     const draw = methods[name];
     methods[name] = function (this: WebGL2RenderingContext, ...args) {
-      if ((window as DrawWindow).__drawing || intoTexture.get(this)) draw.apply(this, args);
+      if ((window as DrawWindow).__drawing || kept(bound.get(this))) draw.apply(this, args);
     };
   }
 };
@@ -61,18 +91,43 @@ export async function drawing<T>(page: Page, look: () => Promise<T>): Promise<T>
   }
 }
 
-/** Every context of this browser, the specs' own ones too, draws on demand. */
-function drawOnDemand(browser: Browser): void {
+/** Set up every context of this browser, and every page in it: the specs' own ones too, not only the `page` fixture's. */
+function everywhere(browser: Browser, context: (c: BrowserContext) => Promise<void>, page: (p: Page) => void): void {
   const newContext = browser.newContext.bind(browser);
   browser.newContext = async (options) => {
-    const context = await newContext(options);
-    await context.addInitScript(DRAW_ON_DEMAND);
-    context.on('page', (page) => {
+    const c = await newContext(options);
+    await context(c);
+    c.on('page', page);
+    return c;
+  };
+}
+
+function drawOnDemand(browser: Browser): void {
+  everywhere(
+    browser,
+    (c) => c.addInitScript(DRAW_ON_DEMAND).then(() => {}),
+    (page) => {
       const screenshot = page.screenshot.bind(page);
       page.screenshot = (options) => drawing(page, () => screenshot(options));
-    });
-    return context;
-  };
+    },
+  );
+}
+
+/**
+ * E2E_RENDERER=webgpu|webgl forces one of WebGPURenderer's backends (src/render/gpuRenderer.ts), however and in whatever
+ * context a spec opens the game: one that wrote goto('/') itself, or made its own context, once passed for the
+ * fallback without ever running it. The game throws when it can't have the one asked for.
+ */
+function forceRenderer(browser: Browser, renderer: string): void {
+  everywhere(
+    browser,
+    async () => {},
+    (page) => {
+      const goto = page.goto.bind(page);
+      page.goto = (url, options) =>
+        goto(/^\/(\?|$)/.test(url) ? `${url}${url.includes('?') ? '&' : '?'}renderer=${renderer}` : url, options);
+    },
+  );
 }
 
 // Override the context, not just the initial page: new pages and reloads must also
@@ -81,6 +136,7 @@ export const test = base.extend<object, { browser: Browser }>({
   browser: [
     async ({ browser }, use) => {
       if (process.env.E2E_SWIFTSHADER) drawOnDemand(browser);
+      if (process.env.E2E_RENDERER) forceRenderer(browser, process.env.E2E_RENDERER);
       await use(browser);
     },
     { scope: 'worker' },

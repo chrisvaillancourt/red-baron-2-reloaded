@@ -61,9 +61,13 @@ never a `MissionResult`, pilot claim or flight report.
 
 The menu shares settings and navigation conventions, not career state. Input,
 pointer capture, rendering, audio and the dev-only diagnostic hook are released on
-exit/restart. Session cancellation disposes an in-progress renderer immediately,
-including while model requests are blocked; late visuals remain disposal-guarded.
-Both launcher directions reject overlapping flight/defense sessions.
+exit/restart. The world renderer starts asynchronously (`await createWorldRenderer`):
+a session canceled while it starts disposes the renderer it gets. Session cancellation
+disposes an in-progress renderer immediately, including while model requests are
+blocked; late visuals remain disposal-guarded. A lost graphics device ends the battery;
+a flight builds a new renderer and goes on, and ends only if that fails
+([world.md](world.md#renderer-srcrender)). Both launcher directions reject overlapping
+flight/defense sessions.
 
 
 ## Contracts
@@ -175,7 +179,10 @@ replacement for regression server isolation.
 
 `tools/playtest/perf-check.mjs` measures the real game in headless Chrome. It starts and stops
 its own dev server. Limits are in `tools/playtest/perf-limits.json`; exit 0 is within them,
-1 over, 2 could not measure (which is never a pass).
+1 over, 2 could not measure (which is never a pass). `--renderer webgpu` or `--renderer webgl` forces
+a backend (the game's `?renderer=`); without it the game picks, as it does for a player, so run
+both before calling a change of renderer done. `--ground computed` draws the ground pattern for every pixel, as before
+the painted ground (visuals plan step 3; the game's `?ground=`).
 
 - **`pnpm perf:flight`** (a minute; needs a GPU): the player flies a seeded twelve-aircraft
   dogfight, invulnerable, firing and changing views. It times the work inside every animation
@@ -273,7 +280,10 @@ It exits 2 when a scene couldn't be compared: either picture blank, a page error
 console (three.js reports shader failures there; `HARMLESS_CONSOLE` in `compare-lib.mjs` lists the
 few allowed), or no WebGL or WebGPU context within 20 s. `--film <scene>` writes
 one MP4 of both builds, one above the other, stepped at 30 frames a second on the held clock, and a
-few stills for a pull request; it says how many frames came out identical. The full picture set takes
+few stills for a pull request; it says how many frames came out identical. `--after-renderer webgpu|webgl`
+forces the after build's backend, and its label says so; `--before-renderer` does so for the before build, and
+`--before-ground` and `--after-ground computed|painted` set the game's `?ground=`, so one checkout can be compared with
+itself. The full picture set takes
 about 80 s with a GPU. `--list` shows the scenes, and
 `--scenes` picks them by name or tag.
 

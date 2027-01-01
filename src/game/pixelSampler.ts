@@ -26,25 +26,47 @@ export class PixelSampler {
       renderer.render(camera);
       post.enabled = true;
     }
-    const stats = read(renderer.renderer.getContext());
+    const stats = read(renderer.renderer.domElement);
     const requests = this.requests;
     this.requests = [];
     requests.forEach((r) => r(stats));
   }
 }
 
-function read(gl: WebGLRenderingContext | WebGL2RenderingContext): PixelStats {
-  const w = gl.drawingBufferWidth;
-  const h = gl.drawingBufferHeight;
-  const n = 32;
-  const buf = new Uint8Array(4);
+const GRID = 32;
+let small: HTMLCanvasElement | null = null;
+
+/**
+ * Sample a GRID × GRID lattice of the frame just drawn. Copying the canvas into a small 2D canvas works
+ * on both of WebGPURenderer's backends while the frame is current (same task as the draw), and
+ * nearest-neighbor scaling picks single pixels, as the old per-pixel readPixels did.
+ */
+export function read(canvas: HTMLCanvasElement): PixelStats {
+  // A picture nobody can see is no picture: a canvas out of the page, of no size, transparent, or under an opaque one.
+  if (!shownInPage(canvas)) return { distinctColors: 0, nonBlack: 0, total: GRID * GRID };
+  small ??= Object.assign(document.createElement('canvas'), { width: GRID, height: GRID });
+  const ctx = small.getContext('2d', { willReadFrequently: true })!;
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, GRID, GRID);
+  ctx.drawImage(canvas, 0, 0, GRID, GRID);
+  const px = ctx.getImageData(0, 0, GRID, GRID).data;
   const colors = new Set<number>();
   let nonBlack = 0;
-  for (let i = 0; i < n; i++)
-    for (let j = 0; j < n; j++) {
-      gl.readPixels(Math.floor(((i + 0.5) / n) * w), Math.floor(((j + 0.5) / n) * h), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-      colors.add((buf[0] << 16) | (buf[1] << 8) | buf[2]);
-      if (buf[0] + buf[1] + buf[2] > 24) nonBlack++;
-    }
-  return { distinctColors: colors.size, nonBlack, total: n * n };
+  for (let k = 0; k < GRID * GRID; k++) {
+    const r = px[k * 4],
+      g = px[k * 4 + 1],
+      b = px[k * 4 + 2];
+    colors.add((r << 16) | (g << 8) | b);
+    if (r + g + b > 24) nonBlack++;
+  }
+  return { distinctColors: colors.size, nonBlack, total: GRID * GRID };
+}
+/** Whether `canvas` is in the page, has a size, is not hidden or transparent, and no opaque canvas lies over it. */
+export function shownInPage(canvas: HTMLCanvasElement): boolean {
+  if (!canvas.isConnected || canvas.clientWidth === 0 || canvas.clientHeight === 0) return false;
+  if (!canvas.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+  for (let c = canvas.nextElementSibling; c; c = c.nextElementSibling) {
+    if (c instanceof HTMLCanvasElement && c.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+  }
+  return true;
 }

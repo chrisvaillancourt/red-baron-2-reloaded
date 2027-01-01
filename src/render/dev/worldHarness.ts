@@ -30,7 +30,7 @@ const quality = (params.get('q') ?? 'high') as GraphicsQuality;
 let date = params.get('date') ?? '1917-06-01';
 $<HTMLInputElement>('date').value = date;
 
-const world = createWorldRenderer(canvas, { quality, date });
+const world = await createWorldRenderer(canvas, { quality, date });
 const camera = new PerspectiveCamera(70, innerWidth / innerHeight, world.near, world.far);
 const yawPitch = new Euler(0, 0, 0, 'YXZ');
 

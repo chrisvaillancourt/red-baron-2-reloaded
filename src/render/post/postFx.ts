@@ -1,29 +1,47 @@
 /**
- * Display-space post-processing: bloom, color grade, vignette and film grain.
+ * Post effects on three's RenderPipeline (docs/world.md, "Renderer"), in this order:
  *
- * The scene still renders straight to the canvas exactly as before (tone mapping,
- * sRGB and three's display-space fog included), so every custom shader keeps its
- * conventions. Afterwards the finished frame is copied into a texture and composited
- * back over the canvas with the effects applied. Working on display values suits the
- * grade and grain; the bloom is a soft glow on bright pixels (sun, fire, flashes),
- * not a physical HDR bloom.
+ * 1. a scene pass in high dynamic range (half float), multisampled when the preset has anti-aliasing. It is stored on a
+ *    curve (`sceneEncoding.ts`), so that edges and see-through things average as they look, and decoded here;
+ * 2. tone mapping (ACES, the renderer's exposure) and the sRGB encoding;
+ * 3. on High and Ultra, a glow: three's bloom blur of the display picture's bright pass (`glowPass`), screen-blended
+ *    over it. It is today's glow (D-123) on three's blur: the bright pass works on display values, so a white sky
+ *    gives at most 1 − threshold and the glow stays on what is brighter than sky and sunlit cloud (sun, fire, flashes);
+ * 4. the color grade (`grade.ts`, from sun height, overcast and visibility), vignette and film grain, on
+ *    display values as before.
  *
- * Cost at 1080p: one full-screen copy, one full-screen composite and a small
- * half-resolution-and-below blur chain.
+ * Low has no post effects (`effects: false`: the pipeline only tone-maps, with an opaque result) and Medium no
+ * bloom (quality.ts). With `enabled` off, render() draws the scene straight to the canvas, tone-mapped by the
+ * renderer, with no effects: a diagnostic, in which alpha below 1 lets the page show through.
+ *
+ * An overlay (Airfield Defense's guns) is a second scene pass with its own camera and its own depth, laid over
+ * the first by its alpha before the glow, so the effects cover both.
  */
+import { Vector3, type Camera, type Scene } from 'three';
 import {
-  BufferGeometry,
-  Float32BufferAttribute,
-  FramebufferTexture,
-  LinearFilter,
-  Mesh,
-  OrthographicCamera,
-  ShaderMaterial,
-  Vector2,
-  WebGLRenderTarget,
-  type Texture,
-  type WebGLRenderer,
-} from 'three';
+  clamp,
+  dot,
+  float,
+  floor,
+  fract,
+  length,
+  max,
+  mix,
+  pass,
+  renderOutput,
+  screenCoordinate,
+  screenSize,
+  screenUV,
+  smoothstep,
+  uniform,
+  vec2,
+  vec3,
+  vec4,
+} from 'three/tsl';
+import { RenderPipeline, type Node, type WebGPURenderer } from 'three/webgpu';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { advanceNodeFrame } from '../gpuRenderer';
+import { encodedOutput, sceneDecode } from './sceneEncoding';
 
 /** Grade settings; `PostGrade` values come from the time of day and weather. */
 export interface PostGrade {
@@ -38,10 +56,12 @@ export interface PostGrade {
 }
 
 export interface PostFxOptions {
+  /** Grade, vignette and grain (and bloom if `bloom`). Without: tone mapping only (Low). */
+  effects: boolean;
   bloom: boolean;
-  /** Bloom strength (screen-blended). */
+  /** Glow strength: the blurred bright pass, screen-blended over the display picture. */
   bloomStrength: number;
-  /** Luminance above which pixels glow (display space, 0..1). */
+  /** Display value (brightest channel, 0..1) above which pixels glow, with a soft knee of `GLOW_KNEE`. */
   bloomThreshold: number;
   vignette: number;
   grain: number;
@@ -49,269 +69,180 @@ export interface PostFxOptions {
 
 export const NEUTRAL_GRADE: PostGrade = { contrast: 0, saturation: 1, gain: [1, 1, 1], lift: [0, 0, 0] };
 
-const VERT = /* glsl */ `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = vec4(position.xy, 0.0, 1.0);
-}`;
+type V3 = Node<'vec3'>;
 
-// Bright pass + 13-tap downsample (Jimenez 2014) from the full-resolution frame.
-const PREFILTER_FRAG = /* glsl */ `
-uniform sampler2D tSrc;
-uniform vec2 uTexel;
-uniform float uThreshold;
-varying vec2 vUv;
-vec3 s(vec2 o) { return texture2D(tSrc, vUv + o * uTexel).rgb; }
-vec3 bright(vec3 c) {
-  float l = max(c.r, max(c.g, c.b));
-  float knee = 0.08;
-  float soft = clamp(l - uThreshold + knee, 0.0, 2.0 * knee);
-  soft = soft * soft / (4.0 * knee + 1e-4);
-  float w = max(soft, l - uThreshold) / max(l, 1e-4);
-  return c * w;
+/** Width of the glow's soft start below the threshold, in display values. */
+export const GLOW_KNEE = 0.08;
+/**
+ * Three's bloom adds its five blur levels with weights that sum to 3 whatever the radius
+ * (`mix(f, 1.2 − f, radius)` for f = 1, 0.8, 0.6, 0.4, 0.2), so a flat bright area comes back three times as bright.
+ */
+const BLOOM_WEIGHT_SUM = 3;
+
+/** Today's bright pass on a display color: the part of the brightest channel above `threshold`, with a soft knee. */
+export function glowWeightCpu(c: readonly [number, number, number], threshold: number): number {
+  const l = Math.max(c[0], c[1], c[2]);
+  let soft = Math.min(2 * GLOW_KNEE, Math.max(0, l - threshold + GLOW_KNEE));
+  soft = (soft * soft) / (4 * GLOW_KNEE + 1e-4);
+  return Math.max(soft, l - threshold) / Math.max(l, 1e-4);
 }
-void main() {
-  vec3 a = s(vec2(-2.0, -2.0)), b = s(vec2(0.0, -2.0)), c = s(vec2(2.0, -2.0));
-  vec3 d = s(vec2(-1.0, -1.0)), e = s(vec2(1.0, -1.0));
-  vec3 f = s(vec2(-2.0, 0.0)), g = s(vec2(0.0, 0.0)), h = s(vec2(2.0, 0.0));
-  vec3 i = s(vec2(-1.0, 1.0)), j = s(vec2(1.0, 1.0));
-  vec3 k = s(vec2(-2.0, 2.0)), l = s(vec2(0.0, 2.0)), m = s(vec2(2.0, 2.0));
-  vec3 col = (d + e + i + j) * 0.125 + (a + c + k + m) * 0.03125 + (b + f + h + l) * 0.0625 + g * 0.125;
-  gl_FragColor = vec4(bright(col), 1.0);
-}`;
 
-const DOWN_FRAG = /* glsl */ `
-uniform sampler2D tSrc;
-uniform vec2 uTexel;
-varying vec2 vUv;
-void main() {
-  vec3 c = texture2D(tSrc, vUv).rgb * 4.0;
-  c += texture2D(tSrc, vUv + vec2(-1.0, -1.0) * uTexel).rgb;
-  c += texture2D(tSrc, vUv + vec2(1.0, -1.0) * uTexel).rgb;
-  c += texture2D(tSrc, vUv + vec2(-1.0, 1.0) * uTexel).rgb;
-  c += texture2D(tSrc, vUv + vec2(1.0, 1.0) * uTexel).rgb;
-  gl_FragColor = vec4(c / 8.0, 1.0);
-}`;
+/** `glowWeightCpu` as the bloom's high pass (BloomNode.highPassFn), on display values. */
+const glowPass = ({ input, threshold }: { input: Node<'vec4'>; threshold: Node<'float'> }): Node<'vec4'> => {
+  const c = input.rgb;
+  const l = max(c.r, max(c.g, c.b));
+  const s = clamp(l.sub(threshold).add(GLOW_KNEE), 0, 2 * GLOW_KNEE);
+  const soft = s.mul(s).div(4 * GLOW_KNEE + 1e-4);
+  const w = max(soft, l.sub(threshold)).div(max(l, 1e-4));
+  return vec4(c.mul(w), 1);
+};
 
-// Tent upsample of the smaller level, averaged with this level's downsample.
-const UP_FRAG = /* glsl */ `
-uniform sampler2D tSmall;
-uniform sampler2D tSame;
-uniform vec2 uTexel;
-varying vec2 vUv;
-void main() {
-  vec3 c = texture2D(tSmall, vUv + vec2(-1.0, 0.0) * uTexel).rgb * 2.0;
-  c += texture2D(tSmall, vUv + vec2(1.0, 0.0) * uTexel).rgb * 2.0;
-  c += texture2D(tSmall, vUv + vec2(0.0, -1.0) * uTexel).rgb * 2.0;
-  c += texture2D(tSmall, vUv + vec2(0.0, 1.0) * uTexel).rgb * 2.0;
-  c += texture2D(tSmall, vUv + vec2(-1.0, -1.0) * uTexel).rgb;
-  c += texture2D(tSmall, vUv + vec2(1.0, -1.0) * uTexel).rgb;
-  c += texture2D(tSmall, vUv + vec2(-1.0, 1.0) * uTexel).rgb;
-  c += texture2D(tSmall, vUv + vec2(1.0, 1.0) * uTexel).rgb;
-  c += texture2D(tSmall, vUv).rgb * 4.0;
-  c /= 16.0;
-  gl_FragColor = vec4((c + texture2D(tSame, vUv).rgb) * 0.5, 1.0);
-}`;
-
-const COMPOSITE_FRAG = /* glsl */ `
-uniform sampler2D tScene;
-uniform sampler2D tBloom;
-uniform float uBloom;
-uniform float uContrast;
-uniform float uSaturation;
-uniform vec3 uGain;
-uniform vec3 uLift;
-uniform float uVignette;
-uniform float uGrain;
-uniform float uTime;
-uniform vec2 uRes;
-varying vec2 vUv;
-float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-void main() {
-  vec3 c = texture2D(tScene, vUv).rgb;
-  #ifdef USE_BLOOM
-  vec3 b = texture2D(tBloom, vUv).rgb * uBloom;
-  c = 1.0 - (1.0 - c) * (1.0 - clamp(b, 0.0, 1.0));
-  #endif
-  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = max(vec3(0.0), mix(vec3(l), c, uSaturation));
-  c = clamp(c, 0.0, 1.0);
-  c = mix(c, c * c * (3.0 - 2.0 * c), uContrast);
-  c = c * uGain + uLift * (1.0 - c);
-  vec2 d = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
-  c *= 1.0 - uVignette * smoothstep(0.45, 1.15, length(d) * 1.25);
+/** COMPOSITE_FRAG of the WebGL game, after tone mapping: grade, vignette, grain on display values. */
+function gradeNode(display: V3, u: PostUniforms): V3 {
+  const l = dot(display, vec3(0.2126, 0.7152, 0.0722));
+  let c: V3 = max(vec3(0), mix(vec3(l), display, u.saturation));
+  c = clamp(c, vec3(0), vec3(1));
+  c = mix(c, c.mul(c).mul(vec3(3).sub(c.mul(2))), u.contrast);
+  c = c.mul(u.gain).add(u.lift.mul(vec3(1).sub(c)));
+  const d = screenUV.sub(0.5).mul(vec2(screenSize.x.div(screenSize.y), 1));
+  c = c.mul(float(1).sub(u.vignette.mul(smoothstep(0.45, 1.15, length(d).mul(1.25)))));
   // Grain: luminance-weighted so dark areas don't fizz.
-  float n = hash(floor(vUv * uRes) + fract(uTime) * 917.0) - 0.5;
-  c += n * uGrain * (0.35 + 0.65 * l);
-  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
-}`;
-
-function pass(frag: string, uniforms: Record<string, { value: unknown }>, defines: Record<string, string> = {}): ShaderMaterial {
-  return new ShaderMaterial({
-    vertexShader: VERT,
-    fragmentShader: frag,
-    uniforms,
-    defines,
-    depthTest: false,
-    depthWrite: false,
-    toneMapped: false,
-  });
+  const p = floor(screenCoordinate.xy).add(fract(u.time).mul(917));
+  const q = fract(vec3(p.x, p.y, p.x).mul(0.1031));
+  const p3 = q.add(dot(q, q.yzx.add(33.33))); // no variables: this is built outside an Fn()
+  const n = fract(p3.x.add(p3.y).mul(p3.z)).sub(0.5);
+  c = c.add(n.mul(u.grain).mul(l.mul(0.65).add(0.35)));
+  return clamp(c, vec3(0), vec3(1));
 }
 
-function target(w: number, h: number): WebGLRenderTarget {
-  return new WebGLRenderTarget(w, h, { depthBuffer: false, stencilBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
+interface PostUniforms {
+  contrast: Node<'float'>;
+  saturation: Node<'float'>;
+  gain: V3;
+  lift: V3;
+  vignette: Node<'float'>;
+  grain: Node<'float'>;
+  time: Node<'float'>;
 }
 
-const BLOOM_LEVELS = 5;
+export interface PostOverlay {
+  scene: Scene;
+  camera: Camera;
+}
 
 export class PostFx {
   enabled = true;
   readonly options: PostFxOptions;
   readonly grade: PostGrade = { ...NEUTRAL_GRADE, gain: [1, 1, 1], lift: [0, 0, 0] };
-  private readonly camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  private readonly quad: Mesh;
-  private readonly prefilter: ShaderMaterial;
-  private readonly down: ShaderMaterial;
-  private readonly up: ShaderMaterial;
-  private readonly composite: ShaderMaterial;
-  private frame: FramebufferTexture | null = null;
-  private downs: WebGLRenderTarget[] = [];
-  private ups: WebGLRenderTarget[] = [];
-  private readonly size = new Vector2();
+  private readonly u = {
+    contrast: uniform(0),
+    saturation: uniform(1),
+    gain: uniform(new Vector3(1, 1, 1)),
+    lift: uniform(new Vector3(0, 0, 0)),
+    vignette: uniform(0),
+    grain: uniform(0),
+    time: uniform(0),
+  };
   private time = 0;
+  private pipeline: RenderPipeline | null = null;
+  private built: {
+    renderer: WebGPURenderer;
+    scene: Scene;
+    overlay: PostOverlay | null;
+    passes: ReturnType<typeof pass>[];
+  } | null = null;
+  /** Laid over the scene before the effects (Airfield Defense's guns); null for none. */
+  overlay: PostOverlay | null = null;
 
   constructor(options: PostFxOptions) {
     this.options = { ...options };
-    const geo = new BufferGeometry();
-    geo.setAttribute('position', new Float32BufferAttribute([-1, 3, 0, -1, -1, 0, 3, -1, 0], 3));
-    geo.setAttribute('uv', new Float32BufferAttribute([0, 2, 0, 0, 2, 0], 2));
-    this.prefilter = pass(PREFILTER_FRAG, {
-      tSrc: { value: null },
-      uTexel: { value: new Vector2() },
-      uThreshold: { value: options.bloomThreshold },
-    });
-    this.down = pass(DOWN_FRAG, { tSrc: { value: null }, uTexel: { value: new Vector2() } });
-    this.up = pass(UP_FRAG, { tSmall: { value: null }, tSame: { value: null }, uTexel: { value: new Vector2() } });
-    this.composite = pass(
-      COMPOSITE_FRAG,
-      {
-        tScene: { value: null },
-        tBloom: { value: null },
-        uBloom: { value: options.bloomStrength },
-        uContrast: { value: 0 },
-        uSaturation: { value: 1 },
-        uGain: { value: [1, 1, 1] },
-        uLift: { value: [0, 0, 0] },
-        uVignette: { value: options.vignette },
-        uGrain: { value: options.grain },
-        uTime: { value: 0 },
-        uRes: { value: new Vector2(1, 1) },
-      },
-      options.bloom ? { USE_BLOOM: '' } : {},
-    );
-    this.quad = new Mesh(geo, this.composite);
-    this.quad.frustumCulled = false;
   }
 
-  /** Apply the effects to what is on the canvas now. Call right after the scene render. */
-  render(renderer: WebGLRenderer, dt: number): void {
-    if (!this.enabled) return;
+  /** Draw `scene` through `camera` with the effects, or straight to the canvas when `enabled` is off. */
+  render(renderer: WebGPURenderer, scene: Scene, camera: Camera, dt: number): void {
+    advanceNodeFrame(renderer);
+    if (!this.enabled) {
+      renderer.render(scene, camera);
+      if (this.overlay) drawOverlay(renderer, this.overlay);
+      return;
+    }
     this.time += dt;
-    // Match three's default-framebuffer viewport (width × pixel ratio), so the composite
-    // maps the copy back onto the same pixels it came from.
-    renderer.getDrawingBufferSize(this.size);
-    const w = Math.max(1, Math.floor(this.size.x));
-    const h = Math.max(1, Math.floor(this.size.y));
-    this.ensureTargets(w, h);
-    const frame = this.frame!;
-    const prevTarget = renderer.getRenderTarget();
-    const prevAutoClear = renderer.autoClear;
-    renderer.autoClear = false;
-    renderer.setRenderTarget(null);
-    renderer.copyFramebufferToTexture(frame);
+    const pipeline = this.pipelineFor(renderer, scene, camera);
+    const u = this.u;
+    u.contrast.value = this.grade.contrast;
+    u.saturation.value = this.grade.saturation;
+    u.gain.value.set(...this.grade.gain);
+    u.lift.value.set(...this.grade.lift);
+    u.vignette.value = this.options.vignette;
+    u.grain.value = this.options.grain;
+    u.time.value = this.time;
+    pipeline.render();
+  }
 
-    let bloomTex: Texture | null = null;
-    if (this.options.bloom) {
-      const u = this.prefilter.uniforms;
-      u.tSrc.value = frame;
-      (u.uTexel.value as Vector2).set(1 / w, 1 / h);
-      u.uThreshold.value = this.options.bloomThreshold;
-      this.draw(renderer, this.prefilter, this.downs[0]);
-      for (let i = 1; i < this.downs.length; i++) {
-        const src = this.downs[i - 1];
-        this.down.uniforms.tSrc.value = src.texture;
-        (this.down.uniforms.uTexel.value as Vector2).set(1 / src.width, 1 / src.height);
-        this.draw(renderer, this.down, this.downs[i]);
-      }
-      let small: WebGLRenderTarget = this.downs[this.downs.length - 1];
-      for (let i = this.downs.length - 2; i >= 0; i--) {
-        const out = this.ups[i];
-        this.up.uniforms.tSmall.value = small.texture;
-        this.up.uniforms.tSame.value = this.downs[i].texture;
-        (this.up.uniforms.uTexel.value as Vector2).set(1 / small.width, 1 / small.height);
-        this.draw(renderer, this.up, out);
-        small = out;
-      }
-      bloomTex = small.texture;
+  /**
+   * Build the pipelines of everything in the scene and the overlay as the passes will use them, in parallel where the
+   * browser can. `renderer.compileAsync` alone would build others: the passes' context is part of every shader.
+   */
+  async compile(renderer: WebGPURenderer, scene: Scene, camera: Camera): Promise<void> {
+    if (!this.enabled) {
+      await renderer.compileAsync(scene, camera);
+      if (this.overlay) await renderer.compileAsync(this.overlay.scene, this.overlay.camera);
+      return;
     }
-
-    const c = this.composite.uniforms;
-    c.tScene.value = frame;
-    c.tBloom.value = bloomTex;
-    c.uBloom.value = this.options.bloomStrength;
-    c.uContrast.value = this.grade.contrast;
-    c.uSaturation.value = this.grade.saturation;
-    c.uGain.value = this.grade.gain;
-    c.uLift.value = this.grade.lift;
-    c.uVignette.value = this.options.vignette;
-    c.uGrain.value = this.options.grain;
-    c.uTime.value = this.time;
-    (c.uRes.value as Vector2).set(w, h);
-    this.draw(renderer, this.composite, null);
-
-    renderer.setRenderTarget(prevTarget);
-    renderer.autoClear = prevAutoClear;
+    this.pipelineFor(renderer, scene, camera);
+    for (const p of this.built!.passes) await p.compileAsync(renderer);
   }
 
-  private draw(renderer: WebGLRenderer, material: ShaderMaterial, out: WebGLRenderTarget | null): void {
-    this.quad.material = material;
-    renderer.setRenderTarget(out);
-    renderer.render(this.quad, this.camera);
-  }
-
-  private ensureTargets(w: number, h: number): void {
-    if (this.frame && this.frame.image.width === w && this.frame.image.height === h) return;
-    this.disposeTargets();
-    this.frame = new FramebufferTexture(w, h);
-    this.frame.minFilter = LinearFilter;
-    this.frame.magFilter = LinearFilter;
-    if (!this.options.bloom) return;
-    let bw = Math.max(1, w >> 1);
-    let bh = Math.max(1, h >> 1);
-    for (let i = 0; i < BLOOM_LEVELS; i++) {
-      this.downs.push(target(bw, bh));
-      if (i < BLOOM_LEVELS - 1) this.ups.push(target(bw, bh));
-      bw = Math.max(1, bw >> 1);
-      bh = Math.max(1, bh >> 1);
+  private pipelineFor(renderer: WebGPURenderer, scene: Scene, camera: Camera): RenderPipeline {
+    const b = this.built;
+    if (this.pipeline && b && b.renderer === renderer && b.scene === scene && b.overlay === this.overlay) {
+      // Another camera on the same scene (a replay's views, photo mode): the pass looks through it. A new pass would
+      // build every shader in view again, in a frame of the flight.
+      b.passes[0].camera = camera;
+      return this.pipeline;
     }
-  }
-
-  private disposeTargets(): void {
-    this.frame?.dispose();
-    this.frame = null;
-    for (const t of this.downs) t.dispose();
-    for (const t of this.ups) t.dispose();
-    this.downs = [];
-    this.ups = [];
+    this.pipeline?.dispose();
+    const encoded = (s: Scene, c: Camera) => Object.assign(pass(s, c), { contextNode: encodedOutput() });
+    const passes = [encoded(scene, camera)];
+    let stored: V3 = (passes[0].getTextureNode('output') as unknown as Node<'vec4'>).rgb;
+    if (this.overlay) {
+      passes.push(encoded(this.overlay.scene, this.overlay.camera));
+      const over = passes[1].getTextureNode('output') as unknown as Node<'vec4'>;
+      // Its edges already carry their share of the empty background, which is black and has no alpha.
+      stored = stored.mul(float(1).sub(over.a)).add(over.rgb);
+    }
+    // Tone mapping named here, not left to the context: the glow's high pass draws into a render target.
+    const display = renderOutput(vec4(sceneDecode(stored), 1), renderer.toneMapping, renderer.outputColorSpace) as unknown as Node<'vec4'>;
+    let shown: V3 = display.rgb;
+    if (this.options.effects && this.options.bloom) {
+      const glow = bloom(display, this.options.bloomStrength / BLOOM_WEIGHT_SUM, 0, this.options.bloomThreshold);
+      (glow as unknown as { highPassFn: typeof glowPass }).highPassFn = glowPass;
+      shown = vec3(1).sub(
+        vec3(1)
+          .sub(shown)
+          .mul(vec3(1).sub(clamp(glow.rgb, vec3(0), vec3(1)))),
+      );
+    }
+    // Alpha 1 always: the canvas must not let the page show through where a material wrote less.
+    const pipeline = new RenderPipeline(renderer, vec4(this.options.effects ? gradeNode(shown, this.u) : shown, 1));
+    pipeline.outputColorTransform = false;
+    this.pipeline = pipeline;
+    this.built = { renderer, scene, overlay: this.overlay, passes };
+    return pipeline;
   }
 
   dispose(): void {
-    this.disposeTargets();
-    this.prefilter.dispose();
-    this.down.dispose();
-    this.up.dispose();
-    this.composite.dispose();
-    this.quad.geometry.dispose();
+    this.pipeline?.dispose();
+    this.pipeline = null;
+    this.built = null;
   }
+}
+
+/** Without effects: the overlay drawn after clearing depth, as the WebGL game did. */
+export function drawOverlay(renderer: WebGPURenderer, o: PostOverlay): void {
+  const autoClear = renderer.autoClear;
+  renderer.autoClear = false;
+  renderer.clearDepth();
+  renderer.render(o.scene, o.camera);
+  renderer.autoClear = autoClear;
 }

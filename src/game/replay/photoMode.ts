@@ -140,7 +140,7 @@ export class PhotoMode {
     try {
       const { renderer, canvas } = this.scene;
       const cam = this.cameras.camera;
-      await savePicture(canvas, renderer, (aspect) => {
+      await savePicture(renderer, (aspect) => {
         cam.aspect = aspect;
         cam.updateProjectionMatrix();
         this.scene.draw(cam);

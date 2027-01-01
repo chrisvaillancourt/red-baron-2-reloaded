@@ -206,8 +206,16 @@ describe('flight tape limits', () => {
     return gcs.filter((g) => g.gcType === 'Scavenge').length;
   }
 
+  /**
+   * The same, but one collection is looked into before it counts: on a slow machine the code may still be settling in
+   * (numbers are boxed until it is optimized). Real garbage shows again, and sooner, over three times the samples.
+   */
+  function garbageWhileSampling(flight: TapedFlight, warm: number, samples: number): number {
+    return scavengesWhileSampling(flight, warm, samples) && scavengesWhileSampling(flight, warm, samples * 3);
+  }
+
   it('allocates nothing per frame once recording', () => {
-    expect(scavengesWhileSampling(tapedQuickFlight({ seconds: 20 }), 50_000, 100_000)).toBe(0);
+    expect(garbageWhileSampling(tapedQuickFlight({ seconds: 20 }), 50_000, 100_000)).toBe(0);
   });
 
   it('allocates nothing per frame recording twins either (a Gotha raid, engine by engine)', () => {
@@ -217,9 +225,9 @@ describe('flight tape limits', () => {
     });
     expect(raid.recorder.tape.engines).toBe(2);
     // Enough samples that 80 bytes each (the engine loop once did) would fill the young generation.
-    expect(scavengesWhileSampling(raid, 100_000, 400_000)).toBe(0);
+    expect(garbageWhileSampling(raid, 100_000, 400_000)).toBe(0);
     // Nor once engines are hit: a damaged one took 16 bytes a sample.
     for (const ac of raid.core.world.aircraft) ac.damage.engines = [0.1, 0.3];
-    expect(scavengesWhileSampling(raid, 100_000, 400_000)).toBe(0);
+    expect(garbageWhileSampling(raid, 100_000, 400_000)).toBe(0);
   }, 30_000); // a million samples: 1 to 3 s here, over Vitest's 5 s on a slow CI machine; the count matters, not the time
 });

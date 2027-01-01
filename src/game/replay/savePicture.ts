@@ -6,7 +6,9 @@
 import type { WorldRenderer } from '../../core/interfaces';
 
 /** `draw(aspect)`: draw one picture at that aspect ratio. */
-export async function savePicture(canvas: HTMLCanvasElement, renderer: WorldRenderer, draw: (aspect: number) => void): Promise<void> {
+export async function savePicture(renderer: WorldRenderer, draw: (aspect: number) => void): Promise<void> {
+  // The canvas being drawn on: after a lost graphics device it is not the flight's first one (rendererRecovery.ts).
+  const canvas = renderer.renderer.domElement;
   const w = canvas.clientWidth || canvas.width;
   const hgt = canvas.clientHeight || canvas.height;
   // The renderer may draw fewer pixels than the screen has (the quality preset caps its pixel ratio).
