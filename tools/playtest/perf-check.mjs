@@ -26,6 +26,7 @@ import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 import { automationLaunchOptions, disableGamepads, waitForFlightReady } from './browser-automation.mjs';
 import { busyThreads, readTrace, START_MARK, startTrace } from './chrome-trace.mjs';
+import { graphicsProbe } from './graphics-probe.mjs';
 import { judgeCounts, judgeFlight, parseView, PAUSE_MS, summarizeFlight } from './perf-summary.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -48,11 +49,11 @@ const FIGHT = {
 };
 
 /**
- * Runs in the page before the app: times every animation frame and names every shader linked.
+ * Runs in the page before the app, after `graphicsProbe`: times every animation frame and names the shaders built in it.
  * With `hold`, the flight is frozen before its first frame, so a slow machine sees the same scene.
  */
 function probe({ hold, startMark }) {
-  const p = (window.__perf = { on: false, start: 0, last: 0, frames: [], linked: [] });
+  const p = (window.__perf = { on: false, start: 0, last: 0, frames: [] });
   let current = null;
   if (hold) {
     let rb2;
@@ -63,7 +64,7 @@ function probe({ hold, startMark }) {
         rb2 = v;
         if (!v?.session) return;
         v.session.freeze(true);
-        p.linked.length = 0; // the loading screen's own
+        window.__graphics.take(); // the loading screen's own
         p.on = true;
       },
     });
@@ -72,7 +73,7 @@ function probe({ hold, startMark }) {
   window.requestAnimationFrame = (callback) =>
     raf((ts) => {
       if (!p.on) {
-        p.linked.length = 0;
+        window.__graphics.take();
         return callback(ts);
       }
       if (current?.ts !== ts) {
@@ -90,22 +91,28 @@ function probe({ hold, startMark }) {
       } finally {
         current.work += performance.now() - t0;
         current.heap = performance.memory.usedJSHeapSize; // Chrome only; throws elsewhere rather than reading 0
-        current.shaders.push(...p.linked.splice(0));
+        current.shaders.push(...window.__graphics.take());
       }
     });
-  const proto = WebGL2RenderingContext.prototype;
-  const link = proto.linkProgram;
-  proto.linkProgram = function (program) {
-    const source = (this.getAttachedShaders(program) ?? []).map((s) => this.getShaderSource(s) ?? '').join('\n');
-    const define = (key) => new RegExp(`#define ${key} (\\S+)`).exec(source)?.[1];
-    p.linked.push(define('SHADER_NAME') ?? define('SHADER_TYPE') ?? 'unnamed');
-    return link.call(this, program);
-  };
+}
+
+/**
+ * A probe that saw no graphics device, or no shader built while loading, would report no shader
+ * compiles whatever the game did: that is "could not measure", never a pass.
+ */
+function assertProbeSaw({ devices, shadersBuilt }, shaders) {
+  const loading = shadersBuilt - shaders.length;
+  console.log(`graphics probe: ${devices.ever} devices made, ${loading} shaders built while loading`);
+  if (!devices.ever || !loading)
+    throw new Error(
+      `the graphics probe is blind (${devices.ever} devices, ${loading} shaders while loading): the game draws through something it does not wrap`,
+    );
 }
 
 async function startFight(browser, url, { graphics, view: { width, height, pixelRatio } }, hold = false) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: pixelRatio });
   await disableGamepads(context);
+  await context.addInitScript(graphicsProbe);
   await context.addInitScript(probe, { hold, startMark: START_MARK });
   const page = await context.newPage();
   const errors = [];
@@ -157,14 +164,19 @@ async function measureFlight(browser, url, { seconds, graphics, view, shoot, tra
       await page.waitForTimeout(Math.min(2500, Math.max(0, end - Date.now())));
       if (i % 2) await page.evaluate((v) => window.__rb2.session?.command(v), views[(i >> 1) % views.length]);
     }
-    const { frames, began, drawn } = await page.evaluate(() => {
+    const { frames, began, drawn, seen } = await page.evaluate(() => {
       const p = window.__perf;
       p.on = false;
       const canvas = window.__rb2render?.renderer.domElement;
-      return { frames: p.frames, began: performance.timeOrigin + p.start, drawn: canvas && `${canvas.width}x${canvas.height}` };
+      const drawn = canvas && `${canvas.width}x${canvas.height}`;
+      return { frames: p.frames, began: performance.timeOrigin + p.start, drawn, seen: window.__graphics.snapshot() };
     });
     const recording = await trace?.stop();
     await assertStillFlying(page, errors);
+    assertProbeSaw(
+      seen,
+      frames.flatMap((f) => f.shaders),
+    );
     await shoot?.(page, 'end');
     return { summary: { drawn, ...summarizeFlight(frames) }, began, recording };
   } finally {
@@ -247,7 +259,11 @@ async function measureCounts(browser, url, { graphics, view, shoot }) {
     await page.evaluate(() => window.__rb2.session.command('viewCockpit'));
     await drawMore(6);
     await assertStillFlying(page, errors);
-    const shaders = await page.evaluate(() => window.__perf.frames.flatMap((f) => f.shaders));
+    const { shaders, seen } = await page.evaluate(() => ({
+      shaders: window.__perf.frames.flatMap((f) => f.shaders),
+      seen: window.__graphics.snapshot(),
+    }));
+    assertProbeSaw(seen, shaders);
     await shoot?.(page, 'effects');
     return { views, shaders };
   } finally {
