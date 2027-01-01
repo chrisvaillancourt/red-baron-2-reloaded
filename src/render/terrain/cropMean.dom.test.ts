@@ -48,14 +48,17 @@ describe('crop textures (Medium and up)', () => {
         const g = groundPattern(u, { p, land: vec4(0), front: vec2(1e5, 0), px, mask: vec4(0), normal: vec3(0, 1, 0) });
         return vec4(g.color, inside);
       })();
-    const draw = async (fragment: NodeMaterial['fragmentNode']) => {
+    // One material for each pattern: what changes between pictures are uniforms, and building a shader this size takes
+    // CI's software renderer half a second.
+    const quadOf = (fragment: NodeMaterial['fragmentNode']) => {
       const material = new NodeMaterial();
       material.fragmentNode = fragment;
+      return new QuadMesh(material);
+    };
+    const draw = async (quad: QuadMesh) => {
       renderer.setRenderTarget(target);
-      new QuadMesh(material).render(renderer);
-      const out = (await renderer.readRenderTargetPixelsAsync(target, 0, 0, SIZE, SIZE)) as Float32Array;
-      material.dispose();
-      return out;
+      quad.render(renderer);
+      return (await renderer.readRenderTargetPixelsAsync(target, 0, 0, SIZE, SIZE)) as Float32Array;
     };
     const mean = (d: Float32Array) => {
       const s = [0, 0, 0];
@@ -67,8 +70,8 @@ describe('crop textures (Medium and up)', () => {
       }
       return { rgb: s.map((v) => v / n), n };
     };
-    const plain = sampleOf(plainU);
-    const rich = sampleOf(richU);
+    const plain = quadOf(sampleOf(plainU));
+    const rich = quadOf(sampleOf(richU));
     const off: string[] = [];
     let worst = 0;
     for (const r of REGIONS) {

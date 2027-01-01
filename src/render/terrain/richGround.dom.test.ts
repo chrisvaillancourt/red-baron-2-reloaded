@@ -52,6 +52,14 @@ describe('rich ground over the inside of fields', () => {
    * edge).
    */
   async function draw(first: 'red' | 'luma' = 'red'): Promise<Float32Array> {
+    const quad = (quads[first] ??= new QuadMesh(pattern(first)));
+    renderer.setRenderTarget(target);
+    quad.render(renderer);
+    return (await renderer.readRenderTargetPixelsAsync(target, 0, 0, SIZE, SIZE)) as Float32Array;
+  }
+  /** Each built once: what changes between pictures are uniforms, and CI's software renderer is slow to build them. */
+  const quads: Partial<Record<'red' | 'luma', QuadMesh>> = {};
+  function pattern(first: 'red' | 'luma'): NodeMaterial {
     const material = new NodeMaterial();
     material.fragmentNode = Fn(() => {
       const cell = floor(screenCoordinate.xy);
@@ -64,11 +72,7 @@ describe('rich ground over the inside of fields', () => {
       const g = groundPattern(u, { p, land, front: vec2(1e5, 0), px, mask, normal: vec3(0, 1, 0) });
       return vec4(first === 'luma' ? dot(g.color, vec3(...LUMA)) : g.color.r, g.bump, g.water, inside);
     })();
-    renderer.setRenderTarget(target);
-    new QuadMesh(material).render(renderer);
-    const out = (await renderer.readRenderTargetPixelsAsync(target, 0, 0, SIZE, SIZE)) as Float32Array;
-    material.dispose();
-    return out;
+    return material;
   }
 
   /** The largest difference in red, bump and water between two drawings, over field interiors. */
