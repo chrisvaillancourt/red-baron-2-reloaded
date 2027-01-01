@@ -1846,7 +1846,7 @@ code on 2026-12-31, and a rule was kept only for what it found or protects.
   bare `x`, which then fails the lint. One rule is left out because its fix was wrong (see the comment in the config).
 - **`oxlint-tsgolint` carries its own TypeScript.** Its version names it (7.1.2000 is 7.1.2), so update the two together.
 - **Tried and left out:**
-  - `noUncheckedIndexedAccess`: 1,686 errors, mostly in loops over typed arrays, where the fix is a `!` that checks nothing.
+  - `noUncheckedIndexedAccess`: about 1,700 errors, mostly in loops over typed arrays, where the fix is a `!` that checks nothing.
   - `exactOptionalPropertyTypes`: 92 errors, all about writing `undefined` to an optional field.
   - Limits on file length, and rules on naming and order: taste.
   - Knip (unused files and packages), jscpd (copied code) and import cycles: nothing unused, 0.16% copied, no cycles. The
