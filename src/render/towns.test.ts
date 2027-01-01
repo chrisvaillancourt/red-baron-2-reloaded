@@ -56,6 +56,12 @@ describe('TownLayer stand-ins', () => {
     expect(drawn).toHaveLength(5);
     for (const m of drawn) expect(standIns.map(key), m.name).toContain(key(m));
     expect(standIns.every((m) => !m.visible && m.count === 0)).toBe(true);
+    // Both ways three reads instance matrices: a uniform buffer (up to 1,024) and vertex attributes beyond.
+    for (const m of drawn)
+      expect(
+        standIns.some((s) => key(s) === key(m) && s.instanceMatrix.count > 1024),
+        m.name,
+      ).toBe(true);
     layer.dispose();
   });
 });

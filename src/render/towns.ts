@@ -187,16 +187,20 @@ export class TownLayer {
   ) {
     this.date = date;
     this.group.name = 'towns';
-    for (const [geo, mat, colors, shadows] of this.kinds()) {
-      const m = new InstancedMesh(geo, mat, 1);
-      if (colors) m.setColorAt(0, new Color(1, 1, 1));
-      m.count = 0;
-      m.visible = false;
-      m.receiveShadow = shadows;
-      m.name = 'stand-in';
-      this.standIns.push(m);
-      this.group.add(m);
-    }
+    // Two of each: three reads instance matrices from a uniform buffer while they fit its limit (1,024 at WebGPU's
+    // default 64 KiB) and from vertex attributes beyond (`Instance.js`), a different shader. A front-line tile on
+    // Medium and High holds more ruins than that: with one small stand-in, its ruins built a pipeline in flight.
+    for (const [geo, mat, colors, shadows] of this.kinds())
+      for (const room of [1, 2048]) {
+        const m = new InstancedMesh(geo, mat, room);
+        if (colors) m.setColorAt(0, new Color(1, 1, 1));
+        m.count = 0;
+        m.visible = false;
+        m.receiveShadow = shadows;
+        m.name = 'stand-in';
+        this.standIns.push(m);
+        this.group.add(m);
+      }
     warmsWithStandIns(this.group, this.standIns);
     this.pool = new WorkerPool({
       name: 'towns',
