@@ -6,7 +6,8 @@
  *   renderer=webgpu | fallback (forceWebGL)
  *   ground=computed (the ground pattern for every pixel) | painted (painted once, paintedGround.ts)
  *          | textures (the five-read stand-in)
- *   pg=<size>,<levels>    the painted levels (default 2048,8); debug=levels shows which level each pixel reads
+ *   pg=<size>,<levels>    the painted levels (default 2048,8); debug=levels shows which level each pixel reads;
+ *   missing=coarser       after a jump, read the next coarser level until a finer one is painted (default: computed)
  *   town=<name> | x=&z=   the place; back=<m> puts the camera that far south of it (default 3000)
  *   alt, yaw, pitch, fov  the camera (alt above the ground, degrees); town also takes an aerodrome's name
  *   date, tod, cover      as on dev/world.html
@@ -203,7 +204,7 @@ const terrainMaterial = createTerrainNodeMaterial({
   maskRect: mask.rect,
   grain: createDetailTexture(8),
   ground,
-  painted: { size: pgSize, levels: pgLevels },
+  painted: { size: pgSize, levels: pgLevels, whileMissing: params.get('missing') === 'coarser' ? 'coarser' : 'computed' },
   debugLevels,
 });
 const painted = terrainMaterial.painted;

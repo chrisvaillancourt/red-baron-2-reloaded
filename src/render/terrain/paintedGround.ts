@@ -31,7 +31,9 @@ import {
   UnsignedByteType,
   Vector2,
   Vector4,
+  MathUtils,
   type Camera,
+  type PerspectiveCamera,
   type Object3D,
   type Texture,
 } from 'three';
@@ -78,8 +80,20 @@ export interface PaintedGroundOptions {
   levels: number;
   /** Metres per texel of the finest level (default 0.25). */
   texel?: number;
-  /** Texels of painting a frame, beyond the new strips (default 3 M: a few ms on this Mac). */
+  /** Texels of painting a frame, beyond the new strips (default 1 M: about 3 ms on this Mac). */
   budget?: number;
+  /**
+   * Levels finer than the footprint asks for, read (default 0.5). A level's texels are bilinear-filtered on top of
+   * the footprint the pattern was painted at; reading half a level finer keeps thin lines (trenches at a shallow
+   * angle) as crisp as the computed pattern, at the cost of coverage.
+   */
+  sharpen?: number;
+  /**
+   * What a pixel reads while the level it wants is still being repainted after a jump (default 'computed': the
+   * pattern itself, as sharp as ever and as costly as before, for the few frames it takes; 'coarser': the next
+   * painted level, cheaper but visibly blurred for about half a second).
+   */
+  whileMissing?: 'computed' | 'coarser';
 }
 
 export interface PaintedGroundStats {
@@ -96,6 +110,8 @@ export interface PaintedGroundStats {
 export interface PaintedGround {
   /** Metres per texel of the finest level. */
   readonly texel: number;
+  /** See PaintedGroundOptions. */
+  readonly sharpen: number;
   readonly levels: number;
   /**
    * Emit the read of the painted ground at world p with footprint px (metres) into the calling shader function.
@@ -122,8 +138,13 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
   const L = o.levels;
   const T0 = o.texel ?? 0.25;
   const step = Math.max(2, Math.round(N / 128));
-  const plan = new PaintPlan({ size: N, levels: L, texel: T0, step });
-  const defaultBudget = o.budget ?? 3_000_000;
+  const plan = new PaintPlan({ size: N, levels: L, texel: T0, step, maxTile: 1024 });
+  const defaultBudget = o.budget ?? 1_000_000;
+  const sharpen = o.sharpen ?? 0.5;
+  const whileMissing = o.whileMissing ?? 'computed';
+  /** Radians per pixel of the last camera, to tell which levels a chunk is read in. */
+  let pxAngle = 0.001;
+  const camAt = { x: 0, z: 0 };
 
   const target = new RenderTarget(N, N, {
     depth: L,
@@ -198,9 +219,9 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
         paintScene.add(copy);
       }
       copy.visible = true;
+      // A chunk that appears is painted over the one it replaces; one that goes is always replaced by another.
       if (!shown.has(m)) invalidateMesh(m);
     }
-    for (const m of shown) if (!now.has(m)) invalidateMesh(m);
     for (const [m, copy] of copies) {
       if (now.has(m)) continue;
       copy.visible = false;
@@ -217,7 +238,15 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
     if (!b) return;
     const x = m.matrix.elements[12];
     const z = m.matrix.elements[14];
-    plan.invalidate(x + b.min.x, z + b.min.z, x + b.max.x, z + b.max.z);
+    const x0 = x + b.min.x;
+    const z0 = z + b.min.z;
+    const x1 = x + b.max.x;
+    const z1 = z + b.max.z;
+    // The levels it can be read in: no pixel at distance d has a footprint under d·pxAngle, and a pixel reads the
+    // level of its footprint less `sharpen`, and the one above it.
+    const d = Math.hypot(Math.max(0, x0 - camAt.x, camAt.x - x1), Math.max(0, z0 - camAt.z, camAt.z - z1));
+    const finest = Math.floor(Math.log2(Math.max(1e-9, (d * pxAngle) / T0)) - sharpen - 1.5);
+    plan.invalidate(x0, z0, x1, z1, finest);
   }
 
   const savedViewport = new Vector4();
@@ -258,13 +287,16 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
 
   const read: PaintedGround['read'] = (p, px, computed) => {
     // The footprint's level: level k is painted at a footprint of T0·2^k.
-    const lf = max(log2(px.div(T0)), 0);
+    const lf = max(log2(px.div(T0)).sub(sharpen), 0);
     // The finest level that covers p, blended towards the next one over the outer tenth of its reach.
     const d = max(abs(p.x.sub(camXZ.x)), abs(p.y.sub(camXZ.y))).div(H0);
     const kc = max(ceil(log2(max(d, 1e-6))), 0);
     const lc = kc.add(smoothstep(0.9, 1, d.div(exp2(kc))));
     const wanted = max(lf, lc).toVar();
-    const l = max(wanted, finestU).toVar();
+    // A level the pixel wants that isn't painted yet (after a jump): the computed pattern, or the next coarser level.
+    const l = (
+      whileMissing === 'computed' ? finestU.greaterThan(wanted.add(0.01)).select(float(L), max(wanted, finestU)) : max(wanted, finestU)
+    ).toVar();
     const color = vec3(0).toVar();
     const bump = float(0).toVar();
     const water = float(0).toVar();
@@ -293,13 +325,18 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
 
   return {
     texel: T0,
+    sharpen,
     levels: L,
     read,
     update(renderer, camera, chunks, budget = defaultBudget) {
-      syncChunks(chunks);
       const e = camera.matrixWorld.elements;
       const cx = e[12];
       const cz = e[14];
+      camAt.x = cx;
+      camAt.z = cz;
+      const cam = camera as PerspectiveCamera;
+      if (cam.isPerspectiveCamera) pxAngle = (2 * Math.tan(MathUtils.degToRad(cam.fov) / 2)) / Math.max(1, renderer.domElement.height);
+      syncChunks(chunks);
       const todo = plan.update(cx, cz, budget);
       let texels = 0;
       if (todo.length) {

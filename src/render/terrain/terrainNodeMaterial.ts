@@ -41,7 +41,7 @@ import {
   vec4,
 } from 'three/tsl';
 import { createGroundUniforms, groundGrain, groundPattern, type GroundUniforms } from './groundPattern';
-import { createPaintedGround, type PaintedGround } from './paintedGround';
+import { createPaintedGround, type PaintedGround, type PaintedGroundOptions } from './paintedGround';
 import type { TerrainPalette } from './terrainMaterial';
 
 export interface TerrainNodeOptions {
@@ -52,7 +52,7 @@ export interface TerrainNodeOptions {
   grain: Texture;
   ground?: 'computed' | 'painted' | 'textures';
   /** The painted levels (ground: 'painted'): texels a side and how many. */
-  painted?: { size: number; levels: number; texel?: number; budget?: number };
+  painted?: Omit<PaintedGroundOptions, 'uniforms' | 'mask' | 'maskRect'>;
   /** Draw which level each pixel reads instead of the ground (ground: 'painted'): see paintedGround.ts. */
   debugLevels?: boolean;
   /** 0 = low quality (no micro-detail). */
@@ -107,7 +107,7 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
       debugOut.assign(
         vec3(
           r.wanted
-            .sub(max(log2(px.div(painted.texel)), 0))
+            .sub(max(log2(px.div(painted.texel)).sub(painted.sharpen), 0))
             .greaterThan(0.01)
             .select(float(1), float(0)),
           r.level.sub(r.wanted).greaterThan(0.01).select(float(1), float(0)),
@@ -144,7 +144,8 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
     material.colorNode = vec4(0, 0, 0, 1);
     material.emissiveNode = Fn(() => {
       computed();
-      return debugOut.mul(8);
+      // Dim enough that the tone map keeps the hues apart.
+      return debugOut.mul(0.8);
     })();
     material.fog = false;
   }
