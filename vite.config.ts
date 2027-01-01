@@ -112,6 +112,9 @@ export default defineConfig({
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
   },
   test: {
+    // Several tests fly minutes of a mission or record a million samples: 1 to 3 s alone, over Vitest's 5 s on a busy
+    // machine or in CI, where they failed for no reason of the code. No test measures speed by this limit.
+    testTimeout: 20_000,
     projects: [
       {
         extends: true,
@@ -127,6 +130,8 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'ui-dom',
+          // Some of these draw scenes. CI has no graphics card and draws them in software, 15 to 30 s for the longest.
+          testTimeout: 60_000,
           // Same glob the unit project excludes, so no *.dom.test.ts falls between the two.
           include: ['src/**/*.dom.test.ts'],
           browser: {
