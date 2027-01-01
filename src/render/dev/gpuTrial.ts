@@ -264,10 +264,10 @@ const renderMs: number[] = [];
 let started = false;
 /** Texels painted, all levels, and GPU-inclusive ms of the painting in the last update (when timed). */
 let paintLast = { texels: 0, tiles: 0, ms: 0, cpuMs: 0 };
-function update(budget?: number): void {
+function update(budget?: number, paint = true): void {
   const cam = camera.position;
   terrain.update(camera);
-  if (painted && started) {
+  if (painted && started && paint) {
     camera.updateMatrixWorld();
     const t0 = performance.now();
     painted.update(renderer, camera, terrain.group, budget);
@@ -401,14 +401,27 @@ const trial = {
     paused = true;
     trial.place(camera.position.x + dx, camera.position.z + dz, alt, yaw, pitch, roll);
     await gpuDone();
+    // The rest of the frame's update first (terrain streaming, scenery), then the painting alone, waited for.
     const t0 = performance.now();
-    update(budget);
+    update(budget, false);
+    const updateMs = performance.now() - t0;
     await gpuDone();
-    const paintMs = performance.now() - t0;
+    const t1 = performance.now();
+    if (painted) {
+      painted.update(renderer, camera, terrain.group, budget);
+      paintLast.cpuMs = performance.now() - t1;
+    }
+    await gpuDone();
+    const paintMs = performance.now() - t1;
     clock.time += 1 / 60;
     draw(true);
     await gpuDone();
-    return { paintMs: +paintMs.toFixed(2), cpuMs: +paintLast.cpuMs.toFixed(3), ...(painted ? painted.stats() : {}) };
+    return {
+      paintMs: +paintMs.toFixed(2),
+      cpuMs: +paintLast.cpuMs.toFixed(3),
+      updateMs: +updateMs.toFixed(2),
+      ...(painted ? painted.stats() : {}),
+    };
   },
   /**
    * A still for comparing pictures: rendering paused, the camera placed, everything loaded and painted, and the
