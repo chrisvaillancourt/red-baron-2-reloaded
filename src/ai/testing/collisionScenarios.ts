@@ -132,13 +132,16 @@ function run(world: SimWorld, tally: Tally, seconds: number, A: AircraftEntity[]
   const seen = new Set<string>();
   let first = -1;
   let kills = 0;
-  let evs = 0;
+  let read = 0; // events already counted: this runs 120 times a second, so never go through the whole log
   runSim(world, seconds, {
     onStep: () => {
-      const cs = world.eventsOf('collision');
-      for (let i = evs; i < cs.length; i++) {
-        const a = world.getEntity(cs[i].aId);
-        const b = world.getEntity(cs[i].bId);
+      const killsBefore = kills;
+      for (; read < world.events.length; read++) {
+        const e = world.events[read];
+        if (e.type === 'aircraft-destroyed' && e.killerId !== null) kills++;
+        if (e.type !== 'collision') continue;
+        const a = world.getEntity(e.aId);
+        const b = world.getEntity(e.bId);
         if (a?.kind !== 'aircraft' || b?.kind !== 'aircraft') continue;
         const key = `${Math.min(a.id, b.id)}-${Math.max(a.id, b.id)}`;
         if (seen.has(key)) continue;
@@ -146,10 +149,7 @@ function run(world: SimWorld, tally: Tally, seconds: number, A: AircraftEntity[]
         const c = classify(world, a, b);
         tally.collisions.set(c, (tally.collisions.get(c) ?? 0) + 1);
       }
-      evs = cs.length;
-      const k = world.eventsOf('aircraft-destroyed').filter((e) => e.killerId !== null).length;
-      if (k > kills && first < 0) first = world.time;
-      kills = k;
+      if (kills > killsBefore && first < 0) first = world.time;
       return B.length > 0 && (A.every((x) => x.outcome) || B.every((x) => x.outcome));
     },
   });
