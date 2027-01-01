@@ -19,8 +19,9 @@ describe('wing fabric relief', () => {
   it('sags between the ribs: the fabric tilts toward the middle of each bay', () => {
     const before = tilt(rib - RIB_SPACING_M / 4, 0.8),
       after = tilt(rib + RIB_SPACING_M / 4, 0.8);
-    expect(Math.sign(before)).toBe(-Math.sign(after));
-    expect(Math.abs(before)).toBeGreaterThan(0.05);
+    // The height falls away from a rib on both sides, and a normal leans downhill.
+    expect(before).toBeLessThan(-0.05);
+    expect(after).toBeGreaterThan(0.05);
   });
 
   it('is flat over the plywood leading edge and sags most toward the trailing edge', () => {
