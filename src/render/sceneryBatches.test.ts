@@ -12,7 +12,7 @@ import {
   StaticDrawUsage,
   Vector3,
 } from 'three';
-import { SceneryBatches, type SceneryCell } from './sceneryBatches';
+import { SHADOW_ONLY_LAYER, SceneryBatches, type SceneryCell } from './sceneryBatches';
 import { drawEverythingOnce } from './prewarm';
 
 const SIZE = 500;
@@ -259,5 +259,56 @@ describe('SceneryBatches', () => {
       [FAR, false, 0, true],
       [STUB, true, 0, true],
     ]);
+  });
+});
+
+describe('SceneryBatches shadow stand-ins', () => {
+  const SHADOW = new BoxGeometry(0.8, 7, 0.8);
+  function withShadow() {
+    return new SceneryBatches(new MeshStandardMaterial({ vertexColors: true }), {
+      nearDistance: 1300,
+      farBlock: 1000,
+      kinds: [
+        {
+          near: { geometry: NEAR, receiveShadow: true },
+          far: { geometry: FAR, receiveShadow: false },
+          shadow: { geometry: SHADOW, receiveShadow: false },
+        },
+        { near: { geometry: STUB, receiveShadow: true }, far: null },
+      ],
+    });
+  }
+  const meshes = (b: SceneryBatches) =>
+    b.group.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh && o.name !== 'stand-in');
+
+  it('casts a near cell through a simpler shape that only the shadow cameras see, drawn from the same buffers', () => {
+    const b = withShadow();
+    b.view({ x: 250, z: 250, lift: 0, drawRadius: 3000 });
+    b.add(cell(0, 0, [50, 10]));
+    const all = meshes(b);
+    const proxy = all.find((m) => m.geometry === SHADOW)!;
+    const near = all.find((m) => m.geometry === NEAR)!;
+    expect(proxy.visible && near.visible).toBe(true);
+    expect(proxy.instanceMatrix).toBe(near.instanceMatrix);
+    expect(proxy.instanceColor).toBe(near.instanceColor);
+    expect(proxy.count).toBe(50);
+    expect(near.userData.castsThroughProxy).toBe(true);
+    // Not on the main camera's layer; on the one the sun's shadow cameras add.
+    const cam = new PerspectiveCamera();
+    expect(proxy.layers.test(cam.layers)).toBe(false);
+    cam.layers.enable(SHADOW_ONLY_LAYER);
+    expect(proxy.layers.test(cam.layers)).toBe(true);
+    // A kind without a shadow shape casts itself.
+    expect(all.find((m) => m.geometry === STUB)!.userData.castsThroughProxy).toBeUndefined();
+  });
+
+  it('hides the stand-in with its cell when the cell goes far, and frees it with the cell', () => {
+    const b = withShadow();
+    b.view({ x: 250, z: 250, lift: 0, drawRadius: 3000 });
+    b.add(cell(0, 0, [50, 10]));
+    b.view({ x: 2250, z: 250, lift: 0, drawRadius: 3000 });
+    expect(meshes(b).filter((m) => m.geometry === SHADOW && m.visible)).toHaveLength(0);
+    b.remove('0,0');
+    expect(meshes(b).filter((m) => m.geometry === SHADOW)).toHaveLength(0);
   });
 });

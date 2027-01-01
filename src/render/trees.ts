@@ -16,8 +16,8 @@ import {
   type Material,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Fn, attribute, float, mix, renderGroup, uniform } from 'three/tsl';
-import { MeshStandardNodeMaterial, type NodeBuilder, type UniformNode } from 'three/webgpu';
+import { Fn, attribute, dot, float, floor, fract, mix, renderGroup, screenCoordinate, uniform, vec2 } from 'three/tsl';
+import { MeshStandardNodeMaterial, type Node, type NodeBuilder, type UniformNode } from 'three/webgpu';
 import { terrainHeightAt } from '../world/terrain';
 import { buildTreeCell, CELL, KINDS, type CellData, type Season, type TreeCellRequest } from './treeCells';
 import type { QualityPreset } from './quality';
@@ -29,6 +29,12 @@ import { settle } from './nodes/settled';
 const NEAR_DIST = 1300;
 /** Cells in range are looked at again once the camera has moved this far, m. */
 const RECHECK_M = 25;
+
+/** The share of a bare winter crown's texels that cast a shadow. */
+export const BARE_SHADOW = 0.3;
+
+/** Interleaved gradient noise (Jimenez 2014): an even, fine dither in [0, 1) from a pixel's coordinate. */
+const dither = (p: Node<'vec2'>) => fract(float(52.9829189).mul(fract(dot(floor(p), vec2(0.06711056, 0.00583715)))));
 
 /**
  * The tree material: vertex colors, and in winter (`bare` = 1) crowns become a sparse tangle of bare twigs.
@@ -53,6 +59,17 @@ export function treeMaterial(bare: UniformNode<'float', number>): MeshStandardNo
     builder.renderer.currentSamples > 0 ? mix(float(1), float(0.38), bare.mul(attribute<'float'>('crown', 'float'))) : float(1),
   )();
   return m;
+}
+
+/**
+ * For the tree material's `maskShadowNode` in winter: a bare crown keeps BARE_SHADOW of its texels in the shadow
+ * maps, in a fixed dither, so it casts a thin, dappled shadow, not a solid one. The maps land on whole texels, so the
+ * pattern holds still on the ground. Only in winter: a discard in every tree's shadow shader would cost the rest
+ * of the year for nothing.
+ */
+export function bareShadowMask(bare: UniformNode<'float', number>): Node<'bool'> {
+  const keep = mix(float(1), float(BARE_SHADOW), bare.mul(attribute<'float'>('crown', 'float')));
+  return dither(screenCoordinate.xy).lessThan(keep);
 }
 
 function paint(g: BufferGeometry, c: Color): BufferGeometry {
@@ -126,13 +143,19 @@ function broadleaf(detail: boolean): BufferGeometry {
   return mergeGeometries([ni(trunk), ni(crown)]);
 }
 
-/** Four overlapping growth masses, with branches visible through crown gaps. */
-function clusteredBroadleaf(): BufferGeometry {
-  const parts = [
-    paint(new CylinderGeometry(0.18, 0.28, 3.2, 6).translate(0, 1.6, 0), BARK),
-    paint(new CylinderGeometry(0.07, 0.15, 3.2, 5).rotateZ(0.55).translate(-0.7, 3.8, 0), BARK),
-    paint(new CylinderGeometry(0.06, 0.14, 3.0, 5).rotateZ(-0.6).translate(0.7, 3.7, 0), BARK),
-  ];
+/**
+ * Four overlapping growth masses, with branches visible through crown gaps. `shadow`: the shape it casts in the
+ * shadow maps instead, 88 triangles for 384 (twenty-sided lobes, a four-sided trunk, no branches), each lobe a
+ * little smaller, so that it stays inside the drawn crown and no sunlit surface lies in its own shadow.
+ */
+function clusteredBroadleaf(shadow = false): BufferGeometry {
+  const parts = shadow
+    ? [paint(new CylinderGeometry(0.16, 0.26, 3.6, 4).translate(0, 1.8, 0), BARK)]
+    : [
+        paint(new CylinderGeometry(0.18, 0.28, 3.2, 6).translate(0, 1.6, 0), BARK),
+        paint(new CylinderGeometry(0.07, 0.15, 3.2, 5).rotateZ(0.55).translate(-0.7, 3.8, 0), BARK),
+        paint(new CylinderGeometry(0.06, 0.14, 3.0, 5).rotateZ(-0.6).translate(0.7, 3.7, 0), BARK),
+      ];
   const lobes = [
     // radius xyz, centre xyz, jitter seed; keep the existing overall tree scale.
     [2.3, 2.7, 2.2, 0.0, 6.0, 0.0, 11],
@@ -141,7 +164,9 @@ function clusteredBroadleaf(): BufferGeometry {
     [2.1, 2.2, 1.9, 0.2, 4.8, -1.5, 53],
   ];
   for (const [sx, sy, sz, x, y, z, seed] of lobes) {
-    parts.push(paintCrown(jitterSphere(new IcosahedronGeometry(1, 1), 0.45, seed).scale(sx, sy, sz).translate(x, y, z)));
+    const k = shadow ? 0.86 : 1;
+    const g = shadow ? new IcosahedronGeometry(1, 0) : jitterSphere(new IcosahedronGeometry(1, 1), 0.45, seed);
+    parts.push(paintCrown(g.scale(sx * k, sy * k, sz * k).translate(x, y, z)));
   }
   return mergeGeometries(parts.map(ni));
 }
@@ -154,6 +179,23 @@ function poplar(detail: boolean): BufferGeometry {
       .translate(0, 8.5, 0),
   );
   return mergeGeometries([ni(trunk), ni(crown)]);
+}
+
+/**
+ * What a detailed broadleaf or poplar casts in the shadow maps: its crowns as twenty-sided balls, 0.86 of their
+ * size so they stay inside the drawn ones (no sunlit surface lies in its own shadow), on a four-sided trunk.
+ */
+function shadowShape(kind: 'broadleaf' | 'poplar'): BufferGeometry {
+  const k = 0.86;
+  const ball = (sx: number, sy: number, sz: number, x: number, y: number, z: number) =>
+    ni(paintCrown(new IcosahedronGeometry(1, 0).scale(sx * k, sy * k, sz * k).translate(x, y, z)));
+  if (kind === 'poplar')
+    return mergeGeometries([ni(paint(new CylinderGeometry(0.15, 0.25, 3, 4).translate(0, 1.5, 0), BARK)), ball(1.5, 7, 1.5, 0, 8.5, 0)]);
+  return mergeGeometries([
+    ni(paint(new CylinderGeometry(0.18, 0.28, 3.6, 4).translate(0, 1.8, 0), BARK)),
+    ball(3.2, 3.6, 3.2, 0, 5.6, 0),
+    ball(2.2, 2.4, 2.2, 1.4, 4.4, 0.6),
+  ]);
 }
 
 function stump(): BufferGeometry {
@@ -183,6 +225,7 @@ export class TreeLayer {
   /** 1 in winter: crowns become a see-through tangle of twigs (alpha-to-coverage, no sorting). */
   private readonly bareUniform = uniform(0).setGroup(renderGroup); // read by a settled material
   private readonly material = treeMaterial(this.bareUniform);
+  private readonly bareMask = bareShadowMask(this.bareUniform);
   private date: string;
   private season: Season = 'summer';
   private readonly checkedAt = new Vector3(Infinity, 0, 0);
@@ -213,12 +256,19 @@ export class TreeLayer {
     // and poplar alike. Stumps are small and cheap: they keep their shape at every distance.
     const far = { geometry: farTree(), receiveShadow: false };
     const near = (geometry: BufferGeometry) => ({ geometry, receiveShadow: true });
+    // In the shadow maps near trees cast a simpler shape: the near map holds every tree within 220 m, and the
+    // detailed ones were most of its triangles. The far shape has no trunk, so its shadow would come loose from it.
+    const cast = (geometry: BufferGeometry) => (q.shadows ? { geometry, receiveShadow: false } : null);
     this.batches = new SceneryBatches(this.material, {
       nearDistance: NEAR_DIST,
       farBlock: 4 * CELL,
       kinds: [
-        { near: near(q.clusteredTreeCrowns ? clusteredBroadleaf() : broadleaf(true)), far },
-        { near: near(poplar(true)), far },
+        {
+          near: near(q.clusteredTreeCrowns ? clusteredBroadleaf() : broadleaf(true)),
+          far,
+          shadow: cast(q.clusteredTreeCrowns ? clusteredBroadleaf(true) : shadowShape('broadleaf')),
+        },
+        { near: near(poplar(true)), far, shadow: cast(shadowShape('poplar')) },
         { near: near(stump()), far: null },
       ],
     });
@@ -241,6 +291,8 @@ export class TreeLayer {
     if (s === this.season) return;
     this.season = s;
     this.bareUniform.value = s === 'winter' ? 1 : 0;
+    this.material.maskShadowNode = s === 'winter' ? this.bareMask : null;
+    this.material.needsUpdate = true;
     this.batches.clear();
     this.invalidate();
   }

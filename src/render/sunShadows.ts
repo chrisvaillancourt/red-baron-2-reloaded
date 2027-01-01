@@ -34,6 +34,7 @@ import {
   type LightAxes,
 } from './farShadowPlan';
 import type { StillGroup } from './stillGroup';
+import { SHADOW_ONLY_LAYER } from './sceneryBatches';
 
 export interface FarShadowConfig {
   /** Texels a side. */
@@ -167,7 +168,14 @@ export class SunShadows {
     this.nearHalf = (sc.right - sc.left) / 2;
     this.axes = lightAxes(new Vector3(0, 1, 0));
     this.limits = { recentre: far ? far.reach * 0.3 : Infinity, quietFrames: 30, maxFrames: 150 };
-    const nearNode = new ChosenShadowNode(sun, sun.shadow, (o) => o.castShadow || this.isStill(o, false));
+    // A mesh that casts through a simpler stand-in (sceneryBatches.ts) is left out; the stand-in is on a layer only
+    // the shadow cameras see.
+    sun.shadow.camera.layers.enable(SHADOW_ONLY_LAYER);
+    const nearNode = new ChosenShadowNode(
+      sun,
+      sun.shadow,
+      (o) => !o.userData.castsThroughProxy && (o.castShadow || this.isStill(o, false)),
+    );
     let farNode: ShadowNode | null = null;
     if (far) {
       // A light only as a holder of the far map: it isn't in the scene, so it lights nothing.
@@ -179,7 +187,8 @@ export class SunShadows {
       fs.autoUpdate = false;
       fs.needsUpdate = false;
       fs.normalBias = FAR_NORMAL_BIAS_M;
-      farNode = new ChosenShadowNode(fl, fs, (o) => this.isStill(o, true));
+      fs.camera.layers.enable(SHADOW_ONLY_LAYER);
+      farNode = new ChosenShadowNode(fl, fs, (o) => !o.userData.castsThroughProxy && this.isStill(o, true));
     } else this.farLight = null;
     sun.shadow.shadowNode = new NearFarShadowNode(sun, nearNode, farNode, this.nearU, this.farU);
   }
