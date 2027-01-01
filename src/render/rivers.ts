@@ -9,6 +9,7 @@ import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { StillGroup } from './stillGroup';
 import { riverPolylines } from '../world/terrain';
 import { logDepthOffset } from './nodes/shared';
+import { settle } from './nodes/settled';
 
 const PIECE = 1500; // metres of river per mesh
 /** 3D distance within which the terrain LOD is fine enough to resolve the valley floor under the ribbon. */
@@ -46,6 +47,7 @@ export class RiverRibbons {
     this.material.name = 'rivers';
     const world = modelWorldMatrix.mul(vec4(positionGeometry, 1)).xyz;
     this.material.positionNode = positionGeometry.add(vec3(0, min(10, distance(world, cameraPosition).mul(0.003)), 0));
+    settle(this.material); // still ribbons; cameraPosition is three's own renderGroup uniform
     for (const r of riverPolylines()) {
       const pts = r.points;
       // Arc-length split into pieces.

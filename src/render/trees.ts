@@ -16,7 +16,7 @@ import {
   type Material,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Fn, attribute, float, mix, uniform } from 'three/tsl';
+import { Fn, attribute, float, mix, renderGroup, uniform } from 'three/tsl';
 import { MeshStandardNodeMaterial, type NodeBuilder, type UniformNode } from 'three/webgpu';
 import { terrainHeightAt } from '../world/terrain';
 import { buildTreeCell, CELL, KINDS, type CellData, type Season, type TreeCellRequest } from './treeCells';
@@ -24,6 +24,7 @@ import type { QualityPreset } from './quality';
 import { SceneryBatches } from './sceneryBatches';
 import type { StillGroup } from './stillGroup';
 import { WorkerPool } from './workerPool';
+import { settle } from './nodes/settled';
 
 const NEAR_DIST = 1300;
 /** Cells in range are looked at again once the camera has moved this far, m. */
@@ -40,11 +41,14 @@ const RECHECK_M = 25;
  * only reach the canvas; so the alpha is 1 there, chosen when the shader is built from the target's sample
  * count, as three's own `shapeCircle` does. Three builds a separate shader for each case (RenderObject's
  * cache key carries `alphaToCoverage && currentSamples > 0`).
+ *
+ * Settled (nodes/settled.ts): tree batches don't move, and `bare` must be in renderGroup.
  */
 export function treeMaterial(bare: UniformNode<'float', number>): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
   m.name = 'trees';
   m.alphaToCoverage = true;
+  settle(m);
   m.opacityNode = Fn((builder: NodeBuilder) =>
     builder.renderer.currentSamples > 0 ? mix(float(1), float(0.38), bare.mul(attribute<'float'>('crown', 'float'))) : float(1),
   )();
@@ -177,7 +181,7 @@ export class TreeLayer {
   readonly group: StillGroup;
   private readonly batches: SceneryBatches;
   /** 1 in winter: crowns become a see-through tangle of twigs (alpha-to-coverage, no sorting). */
-  private readonly bareUniform = uniform(0);
+  private readonly bareUniform = uniform(0).setGroup(renderGroup); // read by a settled material
   private readonly material = treeMaterial(this.bareUniform);
   private date: string;
   private season: Season = 'summer';
