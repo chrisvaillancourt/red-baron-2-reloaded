@@ -685,30 +685,37 @@ export class EffectsSystem {
   /** Per-frame fire and smoke on a falling, burning balloon wreck (intensity 1 → 0). */
   balloonFire(p: Vector3, intensity: number, dt: number): void {
     if (intensity <= 0) return;
-    this.fireLights.add(p.x, p.y, p.z, 4000 * intensity, 150, FIRE_LIGHT, 3.7);
+    // Strong enough to light the ground and the rigging, not so strong that it turns its own black smoke tan.
+    this.fireLights.add(p.x, p.y, p.z, 2500 * intensity, 150, FIRE_LIGHT, 3.7);
+    // Rolling fire: round puffs of uneven size (no stretch, so no streaks), spun and thrown outward as they rise,
+    // so the fire boils up the envelope; the hottest at the heart, the outer ones cooler, all cooling to dark red
+    // tips. Glowing billows of black smoke roll off the top (below).
     const n = Math.random() < dt * 40 * intensity ? 2 : 0;
-    for (let i = 0; i < n; i++)
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const out = Math.random();
+      const l = 0.7 + Math.random() * 0.6;
       this.puff({
-        x: p.x + rnd(4),
+        x: p.x + Math.cos(a) * out * 4,
         y: p.y + rnd(3),
-        z: p.z + rnd(4),
-        vx: rnd(1.5),
-        vy: 6,
-        vz: rnd(1.5),
-        life: 0.8,
-        size0: 2.5 + 2 * intensity,
-        size1: 5.5 + 3 * intensity,
+        z: p.z + Math.sin(a) * out * 4,
+        vx: Math.cos(a) * (0.8 + out * 2),
+        vy: 3.5 + Math.random() * 3,
+        vz: Math.sin(a) * (0.8 + out * 2),
+        life: l,
+        size0: (2 + 2 * intensity) * (0.7 + Math.random() * 0.5),
+        size1: (5 + 3.5 * intensity) * (0.8 + Math.random() * 0.5),
         color: FLAME,
         alpha0: 0.95,
-        alpha1: 0.6,
-        drag: 1.5,
+        alpha1: 0.55,
+        drag: 1.2,
         lift: 3,
-        spin: rnd(0.5),
-        stretch: 0.5 + Math.random() * 0.5,
+        spin: rnd(1.6),
         shape: FLAME_SHAPE,
-        heat: FLAME_HOT * (0.95 + 0.2 * intensity),
-        heatTau: 0.45,
+        heat: FLAME_HOT * (1 + 0.25 * intensity) * (1.15 - out * 0.3),
+        heatTau: l * 0.8,
       });
+    }
     if (Math.random() < dt * 20 * intensity)
       this.puff({
         x: p.x + rnd(4),

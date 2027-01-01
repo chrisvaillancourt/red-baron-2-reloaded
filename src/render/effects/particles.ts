@@ -358,8 +358,9 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
           .mul(nz.mul(0.5).add(0.75))
           .mul(flicker)
           .toVar();
-        // The coolest, outermost wisps thin away into the smoke.
-        a.mulAssign(smoothstep(0.03, 0.16, t));
+        // The coolest, outermost wisps thin away into the smoke, and nothing reaches the quad's rim, which cut
+        // a hard edge where the torn edge ran past it (a balloon's flames).
+        a.mulAssign(smoothstep(0.03, 0.16, t).mul(float(1).sub(smoothstep(0.72, 0.98, r))));
         rgb.assign(sceneDecode(flameRamp(t)));
       });
     a.mulAssign(col.w);
