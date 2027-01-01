@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TOWNS_WORLD, townDensityAt } from '../world/landuse';
 import { riverQuery, terrainHeightAt } from '../world/terrain';
-import { buildTownTile, planTownTile, TILE, type Building, type Street, type TownPlan } from './townTiles';
+import { boxOf, buildTownTile, planTownTile, segmentBoxDistance, TILE, type Building, type Street, type TownPlan } from './townTiles';
 
 const DATE = '1917-06-01';
 const tileOf = (x: number, z: number) => [(Math.floor(x / TILE) + 0.5) * TILE, (Math.floor(z / TILE) + 0.5) * TILE] as const;
@@ -306,6 +306,29 @@ describe('town tiles', () => {
       expect(inner.length, name).toBeGreaterThan(200);
       const long = inner.filter((q) => Math.max(q.w, q.d) / Math.min(q.w, q.d) >= 2);
       expect(long.length / inner.length, name).toBeGreaterThan(0.6);
+    }
+  });
+
+  it('lays garden paths where they were checked, off the streets and roads', () => {
+    // Two of the places where the review found paths 2.5 m onto a road, and Arras.
+    const arras = town('Arras');
+    for (const [x, z] of [
+      [1400.8, -61632.5],
+      [19105.1, -65658.5],
+      [arras.x, arras.z],
+    ] as const) {
+      const p = planTownTile(...tileOf(x, z), DATE, 14_000);
+      const paths = p.plots.filter((q) => q.kind === 'path');
+      expect(paths.length).toBeGreaterThan(5);
+      for (const q of paths) {
+        const b = boxOf(q.x, q.z, q.rot, q.w, q.d);
+        for (const s of p.streets)
+          for (let i = 0; i < s.pts.length - 1; i++)
+            expect(
+              segmentBoxDistance(b, s.pts[i].x, s.pts[i].z, s.pts[i + 1].x, s.pts[i + 1].z),
+              `path at ${q.x.toFixed(1)},${q.z.toFixed(1)}`,
+            ).toBeGreaterThanOrEqual(s.width / 2);
+      }
     }
   });
 

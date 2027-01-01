@@ -1359,7 +1359,10 @@ function fillGround(town: TownWorld, c: Ctx, rot: number): void {
         const px = x0 + cx * m,
           pz = z0 + cz * m;
         if (path && k === 0) {
-          if (w > 2.5 && fits(px, pz, 1.6, P)) push(px - cx * (w / 2 - 0.8), pz - cz * (w / 2 - 0.8), along, P, 1.6, 'path', 0.62);
+          // Checked where it is laid: along the strip's outer side, the long way with the strip.
+          const ex = px - cx * (w / 2 - 0.8),
+            ez = pz - cz * (w / 2 - 0.8);
+          if (w > 2.5 && (alongU ? fits(ex, ez, P, 1.6) : fits(ex, ez, 1.6, P))) push(ex, ez, along, P, 1.6, 'path', 0.62);
           return;
         }
         // At the edge, grass: meadow running into the pasture around.
