@@ -50,6 +50,8 @@ export interface ReloadedAudioEngine extends AudioEngine {
   readonly currentMusic: MusicCue;
 }
 
+type HitZone = DamageZone | 'balloon' | 'ground';
+
 interface OneShotOpts {
   gain?: number;
   rate?: number;
@@ -64,6 +66,26 @@ interface OneShotOpts {
   pan?: number;
   bus?: AudioNode;
 }
+
+/** What the player hears of his own aircraft's guns, engine and crew. In another aircraft these are silent. */
+const OWN_SOUNDS: Partial<Record<GameEvent['type'], readonly (readonly [SoundId, OneShotOpts])[]>> = {
+  'gun-jammed': [['jam', { gain: 0.9 }]],
+  'gun-cleared': [
+    ['latch', { gain: 0.8 }],
+    ['latch', { gain: 0.8, delay: 0.18, rate: 0.8 }],
+  ],
+  'out-of-ammo': [['dryclick', { gain: 0.7 }]],
+  'engine-damaged': [
+    ['hit:metal', { gain: 0.8, rate: 0.7 }],
+    ['jam', { gain: 0.6, rate: 0.6, delay: 0.1 }],
+  ],
+  'engine-dead': [
+    ['jam', { gain: 0.7, rate: 0.5 }],
+    ['jam', { gain: 0.5, rate: 0.45, delay: 0.35 }],
+  ],
+  'fire-started': [['whoomph', { gain: 0.5, rate: 1.6 }]],
+  'pilot-hit': [['hit:wood', { gain: 1, rate: 0.45 }]],
+};
 
 interface RemoteEngine {
   voice: MultiEngineVoice;
@@ -283,17 +305,13 @@ export class WebAudioEngine implements ReloadedAudioEngine {
 
     // --- Falling wrecks hitting the ground.
     for (const a of world.aircraft) {
-      if (this.crashed.has(a.id)) continue;
       const wrecked =
         a.damage.destroyed ||
         a.outcome === 'shot-down' ||
         a.outcome === 'crashed' ||
         a.outcome === 'collided' ||
         a.outcome === 'pilot-killed';
-      if (wrecked && a.state.heightAboveGround < 3 && a.state.airspeed > 15) {
-        this.crashed.add(a.id);
-        this.crashAt(a.state.position, a.id === this.playerId);
-      }
+      if (wrecked && a.state.heightAboveGround < 3 && a.state.airspeed > 15) this.crashAt(a.id, a.state.position);
     }
 
     this.whizzBudget = Math.min(4, this.whizzBudget + dt * 8);
@@ -326,12 +344,19 @@ export class WebAudioEngine implements ReloadedAudioEngine {
     });
   }
 
-  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
   handleEvent(e: GameEvent, listenerPos: Vector3): void {
     if (!this.hasListener) this.listenerPos.copy(listenerPos);
     const isPlayer = (id: number) => id === this.playerId;
     const near = (p: Vector3, r: number) => p.distanceTo(this.listenerPos) < r;
+    const own = OWN_SOUNDS[e.type];
+    if (own) {
+      if ('aircraftId' in e && isPlayer(e.aircraftId)) for (const [id, opts] of own) this.oneShot(id, opts);
+      return;
+    }
     switch (e.type) {
+      case 'drum-change':
+        if (isPlayer(e.aircraftId)) this.drumChange();
+        return;
       case 'gun-fired': {
         const id = `gun:${e.gun}` as SoundId;
         if (isPlayer(e.shooterId) && this.cockpit) {
@@ -341,17 +366,10 @@ export class WebAudioEngine implements ReloadedAudioEngine {
         }
         return;
       }
-      case 'bullet-hit': {
-        if (isPlayer(e.targetId)) {
-          const mat = zoneMaterial(e.zone);
-          this.oneShot(`hit:${mat}`, { gain: mat === 'metal' ? 0.7 : 0.9, rate: 0.9 + Math.random() * 0.2 });
-          if (e.zone === 'pilot') this.oneShot('hit:wood', { gain: 0.9, rate: 0.5 });
-        } else if (near(e.position, 200)) {
-          const mat: HitMaterial = e.zone === 'ground' ? 'wood' : e.zone === 'engine' ? 'metal' : 'fabric';
-          this.oneShot(`hit:${mat}`, { position: e.position.clone(), ref: 6, gain: 0.5, rate: e.zone === 'balloon' ? 0.5 : 1 });
-        }
+      case 'bullet-hit':
+        if (isPlayer(e.targetId)) this.bulletHitsUs(e.zone);
+        else if (near(e.position, 200)) this.bulletHitsNearby(e.zone, e.position);
         return;
-      }
       case 'bullet-impact-ground':
         if (near(e.position, 250))
           this.oneShot('hit:wood', {
@@ -361,39 +379,6 @@ export class WebAudioEngine implements ReloadedAudioEngine {
             rate: 0.4 + Math.random() * 0.2,
             delayBySound: true,
           });
-        return;
-      case 'gun-jammed':
-        if (isPlayer(e.aircraftId)) this.oneShot('jam', { gain: 0.9 });
-        return;
-      case 'gun-cleared':
-        if (isPlayer(e.aircraftId)) {
-          this.oneShot('latch', { gain: 0.8 });
-          this.oneShot('latch', { gain: 0.8, delay: 0.18, rate: 0.8 });
-        }
-        return;
-      case 'drum-change':
-        if (isPlayer(e.aircraftId)) this.drumChange();
-        return;
-      case 'out-of-ammo':
-        if (isPlayer(e.aircraftId)) this.oneShot('dryclick', { gain: 0.7 });
-        return;
-      case 'engine-damaged':
-        if (isPlayer(e.aircraftId)) {
-          this.oneShot('hit:metal', { gain: 0.8, rate: 0.7 });
-          this.oneShot('jam', { gain: 0.6, rate: 0.6, delay: 0.1 });
-        }
-        return;
-      case 'engine-dead':
-        if (isPlayer(e.aircraftId)) {
-          this.oneShot('jam', { gain: 0.7, rate: 0.5 });
-          this.oneShot('jam', { gain: 0.5, rate: 0.45, delay: 0.35 });
-        }
-        return;
-      case 'fire-started':
-        if (isPlayer(e.aircraftId)) this.oneShot('whoomph', { gain: 0.5, rate: 1.6 });
-        return;
-      case 'pilot-hit':
-        if (isPlayer(e.aircraftId)) this.oneShot('hit:wood', { gain: 1, rate: 0.45 });
         return;
       case 'structural-failure': {
         const a = this.world?.getEntity(e.aircraftId);
@@ -405,15 +390,9 @@ export class WebAudioEngine implements ReloadedAudioEngine {
         }
         return;
       }
-      case 'aircraft-destroyed': {
-        if (this.crashed.has(e.victimId)) return;
-        const agl = this.world ? e.position.y - this.world.groundHeightAt(e.position.x, e.position.z) : 1000;
-        if (agl < 40 || e.outcome === 'crashed') {
-          this.crashed.add(e.victimId);
-          this.crashAt(e.position, isPlayer(e.victimId));
-        }
+      case 'aircraft-destroyed':
+        if (e.outcome === 'crashed' || this.heightOverGround(e.position) < 40) this.crashAt(e.victimId, e.position);
         return;
-      }
       case 'balloon-destroyed':
         this.oneShot('whoomph', { position: e.position.clone(), ref: 80, gain: 1, delayBySound: true });
         return;
@@ -428,26 +407,12 @@ export class WebAudioEngine implements ReloadedAudioEngine {
           delayBySound: true,
         });
         return;
-      case 'bomb-released': {
-        const a = this.world?.getEntity(e.aircraftId);
+      case 'bomb-released':
         if (isPlayer(e.aircraftId)) this.oneShot('bomb-release', { gain: 0.75, rate: 0.95 + Math.random() * 0.1 });
         else if (near(e.position, 250))
           this.oneShot('bomb-release', { position: e.position.clone(), ref: 6, gain: 0.7, delayBySound: true });
-        // The whistle, heard near where it will land: the sim's own prediction for that store
-        // from the releasing aircraft (the bomb leaves the CG with its velocity; same
-        // ballistics, drag and wind as the real fall), ending as the burst is heard: it is
-        // queued (not scheduled, so it holds no voice while the bomb falls) and played with
-        // the same sound-travel delay as the burst (updateFlight).
-        if (a && a.kind === 'aircraft' && this.world) {
-          const hit = predictBombImpact(a, this.world.env, e.storeIndex);
-          if (hit && near(hit.point, BOMB_WHISTLE_RANGE)) {
-            const rate = 0.94 + Math.random() * 0.12;
-            const start = whistleStart(this.context.currentTime, hit.time, rate);
-            if (start !== null) this.whistles.add({ start, rate, distance: hit.point.distanceTo(this.listenerPos), point: hit.point });
-          }
-        }
+        this.queueWhistle(e.aircraftId, e.storeIndex);
         return;
-      }
       case 'bomb-exploded': {
         // Bigger charges are louder, carry further and sit lower.
         const k = Math.cbrt(Math.max(0.2, e.explosiveKg));
@@ -470,6 +435,36 @@ export class WebAudioEngine implements ReloadedAudioEngine {
       default:
         return;
     }
+  }
+
+  private bulletHitsUs(zone: HitZone): void {
+    const mat = zoneMaterial(zone);
+    this.oneShot(`hit:${mat}`, { gain: mat === 'metal' ? 0.7 : 0.9, rate: 0.9 + Math.random() * 0.2 });
+    if (zone === 'pilot') this.oneShot('hit:wood', { gain: 0.9, rate: 0.5 });
+  }
+
+  private bulletHitsNearby(zone: HitZone, position: Vector3): void {
+    const mat: HitMaterial = zone === 'ground' ? 'wood' : zone === 'engine' ? 'metal' : 'fabric';
+    this.oneShot(`hit:${mat}`, { position: position.clone(), ref: 6, gain: 0.5, rate: zone === 'balloon' ? 0.5 : 1 });
+  }
+
+  /**
+   * A falling bomb's whistle, heard near where it will land: the sim's own prediction for that
+   * store from the releasing aircraft (the bomb leaves the CG with its velocity; same ballistics,
+   * drag and wind as the real fall), ending as the burst is heard. It is queued (not scheduled, so
+   * it holds no voice while the bomb falls) and played with the same sound-travel delay as the
+   * burst (updateFlight).
+   */
+  private queueWhistle(aircraftId: number, storeIndex: number): void {
+    const a = this.world?.getEntity(aircraftId);
+    if (a?.kind !== 'aircraft' || !this.world) return;
+    const hit = predictBombImpact(a, this.world.env, storeIndex);
+    if (!hit) return;
+    const distance = hit.point.distanceTo(this.listenerPos);
+    if (distance >= BOMB_WHISTLE_RANGE) return;
+    const rate = 0.94 + Math.random() * 0.12;
+    const start = whistleStart(this.context.currentTime, hit.time, rate);
+    if (start !== null) this.whistles.add({ start, rate, distance, point: hit.point });
   }
 
   stopFlight(): void {
@@ -560,8 +555,15 @@ export class WebAudioEngine implements ReloadedAudioEngine {
     }
   }
 
-  private crashAt(position: Vector3, isPlayer: boolean): void {
-    if (isPlayer) {
+  private heightOverGround(p: Vector3): number {
+    return this.world ? p.y - this.world.groundHeightAt(p.x, p.z) : Infinity;
+  }
+
+  /** An aircraft hits the ground, heard once. */
+  private crashAt(id: number, position: Vector3): void {
+    if (this.crashed.has(id)) return;
+    this.crashed.add(id);
+    if (id === this.playerId) {
       this.oneShot('crash', { gain: 1 });
       this.oneShot('explosion-small', { gain: 0.8, delay: 0.1 });
     } else if (position.distanceTo(this.listenerPos) < 4000) {
@@ -620,7 +622,7 @@ export class WebAudioEngine implements ReloadedAudioEngine {
   }
 }
 
-function zoneMaterial(zone: DamageZone | 'balloon' | 'ground'): HitMaterial {
+function zoneMaterial(zone: HitZone): HitMaterial {
   switch (zone) {
     case 'engine':
     case 'guns':
