@@ -25,7 +25,7 @@ Each waits for the owner's word:
 
 - **Do, after the owner has flown:** delete the sixteen merged branches `claude/nifty-meitner-wgh7ne*` on GitHub and the
   worktrees `rb2r-refactor-all` and `rb2r-refactor-main`.
-- **Defer:** the bugs found during the refactors, H-35 to H-42, each until its trigger.
+- **Defer:** the bugs found during and after the refactors, H-35 to H-42, H-44 and H-45, each until its trigger.
 
 Other open contracts: [BACKLOG](BACKLOG.md). Visual follow-ups from the visuals pass are parked as H-32 to H-34 in
 [DEFERRED-TODOS](DEFERRED-TODOS.md#historical-conditional-ideas-preserve-individually-do-not-redispatch).
