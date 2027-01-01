@@ -48,11 +48,11 @@ export function createDamage(ctx: CombatContext) {
     it.failedPart = part;
   }
 
-  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
   function damageAircraft(ac: AircraftEntity, zone: DamageZone, amount: number, attackerId: number | null, time: number, index?: number) {
     const d = ac.damage;
+    const z = d.zones;
     if (d.destroyed && ac.outcome !== null) {
-      d.zones[zone] = Math.min(1, d.zones[zone] + amount);
+      z[zone] = Math.min(1, z[zone] + amount);
       return;
     }
     if (isProtected(ac)) return;
@@ -61,79 +61,31 @@ export function createDamage(ctx: CombatContext) {
       d.lastAttackerId = attackerId;
       c.lastHitTime = time;
     }
-    const z = d.zones;
     z[zone] = Math.min(1, z[zone] + amount);
+    if (zone === 'pilot' || zone === 'gunner') {
+      // The box is larger than the man: not every round finds him.
+      z[zone] = Math.max(0, z[zone] - amount);
+      if (rng() > 0.45) return;
+      z[zone] = Math.min(1, z[zone] + amount);
+    }
 
     switch (zone) {
-      case 'engine': {
-        // Multi-engine types: the hit finds one engine; the zone holds the worst, and the
-        // aircraft's engine is dead only when every engine is.
-        const n = ac.spec.performance.engineCount ?? 1;
-        if (n > 1) {
-          const e = (d.engines ??= new Array(n).fill(0));
-          const i = index ?? Math.floor(rng() * n);
-          if (i >= 0 && i < n) e[i] = Math.min(1, e[i] + amount);
-          z.engine = Math.max(...e);
-          if (e.every((x) => x >= 1)) d.engineDead = true;
-        }
-        if (z.engine > 0.3 && !c.engineDamagedReported) {
-          c.engineDamagedReported = true;
-          bus.emit({ type: 'engine-damaged', aircraftId: ac.id });
-        }
-        if (z.engine > 0.4) d.smoking = true;
-        if (rng() < 0.04 * Math.min(1, amount / ZONE_DAMAGE.engine)) startFire(c);
-        if (n === 1 && z.engine >= 1) d.engineDead = true;
+      case 'engine':
+        hitEngine(c, amount, index);
         break;
-      }
       case 'fuelTank':
         if (rng() < 0.35) d.fuelLeak = true;
         // Splinters (flak, ground fire) are smaller than a bullet strike: fewer fires.
         if (rng() < (0.06 + 0.1 * z.fuelTank) * Math.min(1, amount / ZONE_DAMAGE.fuelTank)) startFire(c);
         break;
       case 'pilot':
-      case 'gunner': {
-        // The box is larger than the man: not every round finds him.
-        z[zone] = Math.max(0, z[zone] - amount);
-        if (rng() > 0.45) break;
-        z[zone] = Math.min(1, z[zone] + amount);
-        if (zone === 'pilot') {
-          // Splinters (flak, ground fire) mostly wound; a full bullet strike is likelier to kill.
-          const severity = 0.3 + 0.7 * Math.min(1, amount / ZONE_DAMAGE.pilot);
-          // Most hits wound. The chance that this one kills grows with the wounds already
-          // taken (z.pilot accumulates ~0.22 per bullet; the fifth is certainly fatal).
-          const killed = z.pilot >= 1 || rng() < (0.07 + 0.25 * z.pilot) * severity;
-          if (killed) {
-            z.pilot = 1;
-            d.pilotKilled = true;
-          }
-          d.pilotWounded = true;
-          bus.emit({ type: 'pilot-hit', aircraftId: ac.id, killed });
-          if (killed) destroy(c, 'pilot-killed', attackerId);
-          if (d.crewWounds && ac.spec.crewStations) d.crewWounds[0] = z.pilot;
-        } else if (d.crewWounds && ac.spec.crewStations) {
-          // Explicit stations: the round finds one crew member; the zone holds the worst wound.
-          const cw = d.crewWounds;
-          const i = index ?? firstFitGunner(cw);
-          if (i > 0 && i < cw.length) {
-            cw[i] = Math.min(1, cw[i] + amount);
-            if (cw[i] >= 1 || rng() < 0.25) cw[i] = 1;
-          }
-          z.gunner = gunnerZone(cw, c);
-        } else if (z.gunner >= 1 || rng() < 0.25) {
-          z.gunner = 1;
-          c.gunnerKilled = true;
-        }
+        woundPilot(c, amount, attackerId);
         break;
-      }
+      case 'gunner':
+        woundGunner(c, amount, index);
+        break;
       case 'guns':
-        if (rng() < 0.25) {
-          const g = ac.guns[Math.floor(rng() * ac.guns.length)];
-          if (g && !g.jammed && ctx.realism().gunJams) {
-            g.jammed = true;
-            g.jamClearProgress = 0;
-            bus.emit({ type: 'gun-jammed', aircraftId: ac.id, mountIndex: g.mountIndex });
-          }
-        }
+        if (rng() < 0.25) jamGun(ac);
         break;
       case 'leftWing':
       case 'rightWing':
@@ -146,6 +98,72 @@ export function createDamage(ctx: CombatContext) {
       default:
         break;
     }
+  }
+
+  function hitEngine(c: Combatant, amount: number, index?: number) {
+    const { ac } = c;
+    const d = ac.damage;
+    // Multi-engine types: the hit finds one engine; the zone holds the worst, and the
+    // aircraft's engine is dead only when every engine is.
+    const n = ac.spec.performance.engineCount ?? 1;
+    if (n > 1) {
+      const e = (d.engines ??= new Array(n).fill(0));
+      const i = index ?? Math.floor(rng() * n);
+      if (i >= 0 && i < n) e[i] = Math.min(1, e[i] + amount);
+      d.zones.engine = Math.max(...e);
+      if (e.every((x) => x >= 1)) d.engineDead = true;
+    }
+    const damage = d.zones.engine;
+    if (damage > 0.3 && !c.engineDamagedReported) {
+      c.engineDamagedReported = true;
+      bus.emit({ type: 'engine-damaged', aircraftId: ac.id });
+    }
+    if (damage > 0.4) d.smoking = true;
+    if (rng() < 0.04 * Math.min(1, amount / ZONE_DAMAGE.engine)) startFire(c);
+    if (n === 1 && damage >= 1) d.engineDead = true;
+  }
+
+  function woundPilot(c: Combatant, amount: number, attackerId: number | null) {
+    const { ac } = c;
+    const d = ac.damage;
+    const z = d.zones;
+    // Splinters (flak, ground fire) mostly wound; a full bullet strike is likelier to kill.
+    const severity = 0.3 + 0.7 * Math.min(1, amount / ZONE_DAMAGE.pilot);
+    // Most hits wound. The chance that this one kills grows with the wounds already
+    // taken (z.pilot accumulates ~0.22 per bullet; the fifth is certainly fatal).
+    const killed = z.pilot >= 1 || rng() < (0.07 + 0.25 * z.pilot) * severity;
+    if (killed) {
+      z.pilot = 1;
+      d.pilotKilled = true;
+    }
+    d.pilotWounded = true;
+    bus.emit({ type: 'pilot-hit', aircraftId: ac.id, killed });
+    if (killed) destroy(c, 'pilot-killed', attackerId);
+    if (d.crewWounds && ac.spec.crewStations) d.crewWounds[0] = z.pilot;
+  }
+
+  function woundGunner(c: Combatant, amount: number, index?: number) {
+    const { crewWounds, zones } = c.ac.damage;
+    if (crewWounds && c.ac.spec.crewStations) {
+      // Explicit stations: the round finds one crew member; the zone holds the worst wound.
+      const i = index ?? firstFitGunner(crewWounds);
+      if (i > 0 && i < crewWounds.length) {
+        crewWounds[i] = Math.min(1, crewWounds[i] + amount);
+        if (crewWounds[i] >= 1 || rng() < 0.25) crewWounds[i] = 1;
+      }
+      zones.gunner = gunnerZone(crewWounds, c);
+    } else if (zones.gunner >= 1 || rng() < 0.25) {
+      zones.gunner = 1;
+      c.gunnerKilled = true;
+    }
+  }
+
+  function jamGun(ac: AircraftEntity) {
+    const g = ac.guns[Math.floor(rng() * ac.guns.length)];
+    if (!g || g.jammed || !ctx.realism().gunJams) return;
+    g.jammed = true;
+    g.jamClearProgress = 0;
+    bus.emit({ type: 'gun-jammed', aircraftId: ac.id, mountIndex: g.mountIndex });
   }
 
   /**
