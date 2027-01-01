@@ -21,7 +21,7 @@
  */
 import { DirectionalLight, Vector3, type Object3D } from 'three';
 import { ShadowBaseNode, ShadowNode, type Node, type NodeBuilder, type Renderer } from 'three/webgpu';
-import { Fn, If, abs, dot, float, max, mix, positionWorld, smoothstep, uniform } from 'three/tsl';
+import { Fn, If, abs, dot, float, max, mix, positionWorld, renderGroup, smoothstep, uniform } from 'three/tsl';
 import {
   farBox,
   farDrawn,
@@ -79,13 +79,18 @@ class ChosenShadowNode extends ShadowNode {
 /** The map's centre, axes, and 1 / half width and 1 / half height, for telling how near its edge a point is. */
 type MapUniforms = ReturnType<typeof mapUniforms>;
 
+/**
+ * In renderGroup, like three's own light and shadow uniforms: they change after the materials are built (the near
+ * centre in every frame), and a settled material (nodes/settled.ts) would keep a default-group value it was first
+ * drawn with.
+ */
 function mapUniforms() {
   return {
-    centre: uniform(new Vector3()),
-    right: uniform(new Vector3(1, 0, 0)),
-    upL: uniform(new Vector3(0, 0, 1)),
-    invX: uniform(1),
-    invY: uniform(1),
+    centre: uniform(new Vector3()).setGroup(renderGroup),
+    right: uniform(new Vector3(1, 0, 0)).setGroup(renderGroup),
+    upL: uniform(new Vector3(0, 0, 1)).setGroup(renderGroup),
+    invX: uniform(1).setGroup(renderGroup),
+    invY: uniform(1).setGroup(renderGroup),
   };
 }
 
