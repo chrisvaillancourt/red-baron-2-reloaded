@@ -86,7 +86,7 @@ avoid generating preview images as well.
 * `tools/blender/build_models.py` — builds and exports every type to `public/models/<id>.glb`
   and optionally renders EEVEE previews. `--stats` prints the largest parts by
   triangle count. The ceiling is 24,000 triangles per model, about three times the models of
-  2026 (Camel 7,832); with the close-up detail below the largest is the Gotha, at 14,636.
+  2026 (Camel 7,832); with the close-up detail below the largest is the Gotha, at 14,536.
   Historical bomber-wave inventory at `ba65d43`: 33 types, 9.0 MB total;
   single-seaters 4.9–6.7k triangles (195–255 KB), two-seaters 6.9–7.7k (260–305 KB),
   Voisin/D.H.9/Breguet 7.5–9.3k, twins 10.3–10.8k (≈420–460 KB), about 1.45× the
@@ -212,8 +212,8 @@ player sees from the cockpit and from a few metres, to all 33 models:
 | `PropBlades` | hub plates and six hub bolts | `_propeller()` |
 
 `CockpitDetail`, `EngineDetail` and `GearDetail` are fixed parts (`FIXED` in `parts.ts`) and use only
-materials the fixed parts already had, except `Glass` (the windscreen): about one draw call more on
-Allied types. `RotaryDetail` spins with the propeller, so it is a draw call of its own. Every mesh whose
+materials the fixed parts already had, except `Cloth` (belts, placards) and `Glass` (the windscreen):
+one or two draw calls more per pass. `RotaryDetail` spins with the propeller, so it is a draw call of its own. Every mesh whose
 name ends in `Detail` is left out of the distant version (`LEFT_OUT` in `distant.ts`, `SMALL_PARTS` in
 `testing/coverage.ts`), so its triangles don't change; `distant.test.ts` checks that. `Glass` is drawn at
 opacity 0.3, so the windscreen doesn't tint the view ahead. New parts must touch what holds them (the
@@ -224,7 +224,7 @@ aileron horns and cables, spoked wheels, propeller laminations, inline engines' 
 cores. Ribs need more wing triangles, which the distant version would also draw: they need a coarse copy
 for it, or a way for it to skip them.
 
-Download: all 33 GLBs were 11.3 MB, now 18.3 MB. Camel 7,832 → 11,644 triangles (312 → 567 KB).
+Download: all 33 GLBs were 11.3 MB, now 18.0 MB. Camel 7,832 → 11,544 triangles (312 → 562 KB).
 
 **Matched captures.** In `dev/hangar.html`, use
 `await window.__hangar.show('sopwith_camel', 'Default', {quality: 'high',
