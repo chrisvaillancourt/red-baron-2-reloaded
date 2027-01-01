@@ -11,7 +11,6 @@
 import { Matrix3, Vector3, type IUniform } from 'three';
 import {
   Fn,
-  abs,
   cameraFar,
   cameraNear,
   clamp,
@@ -26,7 +25,6 @@ import {
   positionView,
   pow,
   renderGroup,
-  select,
   sqrt,
   step,
   uniform,
@@ -152,36 +150,6 @@ export const displayToLinear = Fn(([d]: [V3]) => {
     .div(a.mul(2));
   return max(mulMat3(ACES_IN_INV, pre).mul(0.6), vec3(0));
 }).setLayout({ name: 'fxDisplayToLinear', type: 'vec3', inputs: [{ name: 'd', type: 'vec3' }] });
-/** Exponent that stands in for the tone map and sRGB encoding when matching a blend (see `seeThrough`). */
-export const BLEND_GAMMA = 1 / 2.2;
-const LUMA = [0.2126, 0.7152, 0.0722] as const;
-
-/** CPU twin of `seeThrough` on luminances (tests). */
-export function seeThroughCpu(alpha: number, fg: number, bg: number, g = BLEND_GAMMA): number {
-  const d = fg - bg;
-  if (Math.abs(d) < 1e-3 * Math.max(fg, bg, 1e-3)) return alpha;
-  const target = Math.pow(alpha * Math.pow(fg, g) + (1 - alpha) * Math.pow(bg, g), 1 / g);
-  return Math.min(1, Math.max(0, (target - bg) / d));
-}
-
-/**
- * Opacity of a soft see-through edge, corrected for blending in linear light.
- *
- * The WebGL shaders blended display values: `a·T(fg) + (1-a)·T(bg)`. The renderer now blends linear radiance and
- * tone-maps after, `T(a·fg + (1-a)·bg)`, which makes a bright edge over a darker background look thicker and a
- * dark edge (smoke, the spotting dot) over a brighter one look thinner. This returns the alpha that gives the old
- * result over `bg`, with a power law for T (exponent `g`) and luminance for colour. The real background is unknown
- * to the shader; callers pass the haze colour, which is what distant effects mostly sit against.
- */
-export function seeThrough(alpha: F, fg: V3, bg: V3, g = BLEND_GAMMA): F {
-  const luma = vec3(...LUMA);
-  const lf = max(dot(fg, luma), 0).toVar();
-  const lb = max(dot(bg, luma), 0).toVar();
-  const target = pow(mix(pow(lb, g), pow(lf, g), alpha), 1 / g);
-  const d = lf.sub(lb).toVar();
-  const corrected = clamp(target.sub(lb).div(d), 0, 1);
-  return select(abs(d).greaterThan(max(max(lf, lb), 1e-3).mul(1e-3)), corrected, alpha);
-}
 
 /**
  * Keep a decal (crater, bullet hole, road, river, mown grass) in front of the surface it lies on where the renderer

@@ -43,7 +43,7 @@ import {
 } from 'three/tsl';
 import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
 import { hazeColor, hazeMix } from './haze';
-import { billboardLocal, fbm5, n2, seeThrough, withUniforms, type WithUniforms } from './nodes/shared';
+import { billboardLocal, fbm5, n2, withUniforms, type WithUniforms } from './nodes/shared';
 
 import type { QualityPreset } from './quality';
 
@@ -132,7 +132,7 @@ function createPuffMaterial(windOffset: Vector3, far: number): CloudMaterial {
       .toVar();
     Discard(alpha.lessThan(0.004));
     const hazed = hazeMix(col, hazeColor.rgb, hazeAmountK(u.uFogDensity, dist, 0.55)).toVar();
-    return vec4(hazed, seeThrough(alpha, hazed, hazeColor.rgb));
+    return vec4(hazed, alpha);
   })();
   mat.colorNode = out.rgb;
   mat.opacityNode = out.a;
@@ -160,7 +160,7 @@ function createDeckMaterial(windOffset: Vector3, top: boolean): CloudMaterial {
     const f = hazeAmountK(u.uFogDensity, dist, 0.5).toVar();
     // Haze also thins the deck, so it never ends in a hard rim at the far edge.
     const hazed = hazeMix(col, hazeColor.rgb, f).toVar();
-    return vec4(hazed, seeThrough(cov.mul(0.97).mul(float(1).sub(smoothstep(0.7, 1, f))), hazed, hazeColor.rgb));
+    return vec4(hazed, cov.mul(0.97).mul(float(1).sub(smoothstep(0.7, 1, f))));
   })();
   mat.colorNode = out.rgb;
   mat.opacityNode = out.a;
