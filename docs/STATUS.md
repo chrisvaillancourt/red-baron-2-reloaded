@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-31 by the Claude Code integration session. STATUS is a plan, not proof:
+Updated 2027-01-01 by the Claude Code integration session. STATUS is a plan, not proof:
 confirm a claim in git or CI before relying on it. Update it in the same commit as the work
 that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 
@@ -9,6 +9,8 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 - Every merge to `main` deploys, so the newest successful
   [deploy run on `main`](https://github.com/chrisvaillancourt/red-baron-2-reloaded/actions/workflows/deploy.yml?query=branch%3Amain+event%3Apush+is%3Asuccess)
   is the live version, and this list can be one merge behind.
+- #57, #58 and #60: a linter ([D-135](../DECISIONS.md)), a formatter (D-136), and the sixteen most complicated functions split, with
+  a limit on new ones (D-137). The game plays the same. Live `prodcheck` OK after each (2027-01-01).
 - #51 to #54: the gun fixes, the sound of bullets passing close, and the browser tests on every pull request
   ([D-133](../DECISIONS.md)). Before them,
   `91dad8c`: three.js r188 (#48), what a fresh clone needs (#49), bomb targets that stay together (#50), and Blender pinned
@@ -31,6 +33,7 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 Each waits for the owner's word:
 
 - **Defer:** the bugs found during and after the refactors, H-35, H-37 and H-39 to H-42, each until its trigger.
+- **Defer:** a near miss can slightly heal a wounded pilot (H-46). Fixing it changes every fight a little.
 
 Other open contracts: [BACKLOG](BACKLOG.md). Visual follow-ups from the visuals pass are parked as H-32 to H-34 in
 [DEFERRED-TODOS](DEFERRED-TODOS.md#historical-conditional-ideas-preserve-individually-do-not-redispatch).
