@@ -11,6 +11,7 @@ import { QUALITY } from './quality';
 import { terrainHeightAt } from '../world/terrain';
 import { HedgeLayer } from './hedgerows';
 import { TownLayer } from './towns';
+import { TILE } from './townTiles';
 import { TreeLayer } from './trees';
 
 const FRAME_CAP = 400;
@@ -89,7 +90,8 @@ describe('TownLayer streaming', () => {
     const q = { ...QUALITY.low };
     const tw = new TownLayer('1917-06-01', q);
     const arras = TOWNS_WORLD.find((t) => t.name === 'Arras')!;
-    const cam = new Vector3(arras.x, 300, arras.z);
+    // Where four tiles meet, so that several are near.
+    const cam = new Vector3(Math.round(arras.x / TILE) * TILE, 300, Math.round(arras.z / TILE) * TILE);
     let nearAt = -1,
       f = 0;
     do {
@@ -98,8 +100,8 @@ describe('TownLayer streaming', () => {
       if (nearAt < 0 && tw.nearPendingCount === 0) nearAt = f;
     } while (tw.pendingCount > 0 && f < FRAME_CAP);
     expect(tw.pendingCount).toBe(0);
-    // One tile a frame here, nearest first: the one under the camera, and few more.
-    expect(nearAt).toBeGreaterThan(0);
+    // One tile a frame here, nearest first: the four around the camera, and few more.
+    expect(nearAt).toBeGreaterThanOrEqual(4);
     expect(nearAt).toBeLessThan(f / 2);
   });
 
@@ -138,7 +140,7 @@ describe('HedgeLayer streaming', () => {
       if (nearAt < 0 && h.nearPendingCount === 0) nearAt = f;
     } while (h.pendingCount > 0 && f < FRAME_CAP);
     expect(h.pendingCount).toBe(0);
-    expect(nearAt).toBeGreaterThan(0);
+    expect(nearAt).toBeGreaterThan(1); // it did wait for some
     expect(nearAt).toBeLessThan(f / 2);
     h.dispose();
   });

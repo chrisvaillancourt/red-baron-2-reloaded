@@ -16,7 +16,7 @@ import { aerodromeClearance, forestDensityAt, TOWNS_WORLD } from '../world/landu
 import { roadNetwork } from '../world/roads';
 import { coastDistance, riverQuery, terrainHeightAt } from '../world/terrain';
 import { SEASON_LEAF, type Season } from './treeCells';
-import { FARM_TRACK_WIDTH, farmSites, farmTracks } from './townTiles';
+import { airfieldKeepOut, FARM_TRACK_WIDTH, farmSites, farmTracks } from './townTiles';
 
 export const HEDGE_CELL = 500;
 export const KIND_BUSH = 0;
@@ -113,6 +113,13 @@ function segDist(s: Seg, x: number, z: number): number {
   return Math.hypot(s.ax + dx * t - x, s.az + dz * t - z);
 }
 
+/** Whether a point is in a box, or within `margin` of it. */
+function inBox(b: ReturnType<typeof airfieldKeepOut>[number], x: number, z: number, margin: number): boolean {
+  const dx = x - b.x,
+    dz = z - b.z;
+  return Math.abs(dx * b.ux + dz * b.uz) < b.hu + margin && Math.abs(dx * b.vx + dz * b.vz) < b.hv + margin;
+}
+
 /**
  * Why a hedge may not stand at a point: null if it may. A stretch from (x, z) − (hx, hz) to (x, z) + (hx, hz) is
  * kept off roads and farm tracks along its whole length.
@@ -120,11 +127,19 @@ function segDist(s: Seg, x: number, z: number): number {
 export function hedgeExcluded(
   x: number,
   z: number,
-  ctx: { front: ReturnType<typeof frontOn>; roads: Seg[]; tracks: Seg[]; wooded: boolean; farms: { x: number; z: number }[] },
+  ctx: {
+    front: ReturnType<typeof frontOn>;
+    roads: Seg[];
+    tracks: Seg[];
+    wooded: boolean;
+    farms: { x: number; z: number }[];
+    /** The ground kept clear at aerodromes in use, with their approaches (`airfieldKeepOut`). */
+    airfields: ReturnType<typeof airfieldKeepOut>;
+  },
   hx = 0,
   hz = 0,
 ): string | null {
-  if (aerodromeClearance(x, z) < 1) return 'aerodrome';
+  if (aerodromeClearance(x, z) < 1 || ctx.airfields.some((b) => inBox(b, x, z, Math.hypot(hx, hz) + 2))) return 'aerodrome';
   for (const t of TOWNS_WORLD) {
     const d = Math.hypot(t.x - x, t.z - z);
     if (d < t.radius * 1.3 + 60) return 'town';
@@ -224,6 +239,7 @@ export function planHedgeCell(ix: number, iz: number, date: string): HedgePlan {
     ),
     wooded: forestMax >= 0.25,
     farms: farmSites(x0 - 100, z0 - 100, x0 + HEDGE_CELL + 100, z0 + HEDGE_CELL + 100),
+    airfields: airfieldKeepOut(date).filter((b) => Math.hypot(b.x - x0 - HEDGE_CELL / 2, b.z - z0 - HEDGE_CELL / 2) < 2500),
   };
   // The field at every grid point.
   const n = HEDGE_CELL / STEP + 1;
