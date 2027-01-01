@@ -17,7 +17,7 @@ import {
   type Material,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { addFacades, addRoofTiles } from './facades';
+import { FacadeMaterial, RoofTileMaterial } from './facades';
 import type { QualityPreset } from './quality';
 import { buildTownTile, TILE, type InstanceSet, type TownTileData, type TownTileRequest } from './townTiles';
 import { WorkerPool } from './workerPool';
@@ -152,8 +152,8 @@ export class TownLayer {
   private readonly roofGeo = gableRoof();
   private readonly ruinGeo = ruinGeometry();
   private readonly churchGeo = churchGeometry();
-  private readonly wallMat = new MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
-  private readonly roofMat = new MeshStandardMaterial({ roughness: 0.8, metalness: 0 });
+  private readonly wallMat = new FacadeMaterial({ roughness: 0.92, metalness: 0 });
+  private readonly roofMat = new RoofTileMaterial({ roughness: 0.8, metalness: 0 });
   private readonly churchMat = new MeshStandardMaterial({ roughness: 0.9, vertexColors: true });
   /** Ruins share the wall look without windows (their walls are broken stubs). */
   private readonly ruinMat = new MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
@@ -178,8 +178,6 @@ export class TownLayer {
   ) {
     this.date = date;
     this.group.name = 'towns';
-    addFacades(this.wallMat);
-    addRoofTiles(this.roofMat);
     this.pool = new WorkerPool({
       name: 'towns',
       workers: 1,
@@ -263,7 +261,7 @@ export class TownLayer {
 
   private addTile(t: Tile, d: TownTileData): void {
     t.built = true;
-    const add = (geo: BufferGeometry, mat: MeshStandardMaterial, s: InstanceSet, shadows: boolean) => {
+    const add = (geo: BufferGeometry, mat: Material, s: InstanceSet, shadows: boolean) => {
       if (!s.n) return;
       const im = new InstancedMesh(geo, mat, s.n);
       im.instanceMatrix.array.set(s.m);

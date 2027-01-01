@@ -14,12 +14,13 @@ import {
   Group,
   IcosahedronGeometry,
   InstancedMesh,
-  MeshStandardMaterial,
   OctahedronGeometry,
   Vector3,
   type Material,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Fn, attribute, float, mix, uniform } from 'three/tsl';
+import { MeshStandardNodeMaterial, type NodeBuilder, type UniformNode } from 'three/webgpu';
 import { terrainHeightAt } from '../world/terrain';
 import { buildTreeCell, CELL, KIND_BROAD, KIND_STUMP, KINDS, type CellData, type Season, type TreeCellRequest } from './treeCells';
 import type { QualityPreset } from './quality';
@@ -28,6 +29,28 @@ import { WorkerPool } from './workerPool';
 const NEAR_DIST = 1300;
 /** Cells in range are looked at again once the camera has moved this far, m. */
 const RECHECK_M = 25;
+
+/**
+ * The tree material: vertex colors, and in winter (`bare` = 1) crowns become a sparse tangle of bare twigs.
+ * Alpha 0.38 where the geometry's `crown` attribute is 1, drawn with alpha-to-coverage: the multisampled
+ * target keeps about that share of each crown pixel's samples, so canopies are see-through with no
+ * transparency sorting. Not blended: the material stays opaque (`transparent` false), and three blends only
+ * transparent materials.
+ *
+ * Without multisampling (presets without anti-aliasing) alpha-to-coverage does nothing, and the alpha would
+ * only reach the canvas; so the alpha is 1 there, chosen when the shader is built from the target's sample
+ * count, as three's own `shapeCircle` does. Three builds a separate shader for each case (RenderObject's
+ * cache key carries `alphaToCoverage && currentSamples > 0`).
+ */
+export function treeMaterial(bare: UniformNode<'float', number>): MeshStandardNodeMaterial {
+  const m = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+  m.name = 'trees';
+  m.alphaToCoverage = true;
+  m.opacityNode = Fn((builder: NodeBuilder) =>
+    builder.renderer.currentSamples > 0 ? mix(float(1), float(0.38), bare.mul(attribute<'float'>('crown', 'float'))) : float(1),
+  )();
+  return m;
+}
 
 function paint(g: BufferGeometry, c: Color): BufferGeometry {
   const n = g.getAttribute('position').count;
@@ -156,9 +179,9 @@ export class TreeLayer {
   private readonly cells = new Map<string, CellData>();
   private readonly meshes: InstancedMesh[] = [];
   private readonly farMesh: InstancedMesh;
-  private readonly material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
   /** 1 in winter: crowns become a see-through tangle of twigs (alpha-to-coverage, no sorting). */
-  private readonly bareUniform = { value: 0 };
+  private readonly bareUniform = uniform(0);
+  private readonly material = treeMaterial(this.bareUniform);
   private date: string;
   private season: Season = 'summer';
   private lastPackPos = new Vector3(1e9, 0, 0);
@@ -179,24 +202,6 @@ export class TreeLayer {
   ) {
     this.date = date;
     this.group.name = 'trees';
-    // Winter: crowns are a sparse tangle of bare twigs. Alpha-to-coverage (MSAA) gives
-    // stable see-through canopies without transparency sorting; opaque when MSAA is off.
-    this.material.alphaToCoverage = true;
-    const bare = this.bareUniform;
-    // PORT: src/render/port/winterTrees.ts (WebGPURenderer ignores this hook).
-    this.material.onBeforeCompile = (sh) => {
-      sh.uniforms.uBare = bare;
-      sh.vertexShader =
-        'attribute float crown;\nvarying float vCrown;\n' +
-        sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrown = crown;');
-      sh.fragmentShader =
-        'uniform float uBare;\nvarying float vCrown;\n' +
-        sh.fragmentShader.replace(
-          '#include <color_fragment>',
-          '#include <color_fragment>\ndiffuseColor.a = mix(1.0, 0.38, uBare * vCrown);',
-        );
-    };
-    this.material.customProgramCacheKey = () => 'rb2-trees-v1';
     this.pool = new WorkerPool({
       name: 'trees',
       workers: 1,
