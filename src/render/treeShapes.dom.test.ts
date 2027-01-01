@@ -218,3 +218,33 @@ describe('a leaf card', () => {
     expect(holes / all).toBeLessThan(0.5);
   });
 });
+
+describe('the round crowns of Low, Medium and phones', () => {
+  /** The shaders that draw a batch of trees of this material, into a multisampled target or straight to the canvas. */
+  const shaders = async (leafy: boolean, samples: boolean) => {
+    const look = treeMaterial(leafy);
+    const geometry = leafy ? leafyTreeGeometry('broadleaf') : broadleafGeometry(true);
+    const mesh = new InstancedMesh(geometry, look.material, 1);
+    mesh.instanceColor = new InstancedBufferAttribute(new Float32Array([LEAF.r, LEAF.g, LEAF.b]), 3);
+    const camera = new PerspectiveCamera(30, 1, 0.2, 2000);
+    camera.position.set(0, 5, 30);
+    renderer.setRenderTarget(samples ? target : null);
+    const s = await renderer.debug.getShaderAsync(new Scene().add(mesh, new DirectionalLight()), camera, mesh);
+    renderer.setRenderTarget(null);
+    look.material.dispose();
+    return `${s.vertexShader}\n${s.fragmentShader}`;
+  };
+
+  // A phone pays for all the code of a shader, run or not, and for a discard (D-145): the round crowns' shaders
+  // must carry nothing of the leafy ones.
+  it.each([true, false])('carry none of the leafy crowns in their shaders (multisampled: %s)', async (samples) => {
+    const leafy = await shaders(true, samples);
+    const round = await shaders(false, samples);
+    // The leaf mask's derivatives and noise, each tree's own bend (from its instance), and without samples the cutout.
+    const parts = ['fwidth', 'fxN2', 'gl_InstanceID', ...(samples ? [] : ['discard'])];
+    for (const part of parts) {
+      expect(leafy, part).toContain(part);
+      expect(round, part).not.toContain(part);
+    }
+  });
+});

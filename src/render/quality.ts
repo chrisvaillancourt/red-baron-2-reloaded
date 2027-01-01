@@ -151,6 +151,26 @@ export function isPhone(): boolean {
   return (globalThis.navigator?.maxTouchPoints ?? 0) > 0 && !!globalThis.matchMedia?.('(pointer: coarse)').matches;
 }
 
+/**
+ * What the URL asks of the trees: `?trees=leafy` draws the leafy crowns whatever the device and preset (to measure
+ * them on a phone), `?trees=round` the round ones; null leaves it to `presetFor`.
+ */
+export function requestedTrees(search: string = globalThis.location?.search ?? ''): 'leafy' | 'round' | null {
+  const v = new URLSearchParams(search).get('trees');
+  return v === 'leafy' || v === 'round' ? v : null;
+}
+
+/**
+ * A preset as this device draws it. Phones keep the round crowns: a phone pays for every line of a shader, run or
+ * not, and for the leaf cards' cutout and alpha-to-coverage (D-145), and the leafy trees have not been measured on
+ * one yet (D-151). The URL's `?trees=` wins over both.
+ */
+export function presetFor(q: QualityPreset, phone: boolean = isPhone(), search: string = globalThis.location?.search ?? ''): QualityPreset {
+  const asked = requestedTrees(search);
+  const leafyTrees = asked ? asked === 'leafy' : q.leafyTrees && !phone;
+  return leafyTrees === q.leafyTrees ? q : { ...q, leafyTrees };
+}
+
 /** The painted ground's levels for a preset, or null for the computed ground. */
 export function paintedGroundFor(
   q: QualityPreset,

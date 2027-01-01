@@ -47,7 +47,7 @@ import { releaseGpuResources } from './releaseGpu';
 import { PostFx, type PostOverlay } from './post/postFx';
 import { revealEverything } from './prewarm';
 import { gradeFor } from './post/grade';
-import { isPhone, paintedGroundFor, QUALITY, requestedGround, type QualityPreset } from './quality';
+import { isPhone, paintedGroundFor, presetFor, QUALITY, requestedGround, type QualityPreset } from './quality';
 import { RiverRibbons } from './rivers';
 import { RoadRibbons } from './roadRibbons';
 import { Sea } from './sea';
@@ -167,7 +167,7 @@ export class WorldRendererImpl implements WorldRenderer {
 
   /** Use createWorldRenderer(): the renderer must have finished `init()`. */
   constructor(renderer: WebGPURenderer, opts: WorldRendererOptions) {
-    this.quality = QUALITY[opts.quality];
+    this.quality = presetFor(QUALITY[opts.quality]);
     this.far = this.quality.farPlane;
     this.date = opts.date;
     this.renderer = renderer;
