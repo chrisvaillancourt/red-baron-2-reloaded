@@ -143,7 +143,8 @@ checks take `--ground`, compare:builds `--before-ground` and `--after-ground`).
   2048 (201 MB), 9 of 1536 (127 MB), 9 of 1024 (57 MB). A texel holds the colour (square root, 8 bits a channel) with
   the wetness in alpha, and the relief (16-bit float) in a second attachment: 6 bytes.
   World texel (i, j) lives at texture texel (i mod size, j mod size), so a level that follows the camera keeps what it
-  has and paints only the new strips. It moves in steps of size/128 texels, whole texels, so nothing swims.
+  has and paints only the new strips. It moves in steps of size/128 texels, whole texels, so nothing swims; when several levels would move in one frame,
+  the coarser wait a frame or two, up to twice the step, so a frame paints at most about two levels' strips.
 * Painting: the visible terrain chunks (their `aLand`, `aFront`) are drawn again from straight above, orthographic and
   scissored, into the texels due, with the pattern's footprint set to the level's texel. Each tile is a draw of the
   chunks under it, so the count of tiles a frame matters as much as the texels. New strips are painted at once, one tile

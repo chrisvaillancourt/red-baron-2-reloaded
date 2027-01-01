@@ -6,8 +6,9 @@
  * Level k is a square window of `size` × `size` texels, each `texel · 2^k` metres across, over the world texel grid
  * of that level (texel (i, j) covers x in [i·T, (i+1)·T), z likewise). World texel (i, j) lives at texture texel
  * (i mod size, j mod size), so a window that moves keeps what it shares with its old position and only the new
- * strips are painted. A window follows the camera in steps of `step` texels, so the camera is always at least
- * `size/2 − step` texels from its edges (`coverageHalfWidth` also keeps two texels for the bilinear read).
+ * strips are painted. A window follows the camera in steps of `step` texels, or up to twice that when several levels
+ * would move in one frame (the coarser wait), so the camera is always at least `size/2 − 2·step` texels from its edges
+ * (`coverageHalfWidth` also keeps two texels for the bilinear read).
  */
 
 /** Texels [x0, x1) × [z0, z1) of one level's world grid. */
@@ -44,7 +45,7 @@ export interface PlanOptions {
 
 /** Metres from the camera within which level k can always be read (the ring it is trusted for). */
 export function coverageHalfWidth(level: number, texel: number, size: number, step: number): number {
-  return (size / 2 - step - 2) * texel * 2 ** level;
+  return (size / 2 - 2 * step - 2) * texel * 2 ** level;
 }
 
 /** The fewest levels whose coarsest covers `distance` metres around the camera. */
@@ -134,6 +135,8 @@ export class PaintPlan {
   readonly block: number;
   /** Most tiles (draws of the chunks) a frame for budgeted work, beyond the new strips. */
   readonly maxDraws: number;
+  /** Texels of new strips a frame beyond which a level that may wait does (two strips of the finest level). */
+  readonly stripBudget: number;
   private readonly L: Level[];
 
   constructor(o: PlanOptions) {
@@ -145,6 +148,7 @@ export class PaintPlan {
     this.block = o.block ?? Math.max(1, o.size / 16);
     if (o.size % this.block) throw new Error(`block ${this.block} must divide size ${o.size}`);
     this.maxDraws = o.maxDraws ?? 8;
+    this.stripBudget = 2 * o.step * o.size;
     this.L = Array.from({ length: o.levels }, () => ({ at: null, ready: false, pending: [], stale: new Set<number>() }));
   }
 
@@ -230,6 +234,7 @@ export class PaintPlan {
       for (const p of splitWrapped(r, n))
         for (const t of tiles(p.world, this.maxTile)) out.push({ level, rect: t, tx: mod(t.x0, n), tz: mod(t.z0, n) });
     };
+    let stripTexels = 0;
     for (let k = 0; k < this.levels; k++) {
       const l = this.L[k];
       const T = this.texel * 2 ** k;
@@ -239,8 +244,13 @@ export class PaintPlan {
         l.pending = [{ x0: ideal.x, z0: ideal.z, x1: ideal.x + n, z1: ideal.z + n }];
         continue;
       }
-      if (Math.abs(ideal.x - l.at.x) < this.step && Math.abs(ideal.z - l.at.z) < this.step) continue;
+      const off = Math.max(Math.abs(ideal.x - l.at.x), Math.abs(ideal.z - l.at.z));
+      if (off < this.step) continue;
       const strips = moveStrips(l.at, ideal, n);
+      const a = strips.reduce((s, r) => s + area(r), 0);
+      // A readable level may wait a frame or two, up to twice the step, while finer levels' strips take this one.
+      if (l.ready && off < 2 * this.step && stripTexels > 0 && stripTexels + a > this.stripBudget) continue;
+      if (l.ready && a <= (n * n) / 4) stripTexels += a;
       const at = ideal;
       l.pending = l.pending.map((r) => clip(r, at, n)).filter((r): r is TexelRect => r !== null);
       l.at = at;
@@ -250,7 +260,6 @@ export class PaintPlan {
         const { bx, bz } = blockOf(key);
         if (!clip({ x0: bx * B, z0: bz * B, x1: bx * B + B, z1: bz * B + B }, at, n)) l.stale.delete(key);
       }
-      const a = strips.reduce((s, r) => s + area(r), 0);
       if (l.ready && a <= (n * n) / 4) for (const r of strips) emit(k, r);
       else {
         if (a > (n * n) / 4) {

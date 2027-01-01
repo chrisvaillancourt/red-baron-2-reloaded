@@ -82,7 +82,7 @@ describe('tiles', () => {
 
 describe('levels and coverage', () => {
   it('each level covers twice the ground of the one inside it', () => {
-    expect(coverageHalfWidth(0, 0.25, 2048, 16)).toBeCloseTo((1024 - 16 - 2) * 0.25);
+    expect(coverageHalfWidth(0, 0.25, 2048, 16)).toBeCloseTo((1024 - 32 - 2) * 0.25);
     expect(coverageHalfWidth(3, 0.25, 2048, 16)).toBeCloseTo(8 * coverageHalfWidth(0, 0.25, 2048, 16));
   });
   it('enough levels to reach a distance, and no more', () => {
@@ -143,6 +143,33 @@ describe('PaintPlan', () => {
     expect(plan.finestReady).toBe(0);
     // Coarser levels step in their own texels: level 1's are 2 m, so 4.2 m is not yet a step of 4.
     expect(d.some((t) => t.level === 1)).toBe(false);
+  });
+
+  it("spreads the levels' moves over frames, so a frame paints about two levels' strips at most", () => {
+    const N = 2048;
+    const step = 16;
+    const plan = new PaintPlan({ size: N, levels: 6, texel: 0.25, step, maxTile: N });
+    plan.update(0, 0, Infinity);
+    let worst = 0;
+    for (let i = 1; i < 6000; i++) {
+      const x = i * 2.2;
+      const z = i * -1.1;
+      const d = plan.update(x, z, 0);
+      worst = Math.max(worst, sum(d.map((t) => t.rect)));
+      // The camera stays within the stated margin of every window.
+      for (let k = 0; k < 6; k++) {
+        const w = plan.window(k);
+        const T = 0.25 * 2 ** k;
+        const h = coverageHalfWidth(k, 0.25, N, step);
+        expect(w.x * T).toBeLessThanOrEqual(x - h);
+        expect((w.x + N) * T).toBeGreaterThanOrEqual(x + h);
+        expect(w.z * T).toBeLessThanOrEqual(z - h);
+        expect((w.z + N) * T).toBeGreaterThanOrEqual(z + h);
+      }
+    }
+    // One level's diagonal move paints about 2·step·N texels: allow two levels' worth.
+    expect(worst).toBeLessThanOrEqual(4 * step * N);
+    expect(plan.finestReady).toBe(0);
   });
 
   it('the window always contains the camera with the stated margin', () => {
