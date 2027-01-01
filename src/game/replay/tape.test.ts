@@ -189,22 +189,34 @@ describe('flight tape limits', () => {
     expect(seen.length).toBe(flight.events.filter((e) => e.t > tape.startTime).length);
   });
 
-  it('allocates nothing per frame once recording', () => {
-    const flight = tapedQuickFlight({ seconds: 20 });
-    const { recorder, core } = flight;
-    // Sampling alone, many times over, on a world that holds still: no garbage to collect.
+  /** Sampling alone, many times over, on a world that holds still: no garbage to collect. */
+  function scavengesWhileSampling({ recorder, core }: TapedFlight, warm: number, samples: number): number {
     const world = core.world;
-    for (let i = 0; i < 50_000; i++) {
+    for (let i = 0; i < warm; i++) {
       world.time += 1 / SAMPLE_HZ;
       recorder.afterStep();
     }
     const profiler = new GCProfiler();
     profiler.start();
-    for (let i = 0; i < 100_000; i++) {
+    for (let i = 0; i < samples; i++) {
       world.time += 1 / SAMPLE_HZ;
       recorder.afterStep();
     }
     const gcs = profiler.stop()?.statistics ?? [];
-    expect(gcs.filter((g) => g.gcType === 'Scavenge')).toEqual([]);
+    return gcs.filter((g) => g.gcType === 'Scavenge').length;
+  }
+
+  it('allocates nothing per frame once recording', () => {
+    expect(scavengesWhileSampling(tapedQuickFlight({ seconds: 20 }), 50_000, 100_000)).toBe(0);
+  });
+
+  it('allocates nothing per frame recording twins either (a Gotha raid, engine by engine)', () => {
+    const raid = tapedQuickFlight({
+      seconds: 2,
+      quick: { type: 'bombing', playerAircraft: 'gotha_gv', enemyAircraft: 'se5a', wingmen: 3, enemyCount: 1 },
+    });
+    expect(raid.recorder.tape.engines).toBe(2);
+    // Enough samples that 80 bytes each (the engine loop once did) would fill the young generation.
+    expect(scavengesWhileSampling(raid, 100_000, 400_000)).toBe(0);
   });
 });

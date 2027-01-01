@@ -42,6 +42,15 @@ const u8 = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 255);
 const clampI16 = (v: number) => Math.max(-32767, Math.min(32767, Math.round(v)));
 
 /** In DAMAGE_ZONE_KEYS order. Named reads: a keyed read of a number field allocates a box for it. */
+/**
+ * Each engine's damage. Until the combat system makes the list, each engine has the engine zone's
+ * damage (as it will). Its own function: inline in writeAircraft it allocated on every twin's sample.
+ */
+function writeEngines(out: Uint8Array, at: number, engines: number, damage: AircraftEntity['damage']): void {
+  const list = damage.engines;
+  for (let k = 0; k < engines; k++) out[at + k] = u8(list?.[k] ?? damage.zones.engine);
+}
+
 function writeZones(out: Uint8Array, at: number, z: AircraftEntity['damage']['zones']): void {
   out[at] = u8(z.engine);
   out[at + 1] = u8(z.fuelTank);
@@ -191,8 +200,7 @@ export class TapeRecorder {
     tape.flags[i] = flagsOf(ac, this.present[s] === 1);
     tape.outcome[i] = ac.outcome === null ? 0 : OUTCOMES.indexOf(ac.outcome) + 1;
     for (let k = 0; k < tape.stores; k++) tape.bombsAboard[i * tape.stores + k] = Math.min(255, ac.bombs?.[k] ?? 0);
-    // Until the combat system makes the list, each engine has the engine zone's damage (as it will).
-    for (let k = 0; k < tape.engines; k++) tape.engineDamage[i * tape.engines + k] = u8(ac.damage.engines?.[k] ?? ac.damage.zones.engine);
+    writeEngines(tape.engineDamage, i * tape.engines, tape.engines, ac.damage);
   }
 
   /** Each gun station's aim, in world axes (0, 0, 0 while the station is idle). */
