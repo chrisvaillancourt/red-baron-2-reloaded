@@ -914,13 +914,13 @@ export class EffectsSystem {
           vy: 1 + v.y * 0.1,
           vz: v.z * 0.1,
           life: 0.25 + Math.random() * 0.2,
-          size0: 1.1,
-          size1: 1.9,
+          size0: 0.8,
+          size1: 1.4,
           color: FLAME_CORE,
           alpha0: 0.85,
           alpha1: 0,
           drag: 3,
-          stretch: 1.2,
+          stretch: 2.2,
         });
         this.flash({
           x: x + rnd(0.6),
@@ -930,13 +930,13 @@ export class EffectsSystem {
           vy: 1.5 + v.y * 0.05,
           vz: v.z * 0.05,
           life: 0.5 + Math.random() * 0.45,
-          size0: 1.6,
-          size1: 3.4,
+          size0: 1.2,
+          size1: 2.6,
           color: Math.random() < 0.5 ? FLAME : FLAME_LICK,
           alpha0: 0.65,
           alpha1: 0,
           drag: 2.5,
-          stretch: 0.8,
+          stretch: 1.6,
         });
         // Smoke, glowing where it leaves the fire.
         this.puff({
@@ -956,8 +956,8 @@ export class EffectsSystem {
           windFollow: 1,
           lift: 0.7,
           spin: rnd(0.4),
-          heat: 3.5,
-          heatTau: 0.18,
+          heat: 2.4,
+          heatTau: 0.11,
           dens: 0.95,
         });
         if (Math.random() < 0.18)
