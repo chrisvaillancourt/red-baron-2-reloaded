@@ -263,6 +263,39 @@ function singleEngine(ac: AircraftEntity, co: FlightCoefficients, it: SimInterna
   return _engines;
 }
 
+/** The air this step: filled by `meetAir`, reused each call. */
+const _air = {
+  /** Airspeed, and the part of it along the nose (never negative), m/s. */
+  speed: 0,
+  forward: 0,
+  /** Angle of attack and sideslip, rad. */
+  alpha: 0,
+  beta: 0,
+  /** Density, kg/m³, and dynamic pressure, Pa. */
+  rho: 0,
+  qd: 0,
+  /** How deep the wing is in the stall, 0..1. */
+  stall: 0,
+};
+type Air = Readonly<typeof _air>;
+
+/** How the air meets the aircraft. Leaves its body velocity in `_vb`, and the turn from world to body in `_qInv`. */
+function meetAir(s: FlightState, env: FlightEnvironment, co: FlightCoefficients): Air {
+  env.windAt(s.position, _wind);
+  _vAir.copy(s.velocity).sub(_wind);
+  _qInv.copy(s.orientation).invert();
+  _vb.copy(_vAir).applyQuaternion(_qInv);
+  const V = _vb.length();
+  _air.speed = V;
+  _air.forward = Math.max(0, -_vb.z);
+  _air.alpha = V > 0.5 ? Math.atan2(-_vb.y, -_vb.z) : 0;
+  _air.beta = V > 0.5 ? Math.asin(clamp(_vb.x / V, -1, 1)) : 0;
+  _air.rho = env.airDensityAt(s.position.y);
+  _air.qd = 0.5 * _air.rho * V * V;
+  _air.stall = clamp((_air.alpha - co.alphaStall) / (4 * DEG), 0, 1);
+  return _air;
+}
+
 /** Spool toward `throttle`, turn the propellers, burn fuel. Returns what the engines deliver (reused each call). */
 function runEngines(
   ac: AircraftEntity,
@@ -270,9 +303,7 @@ function runEngines(
   it: SimInternal,
   realism: RealismSettings,
   throttle: number,
-  V: number,
-  uFwd: number,
-  qd: number,
+  { speed: V, forward: uFwd, qd }: Air,
   dt: number,
 ) {
   const s = ac.state;
@@ -380,16 +411,22 @@ export function stepFlight(ac: AircraftEntity, env: FlightEnvironment, realism: 
   for (let i = 0; i < n; i++) stepOnce(ac, env, realism, h);
 }
 
-const _stick = { pitch: 0, roll: 0, yaw: 0, throttle: 0 };
+const _stick = { pitch: 0, roll: 0, yaw: 0, throttle: 0, authority: 1 };
+type Stick = Readonly<typeof _stick>;
 
-/** The stick, rudder and throttle as they reach the aircraft: a dead pilot's wander, a wounded one's are weak and shaky. */
-function readStick(ac: AircraftEntity, it: SimInternal, outOfControl: boolean) {
+/**
+ * The stick, rudder and throttle as they reach the aircraft: a dead pilot's wander, a wounded one's are weak and shaky.
+ * `authority`: how much the surfaces still do, 0..1.
+ */
+function readStick(ac: AircraftEntity, it: SimInternal, outOfControl: boolean): Stick {
   const c = ac.controls;
+  const z = ac.damage.zones;
   const { time: t, seed } = it;
   _stick.pitch = clamp(c.pitch, -1, 1);
   _stick.roll = clamp(c.roll, -1, 1);
   _stick.yaw = clamp(c.yaw, -1, 1);
   _stick.throttle = ac.damage.pilotKilled ? c.throttle : clamp(c.throttle, 0, 1);
+  _stick.authority = (1 - 0.7 * z.controls) * (1 - 0.5 * z.tail) * (outOfControl ? 0.6 : 1);
   if (outOfControl) {
     _stick.pitch = -0.25 + 0.35 * wobble(t, seed, 1);
     _stick.roll = 0.5 * wobble(t, seed, 2) + (seed & 1 ? 0.3 : -0.3);
@@ -410,18 +447,16 @@ function updateSpin(
   it: SimInternal,
   onGround: boolean,
   level: RealismSettings['flightModel'],
-  stallFactor: number,
+  stick: Stick,
+  air: Air,
   rRate: number,
-  beta: number,
-  pitchIn: number,
-  yawIn: number,
   dt: number,
 ): boolean {
   const relaxed = level === 'relaxed';
   const authentic = level === 'authentic';
-  if (!it.spinning && !relaxed && !onGround && stallFactor > 0.4 && Math.abs(rRate) > 0.15) {
-    const proSpin = yawIn * Math.sign(rRate);
-    const uncoordinated = Math.abs(yawIn) > 0.3 || Math.abs(beta) > 4 * DEG;
+  if (!it.spinning && !relaxed && !onGround && air.stall > 0.4 && Math.abs(rRate) > 0.15) {
+    const proSpin = stick.yaw * Math.sign(rRate);
+    const uncoordinated = Math.abs(stick.yaw) > 0.3 || Math.abs(air.beta) > 4 * DEG;
     if (authentic ? uncoordinated && proSpin > -0.2 : proSpin > 0.5) {
       it.spinning = true;
       it.spinDir = rRate >= 0 ? 1 : -1;
@@ -430,8 +465,8 @@ function updateSpin(
   }
   if (!it.spinning) return false;
   // Recovery: stick forward + opposite rudder (authentic), or simply releasing pro-spin controls (standard).
-  const against = yawIn * it.spinDir;
-  const recovering = authentic ? pitchIn < 0.2 && against < -0.3 : pitchIn < 0.3 && against < 0.3;
+  const against = stick.yaw * it.spinDir;
+  const recovering = authentic ? stick.pitch < 0.2 && against < -0.3 : stick.pitch < 0.3 && against < 0.3;
   it.spinRecover = recovering ? it.spinRecover + dt : Math.max(0, it.spinRecover - dt);
   if (it.spinRecover > (authentic ? 1.5 : 0.6) || onGround || relaxed) it.spinning = false;
   return it.spinning;
@@ -564,30 +599,30 @@ function strain(
  * `tailRatio`: pressure at the tail over that at the wing.
  */
 function commandAlpha(
+  ac: AircraftEntity,
   co: FlightCoefficients,
   level: RealismSettings['flightModel'],
-  pitchIn: number,
-  pilotWound: number,
-  controlEff: number,
-  stallFactor: number,
+  stick: Stick,
+  air: Air,
   tailRatio: number,
-  qS: number,
   weight: number,
 ): number {
+  const { pitch } = stick;
   // A wounded pilot can't haul the stick fully back (his wound's severity is 0..1).
   const pull =
-    pitchIn >= 0 ? pitchIn * (1 - 0.35 * pilotWound) * (co.alphaCmdMax - co.alphaTrim) : -pitchIn * (co.alphaCmdMin - co.alphaTrim);
+    pitch >= 0 ? pitch * (1 - 0.35 * ac.damage.zones.pilot) * (co.alphaCmdMax - co.alphaTrim) : -pitch * (co.alphaCmdMin - co.alphaTrim);
   const asked = co.alphaTrim + pull;
-  let alpha = co.alphaTrim + (asked - co.alphaTrim) * controlEff;
+  let alpha = co.alphaTrim + (asked - co.alphaTrim) * stick.authority;
   // The caps below limit the *wing* AoA. The law settles where the tail AoA meets the
   // command, and slipstream makes the wing sit above that by qTail / qd under power at
   // low speed, so scale the caps down by that ratio (else relaxed stall protection fails).
+  const qS = air.qd * co.wingArea;
   if (qS > 50 && level !== 'authentic') {
     const gCap = level === 'relaxed' ? Math.min(5.5, co.gLimit * 0.8) : co.gLimit * 1.08;
     alpha = Math.min(alpha, (co.alpha0 + (gCap * weight) / qS / co.clAlpha) / tailRatio);
   }
   if (level === 'relaxed') alpha = Math.min(alpha, (co.alphaStall - 2.5 * DEG) / tailRatio);
-  return alpha - co.stallSharpness * stallFactor * 3 * DEG; // nose drops at the break
+  return alpha - co.stallSharpness * air.stall * 3 * DEG; // nose drops at the break
 }
 
 /** Lift, drag and side force of the air (body velocity `_vb`), N, into `_fBody`. */
@@ -674,20 +709,12 @@ function stepOnce(ac: AircraftEntity, env: FlightEnvironment, realism: RealismSe
   // ---------------------------------------------------------------- inputs
   const outOfControl = dmg.pilotKilled || dmg.structuralFailure || (dmg.destroyed && ac.outcome !== null);
   const stick = readStick(ac, it, outOfControl);
-  const { pitch: pitchIn, roll: rollIn } = stick;
+  const { roll: rollIn, authority: controlEff } = stick;
   let yawIn = stick.yaw;
 
   // -------------------------------------------------------------- air data
-  env.windAt(s.position, _wind);
-  _vAir.copy(s.velocity).sub(_wind);
-  _qInv.copy(s.orientation).invert();
-  _vb.copy(_vAir).applyQuaternion(_qInv);
-  const V = _vb.length();
-  const alpha = V > 0.5 ? Math.atan2(-_vb.y, -_vb.z) : 0;
-  const beta = V > 0.5 ? Math.asin(clamp(_vb.x / V, -1, 1)) : 0;
-  const rho = env.airDensityAt(s.position.y);
-  const qd = 0.5 * rho * V * V;
-  const uFwd = Math.max(0, -_vb.z);
+  const air = meetAir(s, env, co);
+  const { speed: V, alpha, beta, rho, qd, stall: stallFactor } = air;
 
   // Rates in pilot convention.
   const qRate = s.angularVelocity.x;
@@ -695,12 +722,7 @@ function stepOnce(ac: AircraftEntity, env: FlightEnvironment, realism: RealismSe
   const pRate = -s.angularVelocity.z;
 
   // ---------------------------------------------------------------- engine
-  const {
-    power: shaftPower,
-    thrust,
-    drag: windmillDrag,
-    yaw: engineYaw,
-  } = runEngines(ac, co, it, realism, stick.throttle, V, uFwd, qd, dt);
+  const { power: shaftPower, thrust, drag: windmillDrag, yaw: engineYaw } = runEngines(ac, co, it, realism, stick.throttle, air, dt);
 
   // ------------------------------------------------------------ aero forces
   const dL = it.failedPart === 'leftWing' ? 1 : z.leftWing;
@@ -720,9 +742,7 @@ function stepOnce(ac: AircraftEntity, env: FlightEnvironment, realism: RealismSe
   _fWorld.y -= weight;
 
   // ------------------------------------------------------------- moments
-  const stallFactor = clamp((alpha - co.alphaStall) / (4 * DEG), 0, 1);
   const stalled = stallFactor > 0.15;
-  const controlEff = (1 - 0.7 * z.controls) * (1 - 0.5 * z.tail) * (outOfControl ? 0.6 : 1);
   const dampMul = relaxed ? 1.5 : 1;
   const vDamp = Math.max(V, 6);
 
@@ -732,9 +752,9 @@ function stepOnce(ac: AircraftEntity, env: FlightEnvironment, realism: RealismSe
   const alphaTail = qTail > 1 ? (qd * alpha) / qTail : 0;
 
   const tailRatio = qd > 1 ? qTail / qd : 1;
-  const alphaCmd = commandAlpha(co, level, pitchIn, z.pilot, controlEff, stallFactor, tailRatio, qS, weight);
+  const alphaCmd = commandAlpha(ac, co, level, stick, air, tailRatio, weight);
 
-  const spinDrive = updateSpin(it, s.onGround, level, stallFactor, rRate, beta, pitchIn, yawIn, dt) ? 1 : 0;
+  const spinDrive = updateSpin(it, s.onGround, level, stick, air, rRate, dt) ? 1 : 0;
 
   let pitchStiff = co.pitchStiffness * (1 - 0.8 * spinDrive);
   if (it.failedPart === 'tail') pitchStiff *= 0.05;
