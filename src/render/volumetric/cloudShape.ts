@@ -110,6 +110,7 @@ export class CloudMap {
     const score = new Float32Array(MAP_N * MAP_N).fill(-1e9);
     const owner: CloudBody[] = [];
     const radius = new Float32Array(MAP_N * MAP_N).fill(200);
+    const q0 = SURFACE.e0 / DOME_GAIN;
     const wl = Math.hypot(w.wind[0], w.wind[2]);
     const wx = wl > 0.5 ? w.wind[0] / wl : 0;
     const wz = wl > 0.5 ? w.wind[2] / wl : 0;
@@ -136,8 +137,10 @@ export class CloudMap {
                   const dx = x0 + (x + 0.5) * texel - d.x;
                   const q = 1 - (dx * dx + dz * dz) * inv;
                   const k = y * MAP_N + x;
-                  // The dome whose column reaches highest here; outside every dome, the nearest (largest q).
-                  const s = q > 0 ? d.h * Math.sqrt(Math.sqrt(q)) : q;
+                  // The dome whose surface (e = SURFACE.e0) reaches highest here; outside every surface, the nearest. A dome
+                  // chosen by its whole column would leave empty the texels where it is too thin to reach the surface.
+                  const qs = q - q0;
+                  const s = qs > 0 ? d.h * Math.sqrt(Math.sqrt(qs)) : qs;
                   if (s > score[k]) {
                     score[k] = s;
                     v[k * 4] = q;
@@ -266,12 +269,12 @@ export const NOISE_STATS = { shape: { mean: 0.607, sd: 0.134 }, detail: { mean: 
  * `e0` puts the surface where the AI's line of sight stops seeing through (cloudShape.test.ts).
  */
 export const SURFACE = {
-  e0: 0.48,
+  e0: 0.46,
   deep: 1000,
   ramp: 18,
   lift: 15,
-  foot: 0.45,
-  footMax: 160,
+  foot: 0.6,
+  footMax: 240,
   macro: 0,
   baseVar: 10,
   baseRag: 6,
