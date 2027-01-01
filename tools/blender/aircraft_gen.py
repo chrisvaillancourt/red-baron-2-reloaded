@@ -764,9 +764,14 @@ class Aircraft:
                     else:
                         rounded.append(p)
                 path = rounded
+                # One round of corner cutting (Chaikin): the roll follows a curve, not the fuselage's
+                # ring stations. A second round would double the roll's triangles,
+                # which the distant version draws too.
+                n = len(path)
+                path = [Vector(path[k]) * w + Vector(path[(k + 1) % n]) * (1 - w) for k in range(n) for w in (0.75, 0.25)]
             # Keep the section upright along the whole rim. The general-purpose
             # tube's changing reference axis otherwise twists the padding at turns.
-            sides = (8 if self.twin else 10) if pilot_hole else 6
+            sides = (8 if self.twin else 12) if pilot_hole else 6
             width, height = (0.034, 0.028) if pilot_hole else (0.024, 0.024)
             sections = []
             frames = []
@@ -1379,8 +1384,13 @@ class Aircraft:
             cl = self.cowlLen
             mb = MB(['Livery_Cowling'])
             rings, uvs = [], []
-            prof = [(y0, R * 0.7), (y0 + 0.01, R * 0.82), (y0 - 0.03, R * 0.95), (y0 - 0.12, R), (y0 - cl * 0.6, R * 1.0), (y0 - cl, R * 0.98)]
-            N = 24
+            # The lip rolls round a quarter circle from the opening to the full radius: seen from the
+            # cockpit, a few straight steps there read as a polygon.
+            lip = 0.11
+            prof = [(y0, R * 0.7), (y0 + 0.008, R * 0.76)]
+            prof += [(y0 - lip + lip * math.cos(a), R - lip * 1.05 * (1 - math.sin(a)) * (R * 0.3 / lip)) for a in [math.pi / 2 * k / 6 for k in range(7)]][1:]
+            prof += [(y0 - cl * 0.6, R * 1.0), (y0 - cl, R * 0.98)]
+            N = 40
             zc = 0.0
             for (y, r) in prof:
                 rings.append([(r * math.sin(TAU * j / N), y, zc + r * math.cos(TAU * j / N)) for j in range(N)])
@@ -1538,11 +1548,13 @@ class Aircraft:
             a = TAU * (k + 0.5) / 6
             cylinder(mb, (0.075 * math.sin(a), 0.0, 0.075 * math.cos(a)), (0, 1, 0), 0.009, 0.178, sides=4, mat=1)
         if self.id in SPINNER:
+            # Rings spaced evenly round the profile's curve, not along the axis, so the round nose
+            # has as many facets as its flank; the pilot sees it all the time.
             rings = []
-            for k in range(6):
-                q = k / 5
-                r = 0.21 * math.sqrt(max(0.0, 1 - q * q)) + 0.001
-                rings.append([(r * math.sin(TAU * j / 12), -0.08 + q * 0.32, r * math.cos(TAU * j / 12)) for j in range(12)])
+            for k in range(10):
+                a = (math.pi / 2) * k / 9
+                q, r = math.sin(a), 0.21 * math.cos(a) + 0.001
+                rings.append([(r * math.sin(TAU * j / 20), -0.08 + q * 0.32, r * math.cos(TAU * j / 20)) for j in range(20)])
             loft(mb, rings, closed=True, mats=lambda i, j: 2, cap_start=True)
         verts = [(x + hub[0], y + hub[1], z + hub[2]) for x, y, z in mb.v]
         mb.v = verts
