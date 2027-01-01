@@ -107,6 +107,10 @@ export interface UiContext {
   fly(mission: MissionDefinition): Promise<MissionResult | null>;
   /** Run an independent battery defense; null on launcher failure or UI disposal. */
   defend(options: DefenseOptions): Promise<DefenseResult | null>;
+  /** Is there a flight to watch again (the last one that ended)? */
+  canWatch(): boolean;
+  /** Hand the screen over to the replay of the last flight; resolves when the player leaves it. */
+  watch(): Promise<void>;
 }
 
 export type ScreenFactory<K extends ScreenId = ScreenId> = (ctx: UiContext, params: ScreenParamMap[K]) => Screen;

@@ -4,7 +4,7 @@
  * 120 Hz simulation (AI at 30 Hz) with time compression and pause, and
  * resolves a MissionResult when the flight ends.
  */
-import { Vector3 } from 'three';
+import { Vector3, type PerspectiveCamera } from 'three';
 import { createEventBus } from '../core/events';
 import type { AircraftVisual, AudioEngine, CombatSystem, EventBus, FlightLauncher, GameServices, WorldRenderer } from '../core/interfaces';
 import type { AircraftEntity, CrewStationId, GameEvent, GameSettings, MissionDefinition, MissionResult } from '../core/types';
@@ -37,6 +37,8 @@ import { WingmanOrders } from './wingmanOrders';
 import { FlightRecorder } from './flightRecorder';
 import { lastTape, startTaping, type FlightTaping } from './replay/lastTape';
 import { ReplaySession } from './replay/replaySession';
+import { livePhotoFocus, openLivePhoto } from './replay/livePhoto';
+import type { PhotoMode } from './replay/photoMode';
 import { findBattery, flightDisplay, type Battery } from './flightDisplay';
 import { PlayerAwareness } from './playerAwareness';
 import { SimCore, SIM_HZ } from './simCore';
@@ -72,6 +74,8 @@ export interface SessionDebug {
   readonly rig: CameraRig;
   readonly visuals: Map<number, AircraftVisual>;
   freeze(frozen: boolean): void;
+  /** Photo mode's camera while it is open (QA). */
+  readonly photoCamera: PerspectiveCamera | null;
   /** AI behaviour label of an aircraft ("formation", "engage #4"...), for tests. */
   aiState(id: number): string | undefined;
   /** Test hook: set the player down, stopped, on the home aerodrome (to exercise landing rules). */
@@ -145,6 +149,8 @@ export class FlightSession {
     radio: (from, text) => this.bus.emit({ type: 'radio', from, text }),
   });
   private scene: FlightScene | null = null;
+  /** Photo mode over the paused flight, while it is open. */
+  private photo: PhotoMode | null = null;
   private interp = new RenderInterpolator();
   private root!: HTMLDivElement;
   private canvas!: HTMLCanvasElement;
@@ -389,6 +395,9 @@ export class FlightSession {
       freeze: (f: boolean) => {
         self.paused = f;
       },
+      get photoCamera() {
+        return self.photo?.cameras.camera ?? null;
+      },
       aiState: (id) => self.core.ai.get(id)?.debugState,
       placeAtHome: () => self.placeAtHome(),
       simulateContextLoss: (restoreAfterMs) => {
@@ -412,6 +421,7 @@ export class FlightSession {
     const { width, height } = this.viewSize();
     this.renderer.resize(width, height);
     this.rig.setAspect(width / Math.max(1, height));
+    this.photo?.setAspect(width / Math.max(1, height));
   }
 
   private get flightHeld(): boolean {
@@ -521,11 +531,48 @@ export class FlightSession {
         this.setPaused(false);
       },
       onEndFlight: () => this.promptEndFlight(true),
+      onPhotoMode: livePhotoFocus(this.world) ? () => this.openPhoto() : undefined,
       onQuit: () => {
         this.director.abort();
         this.setPaused(false);
       },
     });
+  }
+
+  /** From the pause card: the flight stays paused, the HUD goes, and photo mode has the screen. */
+  private openPhoto(): void {
+    this.photo = openLivePhoto({
+      root: this.root,
+      canvas: this.canvas,
+      renderer: this.renderer,
+      world: this.world,
+      combat: this.combat,
+      camera: this.rig.camera,
+      pad: () => this.input.getGamepad(),
+      onLeave: () => this.closePhoto(),
+    });
+    if (!this.photo) return this.setPaused(true);
+    // Seen from outside: the whole aircraft, not the cockpit (the next flight frame puts the view back).
+    const vis = this.scene?.visuals.get(this.world.player!.id);
+    vis?.setCockpitView(false);
+    if (vis) vis.object.visible = true;
+    this.hud.setVisible(false);
+    this.touch?.update({ active: false, blocked: true, throttle: 0, stationLabel: '', hasCrew: false, hasBombs: false });
+  }
+
+  private closePhoto(): void {
+    this.photo?.dispose();
+    this.photo = null;
+    this.lastT = performance.now();
+    this.setPaused(true);
+  }
+
+  private photoFrame(now: number): void {
+    const dt = Math.min(MAX_FRAME_DT, Math.max(0, (now - this.lastT) / 1000));
+    this.lastT = now;
+    const cam = this.photo!.frame(dt);
+    this.renderer.update(0, cam, this.world, this.combat.bullets, this.combat.bombs);
+    this.renderer.render(cam);
   }
 
   /**
@@ -665,7 +712,8 @@ export class FlightSession {
         throw new Error(msg);
       }
       const began = performance.now();
-      this.tick(now);
+      if (this.photo) this.photoFrame(now);
+      else this.tick(now);
       this.recorder?.frameWork(performance.now() - began);
     } catch (e) {
       this.fail(e);
@@ -883,6 +931,7 @@ export class FlightSession {
     step('audio', () => this.audio.stop());
     step('director', () => this.director?.dispose());
     step('recorder', () => this.recorder?.dispose());
+    step('photo mode', () => this.photo?.dispose());
     step('replay tape', () => this.taping?.stop(keepTape));
     // Renderer first, while aircraft visuals are still in its scene: its dispose sweeps
     // every geometry/material/texture in the scene, including shared model caches, so
