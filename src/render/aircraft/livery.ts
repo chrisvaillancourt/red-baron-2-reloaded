@@ -309,8 +309,8 @@ export function wingRelief(meta: AircraftMeta): Texture {
       const h = (xx: number, yy: number) => height[Math.min(H - 1, Math.max(0, yy)) * W + ((xx + W) % W)];
       const dx = (h(x + 1, y) - h(x - 1, y)) / (2 * mx);
       const dy = y % (H / 2) === 0 || y % (H / 2) === H / 2 - 1 ? 0 : (h(x, y + 1) - h(x, y - 1)) / (2 * my);
-      let nx = -dx * 6,
-        ny = -dy * 6;
+      let nx = -dx * 9,
+        ny = -dy * 9;
       const l = Math.hypot(nx, ny, 1);
       nx /= l;
       ny /= l;

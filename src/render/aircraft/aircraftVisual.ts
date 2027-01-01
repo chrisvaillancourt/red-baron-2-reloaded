@@ -333,16 +333,16 @@ function woodTexture(): Texture {
       const u = x / W,
         v = y / H;
       const warp =
-        0.03 * Math.sin(TAU * (u * 2 + 0.2)) + 0.012 * Math.sin(TAU * (u * 5 + v * 1 + 0.6)) + 0.005 * Math.sin(TAU * (u * 13 + v * 2));
-      const phase = TAU * (v + warp) * 46;
+        0.006 * Math.sin(TAU * (u * 2 + 0.2)) + 0.003 * Math.sin(TAU * (u * 5 + v * 1 + 0.6)) + 0.0015 * Math.sin(TAU * (u * 13 + v * 2));
+      const phase = TAU * (v + warp) * 110;
       const line = Math.pow(0.5 + 0.5 * Math.sin(phase), 8); // the darker late wood
       const soft = 0.5 + 0.5 * Math.sin(phase * 0.5 + 1.3);
       const plank = 0.5 + 0.5 * Math.sin(TAU * (v * 3 + 0.15 * Math.sin(TAU * u)));
       const wear = Math.max(0, Math.sin(TAU * (u * 2 + 0.3)) * Math.sin(TAU * (v * 2 + 0.1))) ** 3;
-      const k = 0.9 + 0.08 * soft + 0.1 * plank - 0.2 * line - 0.22 * pores[y * W + x] + 0.12 * wear;
+      const k = 0.92 + 0.05 * soft + 0.06 * plank - 0.1 * line - 0.12 * pores[y * W + x] + 0.1 * wear;
       const i = (y * W + x) * 4;
-      image.data[i] = Math.min(255, 116 * k + 6 * wear);
-      image.data[i + 1] = Math.min(255, 70 * k + 4 * wear);
+      image.data[i] = Math.min(255, 114 * k + 6 * wear);
+      image.data[i + 1] = Math.min(255, 69 * k + 4 * wear);
       image.data[i + 2] = Math.min(255, 40 * k + 2 * wear);
       image.data[i + 3] = 255;
     }

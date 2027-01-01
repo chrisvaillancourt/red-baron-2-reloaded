@@ -2225,12 +2225,12 @@ class Aircraft:
         nation = self.spec['nation'] if self.spec['nation'] in FIT_NATIONS else 'britain'
         for x, z, r, name in gauges:
             N = 24
-            r0, r1, fy = r + 0.004, r + 0.017, face - 0.0015
+            r0, r1, fy = r + 0.004, r + 0.0135, face - 0.0015
             ring = lambda rr, yy: [(x + rr * math.sin(TAU * j / N), yy, z + rr * math.cos(TAU * j / N)) for j in range(N)]
             loft(mb, [ring(r0, fy), ring(r1, fy), ring(r1 + 0.001, face + 0.001)], closed=True, mats=lambda i, j: METAL)
             for k in range(4):
                 a = TAU * (k + 0.5) / 4
-                cylinder(mb, (x + (r + 0.0115) * math.sin(a), fy - 0.0008, z + (r + 0.0115) * math.cos(a)), (0, 1, 0), 0.0032, 0.0016, sides=6, mat=FIT, r2=0.0021)
+                cylinder(mb, (x + (r + 0.0095) * math.sin(a), fy - 0.0008, z + (r + 0.0095) * math.cos(a)), (0, 1, 0), 0.0032, 0.0016, sides=6, mat=FIT, r2=0.0021)
             pz = z - r - 0.026
             clear = all(math.hypot(x - ox, pz - oz) > orr + 0.035 for ox, oz, orr, _ in gauges if (ox, oz) != (x, z))
             if name in FIT_DIALS and pz > pbot + 0.03 and clear:
