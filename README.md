@@ -188,7 +188,8 @@ zsh tools/blender/render_art.sh
 
 | Command | What it does |
 |---|---|
-| `pnpm test` | Vitest logic/regression tests, followed by Node tooling regressions |
+| `pnpm test` | Vitest logic/regression tests and Node tooling regressions |
+| `pnpm test:fast` | The same without the simulated flights and tooling, in a few seconds |
 | `pnpm typecheck` | TypeScript check |
 | `pnpm lint` | Oxlint: likely mistakes, and which modules may import which |
 | `pnpm format` | Oxfmt: lays the code out the same way everywhere. `pnpm format:check` only reports |
