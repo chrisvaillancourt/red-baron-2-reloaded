@@ -1869,15 +1869,15 @@ code on 2026-12-31, and a rule was kept only for what it found or protects.
 
 ## D-137 — A function may have at most 40 ways through it
 
-The owner wanted the code simpler, without rules that get in the way. Of 1,710 functions outside tests, 16 scored over 40 and
+The owner wanted the code simpler, without rules that get in the way. Of about 4,000 functions in the game, 16 scored over 40 and
 three over 100: the flight model's step, the autopilot and the career debrief.
 
-- **Oxlint enforces 40** (`eslint/complexity`). Common limits are 15 to 20; those would flag 61 to 96 functions, mostly plain
+- **Oxlint enforces 40** (`eslint/complexity`). Common limits are 15 to 20; those would flag 63 to 99 functions, mostly plain
   lists of steps. A function that reads better whole is exempt by a comment that says why, and lint asks for the comment
   back once it isn't needed. Two developer scripts have one.
-- **All 15 in the game were split,** at seams the code already had: a comment heading, a case of a switch, a job with state of
+- **All 16 in the game were split,** at seams the code already had: a comment heading, a case of a switch, a job with state of
   its own (`Guns`, `TargetAttack` and `BoomZoom` in `src/ai/`).
 - **The game is the same** (D-130's rule). The exact probes report `equal` for 39 missions, the AI and gunnery scenarios, and
-  312 careers (`debrief-equivalence`, new). One-off comparisons covered tactics that are off by default, cameras, input,
-  sounds and the aircraft drawings. Simulation takes about 1% longer.
+  312 careers (`debrief-equivalence`, new). One-off comparisons covered tactics that are off by default, cameras, input
+  (a flight stick too), menus, sounds and the aircraft drawings. Simulation takes about 1% longer.
 - **A near miss can heal a wounded pilot.** Found on the way and kept as it was: H-46 in [DEFERRED-TODOS](docs/DEFERRED-TODOS.md).
