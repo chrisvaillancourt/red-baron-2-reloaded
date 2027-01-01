@@ -47,6 +47,7 @@ import {
 } from 'three/tsl';
 import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
 import { hazeColor, hazeMix } from '../haze';
+import { sceneDecode } from '../post/sceneEncoding';
 import { billboardLocal, cameraRight, cameraUp, n2, withUniforms, type WithUniforms } from '../nodes/shared';
 
 export interface ParticleSpawn {
@@ -70,7 +71,10 @@ export interface ParticleSpawn {
   /** Follows the wind (0..1). */
   windFollow?: number;
   spin?: number;
-  /** Shape: 0 = soft puff, 1 = hard spark/flake. */
+  /**
+   * Shape: 0 = soft puff, 1 = hard spark/flake, FLAME_SHAPE = a flame (alpha pool only): its colour comes from its
+   * temperature, `heat` (FLAME_HOT, a yellow-white heart, cooling by `heatTau`), not from `color`.
+   */
   shape?: number;
   /** Stretch along velocity (sparks, flame tongues). */
   stretch?: number;
@@ -85,6 +89,11 @@ export interface ParticleSpawn {
 }
 
 export type ParticleMaterial = WithUniforms<MeshBasicNodeMaterial>;
+
+/** `ParticleSpawn.shape` of a flame, drawn from a temperature ramp in the alpha pool. */
+export const FLAME_SHAPE = 2;
+/** A flame's temperature (`heat`) at its yellow-white heart; 0.5 is saturated orange, 0.25 dark red. */
+export const FLAME_HOT = 1;
 
 /** How many fire lights the particle shader reads (fireLights.ts fills them). */
 export const FIRE_LIGHT_SLOTS = 4;
@@ -126,6 +135,21 @@ type V3 = Node<'vec3'>;
 const fireRamp = (heat: F): V3 => {
   const k = clamp(heat.mul(0.22), 0, 1);
   return mix(vec3(0.9, 0.16, 0.02), vec3(1, 0.62, 0.22), k).mul(heat);
+};
+
+/**
+ * A flame's colour at temperature `t` (FLAME_HOT yellow-white .. 0.5 saturated orange .. 0.25 dark red .. 0), in what
+ * the scene pass stores, which is close to display values (post/sceneEncoding.ts): so the flame looks the same at noon
+ * and at dusk, and its brightest parts pass the glow's threshold. The caller decodes it to light.
+ */
+export const flameRamp = (t: F): V3 => {
+  const c = vec3(0.2, 0.03, 0.012).toVar();
+  c.assign(mix(c, vec3(0.6, 0.085, 0.02), smoothstep(0.08, 0.3, t)));
+  c.assign(mix(c, vec3(0.93, 0.3, 0.03), smoothstep(0.3, 0.52, t)));
+  c.assign(mix(c, vec3(1, 0.56, 0.08), smoothstep(0.52, 0.74, t)));
+  c.assign(mix(c, vec3(1, 0.8, 0.36), smoothstep(0.74, 0.95, t)));
+  c.assign(mix(c, vec3(1, 0.95, 0.78), smoothstep(0.95, 1.15, t)));
+  return c;
 };
 
 /**
@@ -285,9 +309,53 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
           rgb.addAssign(fireRamp(heat.mul(core.mul(0.8).add(0.2)).mul(smoothstep(0.38, 0.72, nz).mul(1.6).add(0.05))));
         });
       }
-    }).Else(() => {
-      a.assign(float(1).sub(smoothstep(0.5, 1, r)));
-    });
+    })
+      .ElseIf(misc.y.lessThan(1.5), () => {
+        a.assign(float(1).sub(smoothstep(0.5, 1, r)));
+      })
+      .Else(() => {
+        if (additive) return;
+        // Flame (FLAME_SHAPE): a puff stretched along its motion (corner()), its edge torn by noise that flows toward
+        // its tail and churns with age, narrowing toward the tail. Its colour comes from its temperature: hottest in
+        // the core, cooling toward the ragged edge and with age (fx.x), flickering. Drawn "over" what is behind it, not
+        // added, so overlapping puffs never sum to white; the glow comes from the bloom.
+        const heat = fx.x;
+        const q0 = vec2(uv.x.mul(1.1).add(age.mul(2.6)).add(time.mul(0.8)), uv.y.mul(1.7))
+          .add(misc.w.mul(17))
+          .toVar();
+        const q = simple
+          ? q0
+          : q0
+              .add(
+                vec2(n2(q0.mul(0.6)), n2(q0.mul(0.6).add(5.2)))
+                  .sub(0.5)
+                  .mul(1.3),
+              )
+              .toVar();
+        const nz = (
+          simple
+            ? n2(q)
+            : n2(q)
+                .mul(0.5)
+                .add(n2(q.mul(2.1).add(1.7)).mul(0.3))
+                .add(n2(q.mul(4.3).add(4.1)).mul(0.2))
+        ).toVar();
+        const taper = float(1).add(float(1).sub(uv.x).mul(0.4));
+        const rs = length(vec2(uv.x, uv.y.mul(taper)));
+        const edge = rs.add(nz.sub(0.5).mul(1.15)).add(age.mul(0.3)).toVar();
+        a.assign(float(1).sub(smoothstep(0.5, 0.82, edge)));
+        const flicker = n2(vec2(time.mul(9).add(misc.w.mul(40)), misc.w.mul(7)))
+          .mul(0.3)
+          .add(0.85);
+        const t = heat
+          .mul(clamp(float(1.3).sub(edge.mul(0.85)), 0, 1.25))
+          .mul(nz.mul(0.5).add(0.75))
+          .mul(flicker)
+          .toVar();
+        // The coolest, outermost wisps thin away into the smoke.
+        a.mulAssign(smoothstep(0.03, 0.16, t));
+        rgb.assign(sceneDecode(flameRamp(t)));
+      });
     a.mulAssign(col.w);
     Discard(a.lessThan(0.003));
     const dist = positionView.z.negate();

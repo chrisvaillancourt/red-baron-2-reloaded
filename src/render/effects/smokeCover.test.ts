@@ -3,12 +3,15 @@
  * what covers the player's view of a damaged target stays about as it was. This measures the smoke between a chase
  * camera and the aircraft it follows, as the sum of each particle's opacity times how much of its disc the sight
  * line crosses, and compares it with the same measure of the trail before step 7 (recorded from 12e3373).
+ * Flames are left out: they share the pool but are not smoke, and the flames before step 7 sat in the same place,
+ * added to the picture.
  */
 import { PerspectiveCamera, Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorldQuery } from '../../core/interfaces';
 import type { AircraftEntity } from '../../core/types';
 import { EffectsSystem } from './effectsSystem';
+import { FLAME_SHAPE } from './particles';
 
 /** The cover measured at 12e3373 with this same test's flight and seeds (see `cover`). */
 const BEFORE = { burning: 28.17, smoking: 9.48 };
@@ -43,6 +46,7 @@ function cover(kind: 'burning' | 'smoking', back: number, seed: number): number 
   const g = (fx as unknown as { smoke: { mesh: { geometry: { getAttribute(n: string): { array: Float32Array } } }; count: number } }).smoke;
   const P = g.mesh.geometry.getAttribute('iPos').array;
   const C = g.mesh.geometry.getAttribute('iCol').array;
+  const M = g.mesh.geometry.getAttribute('iMisc').array;
   const a = cam.position.clone();
   const b = ac.state.position.clone();
   const ab = b.clone().sub(a);
@@ -54,7 +58,7 @@ function cover(kind: 'burning' | 'smoking', back: number, seed: number): number 
     const t = Math.min(1, Math.max(0, p.clone().sub(a).dot(ab) / len2));
     const d = p.distanceTo(a.clone().addScaledVector(ab, t));
     const r = P[i * 4 + 3];
-    if (d < r) sum += C[i * 4 + 3] * (1 - (d / r) ** 2);
+    if (d < r && M[i * 4 + 1] !== FLAME_SHAPE) sum += C[i * 4 + 3] * (1 - (d / r) ** 2);
   }
   vi.restoreAllMocks();
   return sum;

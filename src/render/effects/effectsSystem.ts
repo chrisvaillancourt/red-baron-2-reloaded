@@ -14,7 +14,7 @@ import type { AircraftEntity, GameEvent, Side } from '../../core/types';
 import { landUseAt } from '../../world/landuse';
 import { BombEffects } from './bombEffects';
 import { FireLights } from './fireLights';
-import { ParticlePool, createSmokeLighting, type ParticleSpawn, type SmokeLighting } from './particles';
+import { FLAME_HOT, FLAME_SHAPE, ParticlePool, createSmokeLighting, type ParticleSpawn, type SmokeLighting } from './particles';
 import { Tracers } from './tracers';
 
 interface GroundFire {
@@ -56,15 +56,15 @@ export const SMOKE = {
   dust: [0.36, 0.33, 0.29] as RGB,
   chalk: [0.58, 0.55, 0.48] as RGB,
 };
-/** Flame radiance (linear): white-yellow core, orange tongues, red licks. */
-const FLAME_CORE: RGB = [4.2, 2.2, 0.75];
+/** Flame radiance (linear) of the added flashes of explosions. Fires, flaming aircraft and wrecks use FLAME_SHAPE. */
 const FLAME: RGB = [2.6, 0.95, 0.2];
-const FLAME_LICK: RGB = [1.5, 0.42, 0.07];
 const FIRE_LIGHT: RGB = [1, 0.55, 0.22];
 /** Meters flown between the puffs of a damage trail: close enough for the smoke to read as one rope from 800 m. */
 export const TRAIL_SPACING = { fire: 2.4, smoke: 2.25 };
-/** Meters flown between the strokes of a burning aircraft's flame sheet, before its random factor of 0.35 to 2 (flameSheet). */
-export const FLAME_GAP = 0.8;
+/** Meters flown between the flame puffs of a burning aircraft, before its random factor of 0.6 to 1.4 (flameSheet). */
+export const FLAME_GAP = 1;
+/** Meters of a burning aircraft's flight a flame puff lives for: about how long the flame is (flameSheet). */
+const FLAME_LENGTH = 11;
 
 /**
  * Where engine `e` exhausts, body frame (forward −Z): at a twin's nacelle, behind the crew
@@ -680,18 +680,26 @@ export class EffectsSystem {
     this.fireLights.add(p.x, p.y, p.z, 4000 * intensity, 150, FIRE_LIGHT, 3.7);
     const n = Math.random() < dt * 40 * intensity ? 2 : 0;
     for (let i = 0; i < n; i++)
-      this.flash({
+      this.puff({
         x: p.x + rnd(4),
         y: p.y + rnd(3),
         z: p.z + rnd(4),
+        vx: rnd(1.5),
         vy: 6,
-        life: 0.7,
-        size0: 4 + 3 * intensity,
-        size1: 8 + 4 * intensity,
+        vz: rnd(1.5),
+        life: 0.8,
+        size0: 2.5 + 2 * intensity,
+        size1: 5.5 + 3 * intensity,
         color: FLAME,
-        alpha0: 0.5,
-        alpha1: 0,
-        drag: 2,
+        alpha0: 0.95,
+        alpha1: 0.6,
+        drag: 1.5,
+        lift: 3,
+        spin: rnd(0.5),
+        stretch: 0.5 + Math.random() * 0.5,
+        shape: FLAME_SHAPE,
+        heat: FLAME_HOT * (0.95 + 0.2 * intensity),
+        heatTau: 0.45,
       });
     if (Math.random() < dt * 20 * intensity)
       this.puff({
@@ -876,22 +884,25 @@ export class EffectsSystem {
   // --- per-frame ---------------------------------------------------------------
 
   /**
-   * A burning aircraft's flames: a torn sheet of fire streaming back from it, not a row of strokes. Short strokes
-   * are laid at uneven gaps (0.35 to 2 times FLAME_GAP), each stretched along the flight path and
-   * longer than a gap, so they overlap into one flame; each gets its own sideways and upward drift, size and
-   * life, so their slants differ. About one in six is a larger tongue that licks out and curls up as it slows.
-   * The gas keeps a third of the aircraft's speed, so it flows back along the fuselage as it is left behind.
-   * The strokes are additive and four or five overlap, so each is faint: brighter ones summed to a white streak.
+   * A burning aircraft's flames: a few large puffs of flame (FLAME_SHAPE, drawn over the scene from a temperature
+   * ramp in the alpha pool, sorted with the smoke), laid at uneven gaps (0.6 to 1.4 times FLAME_GAP) and each
+   * stretched along its motion, so they overlap into one licking flame some 8 to 15 m long. Each is born at the
+   * yellow-white heart and cools through orange to dark red as it falls behind, where the smoke takes over. About one
+   * in five is a tongue that licks out sideways and up, cooler, and tears off. The gas keeps a third of the
+   * aircraft's speed and loses it to drag, and a puff lives about FLAME_LENGTH's worth of the aircraft's flight, so
+   * the flame's length holds at any speed; on the ground, with no speed, the flames stand up from the wreck.
    */
   private flameSheet(ac: AircraftEntity, moved: number, dt: number): void {
     const p = ac.state.position;
     const v = ac.state.velocity;
+    const speed = v.length();
+    const life = Math.min(0.9, Math.max(0.28, FLAME_LENGTH / Math.max(1, speed)));
     let acc = (this.flameAcc.get(ac.id) ?? 0) + moved;
     let gap = this.flameGap.get(ac.id) ?? FLAME_GAP;
     let guard = 0;
-    while (acc > gap && guard++ < 40) {
+    while (acc > gap && guard++ < 24) {
       acc -= gap;
-      gap = FLAME_GAP * (0.35 + Math.random() * 1.65);
+      gap = FLAME_GAP * (0.6 + Math.random() * 0.8);
       const back = acc / Math.max(1e-3, moved);
       const x = p.x - v.x * dt * back,
         y = p.y - v.y * dt * back,
@@ -899,44 +910,53 @@ export class EffectsSystem {
       const h = Math.max(1e-3, Math.hypot(v.x, v.z));
       const sx = -v.z / h,
         sz = v.x / h;
-      const drift = rnd(2.2);
-      if (Math.random() < 0.16) {
-        // A tongue licking out of the sheet.
-        const out = rnd(2.6);
-        this.flash({
+      const rise = speed < 8 ? 3 : 0.6; // a wreck's flames stand up
+      if (Math.random() < 0.2) {
+        // A tongue licking out of the flame, cooler, tearing off into the smoke.
+        const out = (Math.random() < 0.5 ? -1 : 1) * (2.2 + Math.random() * 2);
+        const l = life * (1 + Math.random() * 0.5);
+        this.puff({
           x: x + rnd(0.3),
           y: y + rnd(0.3),
           z: z + rnd(0.3),
-          vx: v.x * 0.22 + sx * out,
-          vy: v.y * 0.22 + 1.6 + Math.random() * 1.8,
-          vz: v.z * 0.22 + sz * out,
-          life: 0.5 + Math.random() * 0.4,
-          size0: 1.0 + Math.random() * 0.5,
-          size1: 2.6 + Math.random() * 1.2,
-          color: Math.random() < 0.6 ? FLAME : FLAME_LICK,
-          alpha0: 0.26,
-          alpha1: 0,
+          vx: v.x * 0.3 + sx * out,
+          vy: v.y * 0.3 + rise + 1.2 + Math.random() * 1.8,
+          vz: v.z * 0.3 + sz * out,
+          life: l,
+          size0: 0.5 + Math.random() * 0.3,
+          size1: 1.3 + Math.random() * 0.6,
+          color: FLAME,
+          alpha0: 0.9,
+          alpha1: 0.6,
           drag: 2.2,
-          stretch: 2.4 + Math.random() * 2,
+          lift: 1.5,
+          stretch: 1.6 + Math.random() * 1.2,
+          shape: FLAME_SHAPE,
+          heat: FLAME_HOT * (0.62 + Math.random() * 0.2),
+          heatTau: l * 0.55,
         });
         continue;
       }
-      const hot = Math.random() < 0.35;
-      this.flash({
-        x: x + sx * rnd(0.35),
-        y: y + rnd(0.3),
-        z: z + sz * rnd(0.35),
-        vx: v.x * 0.33 + sx * drift,
-        vy: v.y * 0.33 + 0.4 + Math.random() * 1.2,
-        vz: v.z * 0.33 + sz * drift,
-        life: hot ? 0.14 + Math.random() * 0.14 : 0.3 + Math.random() * 0.4,
-        size0: hot ? 0.6 + Math.random() * 0.3 : 0.9 + Math.random() * 0.5,
-        size1: hot ? 1.2 + Math.random() * 0.5 : 2.0 + Math.random() * 1.2,
-        color: hot ? FLAME_CORE : Math.random() < 0.6 ? FLAME : FLAME_LICK,
-        alpha0: hot ? 0.2 : 0.08 + Math.random() * 0.1,
-        alpha1: 0,
-        drag: 2.6,
-        stretch: 2.2 + Math.random() * 2.2,
+      this.puff({
+        x: x + sx * rnd(0.3),
+        y: y + rnd(0.25),
+        z: z + sz * rnd(0.3),
+        vx: v.x * 0.33 + sx * rnd(0.9),
+        vy: v.y * 0.33 + rise + Math.random() * 0.8,
+        vz: v.z * 0.33 + sz * rnd(0.9),
+        life: life * (0.6 + Math.random() * 0.4),
+        size0: 0.75 + Math.random() * 0.3,
+        size1: 1.7 + Math.random() * 0.7,
+        color: FLAME,
+        alpha0: 0.95,
+        alpha1: 0.7,
+        drag: 2.5,
+        lift: 2,
+        spin: rnd(0.6),
+        stretch: speed < 8 ? 0.5 : 0.8 + Math.random() * 0.7,
+        shape: FLAME_SHAPE,
+        heat: FLAME_HOT * (1.02 + Math.random() * 0.15),
+        heatTau: life * 0.6,
       });
     }
     this.flameAcc.set(ac.id, acc);
@@ -956,7 +976,10 @@ export class EffectsSystem {
     const onGround = ac.state.onGround || ac.outcome === 'crashed';
     if (onGround && !d.onFire) return;
     if (d.onFire) {
-      this.fireLights.add(p.x, p.y + 0.5, p.z, 110, 45, FIRE_LIGHT, ac.id);
+      // The light sits in the flame, a few metres behind the engine, and lights the fuselage and wings near it.
+      const v = ac.state.velocity;
+      const k = 3 / Math.max(3, v.length());
+      this.fireLights.add(p.x - v.x * k, p.y + 0.5 - v.y * k, p.z - v.z * k, 190, 45, FIRE_LIGHT, ac.id);
       this.flameSheet(ac, Math.max(moved, onGround ? dt * 6 : 0), dt);
     }
     const spacing = d.onFire ? TRAIL_SPACING.fire : TRAIL_SPACING.smoke;
@@ -1095,16 +1118,24 @@ export class EffectsSystem {
       const burn = 1 - b.t / b.life;
       while (b.acc > 1.2) {
         b.acc -= 1.2;
-        this.flash({
+        this.puff({
           x: b.x,
           y: b.y,
           z: b.z,
-          life: 0.25,
-          size0: b.size * (0.8 + burn),
-          size1: b.size * 0.5,
+          vx: b.vx * 0.2,
+          vy: b.vy * 0.2 + 1,
+          vz: b.vz * 0.2,
+          life: 0.3,
+          size0: b.size * (0.5 + 0.6 * burn),
+          size1: b.size * (0.9 + burn),
           color: FLAME,
-          alpha0: 0.8 * burn + 0.2,
-          alpha1: 0,
+          alpha0: 0.95,
+          alpha1: 0.5,
+          drag: 2,
+          stretch: 1,
+          shape: FLAME_SHAPE,
+          heat: FLAME_HOT * (0.5 + 0.55 * burn),
+          heatTau: 0.18,
         });
         this.puff({
           x: b.x,
@@ -1138,20 +1169,32 @@ export class EffectsSystem {
       }
       const k = 1 - f.t / f.life;
       this.fireLights.add(f.x, f.y + 1 + f.size * 0.8, f.z, 260 * f.size * (0.4 + 0.6 * k), 25 + 12 * f.size, FIRE_LIGHT, f.seed);
-      if (Math.random() < dt * 30 * k)
-        this.flash({
-          x: f.x + rnd(f.size * 0.7),
-          y: f.y + 0.5 + Math.random() * f.size * 0.5,
-          z: f.z + rnd(f.size * 0.7),
-          vy: 2 + f.size * 0.6,
-          life: 0.6 + Math.random() * 0.5,
-          size0: f.size * 1.1,
-          size1: f.size * 1.8,
-          color: Math.random() < 0.4 ? FLAME_CORE : FLAME,
-          alpha0: 0.3 * k + 0.08,
-          alpha1: 0,
-          drag: 2,
+      // Flames standing up from it, licking and cooling to dark red at their tips (the alpha pool's FLAME_SHAPE).
+      if (Math.random() < dt * 16 * (0.3 + 0.7 * k)) {
+        const l = 0.7 + Math.random() * 0.5;
+        this.puff({
+          x: f.x + rnd(f.size * 0.6),
+          y: f.y + 0.3 + Math.random() * f.size * 0.3,
+          z: f.z + rnd(f.size * 0.6),
+          vx: rnd(0.6),
+          vy: 1.5 + f.size * 0.5,
+          vz: rnd(0.6),
+          life: l,
+          size0: f.size * (0.55 + Math.random() * 0.25),
+          size1: f.size * (1.1 + Math.random() * 0.4),
+          color: FLAME,
+          alpha0: 0.95,
+          alpha1: 0.6,
+          drag: 1.2,
+          lift: 2.5,
+          windFollow: 0.3,
+          spin: rnd(0.5),
+          stretch: 0.4 + Math.random() * 0.5,
+          shape: FLAME_SHAPE,
+          heat: FLAME_HOT * (0.85 + 0.3 * k + Math.random() * 0.1),
+          heatTau: l * 0.6,
         });
+      }
       // Glowing smoke leaving the flames.
       if (Math.random() < dt * 4 * (0.3 + k))
         this.puff({
