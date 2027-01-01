@@ -251,10 +251,11 @@ from the ends of its rows (`ends`), so hedges still stand on the painted edges.
   ragged verge where the crop thins; damp hollows darken only when the ground is wet. Each feature is box-filtered
   (`stripes`, `ridges`) or faded by the footprint, so it turns into its mean instead of shimmering from above, and
   each varies around the plain field color of `fields` with a mean of nothing: a feature that covers part of a field,
-  such as a soil row, is weighed against its mean coverage. So a field has the same color from above on every
-  preset (`cropMean.dom.test.ts`: every kind within 3% of it, and each single plowed field in Artois, whose chalk
-  streaks are weighed against their mean too; before, roots were 19% less green, hay 45% bluer and an Artois plowed
-  field up to 6% bluer).
+  such as a soil row, is weighed against its mean coverage. So from above the land has the same color on every
+  preset (`cropMean.dom.test.ts`: every kind, averaged over many fields, within 3% of it, and so are the three plowed
+  fields of Artois it samples, whose chalk streaks are weighed against their mean too; before, roots were 19% less green
+  and hay 45% bluer). A single narrow plowed field there holds only a few streaks and can be up to 5% off in red and 8% in
+  blue.
   Past a 20 m footprint the crop textures are skipped (`coarseKind`).
 * The day's ground (`groundStateFor(date, timeOfDay, weather)`, pure, tested): snow lies on the war's known cold spells
   (12 February to 6 March 1916, the Ancre's first snow of 17–21 November 1916, the great frost of 19 January to
@@ -271,8 +272,8 @@ from the ends of its rows (`ends`), so hedges still stand on the painted edges.
   foot of hedged edges, the trench cuts, rivers and woods (about 40% cover). It thins on slopes toward the sun, more in a thaw, is
   trodden and dirty on roads, in towns, on aerodromes and in the churned belt, and fresh shelling leaves mud. Roofs
   take snow too (`roofSnow` in `facades.ts`, 0 on Low), and so do churches, the hangars, huts and tents of aerodromes,
-  hedges, streets and roads (`SnowTopMaterial` in `snowTop.ts`, on upward faces, so not on walls or the steep spires,
-  and thinner where it is trodden). Trees don't yet.
+  hedges, streets and roads (`SnowTopMaterial` in `snowTop.ts`, on upward faces, so not on walls and next to nothing on
+  the steep spires, and thinner where it is trodden). Trees don't yet.
 * Wet ground: bare soil (plow, roads, churned ground) darkens by up to 18% and grass by about a tenth once the month
   or the rain makes it wetter than a dry month's damp, a damp hollow in a field by up to 14% more, and puddles lie on
   roads (the painted ones; the road ribbons near the camera have none). Water stands only in the bottoms of shell holes, darker and glossier

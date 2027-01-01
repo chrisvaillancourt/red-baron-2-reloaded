@@ -166,7 +166,7 @@ export class TownLayer {
   private readonly churchGeo = churchGeometry();
   private readonly wallMat = new FacadeMaterial({ roughness: 0.92, metalness: 0 });
   private readonly roofMat = new RoofTileMaterial({ roughness: 0.8, metalness: 0 });
-  /** Settled: besides the camera it reads only the day's snow, which is in renderGroup. The spire is too steep to hold it. */
+  /** Settled: besides the camera it reads only the day's snow, which is in renderGroup. The spire is too steep to hold more than a trace. */
   private readonly churchMat = settle(new SnowTopMaterial({ roughness: 0.9, vertexColors: true }, 0.9));
   /** Ruins share the wall look without windows (their walls are broken stubs). */
   private readonly ruinMat = new MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
