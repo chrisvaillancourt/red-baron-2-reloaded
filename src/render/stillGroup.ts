@@ -44,6 +44,11 @@ export class StillGroup extends Group {
   }
 
   override add(...objects: Object3D[]): this {
+    // three's `add` calls `add` again for each of several objects: freeze and place each once, here.
+    if (objects.length !== 1) {
+      for (const o of objects) this.add(o);
+      return this;
+    }
     super.add(...objects);
     for (const o of objects) {
       if (o.parent !== this) continue;
