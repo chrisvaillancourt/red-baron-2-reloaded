@@ -879,7 +879,7 @@ export class EffectsSystem {
    * A burning aircraft's flames: a torn sheet of fire streaming back from it, not a row of strokes. Short strokes
    * are laid at uneven gaps (0.35 to 2 times FLAME_GAP), each stretched along the flight path and
    * longer than a gap, so they overlap into one flame; each gets its own sideways and upward drift, size and
-   * life, so their slants differ. About one in eight is a larger tongue that licks out and curls up as it slows.
+   * life, so their slants differ. About one in six is a larger tongue that licks out and curls up as it slows.
    * The gas keeps a third of the aircraft's speed, so it flows back along the fuselage as it is left behind.
    */
   private flameSheet(ac: AircraftEntity, moved: number, dt: number): void {
@@ -899,7 +899,7 @@ export class EffectsSystem {
       const sx = -v.z / h,
         sz = v.x / h;
       const drift = rnd(1.4);
-      if (Math.random() < 0.13) {
+      if (Math.random() < 0.16) {
         // A tongue licking out of the sheet.
         const out = rnd(2.6);
         this.flash({
@@ -909,18 +909,18 @@ export class EffectsSystem {
           vx: v.x * 0.22 + sx * out,
           vy: v.y * 0.22 + 1.6 + Math.random() * 1.8,
           vz: v.z * 0.22 + sz * out,
-          life: 0.45 + Math.random() * 0.4,
-          size0: 0.7 + Math.random() * 0.4,
-          size1: 1.8 + Math.random() * 1.0,
+          life: 0.5 + Math.random() * 0.4,
+          size0: 1.0 + Math.random() * 0.5,
+          size1: 2.6 + Math.random() * 1.2,
           color: Math.random() < 0.6 ? FLAME : FLAME_LICK,
-          alpha0: 0.6,
+          alpha0: 0.45,
           alpha1: 0,
           drag: 2.2,
           stretch: 2.4 + Math.random() * 2,
         });
         continue;
       }
-      const hot = Math.random() < 0.55;
+      const hot = Math.random() < 0.35;
       this.flash({
         x: x + sx * rnd(0.35),
         y: y + rnd(0.3),
@@ -928,11 +928,11 @@ export class EffectsSystem {
         vx: v.x * 0.33 + sx * drift,
         vy: v.y * 0.33 + 0.4 + Math.random() * 1.2,
         vz: v.z * 0.33 + sz * drift,
-        life: hot ? 0.16 + Math.random() * 0.16 : 0.26 + Math.random() * 0.26,
-        size0: hot ? 0.45 + Math.random() * 0.3 : 0.6 + Math.random() * 0.4,
-        size1: hot ? 0.9 + Math.random() * 0.4 : 1.3 + Math.random() * 0.8,
+        life: hot ? 0.14 + Math.random() * 0.14 : 0.3 + Math.random() * 0.4,
+        size0: hot ? 0.6 + Math.random() * 0.3 : 0.9 + Math.random() * 0.5,
+        size1: hot ? 1.2 + Math.random() * 0.5 : 2.0 + Math.random() * 1.2,
         color: hot ? FLAME_CORE : Math.random() < 0.6 ? FLAME : FLAME_LICK,
-        alpha0: hot ? 0.7 : 0.5,
+        alpha0: hot ? 0.45 : 0.38,
         alpha1: 0,
         drag: 2.6,
         stretch: 2.2 + Math.random() * 2.2,
