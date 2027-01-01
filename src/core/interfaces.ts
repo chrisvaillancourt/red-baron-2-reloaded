@@ -268,7 +268,7 @@ export interface AudioEngine {
   /** The bullets in flight, every frame after updateFlight: the enemy's are heard going past the listener. */
   updateBullets?(bullets: readonly BulletView[]): void;
   handleEvent(e: GameEvent, listenerPos: Vector3): void;
-  /** Stop all in-flight loops (engine drones, wind). */
+  /** Fall silent: stop all in-flight loops (engine drones, wind) and the one-shots still to be heard. */
   stopFlight(): void;
 }
 
