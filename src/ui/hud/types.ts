@@ -235,6 +235,8 @@ export interface PauseCallbacks {
   onEndFlight(): void;
   onQuit(): void;
   onRestart?(): void;
+  /** Photo mode over the paused flight (absent: no aircraft of his to photograph). */
+  onPhotoMode?(): void;
 }
 
 export interface EndFlightPromptOptions {

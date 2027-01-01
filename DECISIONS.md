@@ -2012,3 +2012,35 @@ The first version of the port spent about three times as much main-thread time o
 - **Values that every object shares** (haze, cloud shadows, the camera's position for the painted ground) are in three's `renderGroup`. Elsewhere, a still house kept the haze it was first
   drawn with. Tests guard both the shared values and the terrain material.
 - **What is left is the number of objects:** about 3.5 µs for each draw call. In the twelve-aircraft fight, 280 of the 506 are aircraft parts.
+
+## D-143 — A flight is taped, and the replay draws the tape
+
+Part of step 9 of the [visuals plan](docs/visuals.md#9-showing-it-off). The older replay tools fly the mission again, and the same mission never
+goes the same way twice for a human pilot. So the flight is recorded and the replay simulates nothing
+([how it works](docs/game.md#replay-and-photo-mode)).
+
+- **Twenty samples a second, with each aircraft's turning rate.** Between samples, aircraft stay within 2 cm and 1° of where they really were.
+  Without the turning rate, orientations were up to 0.95° off, most of it in hard rolls.
+- **30 MB at most, and the last 15 minutes** of a longer flight. Recording takes about 0.3 µs for each step of the simulation and no memory while flying.
+- **Falling bombs** have their own store, sized for every bomb aboard at take-off falling for 45 s (8 MB at most), so a big raid doesn't shorten the
+  replay or lose bombs from it.
+- **Pausing changes nothing in the picture.** Only a camera that moves while time stands still, in photo mode or a paused replay, draws tracers without their smear.
+- **Jumping back** clears the effects and builds again only the aircraft, targets and balloons that show damage from later on.
+- **Photo mode in a flight can't be used to scout.** Time stands still, the camera stays within 80 m of the player's own aircraft, and it can't zoom in
+  past 45°. In a replay it may go 2 km and zoom to 15°.
+- **Airfield Defense keeps no tape.**
+
+## D-148 — Finer aircraft up close, with a clear view ahead
+
+Step 8 of the [visuals plan](docs/visuals.md#8-aircraft-up-close).
+
+- **Close-up parts are meshes of their own** whose names end in `Detail`. The distant version of an aircraft (D-142) leaves out every such mesh. It still grew by a fifth,
+  because the rounder cockpit rim and cowling close openings there too.
+- **A model may have up to 24,000 triangles.** The largest, the Gotha, has 16,096.
+- **Nothing may hide the target.** The pilot aims along the line from the eye to the point where the guns meet, 150 m ahead. `aimLine.test.ts` checks that nothing opaque crosses that line, and
+  that no more than 35% of the 2.5 degrees around it is hidden. British pilots had the Aldis sight's tube on the line itself. There it hid 60%, so ours lies 1.5 degrees below it.
+  Guns take no bullet holes, because a hole is larger than a sight and covered the target.
+- **Surface detail is in material maps,** not in triangles or shader code: wing ribs and sagging fabric in a normal map, name plates and screws in a small texture made at start-up.
+  They add nothing to the download and survive the move to WebGPU.
+- **Normals are stored as bytes,** which three reads without a decoder, and turned back into full numbers as a model loads. All models together are 17 MB, from 11 MB before this step; without it they would be 21.
+- **Instrument names, screws and sights follow general practice of the period,** not research for each type.

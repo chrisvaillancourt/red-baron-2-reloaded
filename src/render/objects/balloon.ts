@@ -171,6 +171,9 @@ export function syncBalloonVisual(g: Group, b: BalloonEntity, time: number, grou
     u.chute.position.set(b.position.x + 2, b.position.y - 14, b.position.z);
     u.chuteY = u.chute.position.y;
     g.parent.add(u.chute);
+    // The chute is the balloon's: it goes when the balloon's visual does (a replay's jump back).
+    const chute = u.chute;
+    g.addEventListener('removed', () => chute.removeFromParent());
   }
   if (u.chute && u.chuteY !== undefined) {
     const dt = u.chute.userData.lastT === undefined ? 0 : time - u.chute.userData.lastT;
