@@ -69,17 +69,15 @@ export interface ParticleSpawn {
 export type ParticleMaterial = WithUniforms<MeshBasicNodeMaterial>;
 
 /**
- * The particle material: the WebGL game's particle shader in TSL (visuals plan step 2). One instanced quad per
+ * The particle material: the WebGL game's particle shader in TSL. One instanced quad per
  * particle with `iPos` (xyz, size), `iCol` (rgb, alpha), `iMisc` (rotation, shape, stretch, seed) and `iVel`.
  *
  * Colours are linear and the renderer tone-maps at the end. Haze keeps the pool's own amount (`uFogDensity`,
  * set with the fog) and mixes toward the scene's linear haze colour (haze.ts); the additive pool (fire, flashes)
- * dims with haze instead, since adding a haze colour would brighten what it hides. `uFogColor` stays in the
- * record for callers but is no longer read: it is a display value.
+ * dims with haze instead, since adding a haze colour would brighten what it hides.
  */
 function createParticleMaterial(additive: boolean): ParticleMaterial {
   const u = {
-    uFogColor: uniform(new Color()),
     uFogDensity: uniform(0.00005),
     uAdditive: uniform(additive ? 1 : 0),
     uSunTint: uniform(new Color(1, 1, 1)),

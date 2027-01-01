@@ -1,5 +1,5 @@
 /**
- * TSL pieces shared by the clouds, particles and other camera-facing effects (visuals plan step 2).
+ * TSL pieces shared by the clouds, particles and other camera-facing effects.
  *
  * - `h12`, `n2` and `fbm5` are the hash, value noise and fbm the WebGL shaders used (`h12`, `n2`, `fbm` in
  *   clouds.ts and effects/particles.ts), with the same arithmetic, so puff rims and decks keep their shapes.

@@ -64,11 +64,9 @@ interface Cloud extends CloudBody {
 }
 
 /**
- * The puff and deck materials: the WebGL game's PUFF and DECK shaders in TSL (visuals plan step 2). Colours are
- * linear, as before; the renderer tone-maps at the end instead of each shader. Haze keeps each material's own
- * amount (`uFogDensity` with the GLSL's factor) and mixes toward the scene's linear haze colour in haze.ts's
- * perceptual space. `uFogColor` is kept in the uniform records for callers but no longer read: it is a display
- * value, and the scene's haze colour is the linear one.
+ * The puff and deck materials: the WebGL game's PUFF and DECK shaders in TSL. Colours are linear; the renderer
+ * tone-maps at the end. Haze keeps each material's own amount (`uFogDensity` with the GLSL's factor) and mixes
+ * toward the scene's linear haze colour in haze.ts's perceptual space.
  */
 export type CloudMaterial = WithUniforms<MeshBasicNodeMaterial>;
 
@@ -82,7 +80,6 @@ function createPuffMaterial(windOffset: Vector3, far: number): CloudMaterial {
     uSunDir: uniform(new Vector3(0, 1, 0)),
     uLit: uniform(new Color(1, 1, 1)),
     uShadow: uniform(new Color(0.5, 0.52, 0.58)),
-    uFogColor: uniform(new Color()),
     uFogDensity: uniform(0.00005),
     uFar: uniform(far),
     uCamRight: uniform(new Vector3()),
@@ -149,7 +146,6 @@ function createDeckMaterial(windOffset: Vector3, top: boolean): CloudMaterial {
     uWindOffset: uniform(windOffset),
     uCol: uniform(new Color()),
     uCover: uniform(0.8),
-    uFogColor: uniform(new Color()),
     uFogDensity: uniform(0.00005),
     uIsTop: uniform(top ? 1 : 0),
   };
@@ -226,7 +222,7 @@ export class CloudLayer {
     this.deckTop = mkDeck(true);
   }
 
-  setWeather(w: Weather, sunDir: Vector3, fogDisplay: Color, overcast: number): void {
+  setWeather(w: Weather, sunDir: Vector3, overcast: number): void {
     const changed =
       w.cloudCover !== this.weather.cloudCover || w.cloudBaseM !== this.weather.cloudBaseM || w.cloudTopM !== this.weather.cloudTopM;
     this.weather = w;
@@ -240,7 +236,6 @@ export class CloudLayer {
     lit.multiplyScalar(1 - 0.35 * overcast);
     u.uLit.value.copy(lit);
     u.uShadow.value.setRGB(0.42, 0.44, 0.5).multiplyScalar((0.45 + 0.55 * Math.min(1, el / 0.25)) * (1 - 0.3 * overcast));
-    u.uFogColor.value.copy(fogDisplay);
     u.uFogDensity.value = 2.0 / Math.max(2000, w.visibilityM);
     this.insideColor
       .setRGB(0.78, 0.8, 0.83)
@@ -252,7 +247,6 @@ export class CloudLayer {
     ] as const) {
       const du = (deck.material as CloudMaterial).uniforms;
       du.uCover.value = Math.min(1, (w.cloudCover - 0.55) * 2.2);
-      du.uFogColor.value.copy(fogDisplay);
       du.uFogDensity.value = u.uFogDensity.value;
       du.uCol.value.copy(top ? lit : u.uShadow.value.clone().multiplyScalar(1.15));
       deck.visible = w.cloudCover > 0.6;
