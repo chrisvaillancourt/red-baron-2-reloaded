@@ -167,6 +167,12 @@ some places, so 3–17% of points there disagree on whether a strip is hedged (s
 Hedgerow cell build times (same machine, four cells each): Flanders 23–39 ms, with 800–900
 stretches; Artois and the Somme 12–23 ms, with 60–230. One worker builds them, nearest first.
 
+What villages and hedgerows add on High (`perf:counts`, 2027-01-01, against `d4429a7`): 16 to 25 draw
+calls a view (fight 503 → 522, low 288 → 308, woods 296 → 321) and 1–7% more triangles (fight 880,606 →
+890,186, woods 1.61 M → 1.72 M), from the barns, the garden and lane batches of near town tiles and the
+hedgerow cells. Frame time on High before them: fight 4.22 ms, low 4.25 ms a drawing (`perf:layers`, towns
+0.15 and 0.09 ms of it); the same measurement after them is still to be made.
+
 **Field materials** (`terrain/terrainMaterial.ts`). Neighboring crop colours are
 pulled toward the seasonal local average to reduce the quilt effect. Broad soil
 moisture variation crosses parcel boundaries, with stronger patchy growth inside
