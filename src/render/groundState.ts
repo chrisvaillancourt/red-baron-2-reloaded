@@ -70,7 +70,8 @@ function spellsFor(day: number, month: number, year: number): { from: number; to
   );
 }
 
-const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
+/** 0..1, and 0 for NaN, so weather the generator got wrong still gives a finite ground. */
+const clamp01 = (x: number): number => (x > 0 ? (x < 1 ? x : 1) : 0);
 const smooth = (a: number, b: number, x: number): number => {
   const t = clamp01((x - a) / (b - a));
   return t * t * (3 - 2 * t);
@@ -84,8 +85,10 @@ const HOUR_FROST: Record<TimeOfDay, number> = { dawn: 1, morning: 0.85, midday: 
 
 export function groundStateFor(date: string, timeOfDay: TimeOfDay, weather: Weather): GroundState {
   const year = Number(date.slice(0, 4));
-  const month = Number(date.slice(5, 7));
   const day = dayNumber(date);
+  // A date it can't read gives a dry July day without snow rather than NaN.
+  const read = Number(date.slice(5, 7));
+  const month = Number.isFinite(day) && read >= 1 && read <= 12 ? read : 7;
   let snow = 0;
   let thaw = 0;
   for (const s of spellsFor(day, month, year)) {
@@ -108,6 +111,6 @@ export function groundStateFor(date: string, timeOfDay: TimeOfDay, weather: Weat
   if (snow > 0 && thaw > 0) wet = Math.max(wet, 0.7 + 0.3 * thaw);
   const sodden = snow > 0 && thaw > 0 ? 0.6 + 0.4 * thaw : base * 1.3 + rain * base;
   const clear = 1 - smooth(0.4, 0.9, weather.cloudCover);
-  const frost = snow > 0.05 ? 0 : MONTH_FROST[month - 1] * clear * HOUR_FROST[timeOfDay];
+  const frost = snow > 0.05 ? 0 : MONTH_FROST[month - 1] * clear * (HOUR_FROST[timeOfDay] ?? HOUR_FROST.midday);
   return { snow: clamp01(snow), thaw: clamp01(thaw), frost: clamp01(frost), wet: clamp01(wet), sodden: clamp01(sodden) };
 }

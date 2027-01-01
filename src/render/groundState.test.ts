@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Weather } from '../core/types';
+import type { TimeOfDay, Weather } from '../core/types';
 import { groundStateFor } from './groundState';
 
 const fair: Weather = { cloudCover: 0.3, cloudBaseM: 1500, cloudTopM: 2500, wind: [4, 0, 0], visibilityM: 25_000, turbulence: 0.1 };
@@ -99,6 +99,28 @@ describe('groundStateFor: wetness', () => {
           expect(v).toBeLessThanOrEqual(1);
         }
       }
+  });
+});
+
+describe('groundStateFor: malformed input', () => {
+  const inRange = (s: ReturnType<typeof groundStateFor>, what: string) => {
+    for (const [k, v] of Object.entries(s)) {
+      expect(Number.isFinite(v), `${what} ${k}`).toBe(true);
+      expect(v, `${what} ${k}`).toBeGreaterThanOrEqual(0);
+      expect(v, `${what} ${k}`).toBeLessThanOrEqual(1);
+    }
+  };
+
+  it('stays finite and within 0..1 for NaN or infinite weather', () => {
+    for (const k of ['cloudCover', 'cloudBaseM', 'visibilityM'] as const)
+      for (const x of [Number.NaN, Infinity, -Infinity])
+        for (const d of ['1917-02-18', '1917-07-15', '1916-12-20'])
+          inRange(groundStateFor(d, 'dawn', { ...fair, [k]: x }), `${d} ${k}=${x}`);
+  });
+
+  it('stays finite and within 0..1 for a date or time of day it cannot read', () => {
+    for (const d of ['', 'soon', '1917-13-45', 'NaN-NaN-NaN']) inRange(groundStateFor(d, 'midday', rain), `date '${d}'`);
+    inRange(groundStateFor('1916-12-20', 'noon' as TimeOfDay, fair), 'time of day noon');
   });
 });
 
