@@ -185,6 +185,35 @@ describe('SceneryBatches', () => {
     expect(freed.length).toBeGreaterThan(gone.length + 1);
   });
 
+  it('keeps each far object with its own colour when it draws cells together', () => {
+    const b = batches();
+    b.view({ x: -2000, z: 250, lift: 0, drawRadius: 5000 });
+    // Each object's colour says where it stands, and the two cells have different counts.
+    const painted = (ix: number, counts: number[]) => {
+      const c = cell(ix, 0, counts);
+      for (const k of c.kinds)
+        for (let i = 0; i < k.n; i++) {
+          k.c[i * 3] = k.m[i * 16 + 12] / 1000;
+          k.c[i * 3 + 1] = k.m[i * 16 + 14] / 1000;
+          k.c[i * 3 + 2] = ix;
+        }
+      return c;
+    };
+    b.add(painted(0, [7, 2]));
+    b.add(painted(1, [12, 5]));
+    const far = drawn(b).filter((m) => m.name.startsWith('far'));
+    expect(far.map((m) => m.count)).toEqual([19, 7]);
+    for (const m of far) {
+      const mat = m.instanceMatrix.array;
+      const col = m.instanceColor!.array;
+      for (let i = 0; i < m.count; i++) {
+        expect(col[i * 3]).toBeCloseTo(mat[i * 16 + 12] / 1000, 6);
+        expect(col[i * 3 + 1]).toBeCloseTo(mat[i * 16 + 14] / 1000, 6);
+        expect(col[i * 3 + 2]).toBe(Math.floor(mat[i * 16 + 12] / SIZE));
+      }
+    }
+  });
+
   it('leaves the far squares alone when a cell that was not far goes', () => {
     const b = batches();
     b.view({ x: -600, z: 250, lift: 0, drawRadius: 5000 });
