@@ -245,6 +245,8 @@ export function planHedgeCell(ix: number, iz: number, date: string): HedgePlan {
         [0, 1],
       ]) {
         if (i + di >= n || j + dj >= n) continue;
+        // A pair along the cell's far side belongs to the next cell, which samples the same line.
+        if ((di === 1 && j === n - 1) || (dj === 1 && i === n - 1)) continue;
         const k2 = (j + dj) * n + (i + di);
         if (keys[k] === keys[k2] || !(hedged[k] || hedged[k2])) continue;
         if (plan.bushes.length >= MAX_BUSHES) break;

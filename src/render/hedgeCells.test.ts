@@ -203,6 +203,19 @@ describe('hedgerow cells', () => {
     expect(nearTracks).toBeGreaterThan(20);
   });
 
+  it('lays no stretch twice where two cells meet', () => {
+    const [ix, iz] = FLANDERS[0];
+    const here = planHedgeCell(ix, iz, DATE).bushes;
+    for (const [jx, jz] of [
+      [ix + 1, iz],
+      [ix, iz + 1],
+    ]) {
+      const there = planHedgeCell(jx, jz, DATE).bushes;
+      const seam = there.filter((b) => here.some((a) => Math.hypot(a.x - b.x, a.z - b.z) < 0.01));
+      expect(seam, `cells ${ix},${iz} and ${jx},${jz}`).toHaveLength(0);
+    }
+  });
+
   it('keeps trees in a hedge apart', () => {
     for (const [ix, iz] of FLANDERS) {
       const { trees } = planHedgeCell(ix, iz, DATE);
