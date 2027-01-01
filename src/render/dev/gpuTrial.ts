@@ -6,11 +6,12 @@
  *   renderer=webgpu | fallback (forceWebGL)
  *   ground=computed (the ground pattern for every pixel) | textures (the five-read stand-in)
  *   town=<name> | x=&z=   the place; back=<m> puts the camera that far south of it (default 3000)
- *   alt, yaw, pitch       the camera (alt above the ground, degrees)
+ *   alt, yaw, pitch, fov  the camera (alt above the ground, degrees); town also takes an aerodrome's name
  *   date, tod, cover      as on dev/world.html
  *   hide=terrain,trees,town,clouds,aircraft,near,shadows   single layers off
  *   dpr=<n>               pixel ratio (default min(devicePixelRatio, 1.5), as High)
  *   msaa=<n>              samples of the scene pass (default 4)
+ *   depth=reversed (default; logarithmic where the browser lacks it) | log | standard
  * Exposes window.__trial for Playwright (ready, burst, firstFrame, info).
  */
 import {
@@ -33,11 +34,13 @@ import {
 } from 'three';
 import { RenderPipeline, WebGPURenderer } from 'three/webgpu';
 import { pass } from 'three/tsl';
+import { AERODROMES } from '../../data/aerodromes';
 import { TOWNS_WORLD } from '../../world/landuse';
 import { terrainHeightAt } from '../../world/terrain';
 import { CloudShadows } from '../cloudShadows';
 import { shadeSunlight } from '../cloudShadowNodes';
 import { hourForTimeOfDay, seasonOf, sunPosition, turbidityFor } from '../environment';
+import { displayToLinear } from '../hazeColor';
 import { QUALITY } from '../quality';
 import { linearToDisplay, skyRadiance, type SkyParams } from '../sky';
 import { buildFeatureMask } from '../terrain/featureMask';
@@ -45,6 +48,7 @@ import { createDetailTexture } from '../terrain/detailTexture';
 import { PALETTES } from '../terrain/terrainMaterial';
 import { TerrainSystem } from '../terrain/terrainSystem';
 import { createTerrainNodeMaterial } from '../terrain/terrainNodeMaterial';
+import { buildScenery } from './gpuTrialScene';
 import type { TimeOfDay, Weather } from '../../core/types';
 
 const params = new URLSearchParams(location.search);
@@ -68,6 +72,8 @@ addEventListener('unhandledrejection', (e) => showError(`rejection: ${String(e.r
 
 const hidden = new Set((params.get('hide') ?? '').split(',').filter(Boolean));
 const mode = params.get('renderer') === 'fallback' ? 'fallback' : 'webgpu';
+/** reversed (asked for; logarithmic if the browser can't), log, or standard: to see each mode's precision. */
+const depthAsked = params.get('depth') ?? 'reversed';
 const ground = params.get('ground') === 'textures' ? 'textures' : 'computed';
 const q = QUALITY.high;
 const date = params.get('date') ?? '1917-06-01';
@@ -78,12 +84,12 @@ const renderer = new WebGPURenderer({
   canvas,
   forceWebGL: mode === 'fallback',
   antialias: false, // the scene pass below is multisampled; the canvas only receives the tone-mapped result
-  reversedDepthBuffer: true,
+  reversedDepthBuffer: depthAsked === 'reversed',
   powerPreference: 'high-performance',
 });
 
 const scene = new Scene();
-const camera = new PerspectiveCamera(70, innerWidth / innerHeight, 0.2, q.farPlane);
+const camera = new PerspectiveCamera(Number(params.get('fov') ?? 70), innerWidth / innerHeight, 0.2, q.farPlane);
 
 // --- environment (as WorldRendererImpl.setEnvironment, without the sky dome) ------------------------------
 const weather: Weather = {
@@ -136,16 +142,6 @@ function hazeDisplayColor(): [number, number, number] {
   const grey = (disp[0] + disp[1] + disp[2]) / 3;
   const hz = 0.12 + 0.24 * Math.min(1, 25_000 / weather.visibilityM);
   return [disp[0] + (grey - disp[0]) * hz, disp[1] + (grey - disp[1]) * hz, disp[2] + (grey - disp[2]) * hz];
-}
-
-/** Inverse of linearToDisplay (ACES + sRGB), per channel by bisection; the channels interact only slightly. */
-function displayToLinear(d: [number, number, number]): [number, number, number] {
-  const out: [number, number, number] = [d[0], d[1], d[2]];
-  for (let it = 0; it < 30; it++) {
-    const got = linearToDisplay(out, 1);
-    for (let c = 0; c < 3; c++) out[c] *= Math.pow(Math.max(1e-4, d[c]) / Math.max(1e-4, got[c]), 2.2);
-  }
-  return out;
 }
 
 /** The sky as an equirectangular radiance map, from the CPU port of the sky shader; three prefilters it itself. */
@@ -214,7 +210,8 @@ const terrain = new TerrainSystem(terrainMaterial.material, date, {
 if (!hidden.has('terrain')) scene.add(terrain.group);
 
 // --- camera ---------------------------------------------------------------------------------------------
-const place = TOWNS_WORLD.find((t) => t.name === (params.get('town') ?? 'Arras'));
+const placeName = params.get('town') ?? 'Arras';
+const place = TOWNS_WORLD.find((t) => t.name === placeName) ?? AERODROMES.find((a) => a.name === placeName);
 const px = params.has('x') ? Number(params.get('x')) : (place?.x ?? 0);
 const pz = params.has('z') ? Number(params.get('z')) : (place?.z ?? 0) + Number(params.get('back') ?? 3000);
 {
@@ -228,6 +225,9 @@ const pz = params.has('z') ? Number(params.get('z')) : (place?.z ?? 0) + Number(
   );
   camera.updateMatrixWorld();
 }
+
+const sunColor = new Vector3(sun.color.r, sun.color.g, sun.color.b).multiplyScalar(sun.intensity);
+const scenery = buildScenery(scene, camera, date, seasonOf(date).name, hidden, sunColor);
 
 // --- output: HDR scene pass, tone mapped at the end --------------------------------------------------------
 const dpr = Number(params.get('dpr') ?? Math.min(devicePixelRatio || 1, q.pixelRatioCap));
@@ -268,6 +268,7 @@ function update(): void {
     sun.shadow.bias = -0.1 / (sc.far - sc.near);
   }
   cloudShadows.update(cam, clock.time);
+  scenery.update(cam);
 }
 
 function draw(): number {
@@ -336,7 +337,7 @@ const trial = {
   info: () => ({
     backend: backendName(),
     depth: depthMode(),
-    requestedReversed: true,
+    depthAsked,
     pixels: [renderer.domElement.width, renderer.domElement.height],
     dpr,
     samples,
@@ -346,13 +347,14 @@ const trial = {
     drawCalls: (renderer.info.render as unknown as { drawCalls: number }).drawCalls,
     triangles: renderer.info.render.triangles,
     chunks: terrain.drawnCount,
+    scenery: scenery.counts(),
   }),
   ready: async () => {
     for (let i = 0; i < 4000 && (terrain.pendingCount > 0 || i < 10); i++) {
       update();
       await new Promise((r) => setTimeout(r, 20));
     }
-    await extraReady();
+    await scenery.ready();
   },
   /** K renders back to back, then wait for the GPU. ms per frame, and main-thread ms inside render(). */
   burst: async (rounds = 6, K = 24) => {
@@ -391,8 +393,7 @@ const trial = {
     for (const n of names) for (const o of layers[n] ?? []) o.visible = true;
   },
 };
-const layers: Record<string, Object3D[]> = { terrain: [terrain.group] };
-let extraReady: () => Promise<void> = async () => {};
+const layers: Record<string, Object3D[]> = { terrain: [terrain.group], ...scenery.layers };
 (window as unknown as { __trial: typeof trial }).__trial = trial;
 
 // --- start ----------------------------------------------------------------------------------------------
@@ -400,7 +401,8 @@ async function start(): Promise<void> {
   await renderer.init();
   // The fallback silently drops reversed depth without EXT_clip_control, and does not switch to logarithmic
   // depth by itself (visuals.md, "The port"). Choose after init(), before any material is built.
-  if (!renderer.reversedDepthBuffer) (renderer as unknown as { logarithmicDepthBuffer: boolean }).logarithmicDepthBuffer = true;
+  if (!renderer.reversedDepthBuffer && depthAsked !== 'standard')
+    (renderer as unknown as { logarithmicDepthBuffer: boolean }).logarithmicDepthBuffer = true;
   update();
   for (let i = 0; i < 400 && terrain.drawnCount === 0; i++) {
     await new Promise((r) => setTimeout(r, 20));
@@ -414,8 +416,3 @@ async function start(): Promise<void> {
   requestAnimationFrame(frame);
 }
 start().catch((e: unknown) => showError(`start failed: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`));
-
-export { scene, layers, hidden, camera, renderer, sunDirection, date, fogDisplay, sun };
-export function onReady(f: () => Promise<void>): void {
-  extraReady = f;
-}
