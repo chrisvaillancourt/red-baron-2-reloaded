@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TOWNS_WORLD, townDensityAt } from '../world/landuse';
 import { coastDistance, riverQuery, terrainHeightAt } from '../world/terrain';
 import { AERODROMES } from '../data/aerodromes';
+import { buildTreeCell, CELL as TREE_CELL, KIND_POPLAR } from './treeCells';
 import {
   airfieldKeepOut,
   boxOf,
@@ -473,5 +474,26 @@ describe('town tiles', () => {
       }
       expect(worst, `a garden hedge's foot above the ground near ${x}, ${z}`).toBeLessThan(0.1);
     }
+  });
+  it('grows no roadside poplar through a house', { timeout: 60_000 }, () => {
+    // Arras, where the review found a poplar at (-2221, 1296) 6 m above a house's ridge, and Avesnes-le-Comte.
+    let poplars = 0;
+    for (const name of ['Arras', 'Avesnes-le-Comte']) {
+      const t = town(name);
+      const p = planFor(name);
+      // Out to where the roads leave the place, and the roadside trees begin again.
+      const R = t.radius * 1.6;
+      for (let ix = Math.floor((t.x - R) / TREE_CELL); ix * TREE_CELL < t.x + R; ix++)
+        for (let iz = Math.floor((t.z - R) / TREE_CELL); iz * TREE_CELL < t.z + R; iz++) {
+          const k = buildTreeCell(ix, iz, DATE, 'summer', 1).kinds[KIND_POPLAR];
+          for (let i = 0; i < k.n; i++) {
+            const x = k.m[i * 16 + 12],
+              z = k.m[i * 16 + 14];
+            poplars++;
+            for (const h of p.houses) expect(inside(h, x, z, 0.5), `poplar at ${x.toFixed(0)},${z.toFixed(0)}`).toBe(false);
+          }
+        }
+    }
+    expect(poplars).toBeGreaterThan(20);
   });
 });
