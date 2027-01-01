@@ -161,13 +161,18 @@ overcast are ray-marched; Low keeps the sprite puffs and decks. `CloudLayer` (`c
   clouds draw, `cloudVeilState`; 3 with Low's sprites, which cover it) and its opacity is multiplied by `cloudVeil` at its
   distance, so a dot in front of a cloud stays whole and one behind or inside fades as the aircraft does.
 * **Parity with the AI** (`cloudShape.test.ts`): along 489–1,515 sight lines per weather that graze and cross bodies, the
-  render's transmittance differs from `CloudField.transmittance` by 0.07–0.08 on average with cumulus (0.026 under overcast),
-  and the two agree on whether an aircraft is hidden (transmittance below `SIGHT_MIN_TRANSMITTANCE`) on 93 % of them with
-  cumulus and 97 % under overcast; the disagreements split evenly between the two sides with cumulus (17/17, 29/28) and
-  26/16 under overcast. The cumulus keep the AI's ellipsoids, so they are flatter than real ones.
-* **Cost**, measured 2027-01-01 on the M3 Max in headless Chrome, High at 2268×1290: median ms a drawing over seven
-  bursts of 24, with the port's sprite clouds as "before". WebGPU: among cumulus 4.3 → 5.8, overcast at 500 m 6.8 → 8.8,
-  above broken cloud at 3,300 m 3.9 → 7.0. WebGL 2 fallback: 5.1 → 6.7, 7.4 → 9.5, 5.4 → 6.7.
+  render's transmittance differs from `CloudField.transmittance` by 0.069–0.076 on average with cumulus (0.025 under
+  overcast), and the two agree on whether an aircraft is hidden (transmittance below `SIGHT_MIN_TRANSMITTANCE`) on 93.2 % of
+  them with cumulus (cover 0.35 and 0.55) and 97.3 % under overcast; the render hides where the AI doesn't, and the other way
+  round, 16/17 and 20/35 times with cumulus and 29/12 under overcast. Heaps of domes with a flat base cost parity: filling the
+  AI's ellipsoid with domes outright agreed on only 84–86 % of the lines, so the domes lift only the upper envelope, by 0.6 of
+  their relief less its mean, and the billow noise is half what it was.
+* **Cost**, measured 2027-01-01 on the M3 Max in headless Chrome, High at 2268×1290 and Medium at 1890×1075: median ms a
+  drawing over seven bursts of 24, with the port's sprite clouds (`12e3373`) as "before", one run each. High, WebGPU: among
+  cumulus 3.8 → 5.4, overcast at 500 m 6.5 → 6.5, above broken cloud at 3,300 m 3.9 → 5.4. High, WebGL 2 fallback: 4.9 → 7.0,
+  7.2 → 8.0, 5.4 → 6.9. Medium, WebGPU: 2.4 → 3.1, 4.1 → 3.9, 2.5 → 3.3. What brought it down from the first version's
+  (up to 3.1 ms more than the sprites): the sky light reads the heap's top from the map instead of two density samples, the
+  light toward the sun uses one shape octave, a density sample reads one map texel, and empty air only the distance.
 * **Haze** (`haze.ts`, every preset): density falls by e every 1,100 m of height, and the amount is today's squared
   exponential over the distance times the mean density along the ray (`heightFactor`), so along the ground visibility means
   what the weather says, a level view at 2,000 m sees about six times as far and a view up clears. The white-out inside a cloud
