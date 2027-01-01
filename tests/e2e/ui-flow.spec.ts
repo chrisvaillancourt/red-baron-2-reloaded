@@ -1,4 +1,4 @@
-import { expect, expectScreen, passFlyingSchool, test, waitAnimations, waitForFlightReady, type Page } from './fixtures';
+import { expect, expectScreen, passFlyingSchool, test, waitAnimations, waitFlightClock, waitForFlightReady, type Page } from './fixtures';
 
 /**
  * End-to-end flows through the real UI, campaign and flight session:
@@ -24,7 +24,7 @@ async function currentScreen(page: Page): Promise<string | null | undefined> {
 async function waitForFlight(page: Page, seconds: number): Promise<void> {
   await waitForFlightReady(page);
   await page.waitForSelector('.rb-hud', { timeout: 30_000 });
-  await page.waitForFunction((s) => (window.__rb2?.session?.time ?? 0) >= s, seconds, { timeout: 90_000 });
+  await waitFlightClock(page, seconds);
 }
 
 /** Step through debrief pages (telegram, report, newspaper, promotion, medals...) until the screen changes. */
@@ -110,8 +110,6 @@ test('bombing raid from the Quick Mission screen: a D.H.4, the observer seat, bo
 test('career: enlist in Jasta 11, fly, debrief, persist', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
   await expectScreen(page, 'title');
   await page.click('text=Career');
   await expectScreen(page, 'roster');

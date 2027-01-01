@@ -89,7 +89,7 @@ const interruptAt = (marker, pidFile) => {
   return (stderr, child) => {
     if (!sent && stderr.includes(marker)) {
       sent = true;
-      void eventually(async () => Number(await readFile(pidFile, 'utf8').catch(() => 0))).then(() => child.kill('SIGINT'));
+      void eventually(async () => Number(await readFile(pidFile, 'utf8').catch(() => 0))).finally(() => child.kill('SIGINT'));
     }
   };
 };

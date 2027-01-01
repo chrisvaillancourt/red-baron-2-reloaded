@@ -3,7 +3,7 @@ import { disableGamepads, waitAnimations, waitFrames } from '../../tools/playtes
 
 export { expect, type CDPSession, type Page } from '@playwright/test';
 export {
-  FLIGHT_READY_TIMEOUT_MS, waitAnimations, waitDefenseTime, waitFlightTime, waitForDefenseReady, waitForFlightReady, waitFrames,
+  FLIGHT_READY_TIMEOUT_MS, GAME_TIME_TIMEOUT_MS, waitAnimations, waitDefenseTime, waitFlightClock, waitFlightTime, waitForDefenseReady, waitForFlightReady, waitFrames,
 } from '../../tools/playtest/browser-automation.mjs';
 
 // Override the context, not just the initial page: new pages and reloads must also

@@ -207,7 +207,7 @@ test('Ctrl-C stops vitest and its children and removes the scratch tree', async 
     onStderr: (stderr, child) => {
       if (sent || !stderr.includes('vitest ...')) return;
       sent = true; // and the child is running once its pid is written
-      void eventually(async () => Number(await readFile(pidFile, 'utf8').catch(() => 0))).then(() => child.kill('SIGINT'));
+      void eventually(async () => Number(await readFile(pidFile, 'utf8').catch(() => 0))).finally(() => child.kill('SIGINT'));
     },
   });
   assert.equal(code, 130);

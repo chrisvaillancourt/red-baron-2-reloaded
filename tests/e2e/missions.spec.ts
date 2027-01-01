@@ -1,4 +1,4 @@
-import { bootApp, expect, test, waitForFlightReady, type Page } from './fixtures';
+import { bootApp, expect, GAME_TIME_TIMEOUT_MS, test, waitFlightClock, waitForFlightReady, type Page } from './fixtures';
 
 /**
  * In-flight mission rules in the real browser game (real sim, AI, renderer, HUD):
@@ -82,7 +82,7 @@ test('wingman orders, time compression and landing at home', async ({ page }) =>
   await bootApp(page);
   // Escort: the enemy flight spawns later, so the sky is clear at the start.
   await flyQuick(page, { ...BASE, type: 'escort', playerAircraft: 'sopwith_camel', enemyAircraft: 'albatros_dv', enemyCount: 2, wingmen: 2, startPosition: 'random' });
-  await page.waitForFunction(() => window.__rb2!.session!.time > 3, undefined, { timeout: 30_000 });
+  await waitFlightClock(page, 3);
 
   // Time compression steps up while clear, and back down on request.
   await page.evaluate(() => window.__rb2!.session!.command('timeCompress'));
@@ -94,10 +94,10 @@ test('wingman orders, time compression and landing at home', async ({ page }) =>
 
   // Wingman orders: acknowledged on the radio, and the AI changes what it is doing.
   await page.evaluate(() => window.__rb2!.session!.command('wingmenFormUp'));
-  await expect.poll(() => hudText(page), { timeout: 5000 }).toMatch(/Forming up on you/);
+  await expect.poll(() => hudText(page)).toMatch(/Forming up on you/);
   await page.evaluate(() => window.__rb2!.session!.command('wingmenHome'));
-  await expect.poll(() => hudText(page), { timeout: 5000 }).toMatch(/Returning to the aerodrome/);
-  await expect.poll(async () => (await wingmanStates(page)).every((s) => /rtb|landing/.test(s)), { timeout: 5000 }).toBe(true);
+  await expect.poll(() => hudText(page)).toMatch(/Returning to the aerodrome/);
+  await expect.poll(async () => (await wingmanStates(page)).every((s) => /rtb|landing/.test(s))).toBe(true);
   await page.screenshot({ path: 'test-results/missions-orders.png' });
 
   // Put the player down on the home field: the flight ends as a safe return.
@@ -113,7 +113,7 @@ test('enemies near: no compression, no end flight; abandoning fails the mission'
   await bootApp(page);
   await flyQuick(page, { ...BASE, type: 'dogfight', playerAircraft: 'se5a', enemyAircraft: 'albatros_dv', enemyCount: 2, wingmen: 1, startPosition: 'head-on' });
   // The wingman calls the bounce as soon as the enemy is within 5 km (messages fade after a while).
-  await expect.poll(() => hudText(page), { timeout: 30_000 }).toMatch(/Enemy aircraft!/);
+  await expect.poll(() => hudText(page), { timeout: GAME_TIME_TIMEOUT_MS }).toMatch(/Enemy aircraft!/);
   // Head-on start ~5 km apart: wait until they're inside the compression-safe range.
   await page.waitForFunction(
     () => {
@@ -122,11 +122,11 @@ test('enemies near: no compression, no end flight; abandoning fails the mission'
       return s.world.aircraft.some((a) => a.side !== p.side && a.outcome === null && a.state.position.distanceTo(p.state.position) < 3800);
     },
     undefined,
-    { timeout: 60_000 },
+    { timeout: GAME_TIME_TIMEOUT_MS },
   );
   await page.evaluate(() => window.__rb2!.session!.command('timeCompress'));
   expect(await page.evaluate(() => window.__rb2!.session!.timeScale)).toBe(1);
-  await expect.poll(() => hudText(page), { timeout: 5000 }).toMatch(/time compression/i);
+  await expect.poll(() => hudText(page)).toMatch(/time compression/i);
   expect(await page.evaluate(() => window.__rb2!.session!.endFlight())).toBe(false);
   await page.screenshot({ path: 'test-results/missions-contact.png' });
 
@@ -164,7 +164,7 @@ test('career balloon attack: balloons on the enemy side, flies at x8 without err
   await waitForFlightReady(page);
   expect(await page.evaluate(() => window.__rb2!.session!.world.balloons.length)).toBe(info.balloons.length);
   // The HUD shows the first waypoint of the route.
-  await expect.poll(() => hudText(page), { timeout: 5000 }).toContain(info.wp[0]);
+  await expect.poll(() => hudText(page)).toContain(info.wp[0]);
 
   for (let i = 0; i < 3; i++) await page.evaluate(() => window.__rb2!.session!.command('timeCompress'));
   const scale = await page.evaluate(() => window.__rb2!.session!.timeScale);

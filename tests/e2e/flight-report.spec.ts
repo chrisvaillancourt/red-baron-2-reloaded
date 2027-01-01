@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, expectScreen, passFlyingSchool, test, waitAnimations, waitForFlightReady } from './fixtures';
+import { expect, expectScreen, passFlyingSchool, test, waitAnimations, waitFlightClock, waitForFlightReady } from './fixtures';
 
 /**
  * The debrief's flight report (docs/PLAYTEST.md "Human playtests"): fly the default quick
@@ -69,7 +69,7 @@ test('debrief: rate the flight and copy the flight report', async ({ page, conte
   await page.click('button:has-text("Take off")');
   await passFlyingSchool(page);
   await waitForFlightReady(page);
-  await page.waitForFunction(() => (window.__rb2?.session?.time ?? 0) >= 8, undefined, { timeout: 60_000 });
+  await waitFlightClock(page, 8);
   await page.evaluate(() => window.__rb2!.session!.abandon());
   await expectScreen(page, 'debrief');
 

@@ -1,4 +1,4 @@
-import { bootApp, expect, test, waitAnimations, waitFlightTime, waitForFlightReady, waitFrames, type Page } from './fixtures';
+import { bootApp, expect, test, waitAnimations, waitFlightClock, waitFlightTime, waitForFlightReady, waitFrames, type Page } from './fixtures';
 
 /**
  * Crew stations in the real browser game (docs/bombers.md): the seat keys, the gunner's view
@@ -94,7 +94,7 @@ test('Bristol: take the observer seat, aim within the arcs, hand back to the pil
   const errors = collectErrors(page);
   await bootApp(page);
   await fly(page, { ...BASE, type: 'dogfight', playerAircraft: 'bristol_f2b' });
-  await page.waitForFunction(() => window.__rb2!.session!.time > 1, undefined, { timeout: 30_000 });
+  await waitFlightClock(page, 1);
   expect((await session(page)).station).toBe('pilot');
 
   await page.keyboard.press('KeyC');
@@ -169,7 +169,7 @@ test('D.H.4 bomb run: F6 takes the observer to the bombsight', async ({ page }) 
   const errors = collectErrors(page);
   await bootApp(page);
   await fly(page, { ...BASE, type: 'bombing', playerAircraft: 'dh4' }, 3500);
-  await page.waitForFunction(() => window.__rb2!.session!.time > 1, undefined, { timeout: 30_000 });
+  await waitFlightClock(page, 1);
   let s = await session(page);
   expect(s.bombs).toEqual([4]);
   expect(await hudText(page)).toContain('BOMBS 4/4');
