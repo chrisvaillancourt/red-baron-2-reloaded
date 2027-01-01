@@ -482,7 +482,51 @@ export const SCENES = [
     filmSeconds: 8,
   },
   ...fireSmokeScenes(),
+  ...ownShadowScenes(),
 ];
+
+/**
+ * An aircraft's own shadow on the ground, as its pilot would look for it: the camera 14 m sunward of a demo
+ * aircraft and 8 m above it, looking down the sun's ray to where its shadow falls. `alt` is above sea level;
+ * the ground near Bapaume is at about 100 m.
+ */
+function ownShadowScenes() {
+  return [300, 600, 1000].map((agl) => ({
+    name: `shadow-own-${agl}`,
+    tags: ['shadows', 'own-shadow'],
+    title: `An aircraft’s own shadow from about ${agl} m above the ground, afternoon`,
+    page: 'world',
+    query: { town: 'Bapaume', alt: agl + 100, pitch: 0, date: '1917-06-01', tod: 'afternoon', cover: 0.1, back: 2000 },
+    act: async () => {
+      const { terrainHeightAt } = await import('/src/world/terrain.ts');
+      const h = window.__harness;
+      h.spawnDemo();
+      const w = h.world;
+      const update = w.update.bind(w);
+      w.update = (dt, camera, query, ...rest) => {
+        const ac = query.aircraft[0];
+        if (ac) {
+          const p = ac.state.position;
+          const V = p.constructor;
+          const sd = w.sunDirection;
+          const g = terrainHeightAt(p.x, p.z);
+          const t = (p.y - g) / Math.max(0.1, sd.y);
+          const s = new V(p.x - sd.x * t, g, p.z - sd.z * t);
+          const hz = new V(sd.x, 0, sd.z).normalize();
+          camera.position
+            .copy(p)
+            .addScaledVector(hz, 14)
+            .add(new V(0, 8, 0));
+          camera.up.set(0, 1, 0);
+          camera.lookAt(s);
+          camera.updateMatrixWorld();
+        }
+        return update(dt, camera, query, ...rest);
+      };
+    },
+    seconds: 2,
+  }));
+}
 
 /**
  * Keep the world harness's camera `d` metres beside demo aircraft `i` (0 smoking, 1 burning), a little above,
