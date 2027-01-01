@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { actionsIn, buildReport, isNewer, newestLts, nodeStatus } from './dependency-report.mjs';
+import { actionsIn, buildReport, findingsIn, isNewer, newestLts, nodeStatus } from './dependency-report.mjs';
 
 const SHA = '3d3c42e5aac5ba805825da76410c181273ba90b1';
 
@@ -17,6 +17,18 @@ test('reads each pinned action and its version once', () => {
 
 test('an action without a version comment is an error, not a silent pass', () => {
   assert.throws(() => actionsIn(`      - uses: actions/checkout@${SHA}`), /actions\/checkout/);
+});
+
+test('reads an action in quotes', () => {
+  assert.deepEqual(actionsIn(`      - uses: "actions/checkout@${SHA}" # v7.0.1`), [{ name: 'actions/checkout', version: '7.0.1' }]);
+});
+
+test('a withdrawn advisory is not a finding', () => {
+  const advisories = [
+    { ghsa_id: 'GHSA-live', html_url: 'https://example.com/live', withdrawn_at: null },
+    { ghsa_id: 'GHSA-gone', html_url: 'https://example.com/gone', withdrawn_at: '2026-12-22T18:43:46Z' },
+  ];
+  assert.deepEqual(findingsIn(advisories, 'pnpm 12.5.0'), [{ name: 'pnpm 12.5.0', id: 'GHSA-live', url: 'https://example.com/live' }]);
 });
 
 test('compares versions as numbers', () => {

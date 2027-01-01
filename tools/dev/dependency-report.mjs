@@ -25,7 +25,7 @@ export function isNewer(a, b) {
 /** The actions a workflow uses, by name and version. They are pinned by commit, so the version is in a comment. */
 export function actionsIn(yaml) {
   const found = new Map();
-  for (const [, name, comment] of yaml.matchAll(/^\s*(?:-\s*)?uses:\s*([\w.-]+\/[\w.-]+)[^\s@]*@\S+(.*)$/gm)) {
+  for (const [, name, comment] of yaml.matchAll(/^\s*(?:-\s*)?uses:\s*["']?([\w.-]+\/[\w.-]+)[^\s@]*@\S+(.*)$/gm)) {
     const version = /#\s*v?(\d+(?:\.\d+)*)/.exec(comment)?.[1];
     if (!version) throw new Error(`${name} has no version comment, so its advisories can't be looked up.`);
     found.set(`${name}@${version}`, { name, version });
@@ -46,6 +46,11 @@ export function nodeStatus(index, now) {
 /** The newest long-term support entry of an endoflife.date product that is already out. */
 export function newestLts(cycles, today) {
   return cycles.filter((c) => c.lts === true && c.releaseDate <= today).reduce((a, b) => (isNewer(b.cycle, a.cycle) ? b : a));
+}
+
+/** GitHub's advisories for one tool as report findings. It also returns withdrawn ones, which don't count. */
+export function findingsIn(advisories, name) {
+  return advisories.filter((a) => !a.withdrawn_at).map((a) => ({ name, id: a.ghsa_id, url: a.html_url }));
 }
 
 /** `rows` are { name, now, latest }; `findings` are { name, id, url } for tools without GitHub alerts. */
@@ -83,7 +88,7 @@ async function getJson(url) {
 function advisories(ecosystem, name, version) {
   const query = new URLSearchParams({ ecosystem, affects: `${name}@${version}` });
   const found = JSON.parse(execFileSync('gh', ['api', `/advisories?${query}`], { encoding: 'utf8' }));
-  return found.map((a) => ({ name: `${name} ${version}`, id: a.ghsa_id, url: a.html_url }));
+  return findingsIn(found, `${name} ${version}`);
 }
 
 async function main() {

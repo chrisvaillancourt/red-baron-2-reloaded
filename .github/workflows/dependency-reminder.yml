@@ -7,7 +7,7 @@ name: Dependency reminder
 on:
   schedule:
     - cron: '0 15 1 * *'
-    - cron: '0 15 * * 1' # The weekly check. The step below compares against this exact text.
+    - cron: '0 16 * * 1' # The weekly check, at its own hour. The step below compares against this exact text.
   workflow_dispatch:
   pull_request:
     paths: [.github/workflows/dependency-reminder.yml, tools/dev/dependency-report.mjs]
@@ -40,7 +40,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           URGENT: ${{ steps.report.outputs.urgent }}
-          WEEKLY: ${{ github.event.schedule == '0 15 * * 1' }}
+          WEEKLY: ${{ github.event.schedule == '0 16 * * 1' }}
         run: |
           open_issue() {
             local number
