@@ -148,7 +148,9 @@ along a strip or across a patch's end, a path now and then and a shed at the end
 A strip that doesn't fit whole is halved, and narrow ones quartered, by the walls and roads. Toward the
 edge, patches are cut into two or three wide strips with ragged ends, and more and more of them are
 left out, so the place fades into the fields without an outline (`plots`: flat quads just above the
-ground, in tones chosen by comparing pictures with the terrain's pasture in the same light; lit quads
+ground, each a plane through the heights at its corners and cut in halves where the ground curves, so
+of 122,800 quads in all town tiles five stand over 0.3 m above the ground (at most 0.31 m) and none over
+0.2 m in it (before: 6,378 and 4,470, up to 1.7 m); in tones chosen by comparing pictures with the terrain's pasture in the same light; lit quads
 take on more green and blue than the terrain's shading, so the tones are warmer than the pasture's).
 None are laid on cratered ground. Fruit trees are
 the tree layer's orchard tree in its material (`treeShapes.ts`), bare in winter. Roofs are dull

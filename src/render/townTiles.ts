@@ -1640,40 +1640,96 @@ function packLanes(plan: TownPlan): InstanceSet {
   return out;
 }
 
-/** One flat quad a plot, tilted with the ground, just above it: below the lanes' height, never under them. */
+const MIDS = [
+  [0, 0],
+  [-0.5, 0],
+  [0.5, 0],
+  [0, -0.5],
+  [0, 0.5],
+  [-0.25, 0],
+  [0.25, 0],
+  [0, -0.25],
+  [0, 0.25],
+] as const;
+
+/**
+ * A plot's quads on the ground: each a plane through the heights at its corners, tilted on both axes, lifted just
+ * enough to clear the ground between them and no more than lanes are (0.12 m); cut in halves along its longer
+ * side, up to four times, where the ground curves too much for one plane: where, at nine points, the quad would stand
+ * over 0.17 m above the ground or 0.1 m under it.
+ */
+function plotQuads(p: Plot, put: (x: number, z: number, w: number, d: number, y: number, sx: number, sz: number) => void, depth = 0): void {
+  const ux = Math.cos(p.rot),
+    uz = -Math.sin(p.rot),
+    vx = Math.sin(p.rot),
+    vz = Math.cos(p.rot);
+  const at = (a: number, c: number) => terrainHeightAt(p.x + ux * a * p.w + vx * c * p.d, p.z + uz * a * p.w + vz * c * p.d);
+  const h00 = at(-0.5, -0.5),
+    h10 = at(0.5, -0.5),
+    h01 = at(-0.5, 0.5),
+    h11 = at(0.5, 0.5);
+  const y0 = (h00 + h10 + h01 + h11) / 4,
+    sx = (h10 + h11 - h00 - h01) / 2,
+    sz = (h01 + h11 - h00 - h10) / 2;
+  // How far the ground rises above the plane and falls below it, at the middle and the middles of the sides.
+  let rise = -Infinity,
+    fall = -Infinity;
+  for (const [a, c] of MIDS) {
+    const e = at(a, c) - (y0 + sx * a + sz * c);
+    rise = Math.max(rise, e);
+    fall = Math.max(fall, -e);
+  }
+  const lift = Math.min(0.12, Math.max(0.05, rise + 0.04));
+  if ((lift + fall > 0.17 || rise - lift > 0.1) && depth < 4 && Math.max(p.w, p.d) > 4) {
+    const alongZ = p.d >= p.w;
+    const s = (alongZ ? p.d : p.w) / 4;
+    for (const k of [-1, 1]) {
+      const half = alongZ ? { ...p, d: p.d / 2 } : { ...p, w: p.w / 2 };
+      half.x = p.x + (alongZ ? vx : ux) * k * s;
+      half.z = p.z + (alongZ ? vz : uz) * k * s;
+      plotQuads(half, put, depth + 1);
+    }
+    return;
+  }
+  put(p.x, p.z, p.w, p.d, y0 + lift, sx, sz);
+}
+
+/** One flat quad a plot (or a few, on curved ground), tilted with the ground, just above it: below the lanes' height. */
 function packPlots(plots: Plot[], season: string): InstanceSet {
-  const out: InstanceSet = {
-    m: new Float32Array(plots.length * 16),
-    c: new Float32Array(plots.length * 3),
-    n: plots.length,
-  };
-  const xa = new Vector3(),
-    ya = new Vector3(),
-    za = new Vector3();
-  const m = new Matrix4();
+  const cols: Color[] = [];
   const tones = Object.fromEntries(Object.entries(PLOT_TONE[season]).map(([k, v]) => [k, v.map((x) => new Color(x))])) as Record<
     PlotKind,
     Color[]
   >;
-  plots.forEach((p, i) => {
-    // Local z is (sin rot, cos rot).
-    const vx = Math.sin(p.rot),
-      vz = Math.cos(p.rot);
-    const ax = p.x - (vx * p.d) / 2,
-      az = p.z - (vz * p.d) / 2,
-      bx = p.x + (vx * p.d) / 2,
-      bz = p.z + (vz * p.d) / 2;
-    const ay = terrainHeightAt(ax, az) + 0.08,
-      by = terrainHeightAt(bx, bz) + 0.08;
-    za.set(bx - ax, by - ay, bz - az).normalize();
-    xa.set(za.z, 0, -za.x).normalize();
-    ya.crossVectors(za, xa).normalize();
-    m.makeBasis(xa.multiplyScalar(p.w), ya, za.multiplyScalar(Math.hypot(p.d, by - ay)));
-    m.setPosition(p.x, (ay + by) / 2, p.z);
-    m.toArray(out.m, i * 16);
+  const xa = new Vector3(),
+    ya = new Vector3(),
+    za = new Vector3();
+  const m = new Matrix4();
+  const out0: number[] = [];
+  const shades: number[] = [];
+  for (const p of plots) {
     const t = tones[p.kind];
-    paint(out, i, t[hashXY(p.x, p.z, 43) % t.length], p.shade);
-  });
+    const col = t[hashXY(p.x, p.z, 43) % t.length];
+    const ux = Math.cos(p.rot),
+      uz = -Math.sin(p.rot),
+      vx = Math.sin(p.rot),
+      vz = Math.cos(p.rot);
+    plotQuads(p, (x, z, w, d, y, sx, sz) => {
+      // Local x and z run across the plot with the ground's slope; local y is the plane's normal (three's
+      // instanced normals need it at right angles to both, and of unit length).
+      xa.set(ux * w, sx, uz * w);
+      za.set(vx * d, sz, vz * d);
+      ya.crossVectors(za, xa).normalize();
+      m.makeBasis(xa, ya, za);
+      m.setPosition(x, y, z);
+      m.toArray(out0, out0.length);
+      cols.push(col);
+      shades.push(p.shade);
+    });
+  }
+  const n = cols.length;
+  const out: InstanceSet = { m: new Float32Array(out0), c: new Float32Array(n * 3), n };
+  cols.forEach((c, i) => paint(out, i, c, shades[i]));
   return out;
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TOWNS_WORLD, townDensityAt } from '../world/landuse';
-import { riverQuery } from '../world/terrain';
+import { riverQuery, terrainHeightAt } from '../world/terrain';
 import { buildTownTile, planTownTile, TILE, type Building, type Street, type TownPlan } from './townTiles';
 
 const DATE = '1917-06-01';
@@ -306,6 +306,36 @@ describe('town tiles', () => {
       expect(inner.length, name).toBeGreaterThan(200);
       const long = inner.filter((q) => Math.max(q.w, q.d) / Math.min(q.w, q.d) >= 2);
       expect(long.length / inner.length, name).toBeGreaterThan(0.6);
+    }
+  });
+
+  it('lays every garden strip on the ground, on slopes too', () => {
+    // Where the review found strips 1.4 m up off a slope and 0.3 m under a rise, and Poperinghe.
+    const pop = town('Poperinghe');
+    for (const [x, z] of [
+      [-85458.1, -46586.6],
+      [-66452.5, -73174.3],
+      [pop.x, pop.z],
+    ] as const) {
+      const d = buildTownTile(...tileOf(x, z), '1915-05-01', 14_000).plots;
+      expect(d.n).toBeGreaterThan(100);
+      let above = 0,
+        below = 0;
+      for (let i = 0; i < d.n; i++) {
+        const m = d.m.subarray(i * 16, i * 16 + 16);
+        // The quad is the unit square in local x and z: check the ground at 45 points on it.
+        for (let a = -0.5; a <= 0.5; a += 0.25)
+          for (let c = -0.5; c <= 0.5; c += 0.125) {
+            const wx = m[12] + m[0] * a + m[8] * c,
+              wy = m[13] + m[1] * a + m[9] * c,
+              wz = m[14] + m[2] * a + m[10] * c;
+            const g = terrainHeightAt(wx, wz);
+            above = Math.max(above, wy - g);
+            below = Math.max(below, g - wy);
+          }
+      }
+      expect(above, `above the ground near ${x}, ${z}`).toBeLessThan(0.3);
+      expect(below, `under the ground near ${x}, ${z}`).toBeLessThan(0.2);
     }
   });
 });
