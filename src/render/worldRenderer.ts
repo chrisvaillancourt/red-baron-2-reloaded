@@ -82,6 +82,12 @@ function supportsClipControl(): boolean {
 
 const DEFAULT_WEATHER: Weather = { cloudCover: 0.35, cloudBaseM: 1500, cloudTopM: 2300, wind: [4, 0, 1], visibilityM: 30_000, turbulence: 0.2 };
 
+/**
+ * How far a surface must be behind another to be in its shadow, in meters. Three wants a share of the
+ * shadow camera's range, which grows with altitude. It must stay well below the gap between two wings.
+ */
+const SHADOW_BIAS_M = 0.1;
+
 export class WorldRendererImpl implements WorldRenderer {
   readonly scene = new Scene();
   readonly renderer: WebGLRenderer;
@@ -161,7 +167,7 @@ export class WorldRendererImpl implements WorldRenderer {
     sc.bottom = -220;
     sc.near = 10;
     sc.far = 4000;
-    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.bias = -SHADOW_BIAS_M / (sc.far - sc.near);
     this.sun.shadow.normalBias = 0.6;
     this.scene.add(this.sun, this.sun.target);
 
@@ -336,6 +342,7 @@ export class WorldRendererImpl implements WorldRenderer {
       if (Math.abs(sc.far - far) > far * 0.08) {
         sc.far = far;
         sc.updateProjectionMatrix();
+        this.sun.shadow.bias = -SHADOW_BIAS_M / (sc.far - sc.near);
       }
     }
     T("towns", () => this.towns.update(cam));

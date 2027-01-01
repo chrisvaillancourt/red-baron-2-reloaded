@@ -14,7 +14,7 @@ Shared project policy lives here. `CLAUDE.md` contains only an import of this fi
   `docs/HARNESSES.md` and verify fresh-session loading as described there.
 
 ## Shared rules
-- TypeScript strict. Three.js r186. No new runtime dependencies without a DECISIONS.md entry.
+- TypeScript strict. Three.js r188. No new runtime dependencies without a DECISIONS.md entry.
   Install deps with `sfw pnpm install` / `sfw pnpm add` (Socket Firewall).
 - Contracts in `src/core/` are shared. Don't change them casually; if you must, keep changes
   additive (new optional fields / new union members) and note it in your final report.
@@ -166,7 +166,7 @@ Shared project policy lives here. `CLAUDE.md` contains only an import of this fi
 - **No `@types/node`:** Node-only tests declare what they need locally (e.g.
   `src/render/aircraft/node-shim.d.ts`); `node --experimental-strip-types` runs `tools/*.ts`
   but can't resolve extensionless relative imports, so exporters only import leaf data files.
-- **three r186:** `PCFSoftShadowMap` is gone (use `PCFShadowMap`); buffer usage constant is
+- **three r188:** `PCFSoftShadowMap` is gone (use `PCFShadowMap`); buffer usage constant is
   `DynamicDrawUsage`; avoid `InstancedMesh` with a growing `count` for decals (WebGL draw errors) —
   merged per-part geometry with `setDrawRange` works.
 - **Verify visuals in-engine, not only in Blender.** EEVEE previews render back faces, so inverted
