@@ -13,6 +13,7 @@ import {
   Fn,
   cameraFar,
   cameraNear,
+  cameraPosition,
   clamp,
   depth,
   dot,
@@ -22,6 +23,7 @@ import {
   max,
   mix,
   modelWorldMatrixInverse,
+  positionLocal,
   positionView,
   pow,
   renderGroup,
@@ -150,6 +152,18 @@ export const displayToLinear = Fn(([d]: [V3]) => {
     .div(a.mul(2));
   return max(mulMat3(ACES_IN_INV, pre).mul(0.6), vec3(0));
 }).setLayout({ name: 'fxDisplayToLinear', type: 'vec3', inputs: [{ name: 'd', type: 'vec3' }] });
+
+/**
+ * Draw a flat thing on the ground a little nearer the eye, in front of the ground it lies on: every point moves
+ * `pull` of the way along its line of sight, so it stays at the same place on the screen, in every depth mode. What
+ * stands on it loses only `pull` times the eye's height at its foot (12 cm from 60 m, at 0.002). Polygon offset grows
+ * with the slope instead, and hid whole hedges behind the garden they stand in.
+ */
+export function pullToEye<M extends NodeMaterial>(mat: M, pull: number): M {
+  const eye = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1)).xyz;
+  mat.positionNode = mix(positionLocal, eye, pull);
+  return mat;
+}
 
 /**
  * Keep a decal (crater, bullet hole, road, river, mown grass) in front of the surface it lies on where the renderer
