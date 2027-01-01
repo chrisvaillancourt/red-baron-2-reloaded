@@ -92,7 +92,7 @@ export type ParticleMaterial = WithUniforms<MeshBasicNodeMaterial>;
 
 /** `ParticleSpawn.shape` of a flame, drawn from a temperature ramp in the alpha pool. */
 export const FLAME_SHAPE = 2;
-/** A flame's temperature (`heat`) at its yellow-white heart; 0.5 is saturated orange, 0.25 dark red. */
+/** A flame's temperature (`heat`) at its yellow-white heart; 0.45 is saturated orange, 0.25 dark red. */
 export const FLAME_HOT = 1;
 
 /** How many fire lights the particle shader reads (fireLights.ts fills them). */
@@ -138,17 +138,17 @@ const fireRamp = (heat: F): V3 => {
 };
 
 /**
- * A flame's colour at temperature `t` (FLAME_HOT yellow-white .. 0.5 saturated orange .. 0.25 dark red .. 0), in what
+ * A flame's colour at temperature `t` (FLAME_HOT yellow-white .. 0.45 saturated orange .. 0.25 dark red .. 0), in what
  * the scene pass stores, which is close to display values (post/sceneEncoding.ts): so the flame looks the same at noon
  * and at dusk, and its brightest parts pass the glow's threshold. The caller decodes it to light.
  */
 export const flameRamp = (t: F): V3 => {
   const c = vec3(0.2, 0.03, 0.012).toVar();
-  c.assign(mix(c, vec3(0.6, 0.085, 0.02), smoothstep(0.08, 0.3, t)));
-  c.assign(mix(c, vec3(0.93, 0.3, 0.03), smoothstep(0.3, 0.52, t)));
-  c.assign(mix(c, vec3(1, 0.56, 0.08), smoothstep(0.52, 0.74, t)));
-  c.assign(mix(c, vec3(1, 0.8, 0.36), smoothstep(0.74, 0.95, t)));
-  c.assign(mix(c, vec3(1, 0.95, 0.78), smoothstep(0.95, 1.15, t)));
+  c.assign(mix(c, vec3(0.6, 0.085, 0.02), smoothstep(0.08, 0.28, t)));
+  c.assign(mix(c, vec3(0.95, 0.32, 0.03), smoothstep(0.28, 0.46, t)));
+  c.assign(mix(c, vec3(1, 0.6, 0.1), smoothstep(0.46, 0.64, t)));
+  c.assign(mix(c, vec3(1, 0.82, 0.4), smoothstep(0.64, 0.86, t)));
+  c.assign(mix(c, vec3(1, 0.95, 0.78), smoothstep(0.86, 1.1, t)));
   return c;
 };
 
@@ -348,7 +348,7 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
           .mul(0.3)
           .add(0.85);
         const t = heat
-          .mul(clamp(float(1.3).sub(edge.mul(0.85)), 0, 1.25))
+          .mul(clamp(float(1.45).sub(edge.mul(0.9)), 0, 1.3))
           .mul(nz.mul(0.5).add(0.75))
           .mul(flicker)
           .toVar();

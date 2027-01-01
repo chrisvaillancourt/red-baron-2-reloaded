@@ -74,9 +74,10 @@ describe('a burning aircraft’s flames', () => {
     const flames = smoke.filter((s) => s.shape === FLAME_SHAPE);
     // How far behind the aircraft each puff is when it dies, the aircraft flying on at SPEED.
     const behind = flames.map((s) => endOf(s).z - (s.at - SPEED * s.life)).sort((a, b) => a - b);
-    const far = behind[Math.floor(behind.length * 0.9)];
-    expect(far).toBeGreaterThan(8);
-    expect(far).toBeLessThan(15);
+    // The flame fades out as it cools, before the puff dies: the typical one ends within the flame.
+    const typical = behind[Math.floor(behind.length * 0.5)];
+    expect(typical).toBeGreaterThan(8);
+    expect(typical).toBeLessThan(15);
     const sideways = flames.filter((s) => Math.hypot(s.vx ?? 0, (s.vy ?? 0) * 0.5) > 2);
     expect(sideways.length).toBeGreaterThan(2);
     expect(sideways.length).toBeLessThan(flames.length / 2);

@@ -64,7 +64,7 @@ export const TRAIL_SPACING = { fire: 2.4, smoke: 2.25 };
 /** Meters flown between the flame puffs of a burning aircraft, before its random factor of 0.6 to 1.4 (flameSheet). */
 export const FLAME_GAP = 1;
 /** Meters of a burning aircraft's flight a flame puff lives for: about how long the flame is (flameSheet). */
-const FLAME_LENGTH = 11;
+const FLAME_LENGTH = 17;
 
 /**
  * Where engine `e` exhausts, body frame (forward −Z): at a twin's nacelle, behind the crew
@@ -896,7 +896,7 @@ export class EffectsSystem {
     const p = ac.state.position;
     const v = ac.state.velocity;
     const speed = v.length();
-    const life = Math.min(0.9, Math.max(0.28, FLAME_LENGTH / Math.max(1, speed)));
+    const life = Math.min(0.9, Math.max(0.36, FLAME_LENGTH / Math.max(1, speed)));
     let acc = (this.flameAcc.get(ac.id) ?? 0) + moved;
     let gap = this.flameGap.get(ac.id) ?? FLAME_GAP;
     let guard = 0;
@@ -945,8 +945,8 @@ export class EffectsSystem {
         vy: v.y * 0.33 + rise + Math.random() * 0.8,
         vz: v.z * 0.33 + sz * rnd(0.9),
         life: life * (0.6 + Math.random() * 0.4),
-        size0: 0.75 + Math.random() * 0.3,
-        size1: 1.7 + Math.random() * 0.7,
+        size0: 0.9 + Math.random() * 0.35,
+        size1: 2.1 + Math.random() * 0.8,
         color: FLAME,
         alpha0: 0.95,
         alpha1: 0.7,
@@ -955,8 +955,8 @@ export class EffectsSystem {
         spin: rnd(0.6),
         stretch: speed < 8 ? 0.5 : 0.8 + Math.random() * 0.7,
         shape: FLAME_SHAPE,
-        heat: FLAME_HOT * (1.02 + Math.random() * 0.15),
-        heatTau: life * 0.6,
+        heat: FLAME_HOT * (1.05 + Math.random() * 0.15),
+        heatTau: life * 0.95,
       });
     }
     this.flameAcc.set(ac.id, acc);
@@ -978,8 +978,8 @@ export class EffectsSystem {
     if (d.onFire) {
       // The light sits in the flame, a few metres behind the engine, and lights the fuselage and wings near it.
       const v = ac.state.velocity;
-      const k = 3 / Math.max(3, v.length());
-      this.fireLights.add(p.x - v.x * k, p.y + 0.5 - v.y * k, p.z - v.z * k, 190, 45, FIRE_LIGHT, ac.id);
+      const k = 5 / Math.max(5, v.length());
+      this.fireLights.add(p.x - v.x * k, p.y + 0.8 - v.y * k, p.z - v.z * k, 100, 45, FIRE_LIGHT, ac.id);
       this.flameSheet(ac, Math.max(moved, onGround ? dt * 6 : 0), dt);
     }
     const spacing = d.onFire ? TRAIL_SPACING.fire : TRAIL_SPACING.smoke;
@@ -1036,7 +1036,8 @@ export class EffectsSystem {
             life: 0.6 + Math.random() * 0.8,
             size0: 0.18,
             size1: 0.08,
-            color: [5, 2.4, 0.7],
+            // Orange embers: added, so a brighter colour would sum to white specks.
+            color: [1.4, 0.32, 0.04],
             alpha0: 1,
             alpha1: 0.2,
             drag: 1.2,
