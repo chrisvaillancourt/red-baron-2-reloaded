@@ -6,6 +6,8 @@ import {
   Color,
   DataUtils,
   DirectionalLight,
+  Float32BufferAttribute,
+  FrontSide,
   HalfFloatType,
   InstancedBufferAttribute,
   InstancedMesh,
@@ -18,7 +20,7 @@ import {
 } from 'three';
 import { WebGPURenderer } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { farTreeGeometry, leafyTreeGeometry, setTreeSun, treeMaterial } from './treeShapes';
+import { farPoplarGeometry, farTreeGeometry, leafyShadowGeometry, leafyTreeGeometry, setTreeSun, treeMaterial } from './treeShapes';
 
 const SIZE = 256;
 const LEAF = new Color('#4a6a30');
@@ -55,6 +57,8 @@ interface Shot {
   season?: 'summer' | 'winter';
   /** Draw with a flat, even light: only the outline and coverage matter. */
   flat?: boolean;
+  /** Draw front faces only. */
+  frontOnly?: boolean;
 }
 
 /** Linear RGB of every pixel (rows from the bottom), drawn over black. */
@@ -63,6 +67,7 @@ async function shoot(s: Shot): Promise<Float32Array> {
   scene.background = new Color(0, 0, 0);
   const look = treeMaterial(true);
   look.setSeason(s.season ?? 'summer');
+  if (s.frontOnly) look.material.side = FrontSide;
   const mesh = new InstancedMesh(s.geometry, look.material, s.trees.length);
   mesh.instanceMatrix = new InstancedBufferAttribute(new Float32Array(s.trees.flatMap((m) => m.toArray())), 16);
   mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(s.trees.flatMap(() => [LEAF.r, LEAF.g, LEAF.b])), 3);
@@ -137,5 +142,88 @@ describe('each tree bent its own way', () => {
       at: new Vector3(137, 5.5, -58),
     });
     expect(changed(a, moved), 'a tree elsewhere has another outline').toBeGreaterThan(50);
+  });
+});
+
+/** Sky inside the outline: in each row, the unlit pixels between the first and last lit one. */
+function holes(px: Float32Array): number {
+  let n = 0;
+  for (let y = 0; y < SIZE; y++) {
+    let l = -1,
+      r = -1;
+    for (let x = 0; x < SIZE; x++)
+      if (lit(px, y * SIZE + x)) {
+        if (l < 0) l = x;
+        r = x;
+      }
+    for (let x = l + 1; x < r; x++) if (!lit(px, y * SIZE + x)) n++;
+  }
+  return n;
+}
+
+/**
+ * The closed pieces of a shape (its trunk, each ball), each a geometry of its own: triangles that share a corner are one
+ * piece. A piece is round, so sky inside its outline is a gap; between two pieces it may be the shape's own hollow.
+ */
+function pieces(g: BufferGeometry): BufferGeometry[] {
+  const p = g.getAttribute('position');
+  const tris = p.count / 3;
+  const up = Array.from({ length: tris }, (_, i) => i);
+  const find = (i: number): number => (up[i] === i ? i : (up[i] = find(up[i])));
+  const firstAt = new Map<string, number>();
+  for (let i = 0; i < p.count; i++) {
+    const k = `${p.getX(i).toFixed(4)},${p.getY(i).toFixed(4)},${p.getZ(i).toFixed(4)}`;
+    const t = Math.floor(i / 3);
+    const other = firstAt.get(k);
+    if (other === undefined) firstAt.set(k, t);
+    else up[find(t)] = find(other);
+  }
+  const groups = new Map<number, number[]>();
+  for (let t = 0; t < tris; t++) {
+    const root = find(t);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root)!.push(t);
+  }
+  return [...groups.values()].map((ts) => {
+    const out = new BufferGeometry();
+    for (const [name, a] of Object.entries(g.attributes)) {
+      const v = new Float32Array(ts.length * 3 * a.itemSize);
+      ts.forEach((t, j) => {
+        for (let c = 0; c < 3; c++) for (let e = 0; e < a.itemSize; e++) v[(j * 3 + c) * a.itemSize + e] = a.getComponent(t * 3 + c, e);
+      });
+      out.setAttribute(name, new Float32BufferAttribute(v, a.itemSize));
+    }
+    return out;
+  });
+}
+
+describe('a bent shape of flat faces', () => {
+  // The far shapes and the shadow shapes have a copy of each corner for every face, each with its face's normal.
+  it.each([
+    ['far oak', () => farTreeGeometry(true), 5.5, 14],
+    ['far poplar', () => farPoplarGeometry(), 8.5, 20],
+    ['oak shadow', () => leafyShadowGeometry('broadleaf'), 5.5, 14],
+    ['poplar shadow', () => leafyShadowGeometry('poplar'), 8.5, 20],
+    ['pollard shadow', () => leafyShadowGeometry('pollard'), 4.5, 9],
+    ['apple shadow', () => leafyShadowGeometry('orchard'), 3, 7],
+  ] as const)('the %s stays closed: no sky between its faces', async (_, geometry, h, tall) => {
+    const parts = pieces(geometry());
+    let worst = 0;
+    for (const g of parts)
+      for (let i = 0; i < 6; i++) {
+        const where = new Vector3(-3468.15 + i * 37.3, 0, -61066.9 + i * 11.9);
+        // Front faces only, as a shadow map draws its back faces only: a gap shows the sky through the shape.
+        const px = await shoot({
+          geometry: g,
+          trees: [placed(where, i)],
+          eye: where.clone().add(new Vector3(0, h, tall * 2.4)),
+          at: where.clone().add(new Vector3(0, h, 0)),
+          fov: 30,
+          flat: true,
+          frontOnly: true,
+        });
+        worst = Math.max(worst, holes(px));
+      }
+    expect(worst, 'sky pixels inside the outline').toBeLessThan(4);
   });
 });

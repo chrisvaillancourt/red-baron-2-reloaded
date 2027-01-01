@@ -46,7 +46,6 @@ import {
   mix,
   nodeObject,
   normalFlat,
-  normalLocal,
   normalViewGeometry,
   positionGeometry,
   positionLocal,
@@ -706,10 +705,14 @@ class InstanceMatrixColumn extends ColumnBase {
   }
 }
 
-/** A tree's seed from where it stands: its instance's place in the world, to the metre (see `treeVariety`). */
-function placeSeed(builder: NodeBuilder): Node<'uint'> {
+/** Where the instance being drawn stands, in its mesh (the foot of its trunk): its matrix's translation. */
+function instancePlace(builder: NodeBuilder): Node<'vec3'> {
   const instanced = (builder.object as InstancedMesh).isInstancedMesh === true;
-  const at = instanced ? (nodeObject(new InstanceMatrixColumn(12)) as unknown as Node<'vec4'>).xyz : vec3(0);
+  return instanced ? (nodeObject(new InstanceMatrixColumn(12)) as unknown as Node<'vec4'>).xyz : vec3(0);
+}
+
+/** A tree's seed from where it stands (`at`, in its mesh): its place in the world, to the metre (see `treeVariety`). */
+function placeSeed(at: Node<'vec3'>): Node<'uint'> {
   const place = modelWorldMatrix.mul(vec4(at, 1)).xyz;
   return uint(int(floor(place.x)))
     .mul(uint(73856093))
@@ -719,7 +722,7 @@ function placeSeed(builder: NodeBuilder): Node<'uint'> {
 /**
  * Each tree bent a little its own way, in the vertex shader: leaning up to TREE_VARIETY.lean of its height squared
  * over 10 m (half a metre at the top of an oak), taller or shorter by up to `height`, and its crown pushed out or in
- * by up to `bulge` metres along its surface, by two crossed waves its seed shifts, so the clumps that stand out
+ * by up to `bulge` metres out from its trunk, by two crossed waves its seed shifts, so the clumps that stand out
  * differ from tree to tree; less within 2.2 m of the trunk, so a poplar stays narrow. The base stays put.
  *
  * Seeded by where the tree stands (`placeSeed`), not by its number in its batch: a far block is built again whenever
@@ -729,7 +732,8 @@ function placeSeed(builder: NodeBuilder): Node<'uint'> {
  */
 function treeVariety(): Node<'vec3'> {
   return Fn((builder: NodeBuilder) => {
-    const s = placeSeed(builder);
+    const at = instancePlace(builder);
+    const s = placeSeed(at);
     const a = hash(s);
     const b = hash(s.add(uint(7919)));
     const c = hash(s.add(uint(104729)));
@@ -746,7 +750,11 @@ function treeVariety(): Node<'vec3'> {
       0,
     );
     const crown = attribute<'float'>('crown', 'float');
-    const bulge = normalLocal.mul(
+    // Out from the trunk's axis, level: every copy of a corner of a crown (flat-shaded far and shadow shapes have one
+    // for each face, each with the face's normal) moves the same way, so the bend opens no gap between faces.
+    const out = positionLocal.sub(at);
+    const away = vec3(out.x, 0, out.z).div(max(length(out.xz), 1e-3));
+    const bulge = away.mul(
       sin(dot(positionGeometry, vec3(0.26, 0.35, 0.2)).add(c.mul(6.283)))
         .mul(sin(dot(positionGeometry, vec3(-0.3, 0.16, 0.28)).add(a.mul(6.283))))
         .mul(TREE_VARIETY.bulge)
