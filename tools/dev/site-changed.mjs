@@ -5,48 +5,20 @@
  *   node tools/dev/site-changed.mjs <live-commit> [head-commit]
  *
  * Compares the two commits themselves, not the steps between them, so a change whose own deploy was
- * cancelled is still seen, and so is an undo. Every file counts unless it is listed in IGNORED, and an
+ * cancelled is still seen, and so is an undo. Every file counts unless site-files.mjs leaves it out, and an
  * unknown live commit counts as a change: a needless deploy does no harm, a missing one does.
  * Prints the answer and the files behind it, and writes `changed=true|false` to $GITHUB_OUTPUT.
  */
 import { spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
-
-/**
- * Files the build never reads. `public/` is copied into the site whole, so nothing in it belongs here.
- * Nor does deploy.yml, which says how the site is built; git can't take it back out of `.github/**`, so the others are named.
- */
-const IGNORED = [
-  '*.md',
-  'src/**/*.md',
-  'src/**/*.test.ts',
-  '.agents/**',
-  '.claude/**',
-  '.github/dependabot.yml',
-  '.github/workflows/browser-tests.yml',
-  '.github/workflows/dependency-reminder.yml',
-  '.tickets/**',
-  'dev/**',
-  'docs/**',
-  'playtests/**',
-  'tests/**',
-  'tools/**',
-  '.git-blame-ignore-revs',
-  '.gitignore',
-  '.oxfmtrc.json',
-  '.oxlintrc.json',
-  'LICENSE',
-  'playwright.config.ts',
-  'skills-lock.json',
-];
+import { SITE_FILES } from './site-files.mjs';
 
 const [live = '', head = 'HEAD'] = process.argv.slice(2);
 
 /** The site's files that differ, or null if git can't compare the commits. */
 function siteFiles() {
   if (!live) return null;
-  const pathspecs = IGNORED.map((glob) => `:(top,exclude,glob)${glob}`);
-  const diff = spawnSync('git', ['diff', '--name-only', '--no-renames', live, head, '--', ':(top)', ...pathspecs], { encoding: 'utf8' });
+  const diff = spawnSync('git', ['diff', '--name-only', '--no-renames', live, head, '--', ...SITE_FILES], { encoding: 'utf8' });
   return diff.status === 0 ? diff.stdout.split('\n').filter(Boolean) : null;
 }
 

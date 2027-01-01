@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { build } from 'vite';
+import { SITE_FILES } from './site-files.mjs';
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const TOOL = join(REPO, 'tools/dev/site-changed.mjs');
@@ -94,22 +96,25 @@ test('deploys when it cannot tell what is live', async (t) => {
   assert.equal(await changed(root, '0123456789012345678901234567890123456789', first), 'changed=true');
 });
 
-test('the game imports nothing from the files that are ignored', () => {
-  const grep = spawnSync(
-    'git',
-    [
-      'grep',
-      '-nE',
-      String.raw`(from|import|import\(|URL\(|url\()\s*['"]?[^'"]*(\.\./(docs|tests|tools|playtests|dev)/|\.md\b|\.test['"])`,
-      '--',
-      'index.html',
-      'vite.config.ts',
-      'src/**/*.ts',
-      'src/**/*.css',
-      ':(exclude,glob)src/**/*.test.ts',
-    ],
-    { cwd: REPO, encoding: 'utf8' },
+test('every file the build reads counts as part of the site', async () => {
+  const read = new Set();
+  const collect = {
+    name: 'collect',
+    buildEnd() {
+      for (const id of this.getModuleIds()) read.add(id.split('?')[0]);
+    },
+  };
+  // Workers are bundled on their own, with their own plugins.
+  await build({ root: REPO, logLevel: 'error', build: { write: false }, plugins: [collect], worker: { plugins: () => [collect] } });
+  const own = [...read].filter((id) => id.startsWith(REPO) && !id.includes('/node_modules/')).map((id) => id.slice(REPO.length));
+  const counted = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', ...SITE_FILES], {
+    cwd: REPO,
+    encoding: 'utf8',
+  });
+  const site = new Set(counted.split('\n'));
+  assert.ok(own.length > 100 && own.some((id) => /worker/i.test(id)), `the build read ${own.length} files`);
+  assert.deepEqual(
+    own.filter((id) => !site.has(id)),
+    [],
   );
-  assert.equal(grep.stdout, '');
-  assert.equal(grep.status, 1, grep.stderr);
 });

@@ -1928,7 +1928,7 @@ the site is built from. Agents worked around that: they left known mistakes in t
 - **It compares with what is live, not with the previous push.** GitHub cancels a run when another merge follows within
   seconds, so a game change can reach the site only through the next merge's deploy, and that one may be docs.
 - **When in doubt it deploys.** Only listed files are ignored: docs, tests, tools and lint settings. Anything new counts, and so does `deploy.yml`, which builds the site.
-  If the live commit can't be found, it publishes. A test checks that the game imports nothing from the ignored files.
+  If the live commit can't be found, it publishes. A test builds the game and checks that every file it reads counts.
 - **`paths-ignore` on the workflow was rejected:** it looks only at the push itself, and `main` would go unchecked after a docs merge.
 - **Checked on real merges:** five that touched only docs, tests or tools (#54, #55, #56, #61 and #62) each built the same
   files as the merge before them, once the build's time and commit stamps were held fixed.
