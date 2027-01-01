@@ -20,7 +20,15 @@ import {
 } from 'three';
 import { WebGPURenderer } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { farPoplarGeometry, farTreeGeometry, leafyShadowGeometry, leafyTreeGeometry, setTreeSun, treeMaterial } from './treeShapes';
+import {
+  farPoplarGeometry,
+  farTreeGeometry,
+  leafyShadowGeometry,
+  leafyTreeGeometry,
+  setTreeSun,
+  TREE_VARIETY,
+  treeMaterial,
+} from './treeShapes';
 
 const SIZE = 256;
 const LEAF = new Color('#4a6a30');
@@ -57,6 +65,8 @@ interface Shot {
   season?: 'summer' | 'winter';
   /** Draw with a flat, even light: only the outline and coverage matter. */
   flat?: boolean;
+  /** The bend to draw with, in place of TREE_VARIETY's. */
+  variety?: Partial<typeof TREE_VARIETY>;
   /** Draw front faces only. */
   frontOnly?: boolean;
 }
@@ -65,6 +75,8 @@ interface Shot {
 async function shoot(s: Shot): Promise<Float32Array> {
   const scene = new Scene();
   scene.background = new Color(0, 0, 0);
+  const keep = { ...TREE_VARIETY };
+  Object.assign(TREE_VARIETY, s.variety ?? {});
   const look = treeMaterial(true);
   look.setSeason(s.season ?? 'summer');
   if (s.frontOnly) look.material.side = FrontSide;
@@ -83,6 +95,8 @@ async function shoot(s: Shot): Promise<Float32Array> {
   camera.lookAt(s.at);
   renderer.setRenderTarget(target);
   renderer.render(scene, camera);
+  // The shader is built at its first drawing, reading TREE_VARIETY then.
+  Object.assign(TREE_VARIETY, keep);
   renderer.setRenderTarget(null);
   const half = (await renderer.readRenderTargetPixelsAsync(target, 0, 0, SIZE, SIZE)) as Uint16Array;
   const out = new Float32Array(SIZE * SIZE * 3);
@@ -225,5 +239,41 @@ describe('a bent shape of flat faces', () => {
         worst = Math.max(worst, holes(px));
       }
     expect(worst, 'sky pixels inside the outline').toBeLessThan(4);
+  });
+});
+
+/** The highest row with any tree in it. */
+function topRow(px: Float32Array): number {
+  for (let y = SIZE - 1; y >= 0; y--) for (let x = 0; x < SIZE; x++) if (lit(px, y * SIZE + x)) return y;
+  return -1;
+}
+
+describe('a tree taller or shorter than its shape', () => {
+  it('by no more than TREE_VARIETY.height of its own height, however small it was placed', async () => {
+    const g = leafyTreeGeometry('orchard');
+    const scale = 0.58;
+    // From the side, the ground at the bottom of the picture: a row is 2 cm.
+    const view = (where: Vector3) => ({
+      geometry: g,
+      eye: where.clone().add(new Vector3(0, 2.56, 200)),
+      at: where.clone().add(new Vector3(0, 2.56, 0)),
+      fov: (2 * Math.atan(2.56 / 200) * 180) / Math.PI,
+      flat: true,
+    });
+    let lo = Infinity,
+      hi = -Infinity;
+    for (let i = 0; i < 24; i++) {
+      const where = new Vector3(-8000 + i * 7.3, 0, 72111 + i * 3.1);
+      const trees = [placed(where, i, scale)];
+      const flat = topRow(await shoot({ ...view(where), trees, variety: { lean: 0, bulge: 0, height: 0 } }));
+      const bent = topRow(await shoot({ ...view(where), trees, variety: { lean: 0, bulge: 0 } }));
+      lo = Math.min(lo, bent / flat);
+      hi = Math.max(hi, bent / flat);
+    }
+    const said = `height from ${lo.toFixed(3)} to ${hi.toFixed(3)} of the shape's`;
+    expect(hi, said).toBeLessThan(1 + TREE_VARIETY.height + 0.01);
+    expect(lo, said).toBeGreaterThan(1 - TREE_VARIETY.height - 0.01);
+    // And it does vary.
+    expect(hi - lo, said).toBeGreaterThan(TREE_VARIETY.height);
   });
 });

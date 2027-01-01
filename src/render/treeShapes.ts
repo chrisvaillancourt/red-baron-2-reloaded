@@ -705,10 +705,10 @@ class InstanceMatrixColumn extends ColumnBase {
   }
 }
 
-/** Where the instance being drawn stands, in its mesh (the foot of its trunk): its matrix's translation. */
-function instancePlace(builder: NodeBuilder): Node<'vec3'> {
+/** A column of the instance matrix being drawn (`fallback` for a mesh that isn't instanced). */
+function instanceColumn(builder: NodeBuilder, column: number, fallback: Node<'vec3'>): Node<'vec3'> {
   const instanced = (builder.object as InstancedMesh).isInstancedMesh === true;
-  return instanced ? (nodeObject(new InstanceMatrixColumn(12)) as unknown as Node<'vec4'>).xyz : vec3(0);
+  return instanced ? (nodeObject(new InstanceMatrixColumn(column)) as unknown as Node<'vec4'>).xyz : fallback;
 }
 
 /** A tree's seed from where it stands (`at`, in its mesh): its place in the world, to the metre (see `treeVariety`). */
@@ -720,9 +720,9 @@ function placeSeed(at: Node<'vec3'>): Node<'uint'> {
 }
 
 /**
- * Each tree bent a little its own way, in the vertex shader: leaning up to TREE_VARIETY.lean of its height squared
- * over 10 m (half a metre at the top of an oak), taller or shorter by up to `height`, and its crown pushed out or in
- * by up to `bulge` metres out from its trunk, by two crossed waves its seed shifts, so the clumps that stand out
+ * Each tree bent a little its own way, in the vertex shader, all in the tree's own size (at scale 1): leaning up to
+ * TREE_VARIETY.lean of its height squared over 10 m (half a metre at the top of an oak), taller or shorter by up to
+ * `height` of its height, and its crown pushed out or in by up to `bulge` metres out from its trunk, by two crossed waves its seed shifts, so the clumps that stand out
  * differ from tree to tree; less within 2.2 m of the trunk, so a poplar stays narrow. The base stays put.
  *
  * Seeded by where the tree stands (`placeSeed`), not by its number in its batch: a far block is built again whenever
@@ -732,7 +732,10 @@ function placeSeed(at: Node<'vec3'>): Node<'uint'> {
  */
 function treeVariety(): Node<'vec3'> {
   return Fn((builder: NodeBuilder) => {
-    const at = instancePlace(builder);
+    // Where the tree stands in its mesh (the foot of its trunk), and its own up, as long as its height scale.
+    const at = instanceColumn(builder, 12, vec3(0));
+    const up = instanceColumn(builder, 4, vec3(0, 1, 0));
+    const size = length(up);
     const s = placeSeed(at);
     const a = hash(s);
     const b = hash(s.add(uint(7919)));
@@ -740,14 +743,14 @@ function treeVariety(): Node<'vec3'> {
     const d = hash(s.add(uint(1299709)));
     const y = positionGeometry.y;
     const turn = a.mul(Math.PI * 2);
-    const lean = vec3(cos(turn), 0, sin(turn)).mul(d.mul(TREE_VARIETY.lean).mul(y).mul(y).div(10));
-    const tall = vec3(
-      0,
+    // In the tree's own size: a tree placed at half scale leans and bulges half as far, and its height changes by
+    // the same share of its own (along its up, before its scale, not added in metres after it).
+    const lean = vec3(cos(turn), 0, sin(turn)).mul(d.mul(TREE_VARIETY.lean).mul(y).mul(y).div(10).mul(size));
+    const tall = up.mul(
       b
         .sub(0.5)
         .mul(2 * TREE_VARIETY.height)
         .mul(y),
-      0,
     );
     const crown = attribute<'float'>('crown', 'float');
     // Out from the trunk's axis, level: every copy of a corner of a crown (flat-shaded far and shadow shapes have one
@@ -761,7 +764,8 @@ function treeVariety(): Node<'vec3'> {
         // Less near the trunk: a narrow crown (a poplar's, 1.5 m out) bulges a third as far as an oak's sides, or its
         // flame swelled and pinched along its height like a stack of balls.
         .mul(smoothstep(0.5, 2.2, length(positionGeometry.xz)))
-        .mul(crown),
+        .mul(crown)
+        .mul(size),
     );
     return positionLocal.add(lean).add(tall).add(bulge);
   })();
