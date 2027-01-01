@@ -557,7 +557,13 @@ const sunLight = uniform(new Color(0, 0, 0)).setGroup(renderGroup);
  * leaf's own colour with most of its blue gone (light through a leaf is a deeper yellow-green than light off it), so
  * however bright the sun it stays as saturated as the leaf and never turns pale.
  */
-export const LEAF_GLOW = 0.14;
+export const LEAF_GLOW = 0.05;
+/**
+ * Where on a crown the glow is: `middle` of LEAF_GLOW where the crown faces the eye, rising by `edge` times the cube
+ * of how far it has turned away, toward its outline. Light gets through the thin edge of a crown, not its thick
+ * middle, so a crown against a low sun is dark with a thin, warm rim.
+ */
+export const GLOW_EDGE = { middle: 0.1, edge: 10 };
 
 /** Tell the tree materials where the sun is and how bright its light is (linear, times intensity). */
 export function setTreeSun(towardSun: Vector3, light: Color): void {
@@ -721,9 +727,12 @@ export function treeMaterial(leafy = false): TreeMaterial {
     // Single leaves lighter and darker, so a card is not one flat tone; solid parts (uv 0.5, 0.5) keep theirs.
     const tone = mix(float(1), leaves.mul(0.5).add(0.75), onCard);
     material.colorNode = vec4(tone, tone, tone, 1);
-    // Forward scattering: strongest looking straight at the sun, faint 30° from it; only leaves, not bark or twigs.
+    // Forward scattering: strongest looking straight at the sun, faint 30° from it; only leaves, not bark or twigs,
+    // and most at the crown's outline (GLOW_EDGE), where its normal turns from the eye.
     const look = positionWorld.sub(cameraPosition).normalize();
-    const through = pow(saturate(dot(look, sunToward)), 8);
+    const rim = float(1).sub(abs(dot(normalViewGeometry, positionView.normalize())));
+    const edge = rim.mul(rim).mul(rim).mul(GLOW_EDGE.edge).add(GLOW_EDGE.middle);
+    const through = pow(saturate(dot(look, sunToward)), 8).mul(edge);
     material.emissiveNode = diffuseColor.rgb
       .mul(vec3(1, 1.05, 0.4))
       .mul(sunLight)

@@ -178,6 +178,69 @@ describe('a leafy crown in the sun', () => {
   });
 });
 
+/** Each row's tree pixels: where the outline starts and ends, and how many of the pixels between are tree. */
+function rows(px: Float32Array) {
+  const out: { y: number; l: number; r: number; filled: number }[] = [];
+  for (let y = 0; y < SIZE; y++) {
+    let l = -1,
+      r = -1,
+      n = 0;
+    for (let x = 0; x < SIZE; x++) {
+      const j = (y * SIZE + x) * 3;
+      if (px[j] + px[j + 1] + px[j + 2] < 1e-4) continue;
+      if (l < 0) l = x;
+      r = x;
+      n++;
+    }
+    if (l >= 0) out.push({ y, l, r, filled: n / (r - l + 1) });
+  }
+  return out;
+}
+
+describe('a leafy crown against a low sun', () => {
+  it('is mostly dark, with a thin warm glow at its edge', async () => {
+    const px = await shoot({
+      geometry: leafyTreeGeometry('broadleaf'),
+      leafy: true,
+      sun: DAWN,
+      sunYaw: 0,
+      eye: new Vector3(0, 4, 30),
+      fov: 30,
+    });
+    let inner = 0,
+      nIn = 0,
+      outer = 0,
+      nOut = 0,
+      red = 0,
+      green = 0;
+    for (const row of rows(px)) {
+      const w = row.r - row.l + 1;
+      if (w < 20) continue;
+      for (let x = row.l; x <= row.r; x++) {
+        const at = (x - row.l) / w;
+        const j = (row.y * SIZE + x) * 3;
+        if (px[j] + px[j + 1] + px[j + 2] < 1e-4) continue;
+        if (at > 0.3 && at < 0.7) {
+          inner += lum(px, j);
+          nIn++;
+        } else if (at < 0.1 || at > 0.9) {
+          outer += lum(px, j);
+          nOut++;
+          red += px[j];
+          green += px[j + 1];
+        }
+      }
+    }
+    const said = `middle ${(inner / nIn).toFixed(4)}, edge ${(outer / nOut).toFixed(4)}`;
+    expect(nIn).toBeGreaterThan(1000);
+    // The middle of the crown is dark: 0.036 with the glow even over the crown, 0.015 with none.
+    expect(inner / nIn, said).toBeLessThan(0.025);
+    expect(outer / nOut, said).toBeGreaterThan((inner / nIn) * 1.4);
+    // Warm: the glow at the edge has a good share of red.
+    expect(red / green, said).toBeGreaterThan(0.5);
+  });
+});
+
 describe('a leaf card', () => {
   /** One card of leaves 2 m square, the size of a broadleaf's, facing +z, as `leafyTreeGeometry` makes them (uv in a leaf square, crown 1). */
   const card = () => {
