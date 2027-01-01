@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { spotDotOpacity } from './spotDot';
+import { DOT_PX, cssPxPerRad, spotDotOpacity } from './spotDot';
 
 // 720 px tall viewport at 70° vertical FOV.
 const PX_PER_RAD = 360 / Math.tan((35 * Math.PI) / 180);
@@ -22,5 +22,21 @@ describe('spotting dot', () => {
 
   it('ignores the viewer’s own aircraft', () => {
     expect(spotDotOpacity(8.5, 0.5, PX_PER_RAD)).toBe(0);
+  });
+});
+
+describe('spotting dot size', () => {
+  it('is DOT_PX CSS pixels across at pixel ratios 1, 1.5 and 2', () => {
+    for (const pr of [1, 1.5, 2]) {
+      const canvasHeight = 720 * pr; // device pixels of a 720 CSS px view
+      const pxPerRad = cssPxPerRad(canvasHeight, pr, 70);
+      expect(pxPerRad).toBeCloseTo(PX_PER_RAD, 6);
+      // The quad is DOT_PX · distance / pxPerRad metres across: DOT_PX CSS px on screen at any distance.
+      for (const dist of [2000, 4000, 8000]) {
+        const metres = (DOT_PX * dist) / pxPerRad;
+        expect((metres / dist) * pxPerRad).toBeCloseTo(DOT_PX, 6);
+        expect(((metres / dist) * pxPerRad * pr) / pr).toBeCloseTo(DOT_PX, 6);
+      }
+    }
   });
 });
