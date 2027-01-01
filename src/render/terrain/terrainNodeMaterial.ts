@@ -114,7 +114,10 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
     const m = mask.sample(p.sub(maskRect.xy).mul(maskRect.zw));
     const d1 = grain.sample(p.div(2.6));
     const d2 = grain.sample(p.div(21).add(0.31));
-    const pattern = () => groundPattern(u, { p, land, front, px, mask: m, normal: attribute('normal', 'vec3') });
+    // With painted levels, the pattern computed here is read past the coarsest (a footprint of tens of metres) or before
+    // any is painted: without the crop textures, which are their mean there, the shader every ground pixel runs is smaller.
+    const coarse = painted !== null && (o.rich ?? false);
+    const pattern = () => groundPattern(u, { p, land, front, px, mask: m, normal: attribute('normal', 'vec3'), coarse });
     let base = painted ? null : pattern();
     if (painted) {
       const r = painted.read(p, px, pattern, worldGrad ? 0.4 : undefined);

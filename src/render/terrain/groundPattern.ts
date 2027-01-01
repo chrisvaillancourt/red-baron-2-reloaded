@@ -555,6 +555,12 @@ export interface GroundInput {
   mask: V4;
   /** The terrain's normal (world), for snow on slopes toward the sun (rich only). */
   normal?: V3;
+  /**
+   * Fixed when the shader is built (rich only): leave out the crop textures, for a footprint over 20 m where they have
+   * turned into their mean, which is nothing. The terrain's own fallback past the painted levels, so that the shader
+   * every pixel of the ground runs stays small.
+   */
+  coarse?: boolean;
 }
 
 export interface GroundOutput {
@@ -571,6 +577,8 @@ interface Ctx {
   c: GroundUniforms['colors'];
   p: V2;
   px: F;
+  /** Fixed when the shader is built: no crop textures (GroundInput.coarse). */
+  coarse: boolean;
   forest: F;
   town: F;
   crater: F;
@@ -755,6 +763,18 @@ const ridges = (x: F, P: Num, px: F): F => {
   return mix(t.mul(t).mul(float(3).sub(t.mul(2))), float(0.5), smoothstep(Pf.mul(0.25), Pf.mul(0.7), px));
 };
 
+/** Beyond a 20 m footprint every kind's texture has turned into its mean, which is nothing: only what the season's pass reads. */
+function coarseKind(ctx: Ctx, kind: F): void {
+  const byKind = (grain: number, roots: number, hay: number, plow: number, stubble: number): F =>
+    select(
+      kind.lessThan(0.5),
+      grain,
+      select(kind.lessThan(1.5), roots, select(kind.lessThan(2.5), hay, select(kind.lessThan(3.5), plow, stubble))),
+    );
+  ctx.exposed.assign(byKind(0.25, 0.55, 0.3, 0.5, 0.45));
+  ctx.soil.assign(byKind(0.2, 0.5, 0.2, 1, 0.55));
+}
+
 /**
  * Crop fields and pasture, each kind with its own texture: the rich version of fields(). The field's color is
  * fields()'s, less its rows: every kind's texture varies around it with a mean of nothing, so that from above a field
@@ -796,175 +816,168 @@ function fieldsRich(ctx: Ctx): void {
   const distCol = mix(avgCrop, pasture, pastureChance).mul(did.mul(0.16).add(0.92));
   fieldCol.assign(mix(fieldCol, distCol, smoothstep(25, 140, px).mul(0.75)));
 
-  // The headland: where the plow and the drill turned, the rows run across the field's end.
-  const headW = tnoise(p.div(23).add(fid.mul(17)))
-    .mul(3)
-    .add(5)
-    .toVar();
-  const head = fi.ends.lessThan(headW).and(isPasture.not()).toVar();
-  const across0 = select(irregular, q.y, q.x);
-  const along0 = select(irregular, q.x, q.y);
-  const a = select(head, along0, across0).toVar();
-  const b = select(head, across0, along0).toVar();
-  const tillK = float(1)
-    .sub(smoothstep(0.1, 0.35, max(crater, max(forest, town))))
-    .toVar();
-  const h1 = fract(fid.mul(13.7)).toVar();
-  const h2 = fract(fid.mul(29.3)).toVar();
+  if (ctx.coarse) {
+    If(isPasture, () => {
+      ctx.exposed.assign(0.2);
+      ctx.soil.assign(0.12);
+    }).Else(() => coarseKind(ctx, kind));
+  } else {
+    // The headland: where the plow and the drill turned, the rows run across the field's end.
+    const headW = tnoise(p.div(23).add(fid.mul(17)))
+      .mul(3)
+      .add(5)
+      .toVar();
+    const head = fi.ends.lessThan(headW).and(isPasture.not()).toVar();
+    const across0 = select(irregular, q.y, q.x);
+    const along0 = select(irregular, q.x, q.y);
+    const a = select(head, along0, across0).toVar();
+    const b = select(head, across0, along0).toVar();
+    const tillK = float(1)
+      .sub(smoothstep(0.1, 0.35, max(crater, max(forest, town))))
+      .toVar();
+    const h1 = fract(fid.mul(13.7)).toVar();
+    const h2 = fract(fid.mul(29.3)).toVar();
 
-  If(isPasture, () => {
-    ctx.exposed.assign(0.2);
-    ctx.soil.assign(0.12);
-    If(micro.greaterThan(0), () => {
-      const tus = tfbm(p.div(1.1).add(3)).toVar();
-      ctx.bump.addAssign(
-        tus
-          .sub(0.5)
-          .mul(0.09)
-          .mul(micro)
-          .mul(float(1).sub(smoothstep(0.1, 0.35, crater))),
-      );
-      fieldCol.mulAssign(tus.sub(0.5).mul(0.22).mul(micro).add(1));
-    });
-    // Grazed unevenly.
-    If(px.lessThan(24), () => {
-      fieldCol.mulAssign(
-        tnoise(p.div(6.5).add(fid.mul(9)))
-          .sub(0.5)
-          .mul(0.2)
-          .mul(fade(px, 8, 24))
-          .add(1),
-      );
-    });
-  })
-    .ElseIf(px.greaterThan(20), () => {
-      // Every kind's texture has turned into its mean here, which is nothing: only what the season's pass reads.
-      ctx.exposed.assign(
-        select(
-          kind.lessThan(0.5),
-          0.25,
-          select(kind.lessThan(1.5), 0.55, select(kind.lessThan(2.5), 0.3, select(kind.lessThan(3.5), 0.5, 0.45))),
-        ),
-      );
-      ctx.soil.assign(
-        select(
-          kind.lessThan(0.5),
-          0.2,
-          select(kind.lessThan(1.5), 0.5, select(kind.lessThan(2.5), 0.2, select(kind.lessThan(3.5), 1, 0.55))),
-        ),
-      );
-    })
-    .ElseIf(kind.lessThan(0.5), () => {
-      // Grain: the lines of the drill's bouts and the binder's wheels, a sheen of wind over the ears.
-      ctx.exposed.assign(0.25);
-      ctx.soil.assign(0.2);
-      const tP = mix(float(14), float(22), h1);
-      const tl = stripes(a.add(0.75), tP, 0.35, px).add(stripes(a.sub(0.75), tP, 0.35, px));
-      fieldCol.mulAssign(float(1).sub(tl.sub(float(1.4).div(tP)).mul(0.16)));
-      const drill = ridges(a, 0.18, px);
-      fieldCol.mulAssign(drill.sub(0.5).mul(0.1).add(1));
-      If(px.lessThan(12), () => {
-        // Sheen: bands across the westerly wind, bent by gusts. Lit bands go golden (blue rises less).
-        const pw = vec2(p.x.mul(0.94).add(p.y.mul(0.34)), p.y.mul(0.94).sub(p.x.mul(0.34)));
-        const bend = tnoise(p.div(55).add(fid.mul(3))).mul(4);
-        const sheen = tnoise(vec2(pw.x.div(10).add(bend), pw.y.div(30)))
-          .sub(0.5)
-          .mul(0.34)
-          .mul(fade(px, 3, 12));
-        fieldCol.mulAssign(vec3(sheen, sheen, sheen.mul(0.4)).add(1));
+    If(isPasture, () => {
+      ctx.exposed.assign(0.2);
+      ctx.soil.assign(0.12);
+      If(micro.greaterThan(0), () => {
+        const tus = tfbm(p.div(1.1).add(3)).toVar();
+        ctx.bump.addAssign(
+          tus
+            .sub(0.5)
+            .mul(0.09)
+            .mul(micro)
+            .mul(float(1).sub(smoothstep(0.1, 0.35, crater))),
+        );
+        fieldCol.mulAssign(tus.sub(0.5).mul(0.22).mul(micro).add(1));
       });
-      ctx.bump.addAssign(drill.sub(0.5).mul(0.03).mul(tillK));
-    })
-    .ElseIf(kind.lessThan(1.5), () => {
-      // Roots (beet, potatoes, mangolds): green rows over dark soil.
-      ctx.exposed.assign(0.55);
-      ctx.soil.assign(0.5);
-      const rP = mix(float(0.55), float(0.72), h1);
-      // Soil a fifth of the period either side of the furrow's line: its mean coverage is 0.4.
-      const soilRow = stripes(a, rP, rP.mul(0.2), px).toVar();
-      fieldCol.assign(mix(fieldCol, mud.mul(1.15), soilRow.sub(0.4).mul(0.6)));
-      const rr = ridges(a.add(rP.mul(0.5)), rP, px);
-      ctx.bump.addAssign(rr.sub(0.5).mul(0.1).mul(tillK));
-      // Uneven drilling in bands along the rows.
-      fieldCol.mulAssign(
-        tnoise(vec2(a.div(4.5), b.div(40)).add(fid.mul(11)))
-          .sub(0.5)
-          .mul(0.24)
-          .mul(fade(px, 6, 20))
-          .add(1),
-      );
-    })
-    .ElseIf(kind.lessThan(2.5), () => {
-      // Hay: mown and raked into swaths (greener, darker) over the paler cut, or built into haycocks in rows.
-      ctx.exposed.assign(0.3);
-      ctx.soil.assign(0.2);
-      const cocks = h2.greaterThan(0.55);
-      const hP = mix(float(3.6), float(5), h1);
-      const share = select(cocks, float(0.25), float(1));
-      const sw = stripes(a, hP, 0.6, px).mul(share).toVar();
-      const d = sw.sub(float(1.2).div(hP).mul(share));
-      fieldCol.mulAssign(vec3(1).sub(vec3(0.2, 0.12, 0.22).mul(d)));
-      ctx.bump.addAssign(sw.mul(0.12).mul(fade(px, 1, 3)));
-      If(cocks.and(px.lessThan(3)), () => {
-        const g = vec2(a, b).div(9).toVar();
-        const cell = floor(g);
-        const o = th22(cell.add(fid.mul(113)))
-          .mul(0.4)
-          .add(0.3);
-        const dc = length(fract(g).sub(o)).mul(9);
-        const cock = float(1)
-          .sub(smoothstep(0.7, px.mul(0.5).add(1.05), dc))
-          .mul(fade(px, 1.2, 3))
-          .toVar();
-        fieldCol.mulAssign(float(1).sub(cock.mul(0.2)));
-        ctx.bump.addAssign(cock.mul(0.8));
+      // Grazed unevenly.
+      If(px.lessThan(24), () => {
+        fieldCol.mulAssign(
+          tnoise(p.div(6.5).add(fid.mul(9)))
+            .sub(0.5)
+            .mul(0.2)
+            .mul(fade(px, 8, 24))
+            .add(1),
+        );
       });
     })
-    .ElseIf(kind.lessThan(3.5), () => {
-      // Plow: the furrow slices, lands of 9–16 m between dead furrows, clods, and chalk turned up in Artois.
-      ctx.exposed.assign(0.7);
-      ctx.soil.assign(1);
-      const landP = mix(float(9), float(16), h1);
-      const dead = stripes(a, landP, 0.35, px).toVar();
-      const crown = ridges(a.add(landP.mul(0.5)), landP, px);
-      const slice = ridges(a, 0.3, px).toVar();
-      fieldCol.mulAssign(
-        float(1)
-          .sub(dead.sub(float(0.7).div(landP)).mul(0.4))
-          .mul(crown.sub(0.5).mul(0.16).add(1))
-          .mul(slice.sub(0.5).mul(0.24).add(1)),
-      );
-      ctx.bump.addAssign(slice.sub(0.5).mul(0.08).sub(dead.mul(0.16)).add(crown.sub(0.5).mul(0.1)).mul(tillK));
-      If(px.lessThan(0.9), () => {
-        const cl = tnoise(p.div(0.42).add(fid.mul(3)))
-          .sub(0.5)
-          .mul(fade(px, 0.35, 0.9));
-        fieldCol.mulAssign(cl.mul(0.3).add(1));
-        ctx.bump.addAssign(cl.mul(0.06));
+      .ElseIf(px.greaterThan(20), () => {
+        coarseKind(ctx, kind);
+      })
+      .ElseIf(kind.lessThan(0.5), () => {
+        // Grain: the lines of the drill's bouts and the binder's wheels, a sheen of wind over the ears.
+        ctx.exposed.assign(0.25);
+        ctx.soil.assign(0.2);
+        const tP = mix(float(14), float(22), h1);
+        const tl = stripes(a.add(0.75), tP, 0.35, px).add(stripes(a.sub(0.75), tP, 0.35, px));
+        fieldCol.mulAssign(float(1).sub(tl.sub(float(1.4).div(tP)).mul(0.16)));
+        const drill = ridges(a, 0.18, px);
+        fieldCol.mulAssign(drill.sub(0.5).mul(0.1).add(1));
+        If(px.lessThan(12), () => {
+          // Sheen: bands across the westerly wind, bent by gusts. Lit bands go golden (blue rises less).
+          const pw = vec2(p.x.mul(0.94).add(p.y.mul(0.34)), p.y.mul(0.94).sub(p.x.mul(0.34)));
+          const bend = tnoise(p.div(55).add(fid.mul(3))).mul(4);
+          const sheen = tnoise(vec2(pw.x.div(10).add(bend), pw.y.div(30)))
+            .sub(0.5)
+            .mul(0.34)
+            .mul(fade(px, 3, 12));
+          fieldCol.mulAssign(vec3(sheen, sheen, sheen.mul(0.4)).add(1));
+        });
+        ctx.bump.addAssign(drill.sub(0.5).mul(0.03).mul(tillK));
+      })
+      .ElseIf(kind.lessThan(1.5), () => {
+        // Roots (beet, potatoes, mangolds): green rows over dark soil.
+        ctx.exposed.assign(0.55);
+        ctx.soil.assign(0.5);
+        const rP = mix(float(0.55), float(0.72), h1);
+        // Soil a fifth of the period either side of the furrow's line: its mean coverage is 0.4.
+        const soilRow = stripes(a, rP, rP.mul(0.2), px).toVar();
+        fieldCol.assign(mix(fieldCol, mud.mul(1.15), soilRow.sub(0.4).mul(0.6)));
+        const rr = ridges(a.add(rP.mul(0.5)), rP, px);
+        ctx.bump.addAssign(rr.sub(0.5).mul(0.1).mul(tillK));
+        // Uneven drilling in bands along the rows.
+        fieldCol.mulAssign(
+          tnoise(vec2(a.div(4.5), b.div(40)).add(fid.mul(11)))
+            .sub(0.5)
+            .mul(0.24)
+            .mul(fade(px, 6, 20))
+            .add(1),
+        );
+      })
+      .ElseIf(kind.lessThan(2.5), () => {
+        // Hay: mown and raked into swaths (greener, darker) over the paler cut, or built into haycocks in rows.
+        ctx.exposed.assign(0.3);
+        ctx.soil.assign(0.2);
+        const cocks = h2.greaterThan(0.55);
+        const hP = mix(float(3.6), float(5), h1);
+        const share = select(cocks, float(0.25), float(1));
+        const sw = stripes(a, hP, 0.6, px).mul(share).toVar();
+        const d = sw.sub(float(1.2).div(hP).mul(share));
+        fieldCol.mulAssign(vec3(1).sub(vec3(0.2, 0.12, 0.22).mul(d)));
+        ctx.bump.addAssign(sw.mul(0.12).mul(fade(px, 1, 3)));
+        If(cocks.and(px.lessThan(3)), () => {
+          const g = vec2(a, b).div(9).toVar();
+          const cell = floor(g);
+          const o = th22(cell.add(fid.mul(113)))
+            .mul(0.4)
+            .add(0.3);
+          const dc = length(fract(g).sub(o)).mul(9);
+          const cock = float(1)
+            .sub(smoothstep(0.7, px.mul(0.5).add(1.05), dc))
+            .mul(fade(px, 1.2, 3))
+            .toVar();
+          fieldCol.mulAssign(float(1).sub(cock.mul(0.2)));
+          ctx.bump.addAssign(cock.mul(0.8));
+        });
+      })
+      .ElseIf(kind.lessThan(3.5), () => {
+        // Plow: the furrow slices, lands of 9–16 m between dead furrows, clods, and chalk turned up in Artois.
+        ctx.exposed.assign(0.7);
+        ctx.soil.assign(1);
+        const landP = mix(float(9), float(16), h1);
+        const dead = stripes(a, landP, 0.35, px).toVar();
+        const crown = ridges(a.add(landP.mul(0.5)), landP, px);
+        const slice = ridges(a, 0.3, px).toVar();
+        fieldCol.mulAssign(
+          float(1)
+            .sub(dead.sub(float(0.7).div(landP)).mul(0.4))
+            .mul(crown.sub(0.5).mul(0.16).add(1))
+            .mul(slice.sub(0.5).mul(0.24).add(1)),
+        );
+        ctx.bump.addAssign(slice.sub(0.5).mul(0.08).sub(dead.mul(0.16)).add(crown.sub(0.5).mul(0.1)).mul(tillK));
+        If(px.lessThan(0.9), () => {
+          const cl = tnoise(p.div(0.42).add(fid.mul(3)))
+            .sub(0.5)
+            .mul(fade(px, 0.35, 0.9));
+          fieldCol.mulAssign(cl.mul(0.3).add(1));
+          ctx.bump.addAssign(cl.mul(0.06));
+        });
+        // Chalk shows on the crowns of the lands, as faint streaks along the plowing, in Artois only (north of the
+        // Somme's loam, south of Flanders' clay): warm off-white, never a grey patch.
+        const artois = smoothstep(50.18, 50.3, float(50.3).sub(p.y.div(111200))).mul(float(1).sub(flanders));
+        const flint = smoothstep(0.62, 0.95, crown)
+          .mul(smoothstep(0.45, 0.75, tblob(p.div(60).add(2))))
+          .mul(artois)
+          .mul(0.16);
+        fieldCol.assign(mix(fieldCol, chalk.mul(vec3(1.08, 1.02, 0.9)), flint));
+        ctx.exposed.assign(slice.mul(0.5).add(crown.mul(0.5)).mul(float(1).sub(dead)));
+      })
+      .Else(() => {
+        // Stubble: pale straw in the reaper's passes.
+        ctx.exposed.assign(0.45);
+        ctx.soil.assign(0.55);
+        const passes = stripes(a, 1.4, 0.3, px);
+        fieldCol.mulAssign(
+          passes
+            .sub(0.6 / 1.4)
+            .mul(0.1)
+            .add(1),
+        );
+        fieldCol.mulAssign(ridges(a, 0.18, px).sub(0.5).mul(0.12).add(1));
       });
-      // Chalk shows on the crowns of the lands, as faint streaks along the plowing, in Artois only (north of the
-      // Somme's loam, south of Flanders' clay): warm off-white, never a grey patch.
-      const artois = smoothstep(50.18, 50.3, float(50.3).sub(p.y.div(111200))).mul(float(1).sub(flanders));
-      const flint = smoothstep(0.62, 0.95, crown)
-        .mul(smoothstep(0.45, 0.75, tblob(p.div(60).add(2))))
-        .mul(artois)
-        .mul(0.16);
-      fieldCol.assign(mix(fieldCol, chalk.mul(vec3(1.08, 1.02, 0.9)), flint));
-      ctx.exposed.assign(slice.mul(0.5).add(crown.mul(0.5)).mul(float(1).sub(dead)));
-    })
-    .Else(() => {
-      // Stubble: pale straw in the reaper's passes.
-      ctx.exposed.assign(0.45);
-      ctx.soil.assign(0.55);
-      const passes = stripes(a, 1.4, 0.3, px);
-      fieldCol.mulAssign(
-        passes
-          .sub(0.6 / 1.4)
-          .mul(0.1)
-          .add(1),
-      );
-      fieldCol.mulAssign(ridges(a, 0.18, px).sub(0.5).mul(0.12).add(1));
-    });
+  }
   // Soil moisture across parcels, and growth within each field (as fields()).
   fieldCol.mulAssign(
     tnoise(p.div(900))
@@ -1528,6 +1541,7 @@ export function groundPattern(u: GroundUniforms, i: GroundInput): GroundOutput {
     u,
     c,
     p,
+    coarse: i.coarse ?? false,
     px,
     forest: land.x,
     town: land.y,
