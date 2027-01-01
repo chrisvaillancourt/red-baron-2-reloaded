@@ -20,6 +20,14 @@ export function zoneOf(obj: Object3D): ZoneGroup {
   return 'fuselage';
 }
 
+/** The parts that break off on a structural failure, by the names of what goes with them. The lower wing stays. */
+export const BREAKING_PARTS = {
+  leftWing: /^(Wing_(Upper|Main|Middle)_L|Aileron_L)/,
+  rightWing: /^(Wing_(Upper|Main|Middle)_R|Aileron_R)/,
+  tail: /^(Stabilizer|Elevator|Fin|Rudder)/,
+} as const;
+export type BreakingPart = keyof typeof BREAKING_PARTS;
+
 /** Whether bullet holes may be put on a mesh. */
 export function takesHoles(mesh: Mesh): boolean {
   return (

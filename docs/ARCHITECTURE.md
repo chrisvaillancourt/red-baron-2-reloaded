@@ -221,7 +221,7 @@ both before calling a change of renderer done.
   draws bursts of 24 drawings, waits for the GPU once a burst, and draws "everything", then
   "everything but" the ground, trees, towns, clouds, effects, aerodromes, sea with rivers and roads,
   sky, aircraft, the shadow map or the glow and grade, and "everything" a second time. Each batch
-  starts the list at a different place, so that no part always follows the same one. A part left
+  starts the list at a different part, so that none always has the same place in it. A part left
   out is hidden and its matrices are not updated, since three updates those of hidden objects too;
   the shadow map is kept from the last drawing, through the sun's own `shadow.autoUpdate`, which
   both renderers read. The table gives median ms a drawing with its spread over seven batches, what
@@ -260,8 +260,24 @@ each: single runs on a shared machine have pointed at the wrong cause (F-131).
 two checkouts and writes, for each, one picture of before, after and their difference, plus
 `index.html` (all of them) and `results.json` (mean and 99th-percentile difference in display
 levels, and the share of pixels visibly different, measured after a 3×3 blur so a wire moved by a
-pixel doesn't dominate). `--max-diff <n>` exits 1 when more than 0.1% of a scene's pixels (`--max-share`) differ by more
-than `n` levels, and 2 when a scene couldn't be compared, including when either picture is blank. `--film <scene>` writes
+pixel doesn't dominate; the number of pixels that differ at all; the largest mean difference of
+any 16×16 block, and where it is, outlined in cyan on the difference picture; and the signed mean
+difference of each colour channel, with a warning over 1 level, so an overall shift of brightness
+or tint shows). `--max-diff <n>` exits 1 when more than 0.1% of a scene's pixels (`--max-share`) differ by more
+than `n` levels, or when any 16×16 block's mean difference is over `--max-local` (on whenever
+`--max-diff` is, default 12), since one missing aircraft is far under 0.1% of the picture. A scene may name
+a subject (an aircraft, an effect) as a box; inside it, any 4×4 block's mean difference over
+`--max-subject` (default 24) fails too, for an aircraft a few pixels across. How the limits were
+chosen: with the aimed-at enemy hidden in a scratch build, the real game gave 16×16 blocks of 2.3
+(at 3 km) to 18 (at 200 m) and subject blocks of 30 to 121; coverage-antialiased test pictures at
+960×540 (`tools/dev/compare-builds.test.mjs`) give 16×16 blocks of 10 for crossing thin wires drawn a
+third of a pixel apart, and 4×4 blocks of up to 23 for an aircraft's edges drawn half a pixel
+apart. Each limit sits between the two. The Metal build compared with itself gives zero; no second
+renderer could be measured (SwiftShader and ANGLE's OpenGL backend were too slow or hung), so
+recheck both limits against the first WebGPU build's pictures.
+It exits 2 when a scene couldn't be compared: either picture blank, a page error, an error in the
+console (three.js reports shader failures there; `HARMLESS_CONSOLE` in `compare-lib.mjs` lists the
+few allowed), or no WebGL or WebGPU context within 20 s. `--film <scene>` writes
 one MP4 of both builds, one above the other, stepped at 30 frames a second on the held clock, and a
 few stills for a pull request; it says how many frames came out identical. `--after-renderer webgpu|webgl`
 forces the after build's backend, and its label says so. The full picture set takes
@@ -270,11 +286,13 @@ about 80 s with a GPU. `--list` shows the scenes, and
 
 It starts a dev server in each checkout on a free port and holds each page's clock
 (`performance.now`, animation frames, timers and `Math.random`), so a build compared with itself
-matches exactly however fast the machine is. It reads pictures from page screenshots, never
+matches exactly however fast the machine is. Once a scene's camera is in place and everything
+has loaded, it lets 400 ms of held time pass with the flight frozen, so layers that redraw for
+new data only after a wait (older builds' trees repack at most every 300 ms) have caught up. It reads pictures from page screenshots, never
 from WebGL, so it works for a WebGPU build too. The scenes are in
 `tools/playtest/compare-scenes.mjs`: the world harness (`dev/world.html`) for places, seasons,
-weather and effects, the seeded fight of `perf:counts` for aircraft, and Airfield Defense. Add a
-scene there for each new look.
+weather and effects, the seeded fight of `perf:counts` for aircraft, the hangar page
+(`dev/hangar.html`) for one aircraft close up, and Airfield Defense. Add a scene there for each new look.
 
 ### Exact CPU differential probes
 

@@ -26,6 +26,7 @@ import {
   Sprite,
   SpriteMaterial,
   Vector3,
+  type Camera,
   type Material,
   type Texture,
 } from 'three';
@@ -44,7 +45,8 @@ import { createGaugeSet, type GaugeKind, type GaugeSet } from './gauges';
 import { getLiveryTextures, type LiveryTextures } from './livery';
 import { controlSurfaceAngles, metaFromUserData, type AircraftMeta } from './meta';
 import { loadTemplate } from './modelLoader';
-import { separateGauges, takesHoles, zoneOf, type ZoneGroup } from './parts';
+import { BREAKING_PARTS, separateGauges, takesHoles, zoneOf, type ZoneGroup } from './parts';
+import { BOTH_SIDES, DistantAircraft, distantShape, showDetailed, spanPixels, type DistantSource, type Paint } from './distant';
 import { createSpotDot } from './spotDot';
 
 // ---------------------------------------------------------------------------
@@ -300,6 +302,51 @@ const LIVERY_MAT: Record<string, keyof LiveryTextures | 'accent'> = {
 const CHAR = new Color(0x2a2018);
 const WHITE = new Color(0xffffff);
 
+// ---------------------------------------------------------------------------
+// Distant version (distant.ts): the root chooses it while three collects what to draw
+// ---------------------------------------------------------------------------
+
+/**
+ * An aircraft's root. three calls `update(camera)` on an object marked `isLOD` with `autoUpdate` on,
+ * as it collects what to draw from that camera and before it looks at the children (WebGLRenderer and
+ * WebGPURenderer alike; not in shadow passes). So the choice uses this frame's camera, and no caller
+ * has to pass one. `drawEverythingOnce` (prewarm.ts) turns `autoUpdate` off while it draws.
+ */
+class AircraftRoot extends Object3D {
+  readonly isLOD = true;
+  autoUpdate = true;
+  constructor(private readonly choose: (camera: Camera) => void) {
+    super();
+  }
+  update(camera: Camera): void {
+    this.choose(camera);
+  }
+}
+
+/** A group whose matrices are left alone while it is hidden. Bring them up to date when showing it. */
+class SkipsMatricesWhenHidden extends Object3D {
+  override updateMatrixWorld(force?: boolean): void {
+    if (this.visible) super.updateMatrixWorld(force);
+  }
+}
+
+let farMaterial: MeshStandardMaterial | null = null;
+/**
+ * One material for every distant aircraft: a color at each corner, lit like the others. Single-sided, although the
+ * detailed fuselage isn't: seen from afar, the back of a wing's pale underside would fight its top for the same pixels.
+ */
+function distantMaterial(): MeshStandardMaterial {
+  if (farMaterial) return farMaterial;
+  farMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0, name: 'Distant' });
+  addGroundBounce(farMaterial);
+  return farMaterial;
+}
+
+/** Color of the wood texture's grain (woodTexture), as the distant version paints wood. */
+const WOOD = new Color().setRGB(110 / 255, 73 / 255, 40 / 255, SRGBColorSpace);
+const _camAt = new Vector3();
+const _rootAt = new Vector3();
+
 interface Debris {
   obj: Object3D;
   vel: Vector3;
@@ -320,6 +367,8 @@ interface PropView {
   pivot: Object3D;
   blades: Object3D | null;
   disc: Mesh;
+  /** The same disc in the distant version, still. */
+  farDisc: Mesh;
   /** Index into `DamageState.engines`. */
   engine: number;
   /** Spin sign: handed twins turn opposite ways, pushers backwards. */
@@ -373,10 +422,22 @@ class AircraftVisualImpl implements AircraftVisual {
   private readonly ownedGeometries: BufferGeometry[] = [];
   private readonly discGeometry: BufferGeometry;
   private flexAim: Vector3 | null = null;
+  /** The model as built, and its distant version (distant.ts); one of the two is drawn. */
+  private readonly detailed: Object3D;
+  private readonly distant: Object3D;
+  private readonly far: DistantAircraft;
+  private readonly drawnHeight: () => number;
 
   constructor(template: Object3D, spec: AircraftSpec, livery: Livery, quality: GraphicsQuality) {
     this.spec = spec;
-    const root = template.clone(true);
+    const root = new AircraftRoot((camera) => this.choose(camera));
+    root.copy(template, false);
+    // The model goes under `detailed`, with no transform of its own, beside the distant version and the dot.
+    const detailed = new SkipsMatricesWhenHidden();
+    detailed.name = 'Detailed';
+    for (const c of template.children) detailed.add(c.clone());
+    root.add(detailed);
+    this.detailed = detailed;
     this.object = root;
     root.name = `Aircraft_${spec.id}`;
     this.meta = metaFromUserData(template.userData, spec.geometry);
@@ -417,7 +478,7 @@ class AircraftVisualImpl implements AircraftVisual {
             m.bumpScale = ply ? 0.0004 : 0.0002;
           }
         }
-        if (slot === 'fuselage' || slot === 'tail' || slot === 'cowling') m.side = DoubleSide;
+        if (BOTH_SIDES.test(name)) m.side = DoubleSide;
       }
       m.name = name;
       addGroundBounce(m);
@@ -514,6 +575,12 @@ class AircraftVisualImpl implements AircraftVisual {
       ['Propeller_R', 'PropBlades_R', 1],
     ];
     root.updateMatrixWorld(true);
+    // The distant version: one mesh, the propeller discs (not turning) and nothing else.
+    const distant = new SkipsMatricesWhenHidden();
+    distant.name = 'DistantVersion';
+    distant.visible = false;
+    this.distant = distant;
+    const toRoot = root.matrixWorld.clone().invert();
     for (const [node, bladesName, engine] of pivots) {
       const pivot = root.getObjectByName(node);
       if (!pivot) continue;
@@ -533,8 +600,26 @@ class AircraftVisualImpl implements AircraftVisual {
       disc.name = 'PropDisc';
       disc.renderOrder = 2;
       pivot.add(disc);
-      this.props.push({ pivot, blades: blades ?? null, disc, engine, sign, angle: engine * 1.3 });
+      const farDisc = new Mesh(discGeo, discMat);
+      farDisc.name = 'PropDisc';
+      farDisc.renderOrder = 2;
+      farDisc.matrixAutoUpdate = false;
+      farDisc.matrix.multiplyMatrices(toRoot, pivot.matrixWorld);
+      distant.add(farDisc);
+      this.props.push({ pivot, blades: blades ?? null, disc, farDisc, engine, sign, angle: engine * 1.3 });
     }
+
+    const paint = (s: DistantSource): Paint => {
+      const slot = LIVERY_MAT[s.name];
+      if (slot === 'accent') return { color: new Color(livery.accent), map: null, chars: true };
+      if (slot) return { color: WHITE.clone(), map: tex[slot], chars: true };
+      if (s.name === 'Wood') return { color: WOOD.clone(), map: null, chars: false };
+      const m = (sm[s.name] ?? s.material) as Partial<MeshStandardMaterial>;
+      return { color: m.color?.clone() ?? WHITE.clone(), map: m.map ?? null, chars: false };
+    };
+    this.far = new DistantAircraft(distantShape(template), paint, distantMaterial());
+    distant.add(this.far.mesh);
+    root.add(distant);
 
     // Muzzle flashes
     spec.guns.forEach((_g, i) => {
@@ -552,6 +637,7 @@ class AircraftVisualImpl implements AircraftVisual {
     // Spotting dot for distant viewing (see spotDot.ts)
     const dot = createSpotDot(spec.geometry.span);
     root.add(dot.points);
+    this.drawnHeight = dot.drawnHeight;
     this.ownedMaterials.push(dot.material);
     this.dotGeometry = dot.points.geometry;
 
@@ -570,6 +656,23 @@ class AircraftVisualImpl implements AircraftVisual {
     // One decal mesh from the start, hidden until the first hit, so its shader is ready by then.
     const skin = this.zoneMeshes.get('fuselage')?.[0];
     if (skin) this.decalOn(skin).visible = false;
+  }
+
+  /** Draw the detailed model or the distant version, by the wingspan on screen (called by three, see AircraftRoot). */
+  private choose(camera: Camera): void {
+    const span = this.spec.geometry.span;
+    const at = _rootAt.setFromMatrixPosition(this.object.matrixWorld);
+    const dist = _camAt.setFromMatrixPosition(camera.matrixWorld).distanceTo(at);
+    // Before the first picture, guess a common screen height; the next frame corrects it.
+    const px = spanPixels(span, at, camera, this.drawnHeight() || 1080);
+    // Out of view (NaN), nothing is drawn: keep what it has until it comes into view.
+    if (Number.isNaN(px) && !this.cockpit) return;
+    const detailed = this.cockpit || dist < span || showDetailed(this.detailed.visible, px);
+    if (detailed === this.detailed.visible) return;
+    this.detailed.visible = detailed;
+    this.distant.visible = !detailed;
+    // Its matrices were left alone while hidden: bring them up to date, or it is drawn a frame in the wrong place.
+    (detailed ? this.detailed : this.distant).updateMatrixWorld(true);
   }
 
   /** The bullet-hole mesh of a part. It lives in the part's own space so it follows detached and moving parts. */
@@ -605,6 +708,7 @@ class AircraftVisualImpl implements AircraftVisual {
       const blur = smooth(250, 800, rpm);
       (p.disc.material as MeshBasicMaterial).opacity = blur * (this.cockpit ? 0.1 : 0.75); // from the seat the blur is a faint shimmer
       p.disc.visible = blur > 0.01;
+      p.farDisc.visible = p.disc.visible;
       if (p.blades) p.blades.visible = rpm < 700 || this.detached.has('prop');
     }
 
@@ -704,9 +808,10 @@ class AircraftVisualImpl implements AircraftVisual {
       engine: z.engine,
     };
     const burning = ac.damage.onFire || ac.damage.destroyed;
-    for (const [zone, mats] of this.zoneMats) {
+    for (const zone of Object.keys(level) as ZoneGroup[]) {
       const d = Math.min(1, level[zone] * 0.55 + (burning ? 0.45 : 0));
-      for (const m of mats) m.color.copy(WHITE).lerp(CHAR, d);
+      for (const m of this.zoneMats.get(zone) ?? []) m.color.copy(WHITE).lerp(CHAR, d);
+      this.far.char(zone, d);
     }
     // Holes: add a few per 4% of new damage in a zone.
     for (const zone of Object.keys(level) as ZoneGroup[]) {
@@ -803,12 +908,8 @@ class AircraftVisualImpl implements AircraftVisual {
     this.detached.add(part);
     const scene = this.object.parent;
     if (!scene) return;
-    const names =
-      part === 'tail'
-        ? /^(Stabilizer|Elevator|Fin|Rudder)/
-        : part === 'leftWing'
-          ? /^(Wing_(Upper|Main|Middle)_L|Aileron_L)/
-          : /^(Wing_(Upper|Main|Middle)_R|Aileron_R)/;
+    this.far.drop(part);
+    const names = BREAKING_PARTS[part];
     const parts: Object3D[] = [];
     this.object.traverse((o) => {
       if (names.test(o.name) && !parts.some((p) => isAncestor(p, o))) parts.push(o);
@@ -862,6 +963,7 @@ class AircraftVisualImpl implements AircraftVisual {
     for (const g of this.ownedGeometries) g.dispose();
     this.discGeometry.dispose();
     this.dotGeometry.dispose();
+    this.far.dispose();
     for (const d of this.holeMeshes.values()) d.geometry.dispose();
   }
 }

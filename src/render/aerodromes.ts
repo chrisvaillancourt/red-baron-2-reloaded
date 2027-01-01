@@ -45,6 +45,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
+import { movesByItself, StillGroup } from './stillGroup';
 
 type F = Node<'float'>;
 type V2 = Node<'vec2'>;
@@ -184,7 +185,7 @@ function tent(): BufferGeometry {
 }
 
 export class AerodromeLayer {
-  readonly group = new Group();
+  readonly group = new StillGroup();
   private readonly canvasMat = new MeshStandardMaterial({ color: 0xb1a584, roughness: 0.95, side: DoubleSide });
   private readonly germanCanvasMat = new MeshStandardMaterial({ color: 0x8d8876, roughness: 0.95, side: DoubleSide });
   private readonly woodMat = new MeshStandardMaterial({ color: 0x5b4632, roughness: 0.9 });
@@ -262,7 +263,7 @@ export class AerodromeLayer {
     const pole = new Mesh(new CylinderGeometry(0.08, 0.12, 7, 6), this.woodMat);
     pole.position.y = 3.5;
     const cone = new Mesh(new ConeGeometry(0.45, 3, 10, 1, true).rotateZ(Math.PI / 2).translate(1.5, 0, 0), this.sockMat);
-    const pivot = new Group();
+    const pivot = movesByItself(new Group());
     pivot.position.y = 6.8;
     pivot.add(cone);
     sock.add(pole, pivot);
@@ -343,6 +344,7 @@ export class AerodromeLayer {
       const worldAng = Math.atan2(-wz, wx);
       pivot.rotation.y = worldAng - fieldRot + Math.sin(this.t * 3.1) * 0.08;
       pivot.rotation.z = -Math.max(0, 1.2 - speed * 0.15) + Math.sin(this.t * 4.3) * 0.05;
+      this.group.moved(pivot);
     }
   }
 }

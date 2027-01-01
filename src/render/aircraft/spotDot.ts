@@ -146,7 +146,9 @@ function createSpotDotMaterial(): SpotDotMaterial {
   return Object.assign(mat, { uniforms: { metresPerPx, pixelRatio } });
 }
 
-export function createSpotDot(span: number): { points: Mesh; material: SpotDotMaterial } {
+/** The dot, and the height in device pixels of the picture it was last drawn in (0 before then). */
+export function createSpotDot(span: number): { points: Mesh; material: SpotDotMaterial; drawnHeight: () => number } {
+  let drawnHeight = 0;
   const material = createSpotDotMaterial();
   // `points` keeps the name callers know from the point-sprite version.
   const points = new Mesh(new PlaneGeometry(1, 1), material);
@@ -154,6 +156,7 @@ export function createSpotDot(span: number): { points: Mesh; material: SpotDotMa
   points.renderOrder = 3;
   points.frustumCulled = false;
   points.onBeforeRender = (renderer: { domElement: HTMLCanvasElement; getPixelRatio(): number }, _scene, camera: Camera) => {
+    drawnHeight = renderer.domElement.height;
     const fov = camera instanceof PerspectiveCamera ? camera.fov : 70;
     const pxPerRad = cssPxPerRad(renderer.domElement.height, renderer.getPixelRatio(), fov);
     const dist = camera.position.distanceTo(points.getWorldPosition(_wp));
@@ -161,7 +164,7 @@ export function createSpotDot(span: number): { points: Mesh; material: SpotDotMa
     material.uniforms.metresPerPx.value = 1 / pxPerRad;
     material.uniforms.pixelRatio.value = renderer.getPixelRatio();
   };
-  return { points, material };
+  return { points, material, drawnHeight: () => drawnHeight };
 }
 
 const _wp = new Vector3();
