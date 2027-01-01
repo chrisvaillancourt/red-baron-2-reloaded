@@ -145,10 +145,14 @@ overcast are ray-marched; Low keeps the sprite puffs and decks. `CloudLayer` (`c
   the cloud's transmittance up to their own distance from the stored range, so smoke in front of a cloud is drawn over it and
   smoke behind fades by the cloud between. The spotting dot (`renderOrder` 3) is drawn before the sheets, so a cloud covers it
   whether it is in front or behind, as with the sprites.
-* **Parity with the AI** (`cloudShape.test.ts`): along 478–1,498 sight lines per weather that graze and cross bodies, the
-  render's transmittance differs from `CloudField.transmittance` by 0.05–0.06 on average with cumulus (0.012 under overcast),
-  and the two agree on whether an aircraft is hidden (transmittance below `SIGHT_MIN_TRANSMITTANCE`) on 96 % of them, the
-  rest split about evenly between the two sides.
+* **Parity with the AI** (`cloudShape.test.ts`): along 489–1,515 sight lines per weather that graze and cross bodies, the
+  render's transmittance differs from `CloudField.transmittance` by 0.07–0.08 on average with cumulus (0.026 under overcast),
+  and the two agree on whether an aircraft is hidden (transmittance below `SIGHT_MIN_TRANSMITTANCE`) on 93 % of them with
+  cumulus and 97 % under overcast; the disagreements split evenly between the two sides with cumulus (17/17, 29/28) and
+  26/16 under overcast. The cumulus keep the AI's ellipsoids, so they are flatter than real ones.
+* **Cost**, measured 2027-01-01 on the M3 Max in headless Chrome, High at 2268×1290: median ms a drawing over seven
+  bursts of 24, with the port's sprite clouds as "before". WebGPU: among cumulus 4.3 → 5.8, overcast at 500 m 6.8 → 8.8,
+  above broken cloud at 3,300 m 3.9 → 7.0. WebGL 2 fallback: 5.1 → 6.7, 7.4 → 9.5, 5.4 → 6.7.
 * **Haze** (`haze.ts`, every preset): density falls by e every 1,100 m of height, and the amount is today's squared
   exponential over the distance times the mean density along the ray (`heightFactor`), so along the ground visibility means
   what the weather says, a level view at 2,000 m sees about six times as far and a view up clears. The white-out inside a cloud
