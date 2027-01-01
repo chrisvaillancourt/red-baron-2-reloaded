@@ -2,7 +2,7 @@
 // group is stopped when it finishes or is interrupted. Shared by checkcommits (F-44) and
 // prefix-check (F-75).
 import { spawn, execFileSync } from 'node:child_process';
-import { createWriteStream, readFileSync, realpathSync } from 'node:fs';
+import { createWriteStream, existsSync, readFileSync, realpathSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -32,6 +32,18 @@ export function isolatedEnv(root, env = process.env) {
   }
   clean.PATH = (env.PATH ?? '').split(':').filter((p) => p && !inside(p)).join(':');
   return clean;
+}
+
+/**
+ * The gate that installs the locked packages: through Socket Firewall where it is installed, with
+ * plain pnpm where it isn't (a cloud session). The lockfile pins every version and its checksum.
+ */
+export function installGate(say, path = process.env.PATH ?? '') {
+  const args = ['install', '--frozen-lockfile'];
+  const firewall = path.split(':').some((dir) => dir && existsSync(join(dir, 'sfw')));
+  if (firewall) return ['install', 'sfw', ['pnpm', ...args]];
+  say('sfw is not installed, so plain pnpm installs the locked packages');
+  return ['install', 'pnpm', args];
 }
 
 /**

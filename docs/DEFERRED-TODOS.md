@@ -135,13 +135,11 @@ and left alone because a refactor should not change how the game plays.
 
 ## Excluded from deferral (still active or already resolved)
 
-- Active/reachable debt stays in FRICTION/STATUS, not this register: **F-25, F-44,
-  F-49, F-51, F-53, F-55, F-56 (+ F-63 two-file comparison), F-57, F-58, F-67,
-  F-72, F-74, F-75**. Being unimplemented is not an external blocker. F-72/F-74
-  pending edits are not published completion; consult STATUS and FRICTION.
+- Debt in our own tools stays in [FRICTION](FRICTION.md) with its trigger, not this register.
+  Being unimplemented is not an external blocker.
 - **F-26/F-28/F-65:** Q-04 delivered the real adapters and 36-repetition defaults;
   do not reimplement. **F-90:** help was exercised; no replay rewrite. **F-63:**
-  instruction fix is done, but the two-file utility joins active F-56.
+  instruction fix is done, and the two-file utility is part of F-56.
 - **F-95 signing:** historical PR10 local signing failure is superseded by the
   current authorized signed `9aa8c3d`, successful with existing settings and pushed
   only to `fix/workflowz-collision`. No authentication/signing change or bypass.

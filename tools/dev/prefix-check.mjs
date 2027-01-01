@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { isolatedEnv, run, stopAll, withScratchWorktree } from './scratch-worktree.mjs';
+import { installGate, isolatedEnv, run, stopAll, withScratchWorktree } from './scratch-worktree.mjs';
 
 const EXCERPT_LINES = 30;
 
@@ -129,7 +129,7 @@ async function main(args) {
         await copyFile(join(root, t), join(directory, t));
       }
       const steps = [
-        ['install', 'sfw', ['pnpm', 'install', '--frozen-lockfile']],
+        installGate(say),
         ['vitest', 'pnpm', ['exec', 'vitest', 'run', '--reporter=default', '--reporter=json',
           `--outputFile.json=${join(directory, '..', 'vitest.json')}`, ...tests]],
       ];

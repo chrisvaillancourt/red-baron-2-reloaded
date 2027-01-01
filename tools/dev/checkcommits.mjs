@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Prove each commit of a series passes on its own (F-44): for every commit, a fresh detached
-// worktree runs `sfw pnpm install --frozen-lockfile`, `pnpm typecheck` and `pnpm test`.
+// worktree runs `sfw pnpm install --frozen-lockfile`, `pnpm typecheck` and `pnpm test`. Where sfw
+// isn't installed, plain pnpm does the install.
 //
 //   pnpm exec node tools/dev/checkcommits.mjs <commit|A..B>…
 //
@@ -10,13 +11,8 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { isolatedEnv, run, stopAll, withScratchWorktree } from './scratch-worktree.mjs';
+import { installGate, isolatedEnv, run, stopAll, withScratchWorktree } from './scratch-worktree.mjs';
 
-const GATES = [
-  ['install', 'sfw', ['pnpm', 'install', '--frozen-lockfile']],
-  ['typecheck', 'pnpm', ['typecheck']],
-  ['test', 'pnpm', ['test']],
-];
 const EXCERPT_LINES = 30;
 
 // A caller inside a Git hook can export these; they would redirect our git calls.
@@ -25,6 +21,13 @@ for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR
 }
 
 const say = (line) => process.stderr.write(`${line}\n`);
+
+const GATES = [
+  installGate(say),
+  ['typecheck', 'pnpm', ['typecheck']],
+  ['test', 'pnpm', ['test']],
+];
+
 const git = (root, ...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: 'pipe' }).trim();
 
 function usage(code, message) {
