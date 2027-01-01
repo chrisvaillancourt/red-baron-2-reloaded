@@ -9,6 +9,9 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 - A merge to `main` deploys if it can change the game (D-140), so the newest successful
   [deploy run on `main`](https://github.com/chrisvaillancourt/red-baron-2-reloaded/actions/workflows/deploy.yml?query=branch%3Amain+event%3Apush+is%3Asuccess)
   is the same game as the live one, and this list can be one merge behind.
+- #71 and #72: the first step of the [visuals plan](visuals.md). Trees out of view are no longer drawn, far-off aircraft are one simple shape, and
+  woods in the distance no longer turn into flat patches ([D-142](../DECISIONS.md)). New tools measure the scene (`pnpm perf:layers`) and show two versions
+  side by side (`pnpm compare:builds`).
 - #68: a flight pauses when the controller flying it disconnects, a near miss no longer heals a wounded pilot, and gusts change
   with time, which makes the air rougher and bombing raids harder ([D-141](../DECISIONS.md)).
 - #66: the browser tests can be started by hand on GitHub's Macs (D-139), and every run of them ends with its slowest tests (D-138).
@@ -31,7 +34,7 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 |---|---|---|
 | Stutter | live | The pauses fixed in D-127 are gone, and the rare 100 ms gap between frames is not the game's: headless Chrome sat idle through it ([Q-16](BACKLOG-ARCHIVE.md#q-16--rare-100-ms-gap-between-frames)). Ten flights in a visible window at 1280×720 kept up with the 120 Hz screen without a late frame. At a real window size High ran at about 120 fps with no late frame, and the steady 30 fps in older human flights was almost certainly the browser's Energy Saver ([Q-17](BACKLOG-ARCHIVE.md#q-17--frame-rate-in-real-play)). |
 | Refactors | live | Owner flies it. `pnpm demo:damage` sets off bullet holes, a fire, a lost wing, the red flash and a gunner following an enemy. Also to look at: messages, sound, the map in flight, and the briefing map while the window is resized. For the game before the refactors, make a worktree of `264b127` with `git worktree add --detach ../rb2r-refactor-main 264b127`, run `sfw pnpm install` there, and add `--port 5175 --root ../rb2r-refactor-main` to the demo. Speed, still pictures and whole missions already match or beat that version ([D-130](../DECISIONS.md)). |
-| Visuals | `feat/visuals-ambition` and a branch for each step | The owner said on 2027-01-01 to work through the [visuals plan](visuals.md): nine steps to a much better-looking game, starting with step 1. Each step gets a pull request with before and after examples. The move to WebGPU also waits for the owner's iPhone check. |
+| Visuals | a branch for each step | The owner said on 2027-01-01 to work through the [visuals plan](visuals.md), with before and after examples in each pull request, and that pull requests may be merged once ready. Step 1 is live. The WebGPU version (step 2) and what builds on it wait for the owner's iPhone and Safari check. |
 | — | — | Waiting on the owner's iPhone and Xbox playtest, which now includes a graphics check of the visuals pass ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)) and the Q-07 and Q-09 decisions. |
 
 ## Next
