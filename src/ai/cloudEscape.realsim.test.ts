@@ -41,7 +41,14 @@ function escape(seed: number): Outcome {
   hurt.damage.zones.pilot = 0.3;
   world.addAI(hurt, 'regular', { seed });
   const back = new Vector3(-Math.sin(heading), 0, Math.cos(heading)).multiplyScalar(1300);
-  const hunter = world.addAircraft({ aircraftId: 'sopwith_camel', side: 'allied', x: start.x + back.x, z: start.z + back.z, alt: c.position.y + 30, heading });
+  const hunter = world.addAircraft({
+    aircraftId: 'sopwith_camel',
+    side: 'allied',
+    x: start.x + back.x,
+    z: start.z + back.z,
+    alt: c.position.y + 30,
+    heading,
+  });
   world.addAI(hunter, 'veteran', { seed: seed + 100 });
   const per = perceptionOf(hunter)!;
   let lostS = 0;
@@ -91,8 +98,14 @@ describe('cloud escape (real sim)', { timeout: 120_000 }, () => {
     const off = SEEDS.map(escape);
     const sum = (xs: Outcome[], k: keyof Outcome) => xs.reduce((a, o) => a + o[k], 0);
     const fmt = (xs: Outcome[]) =>
-      xs.map((o) => `lost ${o.lostS.toFixed(0)}s cloud ${o.inCloudS.toFixed(0)}s (in at ${o.entryAt.toFixed(0)}s) hits ${o.hitsTaken} (in cloud ${o.hitsInCloud}, unseen ${o.hitsUnseen}, <60 s after entry ${o.hitsAfterEntry})`).join('\n  ');
-    const tot = (xs: Outcome[]) => `hits ${sum(xs, 'hitsTaken')} in-cloud ${sum(xs, 'hitsInCloud')} unseen ${sum(xs, 'hitsUnseen')} cloud ${sum(xs, 'inCloudS').toFixed(0)}s lost ${sum(xs, 'lostS').toFixed(0)}s`;
+      xs
+        .map(
+          (o) =>
+            `lost ${o.lostS.toFixed(0)}s cloud ${o.inCloudS.toFixed(0)}s (in at ${o.entryAt.toFixed(0)}s) hits ${o.hitsTaken} (in cloud ${o.hitsInCloud}, unseen ${o.hitsUnseen}, <60 s after entry ${o.hitsAfterEntry})`,
+        )
+        .join('\n  ');
+    const tot = (xs: Outcome[]) =>
+      `hits ${sum(xs, 'hitsTaken')} in-cloud ${sum(xs, 'hitsInCloud')} unseen ${sum(xs, 'hitsUnseen')} cloud ${sum(xs, 'inCloudS').toFixed(0)}s lost ${sum(xs, 'lostS').toFixed(0)}s`;
     const msg = `on (${tot(on)}):\n  ${fmt(on)}\noff (${tot(off)}):\n  ${fmt(off)}`;
     if (process.env.ESCAPE_DEBUG) process.stdout.write(msg + '\n');
     expect(sum(on, 'inCloudS'), msg).toBeGreaterThan(sum(off, 'inCloudS') + 30);

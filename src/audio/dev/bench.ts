@@ -15,7 +15,13 @@ const camera = new PerspectiveCamera(70, 1, 0.1, 10000);
 let player = mockAircraft(1, 'sopwith_camel', 'allied');
 const flyby = mockAircraft(2, 'albatros_dv', 'central');
 flyby.controls.throttle = 1;
-const circlers = [3, 4, 5, 6, 7, 8].map((id, i) => mockAircraft(id, (['fokker_dri', 'albatros_diii', 'pfalz_diiia', 'fokker_dvii', 'halberstadt_clii', 'rumpler_civ'] as AircraftId[])[i], 'central'));
+const circlers = [3, 4, 5, 6, 7, 8].map((id, i) =>
+  mockAircraft(
+    id,
+    (['fokker_dri', 'albatros_diii', 'pfalz_diiia', 'fokker_dvii', 'halberstadt_clii', 'rumpler_civ'] as AircraftId[])[i],
+    'central',
+  ),
+);
 // A separate real store carrier keeps the default Camel and all flight presets intact.
 const bombCarrier = mockAircraft(9, 'dh4', 'allied');
 bombCarrier.state.engineRpm = 0;
@@ -23,8 +29,20 @@ const aircraft = [player, flyby, ...circlers, bombCarrier];
 const world = mockWorld(aircraft);
 
 const params = {
-  rpm: 1250, throttle: 0.8, airspeed: 50, vy: 0, damage: 0, blip: false, dead: false,
-  stalled: false, onGround: false, fire: false, cockpit: true, flyby: false, circlers: false, enemyGuns: false,
+  rpm: 1250,
+  throttle: 0.8,
+  airspeed: 50,
+  vy: 0,
+  damage: 0,
+  blip: false,
+  dead: false,
+  stalled: false,
+  onGround: false,
+  fire: false,
+  cockpit: true,
+  flyby: false,
+  circlers: false,
+  enemyGuns: false,
 };
 type ListenerPreset = 'flight' | 'ground';
 let listenerPreset: ListenerPreset = 'flight';
@@ -77,8 +95,22 @@ function releaseBomb(burst = true) {
   audio.updateFlight(camera, isolated || listenerPreset === 'ground' ? null : player, isolated ? quietWorld : world, 0, params.cockpit);
   emit({ type: 'bomb-released', aircraftId: bombCarrier.id, storeIndex, position: bombCarrier.state.position.clone() });
   bombCarrier.bombs![storeIndex]--;
-  fallingBomb = { position: bombCarrier.state.position.clone(), velocity: bombCarrier.state.velocity.clone(), massKg: store.massKg, explosiveKg: store.explosiveKg, burst };
-  return { carrier: bombCarrier.spec.id, storeIndex, massKg: store.massKg, point: hit.point.toArray(), time: hit.time, listener: camera.position.toArray(), distance: hit.point.distanceTo(camera.position) };
+  fallingBomb = {
+    position: bombCarrier.state.position.clone(),
+    velocity: bombCarrier.state.velocity.clone(),
+    massKg: store.massKg,
+    explosiveKg: store.explosiveKg,
+    burst,
+  };
+  return {
+    carrier: bombCarrier.spec.id,
+    storeIndex,
+    massKg: store.massKg,
+    point: hit.point.toArray(),
+    time: hit.time,
+    listener: camera.position.toArray(),
+    distance: hit.point.distanceTo(camera.position),
+  };
 }
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -88,7 +120,10 @@ const meter = $('meter').firstElementChild as HTMLDivElement;
 function button(parent: string, label: string, onClick: () => void): HTMLButtonElement {
   const b = document.createElement('button');
   b.textContent = label;
-  b.onclick = () => { void audio.resume(); onClick(); };
+  b.onclick = () => {
+    void audio.resume();
+    onClick();
+  };
   $(parent).appendChild(b);
   return b;
 }
@@ -96,10 +131,17 @@ function button(parent: string, label: string, onClick: () => void): HTMLButtonE
 function slider(parent: string, label: string, min: number, max: number, step: number, value: number, onInput: (v: number) => void): void {
   const l = document.createElement('label');
   const s = document.createElement('input');
-  s.type = 'range'; s.min = String(min); s.max = String(max); s.step = String(step); s.value = String(value);
+  s.type = 'range';
+  s.min = String(min);
+  s.max = String(max);
+  s.step = String(step);
+  s.value = String(value);
   const out = document.createElement('span');
   out.textContent = String(value);
-  s.oninput = () => { onInput(Number(s.value)); out.textContent = s.value; };
+  s.oninput = () => {
+    onInput(Number(s.value));
+    out.textContent = s.value;
+  };
   l.append(label, s, out);
   $(parent).appendChild(l);
 }
@@ -109,7 +151,10 @@ function check(parent: string, label: string, key: keyof typeof params): void {
   const c = document.createElement('input');
   c.type = 'checkbox';
   c.checked = params[key] as boolean;
-  c.onchange = () => { (params as Record<string, unknown>)[key] = c.checked; void audio.resume(); };
+  c.onchange = () => {
+    (params as Record<string, unknown>)[key] = c.checked;
+    void audio.resume();
+  };
   l.append(c, label);
   $(parent).appendChild(l);
 }
@@ -119,23 +164,39 @@ function emit(e: GameEvent): void {
 }
 
 // --- Controls ---------------------------------------------------------------
-$('start').onclick = async () => { await audio.resume(); await audio.warmUp?.(); };
+$('start').onclick = async () => {
+  await audio.resume();
+  await audio.warmUp?.();
+};
 
-let vol = { master: 0.8, music: 0.6, fx: 0.9 };
+const vol = { master: 0.8, music: 0.6, fx: 0.9 };
 const applyVol = () => audio.setVolumes(vol.master, vol.music, vol.fx);
-slider('volumes', 'master', 0, 1, 0.05, vol.master, (v) => { vol.master = v; applyVol(); });
-slider('volumes', 'music', 0, 1, 0.05, vol.music, (v) => { vol.music = v; applyVol(); });
-slider('volumes', 'effects', 0, 1, 0.05, vol.fx, (v) => { vol.fx = v; applyVol(); });
+slider('volumes', 'master', 0, 1, 0.05, vol.master, (v) => {
+  vol.master = v;
+  applyVol();
+});
+slider('volumes', 'music', 0, 1, 0.05, vol.music, (v) => {
+  vol.music = v;
+  applyVol();
+});
+slider('volumes', 'effects', 0, 1, 0.05, vol.fx, (v) => {
+  vol.fx = v;
+  applyVol();
+});
 applyVol();
 
-for (const cue of ['menu', 'briefing', 'flight', 'victory', 'defeat', 'medal', 'none'] as MusicCue[]) button('music', cue, () => audio.playMusic(cue));
+for (const cue of ['menu', 'briefing', 'flight', 'victory', 'defeat', 'medal', 'none'] as MusicCue[])
+  button('music', cue, () => audio.playMusic(cue));
 for (const s of ['click', 'hover', 'confirm', 'back', 'typewriter', 'stamp'] as const) button('ui', s, () => audio.playUi(s));
-button('ui', 'type a line', () => { for (let i = 0; i < 14; i++) setTimeout(() => audio.playUi('typewriter'), i * (70 + Math.random() * 60)); });
+button('ui', 'type a line', () => {
+  for (let i = 0; i < 14; i++) setTimeout(() => audio.playUi('typewriter'), i * (70 + Math.random() * 60));
+});
 
 const select = document.createElement('select');
 for (const s of AIRCRAFT_LIST) {
   const o = document.createElement('option');
-  o.value = s.id; o.textContent = `${s.name} (${s.performance.engineName})`;
+  o.value = s.id;
+  o.textContent = `${s.name} (${s.performance.engineName})`;
   if (s.id === player.spec.id) o.selected = true;
   select.appendChild(o);
 }
@@ -164,13 +225,18 @@ button('player', 'listener: ground (2 m AGL)', () => setListenerPreset('ground')
 for (const g of ['vickers', 'spandau', 'lewis', 'parabellum', 'hotchkiss'] as GunType[]) {
   const b = button('guns', g, () => {});
   let timer: ReturnType<typeof setInterval> | null = null;
-  const stop = () => { if (timer) clearInterval(timer); timer = null; b.classList.remove('active'); };
+  const stop = () => {
+    if (timer) clearInterval(timer);
+    timer = null;
+    b.classList.remove('active');
+  };
   b.onpointerdown = () => {
     void audio.resume();
     b.classList.add('active');
     const enemy = params.enemyGuns;
     const period = 60000 / GUNS[g].rpmSynchronized;
-    const fire = () => emit({ type: 'gun-fired', shooterId: enemy ? 2 : 1, gun: g, position: (enemy ? flyby : player).state.position.clone() });
+    const fire = () =>
+      emit({ type: 'gun-fired', shooterId: enemy ? 2 : 1, gun: g, position: (enemy ? flyby : player).state.position.clone() });
     fire();
     timer = setInterval(fire, period);
   };
@@ -188,13 +254,19 @@ button('own', 'burst of hits', () => {
   const zones = ['leftWing', 'rightWing', 'fuselage', 'tail', 'engine', 'fuselage'] as const;
   zones.forEach((zone, i) => setTimeout(() => emit({ type: 'bullet-hit', targetId: 1, shooterId: 2, position: P(), zone }), i * 70));
 });
-button('own', 'jam', () => { player.guns[0].jammed = true; emit({ type: 'gun-jammed', aircraftId: 1, mountIndex: 0 }); });
+button('own', 'jam', () => {
+  player.guns[0].jammed = true;
+  emit({ type: 'gun-jammed', aircraftId: 1, mountIndex: 0 });
+});
 button('own', 'hammer (clearJam press)', () => {
   player.guns[0].jammed = true;
   player.controls.clearJam = true;
   setTimeout(() => (player.controls.clearJam = false), 80);
 });
-button('own', 'cleared', () => { player.guns[0].jammed = false; emit({ type: 'gun-cleared', aircraftId: 1, mountIndex: 0 }); });
+button('own', 'cleared', () => {
+  player.guns[0].jammed = false;
+  emit({ type: 'gun-cleared', aircraftId: 1, mountIndex: 0 });
+});
 button('own', 'Lewis drum change', () => emit({ type: 'drum-change', aircraftId: 1, mountIndex: 1 }));
 button('own', 'out of ammo', () => emit({ type: 'out-of-ammo', aircraftId: 1, mountIndex: 0 }));
 button('own', 'engine damaged', () => emit({ type: 'engine-damaged', aircraftId: 1 }));
@@ -206,24 +278,62 @@ button('own', 'collision', () => emit({ type: 'collision', aId: 1, bId: 2, posit
 
 // --- World ------------------------------------------------------------------
 const at = (dx: number, dy: number, dz: number) => P().add(new Vector3(dx, dy, dz));
-const groundAt = (x: number, z: number) => new Vector3(player.state.position.x + x, world.groundHeightAt(player.state.position.x + x, player.state.position.z + z), player.state.position.z + z);
+const groundAt = (x: number, z: number) =>
+  new Vector3(
+    player.state.position.x + x,
+    world.groundHeightAt(player.state.position.x + x, player.state.position.z + z),
+    player.state.position.z + z,
+  );
 check('world', 'fly-by (Albatros, 60 m/s, 50 m)', 'flyby');
 check('world', 'six aircraft circling', 'circlers');
 button('world', 'flak 150 m', () => emit({ type: 'flak-burst', position: at(100, 60, -90) }));
-button('world', 'flak barrage', () => { for (let i = 0; i < 6; i++) setTimeout(() => emit({ type: 'flak-burst', position: at((Math.random() - 0.5) * 900, (Math.random() - 0.3) * 300, -200 - Math.random() * 700) }), i * 400); });
+button('world', 'flak barrage', () => {
+  for (let i = 0; i < 6; i++)
+    setTimeout(
+      () =>
+        emit({ type: 'flak-burst', position: at((Math.random() - 0.5) * 900, (Math.random() - 0.3) * 300, -200 - Math.random() * 700) }),
+      i * 400,
+    );
+});
 button('world', 'explosion 400 m', () => emit({ type: 'explosion', position: at(-300, -250, -200), size: 2 }));
-button('world', 'balloon flames 600 m', () => emit({ type: 'balloon-destroyed', balloonId: 50, killerId: 1, position: at(400, -200, -400) }));
-button('world', 'crash 300 m', () => emit({ type: 'aircraft-destroyed', victimId: 99 + Math.floor(Math.random() * 1e6), killerId: 1, outcome: 'crashed', position: groundAt(200, -200) }));
+button('world', 'balloon flames 600 m', () =>
+  emit({ type: 'balloon-destroyed', balloonId: 50, killerId: 1, position: at(400, -200, -400) }),
+);
+button('world', 'crash 300 m', () =>
+  emit({
+    type: 'aircraft-destroyed',
+    victimId: 99 + Math.floor(Math.random() * 1e6),
+    killerId: 1,
+    outcome: 'crashed',
+    position: groundAt(200, -200),
+  }),
+);
 button('world', 'enemy bursts at 300 m', () => {
-  for (let i = 0; i < 20; i++) setTimeout(() => emit({ type: 'gun-fired', shooterId: 2, gun: 'spandau', position: at(200, 50, -200) }), i * 130);
+  for (let i = 0; i < 20; i++)
+    setTimeout(() => emit({ type: 'gun-fired', shooterId: 2, gun: 'spandau', position: at(200, 50, -200) }), i * 130);
 });
 button('world', 'near misses', () => spawnBullets(8));
 button('world', 'bomb release (own)', () => emit({ type: 'bomb-released', aircraftId: 1, storeIndex: 0, position: P() }));
-button('world', 'falling bomb (D.H.4 → ground)', () => { releaseBomb(); });
+button('world', 'falling bomb (D.H.4 → ground)', () => {
+  releaseBomb();
+});
 button('world', 'reset falling bomb', resetBomb);
-button('world', 'bomb burst 300 m (23 kg)', () => emit({ type: 'bomb-exploded', shooterId: 1, position: groundAt(200, -200), explosiveKg: 23, damagedTargetIds: [] }));
+button('world', 'bomb burst 300 m (23 kg)', () =>
+  emit({ type: 'bomb-exploded', shooterId: 1, position: groundAt(200, -200), explosiveKg: 23, damagedTargetIds: [] }),
+);
 button('world', 'stick of bombs 1 km', () => {
-  for (let i = 0; i < 6; i++) setTimeout(() => emit({ type: 'bomb-exploded', shooterId: 2, position: groundAt(-700 + i * 40, -600), explosiveKg: i % 3 === 2 ? 1.5 : 23, damagedTargetIds: [] }), i * 350);
+  for (let i = 0; i < 6; i++)
+    setTimeout(
+      () =>
+        emit({
+          type: 'bomb-exploded',
+          shooterId: 2,
+          position: groundAt(-700 + i * 40, -600),
+          explosiveKg: i % 3 === 2 ? 1.5 : 23,
+          damagedTargetIds: [],
+        }),
+      i * 350,
+    );
 });
 button('world', 'offline self-test', async () => {
   status.textContent = 'rendering…';
@@ -233,7 +343,11 @@ button('world', 'offline self-test', async () => {
 });
 
 // --- Near-miss bullets --------------------------------------------------------
-interface FakeBullet extends BulletView { position: Vector3; velocity: Vector3; age: number }
+interface FakeBullet extends BulletView {
+  position: Vector3;
+  velocity: Vector3;
+  age: number;
+}
 const bullets: FakeBullet[] = [];
 function spawnBullets(n: number): void {
   for (let i = 0; i < n; i++) {
@@ -305,7 +419,8 @@ function frame(now: number): void {
         const f = groundCrossing(prev, b.position, world.groundHeightAt(prev.x, prev.z), ground);
         const point = prev.clone().lerp(b.position, f);
         point.y = world.groundHeightAt(point.x, point.z);
-        if (b.burst) emit({ type: 'bomb-exploded', shooterId: bombCarrier.id, position: point, explosiveKg: b.explosiveKg, damagedTargetIds: [] });
+        if (b.burst)
+          emit({ type: 'bomb-exploded', shooterId: bombCarrier.id, position: point, explosiveKg: b.explosiveKg, damagedTargetIds: [] });
         fallingBomb = null;
       }
     }
@@ -319,10 +434,33 @@ function frame(now: number): void {
   let peak = 0;
   for (const v of buf) peak = Math.max(peak, Math.abs(v));
   meter.style.width = `${Math.min(100, peak * 100)}%`;
-  if (!status.textContent?.startsWith('{')) status.textContent = `${audio.context.state} · listener: ${listenerPreset} · bomb: ${fallingBomb ? `${fallingBomb.position.y.toFixed(0)} m` : 'none'} · music: ${audio.currentMusic} · peak ${peak.toFixed(2)}`;
+  if (!status.textContent?.startsWith('{'))
+    status.textContent = `${audio.context.state} · listener: ${listenerPreset} · bomb: ${fallingBomb ? `${fallingBomb.position.y.toFixed(0)} m` : 'none'} · music: ${audio.currentMusic} · peak ${peak.toFixed(2)}`;
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 // Exposed for Playwright QA.
-Object.assign(window, { __bench: { audio, tap, params, emit, spawnBullets, setListenerPreset, releaseBomb, resetBomb, setIsolated: (value: boolean) => { isolated = value; resetBomb(); }, getPositions: () => ({ listener: camera.position.toArray(), player: player.state.position.toArray(), carrier: bombCarrier.state.position.toArray(), bomb: fallingBomb?.position.toArray() ?? null }) }, __audioSelfTest: runSelfTest });
+Object.assign(window, {
+  __bench: {
+    audio,
+    tap,
+    params,
+    emit,
+    spawnBullets,
+    setListenerPreset,
+    releaseBomb,
+    resetBomb,
+    setIsolated: (value: boolean) => {
+      isolated = value;
+      resetBomb();
+    },
+    getPositions: () => ({
+      listener: camera.position.toArray(),
+      player: player.state.position.toArray(),
+      carrier: bombCarrier.state.position.toArray(),
+      bomb: fallingBomb?.position.toArray() ?? null,
+    }),
+  },
+  __audioSelfTest: runSelfTest,
+});

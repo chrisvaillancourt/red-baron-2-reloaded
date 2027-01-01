@@ -44,7 +44,11 @@ export function matchPreset(r: RealismSettings): keyof typeof REALISM_PRESETS | 
 }
 
 const REALISM_ROWS: { key: keyof RealismSettings; name: string; desc: string }[] = [
-  { key: 'engineTorque', name: 'Engine torque', desc: 'Rotary engines pull the aeroplane into turns (the Camel’s famous snap to the right).' },
+  {
+    key: 'engineTorque',
+    name: 'Engine torque',
+    desc: 'Rotary engines pull the aeroplane into turns (the Camel’s famous snap to the right).',
+  },
   { key: 'gunJams', name: 'Gun jams', desc: 'Hot guns jam. Hammer the breech to clear them.' },
   { key: 'limitedAmmo', name: 'Limited ammunition', desc: 'Belts run out; Lewis drums must be changed.' },
   { key: 'limitedFuel', name: 'Limited fuel', desc: 'Keep an eye on the gauge on long patrols.' },
@@ -119,16 +123,23 @@ export const optionsScreen: ScreenFactory = (ctx) => {
         ),
       ),
       ...REALISM_ROWS.map((r) =>
-        optRow(r.name, r.desc, toggle(s().realism[r.key] as boolean, (v) => (set((g) => ((g.realism[r.key] as boolean) = v)), paintPreset()), r.name)),
+        optRow(
+          r.name,
+          r.desc,
+          toggle(s().realism[r.key] as boolean, (v) => (set((g) => ((g.realism[r.key] as boolean) = v)), paintPreset()), r.name),
+        ),
       ),
-      optRow(
-        'Enemy skill',
-        'Adjusts the skill of every enemy pilot.',
-        [
-          rangeInput({ min: -1, max: 1, step: 0.1, value: s().realism.enemySkillBias, label: 'Enemy skill', onInput: (v) => (set((g) => (g.realism.enemySkillBias = v)), paintSkill(), paintPreset()) }),
-          skillVal,
-        ],
-      ),
+      optRow('Enemy skill', 'Adjusts the skill of every enemy pilot.', [
+        rangeInput({
+          min: -1,
+          max: 1,
+          step: 0.1,
+          value: s().realism.enemySkillBias,
+          label: 'Enemy skill',
+          onInput: (v) => (set((g) => (g.realism.enemySkillBias = v)), paintSkill(), paintPreset()),
+        }),
+        skillVal,
+      ]),
     );
   };
 
@@ -152,7 +163,14 @@ export const optionsScreen: ScreenFactory = (ctx) => {
         ),
       ),
       optRow('Field of view', 'Vertical field of view in the cockpit.', [
-        rangeInput({ min: 50, max: 100, step: 1, value: s().fov, label: 'Field of view', onInput: (v) => (set((g) => (g.fov = v)), (fovVal.textContent = `${v}°`)) }),
+        rangeInput({
+          min: 50,
+          max: 100,
+          step: 1,
+          value: s().fov,
+          label: 'Field of view',
+          onInput: (v) => (set((g) => (g.fov = v)), (fovVal.textContent = `${v}°`)),
+        }),
         fovVal,
       ]),
       optRow(
@@ -168,7 +186,11 @@ export const optionsScreen: ScreenFactory = (ctx) => {
           (v) => set((g) => (g.units = v)),
         ),
       ),
-      optRow('Tutorial hints', 'Show tips during your first flights.', toggle(s().showTutorialHints, (v) => set((g) => (g.showTutorialHints = v)), 'Tutorial hints')),
+      optRow(
+        'Tutorial hints',
+        'Show tips during your first flights.',
+        toggle(s().showTutorialHints, (v) => set((g) => (g.showTutorialHints = v)), 'Tutorial hints'),
+      ),
     );
   };
 
@@ -196,7 +218,11 @@ export const optionsScreen: ScreenFactory = (ctx) => {
       vol('Master volume', 'masterVolume'),
       vol('Music', 'musicVolume'),
       vol('Effects', 'effectsVolume'),
-      optRow('Test', 'Play a sample sound.', h('button', { class: 'btn small', onClick: () => ctx.services.audio.playUi('stamp') }, 'Play')),
+      optRow(
+        'Test',
+        'Play a sample sound.',
+        h('button', { class: 'btn small', onClick: () => ctx.services.audio.playUi('stamp') }, 'Play'),
+      ),
     );
   };
 
@@ -220,14 +246,36 @@ export const optionsScreen: ScreenFactory = (ctx) => {
           'Mouse flying',
         ),
       ),
-      optRow('Invert pitch', 'Push forward to climb.', toggle(s().controls.invertPitch, (v) => set((g) => (g.controls.invertPitch = v)), 'Invert pitch')),
+      optRow(
+        'Invert pitch',
+        'Push forward to climb.',
+        toggle(s().controls.invertPitch, (v) => set((g) => (g.controls.invertPitch = v)), 'Invert pitch'),
+      ),
       optRow('Mouse sensitivity', null, [
-        rangeInput({ min: 0.1, max: 3, step: 0.1, value: s().controls.mouseSensitivity, label: 'Mouse sensitivity', onInput: (v) => (set((g) => (g.controls.mouseSensitivity = v)), (sensVal.textContent = v.toFixed(1))) }),
+        rangeInput({
+          min: 0.1,
+          max: 3,
+          step: 0.1,
+          value: s().controls.mouseSensitivity,
+          label: 'Mouse sensitivity',
+          onInput: (v) => (set((g) => (g.controls.mouseSensitivity = v)), (sensVal.textContent = v.toFixed(1))),
+        }),
         sensVal,
       ]),
-      optRow('Gamepad', 'Use a connected controller in flight and Airfield Defense, or a Logitech Extreme 3D joystick in flight.', toggle(s().controls.gamepadEnabled, (v) => set((g) => (g.controls.gamepadEnabled = v)), 'Gamepad')),
+      optRow(
+        'Gamepad',
+        'Use a connected controller in flight and Airfield Defense, or a Logitech Extreme 3D joystick in flight.',
+        toggle(s().controls.gamepadEnabled, (v) => set((g) => (g.controls.gamepadEnabled = v)), 'Gamepad'),
+      ),
       optRow('Stick dead zone', null, [
-        rangeInput({ min: 0, max: 0.4, step: 0.01, value: s().controls.gamepadDeadzone, label: 'Dead zone', onInput: (v) => (set((g) => (g.controls.gamepadDeadzone = v)), (dzVal.textContent = `${Math.round(v * 100)}%`)) }),
+        rangeInput({
+          min: 0,
+          max: 0.4,
+          step: 0.01,
+          value: s().controls.gamepadDeadzone,
+          label: 'Dead zone',
+          onInput: (v) => (set((g) => (g.controls.gamepadDeadzone = v)), (dzVal.textContent = `${Math.round(v * 100)}%`)),
+        }),
         dzVal,
       ]),
     );
@@ -260,7 +308,11 @@ export const optionsScreen: ScreenFactory = (ctx) => {
           rows.push(h('tr', null, h('td', null, a.label), h('td', null, cap(0)), h('td', null, cap(1))));
         }
       }
-      setChildren(table, h('thead', null, h('tr', null, h('th', null, 'Action'), h('th', null, 'Primary'), h('th', null, 'Secondary'))), h('tbody', null, ...rows));
+      setChildren(
+        table,
+        h('thead', null, h('tr', null, h('th', null, 'Action'), h('th', null, 'Primary'), h('th', null, 'Secondary'))),
+        h('tbody', null, ...rows),
+      );
     };
     const listen = (btn: HTMLButtonElement, action: string, slot: number) => {
       stopListening?.();
@@ -283,7 +335,9 @@ export const optionsScreen: ScreenFactory = (ctx) => {
         set((g) => (g.controls.keyBindings = rebind(g.controls.keyBindings, action, slot, e.code, 'swap')));
         if (conflicts.length) ctx.toast(`${codeLabel(e.code)} moved from “${actionLabel(conflicts[0])}”.`);
         paint();
-        requestAnimationFrame(() => (table.querySelectorAll('.keycap')[ACTIONS.findIndex((x) => x.id === action) * 2 + slot] as HTMLElement | undefined)?.focus());
+        requestAnimationFrame(() =>
+          (table.querySelectorAll('.keycap')[ACTIONS.findIndex((x) => x.id === action) * 2 + slot] as HTMLElement | undefined)?.focus(),
+        );
       };
       const onDown = (e: MouseEvent) => {
         if (e.target !== btn) {
@@ -307,13 +361,23 @@ export const optionsScreen: ScreenFactory = (ctx) => {
       h(
         'div',
         { class: 'presets' },
-        h('span', { class: 'typed muted', style: 'font-size:.85em;flex:1' }, 'Click a key, then press the new key. Delete clears a slot; Esc cancels. Keys that collide are swapped.'),
+        h(
+          'span',
+          { class: 'typed muted', style: 'font-size:.85em;flex:1' },
+          'Click a key, then press the new key. Delete clears a slot; Esc cancels. Keys that collide are swapped.',
+        ),
         h(
           'button',
           {
             class: 'btn small',
             onClick: async () => {
-              if (await ctx.confirm({ title: 'Restore default keys?', body: 'All key bindings return to the standard layout.', confirmLabel: 'Restore' })) {
+              if (
+                await ctx.confirm({
+                  title: 'Restore default keys?',
+                  body: 'All key bindings return to the standard layout.',
+                  confirmLabel: 'Restore',
+                })
+              ) {
                 set((g) => (g.controls.keyBindings = structuredClone(DEFAULT_KEY_BINDINGS)));
                 paint();
               }

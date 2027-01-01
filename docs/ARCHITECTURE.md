@@ -100,7 +100,7 @@ Both launcher directions reject overlapping flight/defense sessions.
 
 * `pnpm dev` — play at http://localhost:5173
 * `pnpm test` — Vitest unit tests followed by CPU-only tool regressions (also used by CI); `pnpm typecheck`; `pnpm build`
-* `pnpm check` — complete CPU gate: typecheck, all unit/tool tests, then production bundling; typechecks once
+* `pnpm check` — complete CPU gate: layout, typecheck, lint, all unit/tool tests, then production bundling; typechecks once
 * `pnpm e2e` — Playwright browser tests (also run on each pull request, without a GPU: D-133); `pnpm e2e:soak` — 20-flight leak soak
 * `pnpm build && pnpm preview --port 5325` then `pnpm prodcheck 5325` — production-build check
 * `blender --background --factory-startup --python tools/blender/build_models.py` — regenerate models
@@ -225,7 +225,8 @@ be reused. Equal observations are evidence for these inputs, not a proof for eve
 `ai-equivalence.mjs` traces AI/sim combat (harness cases plus a SimCore quick mission)
 for refactor-only changes, and `flight-equivalence.mjs` compares digests of whole flights
 on missions of every type; see docs/ai.md "Tests" → "Refactor equivalence".
-`scenery-equivalence.mjs` compares digests of the height field, front line, land use, rivers,
+`flightmodel-equivalence.mjs` flies every aircraft at each flight model level, for changes to the
+flight model. `scenery-equivalence.mjs` compares digests of the height field, front line, land use, rivers,
 roads and crater grids across the sector and of finished terrain chunks, tree cells and town
 tiles: run it with `world-equivalence.mjs` for changes in `src/world` or in the builders the
 workers run. `sim-bench.mjs` times flights and those builders on both sides. Each

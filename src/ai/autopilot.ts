@@ -82,10 +82,8 @@ export function defaultGains(rollRate: number, pitchRate: number): AutopilotGain
   };
 }
 
-const _f = new Vector3();
 const _u = new Vector3();
 const _r = new Vector3();
-const _v = new Vector3();
 const _d = new Vector3();
 const _ref = new Vector3();
 const _perp = new Vector3();
@@ -97,11 +95,31 @@ const _ff = new Vector3();
 const _qInv = new Quaternion();
 /** Nose-to-aim error below which fine aiming (softened bank, rudder pointing) blends in. */
 const FINE_AIM = 10 * DEG;
-// Scratch for groundCheck only (fly() holds _f/_u/_r/_v/_p across the call).
+// Scratch for groundCheck only.
 const _gcV = new Vector3();
 const _gcUp = new Vector3();
 const _gcR = new Vector3();
 const _gcU = new Vector3();
+
+/** What is the same all through one call of fly(). */
+interface Tick {
+  readonly ac: AircraftEntity;
+  readonly cmd: SteerCommand;
+  readonly world: WorldQuery;
+  readonly dt: number;
+  readonly maxG: number;
+  readonly minAgl: number;
+  /** Load factor the wing can carry at this speed, and how much of it is wise to use. */
+  readonly nAvail: number;
+  readonly nUsable: number;
+}
+
+/** What the controls are to bring about: how far to roll (rad), the load factor, and any rudder beyond nulling the slip. */
+interface Demand {
+  roll: number;
+  g: number;
+  yaw: number;
+}
 
 export class Autopilot {
   gains: AutopilotGains;
@@ -110,7 +128,7 @@ export class Autopilot {
   groundEmergency = false;
   lastNDes = 1;
   lastRollErr = 0;
-  dbg = "";
+  dbg = '';
   /** Build the per-tick `dbg` string (tuning probes only; allocates every tick). */
   trace = false;
 
@@ -121,8 +139,18 @@ export class Autopilot {
   private hasPrevD = false;
   private prevRollErr = 0;
   private rollSign = 1;
-  private prevHeading = 0;
   private first = true;
+  // Where the aircraft points and how it moves this tick (readMotion).
+  private readonly nose = new Vector3();
+  private readonly up = new Vector3();
+  private readonly right = new Vector3();
+  /** Direction of flight, or the nose's when barely moving. */
+  private readonly path = new Vector3();
+  /** Speed along it, m/s, at least 1. */
+  private V = 1;
+  private bank = 0;
+  private heading = 0;
+  private headingRate = 0;
   /** Seconds of fly() calls (the autopilot's own clock). */
   private clock = 0;
   private recoverSince = 0;
@@ -253,109 +281,169 @@ export class Autopilot {
 
   fly(ac: AircraftEntity, cmd: SteerCommand, world: WorldQuery, dt: number): void {
     const s = ac.state;
-    const c = ac.controls;
-    const k = this.gains;
-    const q = s.orientation;
-    const f = _f.set(0, 0, -1).applyQuaternion(q);
-    const u = _u.set(0, 1, 0).applyQuaternion(q);
-    const r = _r.set(1, 0, 0).applyQuaternion(q);
-    const V = Math.max(1, s.velocity.length());
-    const vhat = _v.copy(s.velocity).divideScalar(V);
-    if (V < 2) vhat.copy(f);
-    const heading = headingOf(f);
-    if (this.first) {
-      this.prevHeading = heading;
-      this.first = false;
-    }
-    this.clock += dt;
-    this.fineAim = 0;
-    const headingRate = wrapPi(heading - this.prevHeading) / Math.max(dt, 1e-3);
-    this.prevHeading = heading;
-
+    this.readMotion(s, dt);
     // Structural envelope (mirrors the sim: wing damage lowers both limits).
     const wd = Math.max(ac.damage.zones.leftWing, ac.damage.zones.rightWing);
     this.structuralG = this.traits.gLimit * (1 - 0.5 * wd) * 0.85;
     this.vneNow = this.traits.vne * (1 - 0.3 * wd);
-
-    c.blip = false;
+    this.fineAim = 0;
+    ac.controls.blip = false;
     if (s.onGround && cmd.speed === 0) {
-      // Rollout: stick back holds the tail down; aileron keeps the wings level (a
-      // dropped wingtip at speed is a crash) and rudder tracks the landing direction.
-      const bk = Math.atan2(-r.y, u.y);
-      c.pitch = 0.3;
-      c.roll = clamp(-bk * 2.5 + s.angularVelocity.z * 0.5, -1, 1);
-      const hdgErr = wrapPi(headingOf(cmd.dir) - heading);
-      c.yaw = clamp(hdgErr * 2 + s.angularVelocity.y * 0.6, -1, 1);
-      c.throttle = 0;
+      this.rollOut(ac, cmd);
       return;
     }
+    const t = this.startTick(ac, cmd, world, dt);
 
-    const bank = Math.atan2(-r.y, u.y);
-    const maxG = cmd.maxG ?? this.defaultMaxG;
+    // ---- the direction to fly, kept clear of the ground and of what the aircraft can't do
+    const d = _d.copy(cmd.dir);
+    if (d.lengthSq() < 1e-9) d.copy(this.path);
+    d.normalize();
+    // Emergency pull-ups may exceed the comfortable structural cap: the ground is certain death.
+    const nPull = Math.min(Math.max(t.maxG, 4), t.nAvail * 0.9 * this.availScale, this.structuralG);
+    const ground = this.groundCheck(ac, world, t.minAgl, cmd.lowLevel === true, nPull);
+    this.groundEmergency = ground.emergency;
+    this.saveEnergy(cmd, d);
+    this.governDive(cmd, d);
+    if (ground.climb > 0 && d.y < ground.climb) this.climbClear(ground.climb, d);
+
+    // ---- the roll and load factor that take it there
+    this.watchForStall(s, cmd);
+    let want: Demand;
+    if (this.recovering) want = this.recover(ac, t);
+    else if (ground.emergency) want = this.pullUp(nPull);
+    else if (this.overspeed > 0.45 && this.path.y < -0.35) want = this.pullUp(this.structuralG * 0.75);
+    else want = this.turnToward(d, t);
+    if (Math.abs(want.roll) > 0.2) this.rollSign = Math.sign(want.roll) || 1;
+    want.g = this.limitLoad(want.g, t, ground.emergency ? nPull : null);
+    this.lastNDes = want.g;
+    this.prevD.copy(d);
+    this.hasPrevD = true;
+
+    // ---- the controls
+    const rollRate = wrapPi(want.roll - this.prevRollErr) / Math.max(dt, 1e-3);
+    this.prevRollErr = want.roll;
+    this.lastRollErr = want.roll;
+    // Adapt to the real stall boundary: each fresh stall trims the usable g.
+    if (s.stalled && !this.wasStalled) this.availScale = Math.max(0.55, this.availScale * 0.92);
+    else if (!s.stalled) this.availScale = Math.min(1, this.availScale + 0.01 * dt);
+    this.wasStalled = s.stalled;
+    if (this.co) this.modelLaw(ac, want.roll, want.g, world, dt);
+    else this.genericLaw(ac, want, rollRate, dt);
+    this.setRudder(ac, want.yaw);
+    this.setThrottle(t, ground.emergency);
+  }
+
+  /** Where the aircraft points and how it moves, for the rest of the tick. */
+  private readMotion(s: FlightState, dt: number): void {
+    const q = s.orientation;
+    this.nose.set(0, 0, -1).applyQuaternion(q);
+    this.up.set(0, 1, 0).applyQuaternion(q);
+    this.right.set(1, 0, 0).applyQuaternion(q);
+    this.bank = Math.atan2(-this.right.y, this.up.y);
+    this.V = Math.max(1, s.velocity.length());
+    if (this.V < 2) this.path.copy(this.nose);
+    else this.path.copy(s.velocity).divideScalar(this.V);
+    const heading = headingOf(this.nose);
+    if (this.first) {
+      this.heading = heading;
+      this.first = false;
+    }
+    this.clock += dt;
+    this.headingRate = wrapPi(heading - this.heading) / Math.max(dt, 1e-3);
+    this.heading = heading;
+  }
+
+  /**
+   * On the ground and stopping: stick back holds the tail down; aileron keeps the wings level
+   * (a dropped wingtip at speed is a crash) and rudder tracks the landing direction.
+   */
+  private rollOut(ac: AircraftEntity, cmd: SteerCommand): void {
+    const c = ac.controls;
+    const w = ac.state.angularVelocity;
+    c.pitch = 0.3;
+    c.roll = clamp(-this.bank * 2.5 + w.z * 0.5, -1, 1);
+    c.yaw = clamp(wrapPi(headingOf(cmd.dir) - this.heading) * 2 + w.y * 0.6, -1, 1);
+    c.throttle = 0;
+  }
+
+  private startTick(ac: AircraftEntity, cmd: SteerCommand, world: WorldQuery, dt: number): Tick {
+    const { stallSpeed } = this.traits;
     // Available g before the wing stalls, from the speed/stall-speed ratio.
-    const rhoRatio = world.env.airDensityAt(s.position.y) / 1.225;
-    const nAvail = Math.max(0.5, (V / this.traits.stallSpeed) ** 2 * rhoRatio);
+    const rhoRatio = world.env.airDensityAt(ac.state.position.y) / 1.225;
+    const nAvail = Math.max(0.5, (this.V / stallSpeed) ** 2 * rhoRatio);
     // Energy-aware g: near the stall a sustained max-g turn bleeds the last of the speed
     // and ends in a stall (the low-level killer). Taper the usable g toward 1 as the true
     // airspeed approaches ~1.12 Vs so the aircraft flies out and accelerates instead.
-    const vsTrue = this.traits.stallSpeed / Math.sqrt(Math.max(0.2, rhoRatio));
-    const energyK = clamp((V / vsTrue - 1.12) / 0.28, 0, 1);
-    const nUsable = cmd.landing ? nAvail * 0.92 * this.availScale : 1 + (nAvail * 0.92 * this.availScale - 1) * (0.2 + 0.8 * energyK);
+    const vsTrue = stallSpeed / Math.sqrt(Math.max(0.2, rhoRatio));
+    const energyK = clamp((this.V / vsTrue - 1.12) / 0.28, 0, 1);
+    const nStall = nAvail * 0.92 * this.availScale;
+    return {
+      ac,
+      cmd,
+      world,
+      dt,
+      maxG: cmd.maxG ?? this.defaultMaxG,
+      minAgl: cmd.minAgl ?? this.defaultMinAgl,
+      nAvail,
+      nUsable: cmd.landing ? nStall : 1 + (nStall - 1) * (0.2 + 0.8 * energyK),
+    };
+  }
 
-    // ---- desired direction, with ground avoidance ------------------------
-    const d = _d.copy(cmd.dir);
-    if (d.lengthSq() < 1e-9) d.copy(vhat);
-    d.normalize();
-    const minAgl = cmd.minAgl ?? this.defaultMinAgl;
-    // Emergency pull-ups may exceed the comfortable structural cap: the ground is certain death.
-    const nPull = Math.min(Math.max(maxG, 4), nAvail * 0.9 * this.availScale, this.structuralG);
-    const ground = this.groundCheck(ac, world, minAgl, cmd.lowLevel === true, nPull);
-    this.groundEmergency = ground.emergency;
-    // Energy floor: don't ask for a climb the aircraft can't sustain.
+  /** Energy floor: don't ask for a climb the aircraft can't sustain. */
+  private saveEnergy(cmd: SteerCommand, d: Vector3): void {
     const vs = this.traits.stallSpeed;
-    const minSpeed = cmd.minSpeed ?? vs * 1.4;
-    const deficit = clamp((minSpeed - V) / (0.3 * vs), 0, 1);
-    if (deficit > 0 && d.y > -0.1) {
-      const h = Math.hypot(d.x, d.z) || 1;
-      d.y = Math.min(d.y, 0.6 * (1 - deficit)) - 0.12 * deficit;
+    const deficit = clamp(((cmd.minSpeed ?? vs * 1.4) - this.V) / (0.3 * vs), 0, 1);
+    if (deficit <= 0 || d.y <= -0.1) return;
+    const h = Math.hypot(d.x, d.z) || 1;
+    d.y = Math.min(d.y, 0.6 * (1 - deficit)) - 0.12 * deficit;
+    d.x /= h;
+    d.z /= h;
+    d.normalize();
+  }
+
+  /** Fraction of the never-exceed speed at which dives start to be held back. */
+  private get governorStart(): number {
+    return 0.8 + 0.08 * (1 - this.diveCaution);
+  }
+
+  /**
+   * Dive governor: steep dives are capped, and the cap closes toward level flight
+   * as airspeed approaches Vne (the sim fails the airframe beyond it). Careless
+   * (novice) pilots react later and can overstress; aces keep a wide margin.
+   */
+  private governDive(cmd: SteerCommand, d: Vector3): void {
+    const start = this.governorStart;
+    const end = 0.93 + 0.06 * (1 - this.diveCaution);
+    this.overspeed = clamp((this.V / this.vneNow - start) / (end - start), 0, 1);
+    const maxDive = (cmd.lowLevel ? 80 : 72) * DEG * (1 - this.overspeed);
+    if (d.y >= -Math.sin(maxDive)) return;
+    const h = Math.hypot(d.x, d.z);
+    if (h > 1e-3) {
       d.x /= h;
       d.z /= h;
-      d.normalize();
+    } else {
+      const hv = Math.hypot(this.path.x, this.path.z) || 1;
+      d.x = this.path.x / hv;
+      d.z = this.path.z / hv;
     }
-    // Dive governor: steep dives are capped, and the cap closes toward level flight
-    // as airspeed approaches Vne (the sim fails the airframe beyond it). Careless
-    // (novice) pilots react later and can overstress; aces keep a wide margin.
-    const vr = V / this.vneNow;
-    const govStart = 0.8 + 0.08 * (1 - this.diveCaution);
-    const govEnd = 0.93 + 0.06 * (1 - this.diveCaution);
-    this.overspeed = clamp((vr - govStart) / (govEnd - govStart), 0, 1);
-    const maxDive = (cmd.lowLevel ? 80 : 72) * DEG * (1 - this.overspeed);
-    if (d.y < -Math.sin(maxDive)) {
-      const h = Math.hypot(d.x, d.z);
-      if (h > 1e-3) {
-        d.x /= h;
-        d.z /= h;
-      } else {
-        const hv = Math.hypot(vhat.x, vhat.z) || 1;
-        d.x = vhat.x / hv;
-        d.z = vhat.z / hv;
-      }
-      const c = Math.cos(maxDive);
-      d.x *= c;
-      d.z *= c;
-      d.y = -Math.sin(maxDive) + (this.overspeed > 0.6 ? 0.25 * (this.overspeed - 0.6) : 0);
-      d.normalize();
-    }
-    if (ground.climb > 0 && d.y < ground.climb) {
-      // Strong terrain warnings also wash out lateral demands so the wings come level.
-      const w = clamp((ground.climb - 0.2) / 0.4, 0, 1);
-      if (w > 0) d.lerp(_p.set(vhat.x, 0, vhat.z).normalize(), w);
-      d.y = ground.climb;
-      d.normalize();
-    }
+    const c = Math.cos(maxDive);
+    d.x *= c;
+    d.z *= c;
+    d.y = -Math.sin(maxDive) + (this.overspeed > 0.6 ? 0.25 * (this.overspeed - 0.6) : 0);
+    d.normalize();
+  }
 
-    // ---- stall recovery --------------------------------------------------
-    const stallish = s.stalled || (V < this.traits.stallSpeed * 0.92 && !s.onGround);
+  /** Strong terrain warnings also wash out lateral demands so the wings come level. */
+  private climbClear(climb: number, d: Vector3): void {
+    const w = clamp((climb - 0.2) / 0.4, 0, 1);
+    if (w > 0) d.lerp(_p.set(this.path.x, 0, this.path.z).normalize(), w);
+    d.y = climb;
+    d.normalize();
+  }
+
+  private watchForStall(s: FlightState, cmd: SteerCommand): void {
+    const { stallAoa, stallSpeed } = this.traits;
+    const stallish = s.stalled || (this.V < stallSpeed * 0.92 && !s.onGround);
     if (stallish && !this.recovering) {
       this.recovering = true;
       this.recoverSince = this.clock;
@@ -364,193 +452,206 @@ export class Autopilot {
     // dive for 1.35 Vs, and sitting in a wings-level 0.7 g recovery is what gets a scout
     // shot or flown into the ground, so accept a lower (still manoeuvrable) speed there.
     const exitSpeed = s.heightAboveGround < 400 ? 1.15 : 1.25;
-    if (this.recovering && !s.stalled && this.clock - this.recoverSince > 0.3 && V > this.traits.stallSpeed * exitSpeed && s.aoa < this.traits.stallAoa - this.stallMarginRad()) this.recovering = false;
+    const settled = this.clock - this.recoverSince > 0.3;
+    if (settled && !s.stalled && this.V > stallSpeed * exitSpeed && s.aoa < stallAoa - this.stallMarginRad()) this.recovering = false;
     // Touching down power-off is not a stall to recover from.
     if (cmd.lowLevel && cmd.speed === 0 && s.heightAboveGround < 4) this.recovering = false;
+  }
 
-    let rollErr: number;
-    let nDes: number;
-    let yaw = 0;
+  /**
+   * Roll that puts the lift vector in the vertical plane of the flight path, belly
+   * toward the ground (well defined in steep dives, unlike the bank angle; 0 when
+   * the path is vertical, where any pull reduces the dive).
+   */
+  private rollToLevel(): number {
+    const upPerp = _g.copy(WORLD_UP).addScaledVector(this.path, -this.path.y);
+    return upPerp.length() > 0.15 ? Math.atan2(upPerp.dot(this.right), upPerp.dot(this.up)) : 0;
+  }
 
-    // Roll that puts the lift vector in the vertical plane of the flight path, belly
-    // toward the ground (well defined in steep dives, unlike the bank angle; 0 when
-    // the path is vertical, where any pull reduces the dive).
-    const upPerp = _g.copy(WORLD_UP).addScaledVector(vhat, -vhat.y);
-    const levelRollErr = upPerp.length() > 0.15 ? Math.atan2(upPerp.dot(r), upPerp.dot(u)) : 0;
-    const diveRecovery = !this.recovering && !ground.emergency && this.overspeed > 0.45 && vhat.y < -0.35;
+  /**
+   * Out of a stall: unload while stalled. Once flying, with height to spare let the nose drop and
+   * dive for speed (an underpowered E.III takes many seconds to accelerate level); near the ground
+   * hold what the wing can carry (up to 1 g) instead of sinking.
+   */
+  private recover(ac: AircraftEntity, t: Tick): Demand {
+    const s = ac.state;
+    ac.controls.throttle = 1;
+    let g = clamp(t.nAvail * 0.8 * this.availScale, 0.7, 1);
+    if (s.stalled) g = 0.3;
+    else if (s.heightAboveGround > 600) g = 0.7;
+    return {
+      roll: s.stalled && Math.abs(this.bank) < 1.6 ? -this.bank : this.rollToLevel(),
+      g,
+      yaw: Math.abs(this.headingRate) > 0.6 ? -Math.sign(this.headingRate) : 0,
+    };
+  }
 
-    if (this.recovering) {
-      rollErr = s.stalled && Math.abs(bank) < 1.6 ? -bank : levelRollErr;
-      // Unload while stalled. Once flying: with height to spare let the nose drop and dive
-      // for speed (an underpowered E.III takes many seconds to accelerate level); near the
-      // ground hold what the wing can carry (up to 1 g) instead of sinking.
-      nDes = s.stalled ? 0.3 : s.heightAboveGround > 600 ? 0.7 : clamp(nAvail * 0.8 * this.availScale, 0.7, 1);
-      if (Math.abs(headingRate) > 0.6) yaw = -Math.sign(headingRate);
-      c.throttle = 1;
-    } else if (ground.emergency || diveRecovery) {
-      rollErr = levelRollErr;
-      const pull = ground.emergency ? nPull : this.structuralG * 0.75;
-      nDes = Math.abs(rollErr) > 1.2 ? 0.8 : pull * clamp(Math.cos(rollErr) * 1.4, 0.3, 1);
+  /** Wings level and pull, away from the ground or out of a dive that is too fast. */
+  private pullUp(g: number): Demand {
+    const roll = this.rollToLevel();
+    return { roll, g: Math.abs(roll) > 1.2 ? 0.8 : g * clamp(Math.cos(roll) * 1.4, 0.3, 1), yaw: 0 };
+  }
+
+  /** Bank and pull to bring the flight path (or the nose, when aiming) round to `d`. */
+  private turnToward(d: Vector3, t: Tick): Demand {
+    const { cmd, dt, maxG } = t;
+    const { V, right: r, up: u } = this;
+    const k = this.gains;
+    const ref = _ref.copy(cmd.aim ? this.nose : this.path);
+    const theta = angleBetween(ref, d);
+    const dTheta = (theta - this.prevTheta) / Math.max(dt, 1e-3);
+    this.prevTheta = theta;
+    const perp = _perp.copy(d).addScaledVector(ref, -d.dot(ref));
+    if (perp.lengthSq() > 1e-10) perp.normalize();
+    else perp.set(0, 0, 0);
+    // Beyond 90 deg the perpendicular vanishes at 180: bias toward "up" to break the tie.
+    if (theta > 2.8 && perp.lengthSq() === 0) perp.copy(u);
+    const omegaMax = (maxG * G) / V;
+    const omega = clamp(this.turnGain(t) * theta + k.turnKd * Math.min(0, dTheta), 0, omegaMax);
+    const gComp = _g.copy(WORLD_UP).addScaledVector(ref, -WORLD_UP.dot(ref)).multiplyScalar(G);
+    const a = _a.copy(perp).multiplyScalar(omega * V);
+    // Fine aim: with the target a few degrees off the nose, banking the whole lift
+    // vector over to correct (a 5 deg error asked for ~35 deg of bank) makes slow-rolling
+    // types rock, the roll lagging the error. Soften the lateral part of the proportional
+    // correction for small errors (more for slow rollers) and let the rudder take it up.
+    // The line-of-sight feed-forward below is untouched, so a turning target is still led.
+    if (cmd.aim && theta < FINE_AIM) {
+      this.fineAim = 1 - theta / FINE_AIM;
+      const soften = (0.35 + 0.5 * (1 - this.rollAgility)) * this.fineAim;
+      a.addScaledVector(r, -a.dot(r) * soften);
+    }
+    const ffAcc = this.followTurn(d, ref, dt);
+    a.add(ffAcc);
+    // Trading height for turn is only sensible with height to spare.
+    const nMax = Math.min(maxG, t.nUsable);
+    const sinkOk = cmd.maxPerformance && t.ac.state.heightAboveGround > t.minAgl * 3;
+    const aLatCap = sinkOk ? omegaMax * V : Math.max(levelTurnRoom(perp, gComp, nMax * G), 0.3 * G);
+    if (a.length() > aLatCap) a.setLength(aLatCap);
+    a.add(gComp);
+    if (this.trace)
+      this.dbg = `th=${(theta * 57.3).toFixed(1)} om=${omega.toFixed(2)} perp=(${perp.dot(r).toFixed(2)},${perp.dot(u).toFixed(2)}) ff=(${(ffAcc.dot(r) / G).toFixed(2)},${(ffAcc.dot(u) / G).toFixed(2)}) cap=${(aLatCap / G).toFixed(2)} g=(${(gComp.dot(r) / G).toFixed(2)},${(gComp.dot(u) / G).toFixed(2)})`;
+    const want = this.bankFor(a, theta, perp, nMax);
+    // Fine nose pointing with rudder: proportional with yaw-rate damping (it used to
+    // saturate at a 1 deg error, i.e. bang-bang, which rocked the nose).
+    if (this.fineAim > 0) {
+      const lateral = Math.atan2(d.dot(r), d.dot(this.nose));
+      const yawRateRight = -t.ac.state.angularVelocity.y;
+      want.yaw = clamp(lateral * k.aimYawK * 2.6 - yawRateRight * 0.35, -0.5, 0.5) * (0.4 + 0.6 * this.fineAim);
+    }
+    return want;
+  }
+
+  /**
+   * Turn rate per radian of error, 1/s. Aiming the nose: the nose leads the flight path by the
+   * AoA, which grows with g (d alpha / d n = W / (q S CLa)), so a nose-error loop feeds back
+   * through the AoA. Cap its gain so that loop stays below ~0.5, else it porpoises (worst when slow).
+   */
+  private turnGain({ ac, cmd, world }: Tick): number {
+    const gain = this.gains.turnKp * (cmd.aggression ?? 1);
+    if (!cmd.aim || !this.co) return gain;
+    const { V } = this;
+    const qS = 0.5 * world.env.airDensityAt(ac.state.position.y) * V * V * this.co.wingArea;
+    const dAlphaDn = effectiveWeight(ac) / (qS * this.co.clAlpha);
+    return Math.min(gain, (0.5 * G) / (V * dAlphaDn));
+  }
+
+  /**
+   * Feed-forward the rotation of the desired direction (line-of-sight rate), so a
+   * turning target is tracked without the steady-state lag of a pure P loop.
+   * The raw rate is differentiated from a noisy aim point, so low-pass it (~0.25 s)
+   * and cap it: an unfiltered kick at close range can roll the aircraft the wrong way.
+   */
+  private followTurn(d: Vector3, ref: Vector3, dt: number): Vector3 {
+    if (this.hasPrevD && this.prevD.angleTo(d) < 0.25) {
+      const dd = _ff.copy(d).sub(this.prevD).divideScalar(Math.max(dt, 1e-3));
+      dd.addScaledVector(ref, -dd.dot(ref));
+      this.losRate.lerp(dd, clamp(dt / 0.25, 0, 1));
     } else {
-      const ref = cmd.aim ? _ref.copy(f) : _ref.copy(vhat);
-      const theta = angleBetween(ref, d);
-      const dTheta = (theta - this.prevTheta) / Math.max(dt, 1e-3);
-      this.prevTheta = theta;
-      const perp = _perp.copy(d).addScaledVector(ref, -d.dot(ref));
-      if (perp.lengthSq() > 1e-10) perp.normalize();
-      else perp.set(0, 0, 0);
-      // Beyond 90 deg the perpendicular vanishes at 180: bias toward "up" to break the tie.
-      if (theta > 2.8 && perp.lengthSq() === 0) perp.copy(u);
-      const omegaMax = (maxG * G) / V;
-      const aggr = cmd.aggression ?? 1;
-      // Aiming the nose: the nose leads the flight path by the AoA, which grows with g
-      // (d alpha / d n = W / (q S CLa)), so a nose-error loop feeds back through the AoA. Cap
-      // its gain so that loop stays below ~0.5, else it porpoises (worst when slow).
-      let kTurn = k.turnKp * aggr;
-      if (cmd.aim && this.co) {
-        const qS = 0.5 * world.env.airDensityAt(s.position.y) * V * V * this.co.wingArea;
-        const dAlphaDn = effectiveWeight(ac) / (qS * this.co.clAlpha);
-        kTurn = Math.min(kTurn, (0.5 * G) / (V * dAlphaDn));
-      }
-      const omega = clamp(kTurn * theta + k.turnKd * Math.min(0, dTheta), 0, omegaMax);
-      const gComp = _g.copy(WORLD_UP).addScaledVector(ref, -WORLD_UP.dot(ref)).multiplyScalar(G);
-      // Don't ask for more turn than the wing can give on top of carrying our weight,
-      // otherwise the bank overshoots and the nose drops in every turn.
-      const nLim = Math.min(maxG, nUsable) * G;
-      const b = perp.dot(gComp);
-      const disc = b * b - (gComp.lengthSq() - nLim * nLim);
-      const aLatMax = disc > 0 ? Math.max(0, -b + Math.sqrt(disc)) : 0;
-      const a = _a.copy(perp).multiplyScalar(omega * V);
-      // Fine aim: with the target a few degrees off the nose, banking the whole lift
-      // vector over to correct (a 5 deg error asked for ~35 deg of bank) makes slow-rolling
-      // types rock, the roll lagging the error. Soften the lateral part of the proportional
-      // correction for small errors (more for slow rollers) and let the rudder take it up.
-      // The line-of-sight feed-forward below is untouched, so a turning target is still led.
-      let fineAim = 0;
-      if (cmd.aim && theta < FINE_AIM) {
-        fineAim = 1 - theta / FINE_AIM;
-        const soften = (0.35 + 0.5 * (1 - this.rollAgility)) * fineAim;
-        a.addScaledVector(r, -a.dot(r) * soften);
-      }
-      // Feed-forward the rotation of the desired direction (line-of-sight rate), so a
-      // turning target is tracked without the steady-state lag of a pure P loop.
-      // The raw rate is differentiated from a noisy aim point, so low-pass it (~0.25 s)
-      // and cap it: an unfiltered kick at close range can roll the aircraft the wrong way.
-      if (this.hasPrevD && this.prevD.angleTo(d) < 0.25) {
-        const dd = _ff.copy(d).sub(this.prevD).divideScalar(Math.max(dt, 1e-3));
-        dd.addScaledVector(ref, -dd.dot(ref));
-        this.losRate.lerp(dd, clamp(dt / 0.25, 0, 1));
-      } else {
-        this.losRate.set(0, 0, 0);
-      }
-      const ffAcc = _ff.copy(this.losRate).multiplyScalar(V * k.losFeedForward);
-      if (ffAcc.length() > 2.5 * G) ffAcc.setLength(2.5 * G);
-      a.add(ffAcc);
-      // Trading height for turn is only sensible with height to spare.
-      const sinkOk = cmd.maxPerformance && s.heightAboveGround > minAgl * 3;
-      const aLatCap = sinkOk ? omegaMax * V : Math.max(aLatMax, 0.3 * G);
-      if (a.length() > aLatCap) a.setLength(aLatCap);
-      a.add(gComp);
-      if (this.trace) this.dbg = `th=${(theta * 57.3).toFixed(1)} om=${omega.toFixed(2)} perp=(${perp.dot(r).toFixed(2)},${perp.dot(u).toFixed(2)}) ff=(${(ffAcc.dot(r) / G).toFixed(2)},${(ffAcc.dot(u) / G).toFixed(2)}) cap=${(aLatCap / G).toFixed(2)} g=(${(gComp.dot(r) / G).toFixed(2)},${(gComp.dot(u) / G).toFixed(2)})`;
-      const ax = a.dot(r);
-      const ay = a.dot(u);
-      const mag = Math.hypot(ax, ay);
+      this.losRate.set(0, 0, 0);
+    }
+    const acc = _ff.copy(this.losRate).multiplyScalar(this.V * this.gains.losFeedForward);
+    if (acc.length() > 2.5 * G) acc.setLength(2.5 * G);
+    return acc;
+  }
+
+  /** The roll and load factor that put the lift where `a` (m/s², gravity included) asks. */
+  private bankFor(a: Vector3, theta: number, perp: Vector3, nMax: number): Demand {
+    const { right: r } = this;
+    const ax = a.dot(r);
+    const ay = a.dot(this.up);
+    const mag = Math.hypot(ax, ay);
+    let roll: number;
+    let g: number;
+    if (mag < 0.35 * G && theta > 30 * DEG) {
+      // The demand cancels gravity (typically "behind and below"): wings-level would sit
+      // doing nothing. Turn hard instead, lift vector toward the horizontal part of the
+      // demand - a descending turn rather than a split-S near the ground.
+      const side = perp.x * r.x + perp.z * r.z;
+      const sgn = Math.abs(side) > 0.05 ? Math.sign(side) : this.rollSign;
+      roll = wrapPi(sgn * 75 * DEG - this.bank);
+      g = nMax;
+    } else if (mag < 0.35 * G) {
+      roll = -this.bank;
+      g = ay / G;
+    } else if (ay < 0 && theta < 25 * DEG && -ay < 1.4 * G && Math.abs(ax) < -ay * 1.5) {
       // Small corrections that need the lift vector below the wings (the nose has drifted
       // a little above the aim point): push, keeping the wings where they are, instead of
       // rolling inverted to "pull" down - which is a split-S reflex for a 5 degree error.
-      const push = ay < 0 && theta < 25 * DEG && -ay < 1.4 * G && Math.abs(ax) < -ay * 1.5;
-      if (mag < 0.35 * G && theta > 30 * DEG) {
-        // The demand cancels gravity (typically "behind and below"): wings-level would sit
-        // doing nothing. Turn hard instead, lift vector toward the horizontal part of the
-        // demand - a descending turn rather than a split-S near the ground.
-        const side = perp.x * r.x + perp.z * r.z;
-        const sgn = Math.abs(side) > 0.05 ? Math.sign(side) : this.rollSign;
-        rollErr = wrapPi(sgn * 75 * DEG - bank);
-        nDes = Math.min(maxG, nUsable);
-      } else if (mag < 0.35 * G) {
-        rollErr = -bank;
-        nDes = ay / G;
-      } else if (push) {
-        rollErr = Math.atan2(-ax, -ay);
-        nDes = -mag / G;
-      } else {
-        rollErr = Math.atan2(ax, ay);
-        // Hysteresis near inverted to avoid dithering between +/-180.
-        if (Math.abs(rollErr) > 2.8 && Math.sign(rollErr) !== this.rollSign) rollErr = -rollErr;
-        nDes = mag / G;
-      }
-      if (nDes > 1) nDes = 1 + (nDes - 1) * clamp(Math.cos(rollErr) * 1.3, 0, 1);
-      if (Math.abs(rollErr) > 1.2) nDes = Math.min(nDes, 0.6);
-      // Fine nose pointing with rudder: proportional with yaw-rate damping (it used to
-      // saturate at a 1 deg error, i.e. bang-bang, which rocked the nose).
-      if (fineAim > 0) {
-        const lateral = Math.atan2(d.dot(r), d.dot(f));
-        const yawRateRight = -s.angularVelocity.y;
-        yaw += clamp(lateral * k.aimYawK * 2.6 - yawRateRight * 0.35, -0.5, 0.5) * (0.4 + 0.6 * fineAim);
-      }
-      this.fineAim = fineAim;
-    }
-    if (Math.abs(rollErr) > 0.2) this.rollSign = Math.sign(rollErr) || 1;
-
-    // ---- load-factor limits ---------------------------------------------
-    const stallAoa = this.traits.stallAoa;
-    if (s.aoa > stallAoa * 0.85) nDes = Math.min(nDes, s.gLoad * 0.92);
-    if (s.aoa > stallAoa) nDes = Math.min(nDes, 0.5);
-    // Pulling out of an overspeed dive may use more than the comfortable cap.
-    const gCap = ground.emergency ? nPull : Math.max(maxG, this.overspeed > 0 ? this.structuralG * 0.8 : 0);
-    nDes = Math.min(nDes, gCap, ground.emergency ? nAvail * 0.92 * this.availScale : nUsable, this.structuralG);
-    nDes = Math.max(nDes, -Math.min(1.5, this.structuralG * 0.3));
-    this.lastNDes = nDes;
-    this.prevD.copy(d);
-    this.hasPrevD = true;
-
-    const dRoll = wrapPi(rollErr - this.prevRollErr) / Math.max(dt, 1e-3);
-    this.prevRollErr = rollErr;
-    this.lastRollErr = rollErr;
-    // Adapt to the real stall boundary: each fresh stall trims the usable g.
-    if (s.stalled && !this.wasStalled) this.availScale = Math.max(0.55, this.availScale * 0.92);
-    else if (!s.stalled) this.availScale = Math.min(1, this.availScale + 0.01 * dt);
-    this.wasStalled = s.stalled;
-
-    if (this.co) {
-      this.modelLaw(ac, rollErr, nDes, world, dt);
+      roll = Math.atan2(-ax, -ay);
+      g = -mag / G;
     } else {
-      // ---- roll (generic PD) -------------------------------------------
-      c.roll = clamp(k.rollKp * rollErr + k.rollKd * clamp(dRoll, -6, 6), -1, 1);
-
-      // ---- pitch: PI on g-load with feed-forward -------------------------
-      const gErr = nDes - s.gLoad;
-      const ff = k.gFeedForward * (nDes - 1);
-      let pitch = ff + k.gKp * gErr + this.gI;
-      const saturated = (pitch > 1 && gErr > 0) || (pitch < -1 && gErr < 0);
-      const nearStall = s.stalled || s.aoa > stallAoa * 0.8;
-      if (nearStall) this.gI = Math.min(this.gI, 0) - 0.5 * dt;
-      else if (!saturated) this.gI = clamp(this.gI + k.gKi * gErr * dt, -0.6, 0.6);
-      pitch = ff + k.gKp * gErr + this.gI;
-      c.pitch = clamp(pitch, -1, 1);
+      roll = Math.atan2(ax, ay);
+      // Hysteresis near inverted to avoid dithering between +/-180.
+      if (Math.abs(roll) > 2.8 && Math.sign(roll) !== this.rollSign) roll = -roll;
+      g = mag / G;
     }
+    if (g > 1) g = 1 + (g - 1) * clamp(Math.cos(roll) * 1.3, 0, 1);
+    if (Math.abs(roll) > 1.2) g = Math.min(g, 0.6);
+    return { roll, g, yaw: 0 };
+  }
 
-    // ---- yaw: null sideslip ----------------------------------------------
-    const vb = _vb.copy(s.velocity).applyQuaternion(_qInv.copy(q).invert());
+  /** `g` held to what the wing and the airframe stand. `emergencyG`: the pull that keeps him off the ground. */
+  private limitLoad(g: number, t: Tick, emergencyG: number | null): number {
+    const s = t.ac.state;
+    const { stallAoa } = this.traits;
+    if (s.aoa > stallAoa * 0.85) g = Math.min(g, s.gLoad * 0.92);
+    if (s.aoa > stallAoa) g = Math.min(g, 0.5);
+    // Pulling out of an overspeed dive may use more than the comfortable cap.
+    if (emergencyG !== null) g = Math.min(g, emergencyG, t.nAvail * 0.92 * this.availScale, this.structuralG);
+    else g = Math.min(g, Math.max(t.maxG, this.overspeed > 0 ? this.structuralG * 0.8 : 0), t.nUsable, this.structuralG);
+    return Math.max(g, -Math.min(1.5, this.structuralG * 0.3));
+  }
+
+  /** Stick for any flight model: PD on the roll error, PI on the g-load with feed-forward. */
+  private genericLaw(ac: AircraftEntity, want: Demand, rollRate: number, dt: number): void {
+    const s = ac.state;
+    const k = this.gains;
+    ac.controls.roll = clamp(k.rollKp * want.roll + k.rollKd * clamp(rollRate, -6, 6), -1, 1);
+
+    const gErr = want.g - s.gLoad;
+    const ff = k.gFeedForward * (want.g - 1);
+    const pitch = ff + k.gKp * gErr + this.gI;
+    const saturated = (pitch > 1 && gErr > 0) || (pitch < -1 && gErr < 0);
+    const nearStall = s.stalled || s.aoa > this.traits.stallAoa * 0.8;
+    if (nearStall) this.gI = Math.min(this.gI, 0) - 0.5 * dt;
+    else if (!saturated) this.gI = clamp(this.gI + k.gKi * gErr * dt, -0.6, 0.6);
+    ac.controls.pitch = clamp(ff + k.gKp * gErr + this.gI, -1, 1);
+  }
+
+  /** Null the sideslip, except the small skid the rudder holds while fine-aiming. */
+  private setRudder(ac: AircraftEntity, yaw: number): void {
+    const vb = _vb.copy(ac.state.velocity).applyQuaternion(_qInv.copy(ac.state.orientation).invert());
     const beta = Math.atan2(vb.x, -vb.z);
-    // While fine-aiming, let the rudder hold a small skid instead of nulling it.
-    if (V > 5) yaw += k.slipK * beta * (1 - 0.6 * this.fineAim);
-    c.yaw = clamp(yaw, -1, 1);
+    if (this.V > 5) yaw += this.gains.slipK * beta * (1 - 0.6 * this.fineAim);
+    ac.controls.yaw = clamp(yaw, -1, 1);
+  }
 
-    // ---- throttle --------------------------------------------------------
-    if (!this.recovering) {
-      if (ground.emergency || cmd.speed === Infinity) {
-        c.throttle = 1;
-        this.thrI = clamp(this.thrI, -0.2, 0.4);
-      } else if (cmd.speed <= 0) {
-        c.throttle = 0;
-      } else {
-        const ev = cmd.speed - V;
-        const t = 0.65 + this.thrI + k.speedKp * ev;
-        if (!((t > 1 && ev > 0) || (t < 0 && ev < 0))) this.thrI = clamp(this.thrI + k.speedKi * ev * dt, -0.65, 0.35);
-        c.throttle = clamp(0.65 + this.thrI + k.speedKp * ev, 0, 1);
-      }
-    }
+  private setThrottle(t: Tick, emergency: boolean): void {
+    const { cmd, minAgl } = t;
+    const { V } = this;
+    const s = t.ac.state;
+    const c = t.ac.controls;
+    if (!this.recovering) c.throttle = this.throttleFor(emergency ? Infinity : cmd.speed, t.dt);
     // Energy discipline: never idle below the speed floor (a range-hold behind a slow
     // target otherwise bleeds a scout into a stall), and keep more speed near the ground,
     // where there is no height to recover from one. Power-off landings are exempt.
@@ -560,10 +661,22 @@ export class Autopilot {
       if (V < floor * 1.1) c.throttle = Math.max(c.throttle, clamp((floor * 1.1 - V) / (0.1 * floor), 0.5, 1));
     }
     // Throttle back in a fast dive (before the governor bites).
-    if (!ground.emergency && s.velocity.y < 0) {
-      const thrCap = clamp((govStart + 0.02 - vr) / 0.12, 0, 1);
-      if (c.throttle > thrCap) c.throttle = thrCap;
+    if (emergency || s.velocity.y >= 0) return;
+    c.throttle = Math.min(c.throttle, clamp((this.governorStart + 0.02 - V / this.vneNow) / 0.12, 0, 1));
+  }
+
+  /** PI on speed, around a cruise setting. */
+  private throttleFor(speed: number, dt: number): number {
+    if (speed === Infinity) {
+      this.thrI = clamp(this.thrI, -0.2, 0.4);
+      return 1;
     }
+    if (speed <= 0) return 0;
+    const k = this.gains;
+    const ev = speed - this.V;
+    const t = 0.65 + this.thrI + k.speedKp * ev;
+    if (!((t > 1 && ev > 0) || (t < 0 && ev < 0))) this.thrI = clamp(this.thrI + k.speedKi * ev * dt, -0.65, 0.35);
+    return clamp(0.65 + this.thrI + k.speedKp * ev, 0, 1);
   }
 
   /** Height lost pulling out of the current dive (`sinDive` = its steepness) at `nPull` g, m. */
@@ -599,7 +712,13 @@ export class Autopilot {
    * of the current dive at the g we can use, plus roll-out/reaction time,
    * compared against height over the highest terrain just ahead.
    */
-  private groundCheck(ac: AircraftEntity, world: WorldQuery, minAgl: number, lowLevel: boolean, nPull: number): { climb: number; emergency: boolean } {
+  private groundCheck(
+    ac: AircraftEntity,
+    world: WorldQuery,
+    minAgl: number,
+    lowLevel: boolean,
+    nPull: number,
+  ): { climb: number; emergency: boolean } {
     const s = ac.state;
     if (s.onGround) return { climb: 0, emergency: false };
     const margin = lowLevel ? Math.min(minAgl, 25) : minAgl;
@@ -629,4 +748,14 @@ export class Autopilot {
     else if (hEff < margin) climb = clamp(0.25 * (1 - hEff / margin), 0, 0.25);
     return { climb, emergency };
   }
+}
+
+/**
+ * Acceleration along `perp`, m/s², that a wing lifting `lift` has left after carrying our weight.
+ * Asking for more overshoots the bank, and the nose drops in every turn.
+ */
+function levelTurnRoom(perp: Vector3, gComp: Vector3, lift: number): number {
+  const b = perp.dot(gComp);
+  const disc = b * b - (gComp.lengthSq() - lift * lift);
+  return disc > 0 ? Math.max(0, -b + Math.sqrt(disc)) : 0;
 }

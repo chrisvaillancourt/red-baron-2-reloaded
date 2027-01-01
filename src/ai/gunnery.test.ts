@@ -8,13 +8,7 @@ import { G } from './math';
  * Fly one round the way src/sim/combat.ts does (quadratic drag, gravity, 120 Hz) along
  * `dir`, and return its closest approach to a target flying a level constant-rate turn.
  */
-function missDistance(
-  shooterPos: Vector3,
-  shooterVel: Vector3,
-  dir: Vector3,
-  mv: number,
-  target: (t: number) => Vector3,
-): number {
+function missDistance(shooterPos: Vector3, shooterVel: Vector3, dir: Vector3, mv: number, target: (t: number) => Vector3): number {
   const p = shooterPos.clone();
   const v = shooterVel.clone().addScaledVector(dir, mv);
   const dt = 1 / 600;
@@ -35,7 +29,10 @@ function missDistance(
 function circling(c: Vector3, radius: number, w: number, a0: number) {
   const pos = (t: number) => new Vector3(c.x + radius * Math.cos(a0 + w * t), c.y, c.z + radius * Math.sin(a0 + w * t));
   const vel = (t: number) => new Vector3(-radius * w * Math.sin(a0 + w * t), 0, radius * w * Math.cos(a0 + w * t));
-  const acc = (t: number) => pos(t).sub(c).multiplyScalar(-w * w);
+  const acc = (t: number) =>
+    pos(t)
+      .sub(c)
+      .multiplyScalar(-w * w);
   return { pos, vel, acc };
 }
 

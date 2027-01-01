@@ -1,15 +1,19 @@
-import { PerspectiveCamera } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { WorldQuery } from '../../core/interfaces';
 import type { AircraftEntity, AircraftId } from '../../core/types';
 import { getAircraft } from '../../data/aircraft';
 import { createAircraftEntity } from '../../sim/entity';
 import { flatEnv } from '../../sim/testUtil';
-import { Vector3 } from 'three';
 import { EffectsSystem, exhaustPoint } from './effectsSystem';
 
 function plane(id: AircraftId, x: number): AircraftEntity {
-  const ac = createAircraftEntity({ id: 1, spec: getAircraft(id), env: flatEnv(), start: { x, z: 0, altitude: 1000, heading: 0, airspeed: 45 } });
+  const ac = createAircraftEntity({
+    id: 1,
+    spec: getAircraft(id),
+    env: flatEnv(),
+    start: { x, z: 0, altitude: 1000, heading: 0, airspeed: 45 },
+  });
   ac.state.engineRpm = 1200;
   return ac;
 }
@@ -30,7 +34,7 @@ function fly(ac: AircraftEntity, camX: number, seconds = 1): number {
 }
 
 describe('exhaustPoint', () => {
-  it('puts a single-engine pusher\'s exhaust behind the crew and its gun, a tractor\'s at the nose', () => {
+  it("puts a single-engine pusher's exhaust behind the crew and its gun, a tractor's at the nose", () => {
     for (const id of ['airco_dh2', 'fe2b'] as const) {
       const ac = plane(id, 0);
       const gunZ = Math.max(...ac.spec.guns.map((g) => g.position[2]));

@@ -6,7 +6,9 @@ import { DEG, makeRng } from './math';
 
 /** A shooter at the origin flying north (-z) at 50 m/s, level. */
 function shooter(): AircraftEntity {
-  return { state: { position: new Vector3(), velocity: new Vector3(0, 0, -50), orientation: new Quaternion() } } as unknown as AircraftEntity;
+  return {
+    state: { position: new Vector3(), velocity: new Vector3(0, 0, -50), orientation: new Quaternion() },
+  } as unknown as AircraftEntity;
 }
 /** No bias or jitter: only the lag, reaction delay and lead. */
 const CLEAN: HumanPilotParams = { ...HUMAN_PILOT, biasRad: 0, noiseRad: 0, leadFraction: 1 };

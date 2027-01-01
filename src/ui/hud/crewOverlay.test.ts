@@ -2,7 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { bombsText, cueText, polylinePath, seatText } from './crewOverlay';
 import type { HudBombsight } from './types';
 
-const sight = (o: Partial<HudBombsight>): HudBombsight => ({ impact: null, driftAngle: 0, wire: [], cue: 'none', timeToRelease: null, crossM: 0, target: null, releaseKey: 'R', ...o });
+const sight = (o: Partial<HudBombsight>): HudBombsight => ({
+  impact: null,
+  driftAngle: 0,
+  wire: [],
+  cue: 'none',
+  timeToRelease: null,
+  crossM: 0,
+  target: null,
+  releaseKey: 'R',
+  ...o,
+});
 
 describe('bombsight cue', () => {
   it('counts down the run-in and says which way to steer', () => {
@@ -32,6 +42,18 @@ describe('seat and bomb labels', () => {
 
 describe('arc edge paths', () => {
   it('draws each polyline in pixels', () => {
-    expect(polylinePath([[{ x: 0, y: 0 }, { x: 0.5, y: 0.25 }], [{ x: 1, y: 1 }]], 200, 100)).toBe('M0.0 0.0L100.0 25.0');
+    expect(
+      polylinePath(
+        [
+          [
+            { x: 0, y: 0 },
+            { x: 0.5, y: 0.25 },
+          ],
+          [{ x: 1, y: 1 }],
+        ],
+        200,
+        100,
+      ),
+    ).toBe('M0.0 0.0L100.0 25.0');
   });
 });

@@ -11,8 +11,7 @@ import { processAlive } from './process-alive.mjs';
 const CLI = fileURLToPath(new URL('./prefix-check.mjs', import.meta.url));
 
 function git(root, ...args) {
-  return execFileSync('git', ['-C', root, '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid', ...args],
-    { encoding: 'utf8' });
+  return execFileSync('git', ['-C', root, '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid', ...args], { encoding: 'utf8' });
 }
 
 async function tempDir(t, prefix) {
@@ -94,31 +93,51 @@ async function runCli(t, root, bin, args, { env = {}, onStderr } = {}) {
   await writeFile(fakeLog, '');
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [CLI, ...args], {
-      cwd: root, env: { ...process.env, TMPDIR: tmp, FAKE_LOG: fakeLog, PATH: `${bin}:${process.env.PATH}`, ...env },
+      cwd: root,
+      env: { ...process.env, TMPDIR: tmp, FAKE_LOG: fakeLog, PATH: `${bin}:${process.env.PATH}`, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    let stdout = '', stderr = '';
-    child.stdout.on('data', (d) => { stdout += d; });
-    child.stderr.on('data', (d) => { stderr += d; onStderr?.(stderr, child); });
+    let stdout = '',
+      stderr = '';
+    child.stdout.on('data', (d) => {
+      stdout += d;
+    });
+    child.stderr.on('data', (d) => {
+      stderr += d;
+      onStderr?.(stderr, child);
+    });
     child.on('close', async (code) => {
       let report = null;
-      try { report = JSON.parse(stdout); } catch { /* not JSON */ }
-      const calls = (await readFile(fakeLog, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      try {
+        report = JSON.parse(stdout);
+      } catch {
+        /* not JSON */
+      }
+      const calls = (await readFile(fakeLog, 'utf8'))
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l));
       resolve({ code, stdout, stderr, report, calls, leftovers: await readdir(tmp) });
     });
   });
 }
 
-const registered = (root) => git(root, 'worktree', 'list', '--porcelain')
-  .split('\n').filter((line) => line.startsWith('worktree ')).length;
+const registered = (root) =>
+  git(root, 'worktree', 'list', '--porcelain')
+    .split('\n')
+    .filter((line) => line.startsWith('worktree ')).length;
 
 test('red: a new test fails against HEAD sources while the fixed source stays in the caller tree', async (t) => {
   const bin = await fakeBin(t);
   const root = await fixture(t);
   await put(root, 'src/fix.ts', 'fixed\n');
   await put(root, 'src/fix.test.ts', 'fail-unless-fixed\n');
-  const snapshot = () => ({ status: git(root, 'status', '--porcelain', '--untracked-files=all', '--ignored=no'),
-    index: git(root, 'ls-files', '--stage'), refs: git(root, 'show-ref'), trees: registered(root) });
+  const snapshot = () => ({
+    status: git(root, 'status', '--porcelain', '--untracked-files=all', '--ignored=no'),
+    index: git(root, 'ls-files', '--stage'),
+    refs: git(root, 'show-ref'),
+    trees: registered(root),
+  });
   const before = snapshot();
 
   const { code, report, stderr, calls, leftovers } = await runCli(t, root, bin, ['src/fix.test.ts', '--', 'src/fix.ts']);
@@ -126,7 +145,10 @@ test('red: a new test fails against HEAD sources while the fixed source stays in
   assert.equal(code, 0, stderr);
   assert.equal(report.verdict, 'red');
   assert.deepEqual(report.changedSources, ['src/fix.ts']);
-  assert.deepEqual(report.files.map((f) => [f.file, f.status]), [['src/fix.test.ts', 'failed']]);
+  assert.deepEqual(
+    report.files.map((f) => [f.file, f.status]),
+    [['src/fix.test.ts', 'failed']],
+  );
   assert.equal(report.cleanup, 'removed');
   assert.deepEqual(calls[0], ['install', '--frozen-lockfile']);
   assert.deepEqual(calls[1].slice(0, 2), ['exec', 'vitest']);
@@ -186,9 +208,16 @@ test('usage errors exit 2 before creating any worktree', async (t) => {
   const root = await fixture(t);
   await put(root, 'src/fix.test.ts', 'pass\n');
   const outside = await tempDir(t, 'rb2r-prefix-check-outside-');
-  for (const args of [[], ['src/fix.test.ts'], ['--', 'src/fix.ts'], ['src/fix.test.ts', '--'],
-    ['src/missing.test.ts', '--', 'src/fix.ts'], ['src/fix.test.ts', '--', 'src/nowhere.ts'],
-    ['src/fix.test.ts', '--', 'src/fix.test.ts'], [join(outside, 'x.test.ts'), '--', 'src/fix.ts']]) {
+  for (const args of [
+    [],
+    ['src/fix.test.ts'],
+    ['--', 'src/fix.ts'],
+    ['src/fix.test.ts', '--'],
+    ['src/missing.test.ts', '--', 'src/fix.ts'],
+    ['src/fix.test.ts', '--', 'src/nowhere.ts'],
+    ['src/fix.test.ts', '--', 'src/fix.test.ts'],
+    [join(outside, 'x.test.ts'), '--', 'src/fix.ts'],
+  ]) {
     const bad = await runCli(t, root, bin, args);
     assert.equal(bad.code, 2, `${JSON.stringify(args)}: ${bad.stderr}`);
     assert.equal(bad.calls.length, 0);
@@ -223,8 +252,16 @@ test('a test that calls a symbol HEAD does not export is inconclusive, not red',
   const dir = await tempDir(t, 'rb2r-prefix-classify-');
   await mkdir(join(dir, 'src'));
   await writeFile(join(dir, 'src/a.test.ts'), '');
-  const report = (message) => ({ testResults: [{ name: join(dir, 'src/a.test.ts'), status: 'failed', message: '',
-    assertionResults: [{ status: 'failed', fullName: 'a works', failureMessages: [message] }] }] });
+  const report = (message) => ({
+    testResults: [
+      {
+        name: join(dir, 'src/a.test.ts'),
+        status: 'failed',
+        message: '',
+        assertionResults: [{ status: 'failed', fullName: 'a works', failureMessages: [message] }],
+      },
+    ],
+  });
   for (const message of [
     'TypeError: (0 , __vite_ssr_import_1__.newThing) is not a function',
     'TypeError: newThing is not a function',

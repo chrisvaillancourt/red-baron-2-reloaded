@@ -15,19 +15,30 @@ async function axes(page: Page, change: Record<number, number>) {
 async function tap(page: Page, n: number) {
   await tapPad(page, n - 1);
 }
-const flight = (page: Page) => page.evaluate(() => {
-  const s = window.__rb2!.session!;
-  const c = s.player!.controls;
-  return { paused: s.paused, mode: s.cameraMode, roll: c.roll, pitch: c.pitch, throttle: c.throttle };
-});
+const flight = (page: Page) =>
+  page.evaluate(() => {
+    const s = window.__rb2!.session!;
+    const c = s.player!.controls;
+    return { paused: s.paused, mode: s.cameraMode, roll: c.roll, pitch: c.pitch, throttle: c.throttle };
+  });
 
-test('flight stick: button choice in Options, flies from its resting place, lever, hat, pause card and hint', async ({ browser, baseURL }) => {
+test('flight stick: button choice in Options, flies from its resting place, lever, hat, pause card and hint', async ({
+  browser,
+  baseURL,
+}) => {
   const context = await browser.newContext({ baseURL });
   const errors: string[] = [];
   try {
     await context.addInitScript((rest) => {
-      const pad = { index: 0, id: 'Logitech Extreme 3D (Vendor: 046d Product: c215)', connected: true, mapping: '', timestamp: 0,
-        axes: Object.assign(new Array(10).fill(0), rest), buttons: Array.from({ length: 12 }, () => ({ pressed: false, touched: false, value: 0 })) };
+      const pad = {
+        index: 0,
+        id: 'Logitech Extreme 3D (Vendor: 046d Product: c215)',
+        connected: true,
+        mapping: '',
+        timestamp: 0,
+        axes: Object.assign(new Array(10).fill(0), rest),
+        buttons: Array.from({ length: 12 }, () => ({ pressed: false, touched: false, value: 0 })),
+      };
       Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
     }, REST);
     const page = await context.newPage();
@@ -49,9 +60,19 @@ test('flight stick: button choice in Options, flies from its resting place, leve
     await page.waitForFunction(() => !!window.__rb2?.services, undefined, { timeout: 30_000 });
     await page.evaluate(() => {
       const s = window.__rb2!.services!;
-      const m = s.campaign.buildQuickMission({ type: 'dogfight', playerAircraft: 'sopwith_camel', enemyAircraft: 'albatros_dv',
-        enemySkill: 'regular', wingmanSkill: 'regular', wingmen: 0, enemyCount: 1, altitudeM: 2000, timeOfDay: 'midday',
-        cloudCover: 0.1, startPosition: 'head-on' } as never);
+      const m = s.campaign.buildQuickMission({
+        type: 'dogfight',
+        playerAircraft: 'sopwith_camel',
+        enemyAircraft: 'albatros_dv',
+        enemySkill: 'regular',
+        wingmanSkill: 'regular',
+        wingmen: 0,
+        enemyCount: 1,
+        altitudeM: 2000,
+        timeOfDay: 'midday',
+        cloudCover: 0.1,
+        startPosition: 'head-on',
+      } as never);
       (document.querySelector('.rb-ui') as HTMLElement).hidden = true;
       const host = document.createElement('div');
       host.style.cssText = 'position:fixed;inset:0;z-index:1000';

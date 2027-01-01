@@ -27,7 +27,6 @@ applyTacticsFlagsFromEnv(process.env);
 const REPS = positiveIntEnv('AI_RAID_REPS', process.env.AI_RAID_REPS, 12);
 const SET = process.env.AI_RAID_SET ?? 'default';
 
-
 interface RaidRun {
   rep: AutoplayReport;
   carried: number;
@@ -82,7 +81,8 @@ function flyRaid(m: MissionDefinition): RaidRun {
 
 const pct = (a: number, b: number) => (b ? `${Math.round((100 * a) / b)}%` : '-');
 
-export const RAID_HEADER = 'raid setup | n | dropped/carried | on target/dropped | targets destroyed | success | bombers lost | escorts lost | interceptors lost | player down';
+export const RAID_HEADER =
+  'raid setup | n | dropped/carried | on target/dropped | targets destroyed | success | bombers lost | escorts lost | interceptors lost | player down';
 
 describe.skipIf(!SOAK.includes('raid'))('quick bombing raid survey', () => {
   it('reports bombs on target and losses per setup', () => {
@@ -97,11 +97,20 @@ describe.skipIf(!SOAK.includes('raid'))('quick bombing raid survey', () => {
         [
           s.label,
           runs.length,
-          `${sum((x) => x.dropped)}/${sum((x) => x.carried)} (${pct(sum((x) => x.dropped), sum((x) => x.carried))})`,
-          `${sum((x) => x.onTarget)}/${sum((x) => x.dropped)} (${pct(sum((x) => x.onTarget), sum((x) => x.dropped))})`,
+          `${sum((x) => x.dropped)}/${sum((x) => x.carried)} (${pct(
+            sum((x) => x.dropped),
+            sum((x) => x.carried),
+          )})`,
+          `${sum((x) => x.onTarget)}/${sum((x) => x.dropped)} (${pct(
+            sum((x) => x.onTarget),
+            sum((x) => x.dropped),
+          )})`,
           `${sum((x) => x.targetsDestroyed)}/${sum((x) => x.targets)}`,
           pct(runs.filter((x) => x.rep.result.missionSuccess).length, runs.length),
-          `${sum((x) => x.bombersLost)}/${sum((x) => x.bombers)} (${pct(sum((x) => x.bombersLost), sum((x) => x.bombers))})`,
+          `${sum((x) => x.bombersLost)}/${sum((x) => x.bombers)} (${pct(
+            sum((x) => x.bombersLost),
+            sum((x) => x.bombers),
+          )})`,
           `${sum((x) => x.escortsLost)}/${sum((x) => x.escorts)}`,
           `${sum((x) => x.interceptorsLost)}/${sum((x) => x.interceptors)}`,
           `${down} (${pct(down, runs.length)})`,

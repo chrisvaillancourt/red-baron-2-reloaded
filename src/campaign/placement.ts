@@ -2,10 +2,9 @@
  * Geometry helpers for placing mission elements relative to the front line, on top of the
  * front-line API of src/world.
  */
-import { SECTOR_BOUNDS, headingFromVector } from '../core/geo';
+import { SECTOR_BOUNDS, headingFromVector, latLonToWorld } from '../core/geo';
 import type { Side } from '../core/types';
 import { TOWNS, type Town } from '../data/geography';
-import { latLonToWorld } from '../core/geo';
 import { frontLineAt, sideOfFrontAt } from '../world/frontline';
 
 export interface XZ {

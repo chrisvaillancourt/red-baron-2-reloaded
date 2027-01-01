@@ -31,7 +31,8 @@ export const MENU_PICTURES = {
 
 /** Fail before the walk, not after it, when the compressor is missing. */
 export function requireFfmpeg() {
-  if (spawnSync('ffmpeg', ['-version']).error) throw new Error('--publish compresses with ffmpeg, which is not installed (brew install ffmpeg)');
+  if (spawnSync('ffmpeg', ['-version']).error)
+    throw new Error('--publish compresses with ffmpeg, which is not installed (brew install ffmpeg)');
 }
 
 /** A 256-color copy, about a third of the size. ImageMagick's palette tinted these pictures green. */

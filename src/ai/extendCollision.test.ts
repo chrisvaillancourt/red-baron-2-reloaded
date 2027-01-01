@@ -33,7 +33,10 @@ function pairLift(rollA: number, rollB: number, above: number, lateral: number) 
   const world = new TestWorld();
   const a = makeAircraft({ id: 9001, side: 'allied', x: 0, z: 0, alt: 1000, heading: 0, speed: 50 });
   const b = makeAircraft({ id: 9002, side: 'central', x: lateral, z: -150, alt: 1000 + above, heading: Math.PI, speed: 50 });
-  for (const [ac, roll] of [[a, rollA], [b, Math.PI + rollB]] as const) {
+  for (const [ac, roll] of [
+    [a, rollA],
+    [b, Math.PI + rollB],
+  ] as const) {
     ac.state.orientation.premultiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, -1).applyQuaternion(ac.state.orientation), roll));
   }
   world.aircraft.push(a, b);

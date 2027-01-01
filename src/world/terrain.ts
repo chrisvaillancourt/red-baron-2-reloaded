@@ -108,7 +108,21 @@ interface Ridge {
 }
 const RIDGES: Ridge[] = [
   // Passchendaele – Broodseinde – Gheluvelt – Messines ridge (~50–80 m above the plain).
-  { index: new SegmentIndex([smoothPolyline([ll(50.96, 3.07), ll(50.9, 3.03), ll(50.865, 3.0), ll(50.835, 2.975), ll(50.8, 2.9), ll(50.765, 2.895), ll(50.73, 2.9)])]), height: 32, halfWidth: 1400 },
+  {
+    index: new SegmentIndex([
+      smoothPolyline([
+        ll(50.96, 3.07),
+        ll(50.9, 3.03),
+        ll(50.865, 3.0),
+        ll(50.835, 2.975),
+        ll(50.8, 2.9),
+        ll(50.765, 2.895),
+        ll(50.73, 2.9),
+      ]),
+    ]),
+    height: 32,
+    halfWidth: 1400,
+  },
   // Aubers ridge (low)
   { index: new SegmentIndex([smoothPolyline([ll(50.62, 2.9), ll(50.6, 2.84), ll(50.575, 2.8)])]), height: 12, halfWidth: 1200 },
 ];
@@ -118,7 +132,19 @@ const RIDGES: Ridge[] = [
  * sharpest at Vimy ridge. Height added on the south-west (plateau) side.
  */
 const ESCARPMENT = new SegmentIndex([
-  smoothPolyline([ll(50.6, 2.2), ll(50.54, 2.45), ll(50.47, 2.62), ll(50.42, 2.73), ll(50.38, 2.785), ll(50.35, 2.805), ll(50.32, 2.81), ll(50.28, 2.86)], 2),
+  smoothPolyline(
+    [
+      ll(50.6, 2.2),
+      ll(50.54, 2.45),
+      ll(50.47, 2.62),
+      ll(50.42, 2.73),
+      ll(50.38, 2.785),
+      ll(50.35, 2.805),
+      ll(50.32, 2.81),
+      ll(50.28, 2.86),
+    ],
+    2,
+  ),
 ]);
 /** How far the escarpment reaches behind its edge. Its height must be zero by here. */
 const ESCARPMENT_REACH = 12_000;
@@ -197,7 +223,10 @@ function valley(r: RiverInfo, floor: number, distance: number, h: number): numbe
 
 function buildRivers(): void {
   const rivers = RIVERS.map((r): RiverInfo => {
-    const pts = smoothPolyline(r.points.map(([lat, lon]) => ll(lat, lon)), 3);
+    const pts = smoothPolyline(
+      r.points.map(([lat, lon]) => ll(lat, lon)),
+      3,
+    );
     const p = RIVER_PARAMS[r.name] ?? { floorHalf: 150, slope: 800, depth: 15 };
     // Floor: local base minus depth, then enforce monotonic downstream, smoothed.
     const raw = pts.map((q) => Math.max(0.5, preTerrain(q.x, q.z) - p.depth));
@@ -206,7 +235,10 @@ function buildRivers(): void {
     for (const v of raw) floor.push((m = Math.min(m, v)));
     return { name: r.name, width: r.width, pts, floor, ...p };
   });
-  riverIndex = new SegmentIndex(rivers.map((r) => r.pts), 4000);
+  riverIndex = new SegmentIndex(
+    rivers.map((r) => r.pts),
+    4000,
+  );
   // Where a river enters a lower one's valley, its water comes down with the valley side and
   // meets the other at its level. Left at their own levels, the two valleys met in a cliff.
   riverInfos = rivers.map((r, line) => {
@@ -228,13 +260,17 @@ function buildRivers(): void {
       const len = Math.hypot(b.x - a.x, b.z - a.z);
       const mid = riverIndex!.nearestPerLine((a.x + b.x) / 2, (a.z + b.z) / 2, RIVER_REACH + len / 2);
       const n = mid.count > 1 ? Math.max(1, Math.ceil(len / CONFLUENCE_STEP)) : 1;
-      for (let k = 0; k < n; k++) add(a.x + ((b.x - a.x) * k) / n, a.z + ((b.z - a.z) * k) / n, r.floor[i] + ((r.floor[i + 1] - r.floor[i]) * k) / n);
+      for (let k = 0; k < n; k++)
+        add(a.x + ((b.x - a.x) * k) / n, a.z + ((b.z - a.z) * k) / n, r.floor[i] + ((r.floor[i + 1] - r.floor[i]) * k) / n);
     }
     const end = r.pts.length - 1;
     add(r.pts[end].x, r.pts[end].z, r.floor[end]);
     return { ...r, pts, floor };
   });
-  riverIndex = new SegmentIndex(riverInfos.map((r) => r.pts), 4000);
+  riverIndex = new SegmentIndex(
+    riverInfos.map((r) => r.pts),
+    4000,
+  );
 }
 
 const ridgeHit: NearestHit = { distance: 0, line: 0, segment: 0, t: 0, along: 0, side: 1 };
@@ -258,7 +294,15 @@ export function riverPolylines(): { name: string; width: number; points: Pt[]; f
 // ---------------------------------------------------------------------------
 // 4. Coast.
 // ---------------------------------------------------------------------------
-const COAST = new SegmentIndex([smoothPolyline(COASTLINE.map(([lat, lon]) => ll(lat, lon)), 3)], 5000);
+const COAST = new SegmentIndex(
+  [
+    smoothPolyline(
+      COASTLINE.map(([lat, lon]) => ll(lat, lon)),
+      3,
+    ),
+  ],
+  5000,
+);
 
 /** Signed distance to the coastline: positive over land, negative over sea. */
 export function coastDistance(x: number, z: number): number {

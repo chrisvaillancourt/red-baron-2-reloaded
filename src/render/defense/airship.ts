@@ -1,6 +1,16 @@
 import {
-  BoxGeometry, Color, CylinderGeometry, DoubleSide, ExtrudeGeometry, Group,
-  LatheGeometry, Mesh, MeshStandardMaterial, Shape, TorusGeometry, Vector2,
+  BoxGeometry,
+  Color,
+  CylinderGeometry,
+  DoubleSide,
+  ExtrudeGeometry,
+  Group,
+  LatheGeometry,
+  Mesh,
+  MeshStandardMaterial,
+  Shape,
+  TorusGeometry,
+  Vector2,
 } from 'three';
 
 /** Rigid 120 m Zeppelin: faceted fabric envelope, cruciform tail and suspended
@@ -21,10 +31,26 @@ export class DefenseAirship {
     const glass = new MeshStandardMaterial({ color: 0x536c74, roughness: 0.2, metalness: 0.3 });
     const white = new MeshStandardMaterial({ color: 0xd9d5c8, roughness: 0.9 });
     const profile = [
-      [0, -60], [3, -57], [7, -51], [10.3, -42], [12.4, -29], [13, -12],
-      [13, 9], [12.2, 28], [10.1, 42], [6, 53], [1.5, 59], [0, 60],
+      [0, -60],
+      [3, -57],
+      [7, -51],
+      [10.3, -42],
+      [12.4, -29],
+      [13, -12],
+      [13, 9],
+      [12.2, 28],
+      [10.1, 42],
+      [6, 53],
+      [1.5, 59],
+      [0, 60],
     ];
-    const envelope = new Mesh(new LatheGeometry(profile.map(([r, y]) => new Vector2(r, y)), 28).rotateX(Math.PI / 2), this.fabric);
+    const envelope = new Mesh(
+      new LatheGeometry(
+        profile.map(([r, y]) => new Vector2(r, y)),
+        28,
+      ).rotateX(Math.PI / 2),
+      this.fabric,
+    );
     envelope.name = 'ZeppelinEnvelope';
     envelope.castShadow = true;
     this.object.add(envelope);
@@ -55,7 +81,7 @@ export class DefenseAirship {
     finGeo.rotateY(-Math.PI / 2);
     for (let i = 0; i < 4; i++) {
       const fin = new Mesh(finGeo, this.fabric);
-      fin.rotation.z = i * Math.PI / 2;
+      fin.rotation.z = (i * Math.PI) / 2;
       fin.castShadow = true;
       this.object.add(fin);
     }
@@ -70,10 +96,11 @@ export class DefenseAirship {
       box(gondola, 0, 0.6, -1.6, 1.7, 1.2, 4.3);
       box(gondola, 0, 0.8, -3.78, 1.45, 0.6, 0.04, glass);
       for (const x of [-0.87, 0.87]) box(gondola, x, 0.8, -1.6, 0.04, 0.6, 3.7, glass);
-      for (const x of [-0.9, 0.9]) for (const dz of [-3.5, 3.5]) {
-        const strut = box(gondola, x, 2.5, dz, 0.12, 5, 0.12);
-        strut.rotation.z = x * 0.12;
-      }
+      for (const x of [-0.9, 0.9])
+        for (const dz of [-3.5, 3.5]) {
+          const strut = box(gondola, x, 2.5, dz, 0.12, 5, 0.12);
+          strut.rotation.z = x * 0.12;
+        }
       this.object.add(gondola);
     }
     for (const x of [-7, 7]) {

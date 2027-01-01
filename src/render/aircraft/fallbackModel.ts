@@ -47,7 +47,7 @@ function mappedBox(sx: number, sy: number, sz: number, uv: (x: number, y: number
 }
 
 /** Lofted fuselage: rectangular-ish sections tapering to the sternpost. Body frame (fwd -Z). */
-function fuselageGeometry(spec: AircraftSpec, noseZ: number, postZ: number, W: number, H: number): BufferGeometry {
+function fuselageGeometry(noseZ: number, postZ: number, W: number, H: number): BufferGeometry {
   const N = 16;
   const stations = 12;
   const pos: number[] = [];
@@ -63,18 +63,22 @@ function fuselageGeometry(spec: AircraftSpec, noseZ: number, postZ: number, W: n
     const bot = -H / 2 + taper * H * 0.5;
     for (let j = 0; j <= N; j++) {
       const th = (j / N) * Math.PI * 2;
-      const s = Math.sin(th), c = Math.cos(th);
+      const s = Math.sin(th),
+        c = Math.cos(th);
       const x = w * Math.sign(s) * Math.abs(s) ** 0.5;
       const y = (top + bot) / 2 + ((top - bot) / 2) * Math.sign(c) * Math.abs(c) ** 0.5;
       pos.push(x, y, z);
       const half = j <= N / 2;
-      const v = half ? 0.25 + ((j / N - 0.25) * 2 * (w + (top - bot) / 2)) / perim : 0.75 + ((j / N - 0.75) * 2 * (w + (top - bot) / 2)) / perim;
+      const v = half
+        ? 0.25 + ((j / N - 0.25) * 2 * (w + (top - bot) / 2)) / perim
+        : 0.75 + ((j / N - 0.75) * 2 * (w + (top - bot) / 2)) / perim;
       uv.push(t, v);
     }
   }
   for (let i = 0; i < stations; i++)
     for (let j = 0; j < N; j++) {
-      const a = i * (N + 1) + j, b = a + N + 1;
+      const a = i * (N + 1) + j,
+        b = a + N + 1;
       idx.push(a, b, a + 1, b, b + 1, a + 1);
     }
   const g = new BufferGeometry();
@@ -82,7 +86,6 @@ function fuselageGeometry(spec: AircraftSpec, noseZ: number, postZ: number, W: n
   g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
-  void spec;
   return g;
 }
 
@@ -101,7 +104,7 @@ export function buildFallbackModel(spec: AircraftSpec): Object3D {
   const upperLE = -0.3 * chord; // body frame: forward is -Z
   const noseZ = upperLE - 0.18 * g.length;
   const postZ = noseZ + meta.uv_fuselage_len;
-  ext.add(mesh('Fuselage', fuselageGeometry(spec, noseZ, postZ, W, H), 'Livery_Fuselage'));
+  ext.add(mesh('Fuselage', fuselageGeometry(noseZ, postZ, W, H), 'Livery_Fuselage'));
 
   const mono = g.layout === 'monoplane' || g.layout === 'parasol';
   const wings: { name: string; y: number; span: number; chord: number; le: number }[] = [];
@@ -109,7 +112,8 @@ export function buildFallbackModel(spec: AircraftSpec): Object3D {
   if (mono) wings.push({ name: 'Main', y: g.layout === 'parasol' ? H / 2 + g.gap : H / 2 - 0.1, span: g.span, chord, le: upperLE });
   else {
     wings.push({ name: 'Lower', y: lowY, span: g.lowerSpan || g.span, chord: g.lowerChord || chord, le: upperLE + g.stagger });
-    if (g.layout === 'triplane') wings.push({ name: 'Middle', y: lowY + g.gap, span: g.middleSpan || g.span, chord, le: upperLE + g.stagger / 2 });
+    if (g.layout === 'triplane')
+      wings.push({ name: 'Middle', y: lowY + g.gap, span: g.middleSpan || g.span, chord, le: upperLE + g.stagger / 2 });
     wings.push({ name: 'Upper', y: lowY + (g.layout === 'triplane' ? 2 : 1) * g.gap, span: g.span, chord, le: upperLE });
   }
   wings.forEach((w, i) => {
@@ -148,7 +152,10 @@ export function buildFallbackModel(spec: AircraftSpec): Object3D {
     ext.add(a);
   }
   // Tail
-  const tailUV = (x: number, _y: number, z: number): [number, number] => [0.5 + x / meta.uv_tail_span, 0.5 + 0.5 * ((z - (postZ - 0.55)) / meta.uv_tail_chord)];
+  const tailUV = (x: number, _y: number, z: number): [number, number] => [
+    0.5 + x / meta.uv_tail_span,
+    0.5 + 0.5 * ((z - (postZ - 0.55)) / meta.uv_tail_chord),
+  ];
   const stab = mesh('Stabilizer_R', mappedBox(meta.uv_tail_span, 0.03, 0.55, tailUV), 'Livery_Tail');
   stab.position.set(0, H * 0.2, postZ - 0.28);
   ext.add(stab);
@@ -163,7 +170,14 @@ export function buildFallbackModel(spec: AircraftSpec): Object3D {
   rud.name = 'Rudder';
   rud.position.set(0, H * 0.2, postZ);
   const rh = meta.uv_vtail_height;
-  const rMesh = mesh('Rudder_Mesh', mappedBox(0.03, rh, meta.uv_rudder_chord, (_x, y, z) => [0.4 + 0.6 * ((z + meta.uv_rudder_chord / 2) / meta.uv_rudder_chord), 0.5 * (0.5 - y / rh)]), 'Livery_Tail');
+  const rMesh = mesh(
+    'Rudder_Mesh',
+    mappedBox(0.03, rh, meta.uv_rudder_chord, (_x, y, z) => [
+      0.4 + 0.6 * ((z + meta.uv_rudder_chord / 2) / meta.uv_rudder_chord),
+      0.5 * (0.5 - y / rh),
+    ]),
+    'Livery_Tail',
+  );
   rMesh.position.set(0, rh / 2, meta.uv_rudder_chord / 2);
   rud.add(rMesh);
   ext.add(rud);

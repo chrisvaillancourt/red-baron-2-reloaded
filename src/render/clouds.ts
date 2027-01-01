@@ -7,7 +7,6 @@
  * which the AI also reads, so both see the same clouds at the same mission time.
  */
 import {
-  AdditiveBlending,
   Color,
   DoubleSide,
   DynamicDrawUsage,
@@ -245,11 +244,11 @@ export class CloudLayer {
     };
     this.deckBase = mkDeck(false);
     this.deckTop = mkDeck(true);
-    void AdditiveBlending;
   }
 
   setWeather(w: Weather, sunDir: Vector3, fogDisplay: Color, overcast: number): void {
-    const changed = w.cloudCover !== this.weather.cloudCover || w.cloudBaseM !== this.weather.cloudBaseM || w.cloudTopM !== this.weather.cloudTopM;
+    const changed =
+      w.cloudCover !== this.weather.cloudCover || w.cloudBaseM !== this.weather.cloudBaseM || w.cloudTopM !== this.weather.cloudTopM;
     this.weather = w;
     if (changed || w.wind.some((v, i) => v !== this.field.weather.wind[i])) this.field = new CloudField(w);
     const u = this.mat.uniforms;
@@ -263,8 +262,14 @@ export class CloudLayer {
     u.uShadow.value.setRGB(0.42, 0.44, 0.5).multiplyScalar((0.45 + 0.55 * Math.min(1, el / 0.25)) * (1 - 0.3 * overcast));
     u.uFogColor.value.copy(fogDisplay);
     u.uFogDensity.value = 2.0 / Math.max(2000, w.visibilityM);
-    this.insideColor.setRGB(0.78, 0.8, 0.83).multiplyScalar(0.5 + 0.5 * Math.min(1, el / 0.3)).multiplyScalar(1 - 0.3 * overcast);
-    for (const [deck, top] of [[this.deckBase, false], [this.deckTop, true]] as const) {
+    this.insideColor
+      .setRGB(0.78, 0.8, 0.83)
+      .multiplyScalar(0.5 + 0.5 * Math.min(1, el / 0.3))
+      .multiplyScalar(1 - 0.3 * overcast);
+    for (const [deck, top] of [
+      [this.deckBase, false],
+      [this.deckTop, true],
+    ] as const) {
       const du = (deck.material as ShaderMaterial).uniforms;
       du.uCover.value = Math.min(1, (w.cloudCover - 0.55) * 2.2);
       du.uFogColor.value.copy(fogDisplay);
@@ -296,12 +301,26 @@ export class CloudLayer {
         const domeH = (top - base) * (1 - rr * rr * 0.75);
         const hy = hash(ix * 31 + c, iz * 17 + p, 82) * domeH;
         const r = (0.22 + 0.2 * hash(ix * 31 + c, iz * 17 + p, 83)) * Math.min(rx, rz) * (1 - 0.35 * (hy / Math.max(1, top - base)));
-        puffs.push({ x: cx + hx, y: base + Math.max(r * 0.45, hy), z: cz + hz, r, shade: hy / Math.max(1, top - base), seed: hash(p, c, 84) });
+        puffs.push({
+          x: cx + hx,
+          y: base + Math.max(r * 0.45, hy),
+          z: cz + hz,
+          r,
+          shade: hy / Math.max(1, top - base),
+          seed: hash(p, c, 84),
+        });
       }
       // Flat, darker base layer.
       for (let p = 0; p < 5; p++) {
         const a = (p / 5) * Math.PI * 2;
-        puffs.push({ x: cx + Math.cos(a) * rx * 0.35, y: base + size * 0.12, z: cz + Math.sin(a) * rz * 0.35, r: size * 0.42, shade: 0, seed: hash(p, c, 85) });
+        puffs.push({
+          x: cx + Math.cos(a) * rx * 0.35,
+          y: base + size * 0.12,
+          z: cz + Math.sin(a) * rz * 0.35,
+          r: size * 0.42,
+          shade: 0,
+          seed: hash(p, c, 85),
+        });
       }
       list.push({ ...body, puffs });
     }
@@ -334,12 +353,14 @@ export class CloudLayer {
       this.lastBuild.copy(local);
       const R = this.q.cloudRadius;
       const rc = Math.ceil(R / CELL);
-      const cx = Math.floor(lx / CELL), cz = Math.floor(lz / CELL);
+      const cx = Math.floor(lx / CELL),
+        cz = Math.floor(lz / CELL);
       const vis: Puff[] = [];
       const all: { cl: Cloud; d: number }[] = [];
       for (let i = -rc; i <= rc; i++)
         for (let j = -rc; j <= rc; j++) {
-          const ccx = (cx + i + 0.5) * CELL, ccz = (cz + j + 0.5) * CELL;
+          const ccx = (cx + i + 0.5) * CELL,
+            ccz = (cz + j + 0.5) * CELL;
           if (Math.hypot(ccx - lx, ccz - lz) > R + CELL) continue;
           for (const cl of this.cloudsInCell(cx + i, cz + j)) {
             const d = Math.hypot(cl.cx - lx, cl.cz - lz);
@@ -370,7 +391,9 @@ export class CloudLayer {
       const d = new Float32Array(vis.length);
       for (let i = 0; i < vis.length; i++) {
         const p = vis[i];
-        const dx = p.x - lx, dy = p.y - cam.y, dz = p.z - lz;
+        const dx = p.x - lx,
+          dy = p.y - cam.y,
+          dz = p.z - lz;
         d[i] = dx * dx + dy * dy + dz * dz;
       }
       const order = Array.from(vis.keys()).sort((a, b) => d[b] - d[a]);

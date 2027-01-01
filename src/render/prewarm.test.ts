@@ -13,7 +13,7 @@ function scene() {
   const instanced = new InstancedMesh(new BoxGeometry(), mat, 4);
   instanced.count = 0;
   const particles = new Mesh(new InstancedBufferGeometry(), mat);
-  (particles.geometry as InstancedBufferGeometry).instanceCount = 0;
+  particles.geometry.instanceCount = 0;
   const decal = new Mesh(new BufferGeometry(), mat);
   decal.geometry.setDrawRange(0, 0);
   const terrain = new Group();
@@ -25,7 +25,7 @@ function scene() {
     visible: [hiddenGroup.visible, shown.visible],
     chunk: chunk.visible,
     culled: [inHidden.frustumCulled, shown.frustumCulled],
-    counts: [instanced.count, (particles.geometry as InstancedBufferGeometry).instanceCount, decal.geometry.drawRange.count],
+    counts: [instanced.count, particles.geometry.instanceCount, decal.geometry.drawRange.count],
   });
   return { s, terrain, state };
 }
@@ -43,7 +43,11 @@ describe('drawEverythingOnce', () => {
   it('restores the scene when drawing throws', () => {
     const { s, terrain, state } = scene();
     const before = state();
-    expect(() => drawEverythingOnce(s, terrain, () => { throw new Error('context lost'); })).toThrow('context lost');
+    expect(() =>
+      drawEverythingOnce(s, terrain, () => {
+        throw new Error('context lost');
+      }),
+    ).toThrow('context lost');
     expect(state()).toEqual(before);
   });
 });

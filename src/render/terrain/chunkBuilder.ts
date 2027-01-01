@@ -56,7 +56,10 @@ export function buildChunkIndices(n = CHUNK_SEGMENTS): Uint16Array | Uint32Array
   const edge = (k: number, e: number) => grid + e * v + k;
   for (let k = 0; k < n; k++) {
     // north edge (j = 0), grid verts k..k+1
-    let a = k, b = k + 1, sa = edge(k, 0), sb = edge(k + 1, 0);
+    let a = k,
+      b = k + 1,
+      sa = edge(k, 0),
+      sb = edge(k + 1, 0);
     idx.push(a, b, sa, b, sb, sa);
     // south edge (j = n)
     a = n * v + k;

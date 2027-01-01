@@ -1,0 +1,86 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // A rule is here because it catches a mistake, or holds a rule AGENTS.md already had. Layout and
+  // taste are left alone. What was tried and left out: DECISIONS.md, "A linter for mistakes".
+  "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "vitest"],
+  "categories": { "correctness": "error" },
+  "options": { "typeAware": true, "reportUnusedDisableDirectives": "error", "denyWarnings": true },
+  "ignorePatterns": ["dist/**", "test-results/**", ".claude/**", "tools/dev/scratch/**", "tools/dev/fixtures/**"],
+  "rules": {
+    // Code that does nothing, or hides that something is unused.
+    "typescript/no-unnecessary-type-assertion": "error",
+    "eslint/no-unused-vars": ["error", { "ignoreRestSiblings": true, "argsIgnorePattern": "^_" }],
+    "import/no-duplicates": "error",
+
+    // Escapes from the type checker and from this file.
+    "typescript/no-explicit-any": "error",
+    "typescript/ban-ts-comment": "error",
+    "unicorn/no-abusive-eslint-disable": "error",
+
+    // Errors and promises that go missing. Not eslint/preserve-caught-error: its --fix replaces a cause
+    // that was set on purpose (seen in 1.100.0, in tools/playtest/browser-automation.mjs).
+    "eslint/no-empty": "error",
+    "eslint/no-throw-literal": "error",
+    // Not async functions given where nothing waits for them, such as event handlers.
+    "typescript/no-misused-promises": ["error", { "checksVoidReturn": false }],
+
+    // JavaScript traps.
+    "eslint/eqeqeq": ["error", "always", { "null": "ignore" }],
+    "eslint/no-var": "error",
+    "eslint/prefer-const": "error",
+
+    // Ways through one function (each if, loop, case, && and ?? adds one). Generous, so a long list of simple
+    // steps passes. A function that is over and reads better whole gets a disable comment that says why.
+    "eslint/complexity": ["error", { "max": 40 }],
+
+    // Module structure. The layers are in the overrides below.
+    "import/no-cycle": "error",
+    "eslint/no-restricted-imports": ["error", { "patterns": [
+      { "regex": "\\.test(\\.ts)?$", "message": "Vitest would run its tests again here. Put shared fixtures in a testing/ module." }
+    ] }],
+
+    // Correctness rules that found only sound code here.
+    "oxc/erasing-op": "off",
+    "typescript/no-base-to-string": "off",
+    "typescript/no-implied-eval": "off",
+    "typescript/no-misused-spread": "off",
+    "typescript/no-this-alias": "off",
+    "typescript/require-array-sort-compare": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/unbound-method": "off",
+    "unicorn/no-new-array": "off",
+    "unicorn/no-useless-fallback-in-spread": "off",
+    "vitest/expect-expect": "off",
+    "vitest/no-conditional-expect": "off",
+    "vitest/no-conditional-tests": "off",
+    "vitest/require-mock-type-parameters": "off",
+    "vitest/require-to-throw-message": "off",
+    "vitest/valid-expect": ["error", { "maxArgs": 2 }],
+    "vitest/valid-title": "off"
+  },
+  "overrides": [
+    {
+      // Pure logic runs in Node and in the exact probes, so it can't reach the screen or the sound.
+      "files": ["src/{core,data,world,sim,ai,campaign}/**/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/testing/**"],
+      "rules": {
+        "eslint/no-restricted-imports": ["error", {
+          "paths": [{ "name": "three", "allowImportNames": ["Vector3", "Quaternion", "Matrix4", "Euler", "MathUtils"], "allowTypeImports": true, "message": "Pure-logic modules use only three's math classes." }],
+          "patterns": [
+            { "regex": "^three/", "message": "Pure-logic modules use only three's math classes." },
+            { "regex": "/(render|audio|ui|game)(/|$)", "message": "Pure-logic modules can't import render, audio, ui or game." },
+            { "regex": "\\.test(\\.ts)?$", "message": "Vitest would run its tests again here. Put shared fixtures in a testing/ module." }
+          ]
+        }]
+      }
+    },
+    {
+      // A seed must replay the same flight, so chance here comes from a seeded Rng.
+      "files": ["src/{world,sim,ai}/**/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/testing/**"],
+      "rules": {
+        "eslint/no-restricted-properties": ["error", { "object": "Math", "property": "random", "message": "Use the seeded Rng, so a seed replays the same flight." }]
+      }
+    }
+  ]
+}

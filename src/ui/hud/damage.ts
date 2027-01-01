@@ -29,7 +29,10 @@ export function createDamage(): Instrument {
   const damageSvg = svg(DAMAGE_SVG);
   const damageFlags = h('div', { class: 'flags' });
   const damageWrap = h('div', { class: 'hud-damage' }, damageSvg, damageFlags);
-  const zones = [...damageSvg.querySelectorAll<SVGElement>('[data-zone]')].map((z) => ({ id: z.dataset.zone as DamageZone, fill: liveAttr(z, 'fill') }));
+  const zones = [...damageSvg.querySelectorAll<SVGElement>('[data-zone]')].map((z) => ({
+    id: z.dataset.zone as DamageZone,
+    fill: liveAttr(z, 'fill'),
+  }));
   const setFlags = live((fire: boolean, engineOut: boolean, leak: boolean, wounded: boolean) => {
     const flags = [fire && 'FIRE', engineOut && 'ENGINE OUT', leak && 'FUEL LEAK', wounded && 'WOUNDED'];
     setChildren(damageFlags, ...flags.map((f) => f && h('span', null, f)));

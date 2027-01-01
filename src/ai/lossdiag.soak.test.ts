@@ -14,8 +14,14 @@ describe.skipIf(!SOAK.includes('lossdiag'))('loss diag', () => {
   it('career losses', () => {
     const campaign = createCampaignService(memoryStorage());
     const careers: [Nation, string][] = [
-      ['germany', '1917-04-05'], ['germany', '1918-04-01'], ['britain', '1917-04-05'], ['britain', '1918-04-01'],
-      ['france', '1917-08-01'], ['usa', '1918-07-01'], ['germany', '1916-10-01'], ['britain', '1916-09-01'],
+      ['germany', '1917-04-05'],
+      ['germany', '1918-04-01'],
+      ['britain', '1917-04-05'],
+      ['britain', '1918-04-01'],
+      ['france', '1917-08-01'],
+      ['usa', '1918-07-01'],
+      ['germany', '1916-10-01'],
+      ['britain', '1916-09-01'],
     ];
     const tally = new Map<string, number>();
     let n = 0;
@@ -35,7 +41,8 @@ describe.skipIf(!SOAK.includes('lossdiag'))('loss diag', () => {
           if (e.type === 'bullet-hit' && e.targetId === pl.id) attackers.set(e.shooterId, (attackers.get(e.shooterId) ?? 0) + 1);
           if (e.type === 'fire-started' && e.aircraftId === pl.id) log.push(`fire@${core.world.time.toFixed(0)}`);
           if (e.type === 'structural-failure' && e.aircraftId === pl.id) log.push(`struct(${e.part})@${core.world.time.toFixed(0)}`);
-          if (e.type === 'pilot-hit' && e.aircraftId === pl.id) log.push(`${e.killed ? 'PILOT-KILLED' : 'wound'}@${core.world.time.toFixed(0)}`);
+          if (e.type === 'pilot-hit' && e.aircraftId === pl.id)
+            log.push(`${e.killed ? 'PILOT-KILLED' : 'wound'}@${core.world.time.toFixed(0)}`);
           if (e.type === 'engine-dead' && e.aircraftId === pl.id) log.push(`engine-dead@${core.world.time.toFixed(0)}`);
         });
         const h = 1 / SIM_HZ;
@@ -50,7 +57,13 @@ describe.skipIf(!SOAK.includes('lossdiag'))('loss diag', () => {
           const key = `${res.playerFate}:${pl.outcome}`;
           tally.set(key, (tally.get(key) ?? 0) + 1);
           process.stdout.write(
-            `${nation} ${m.date} ${m.type.padEnd(14)} ${pl.spec.shortName.padEnd(9)} ${res.playerFate.padEnd(8)} out=${pl.outcome} t=${core.world.time.toFixed(0)} agl=${pl.state.heightAboveGround.toFixed(0)} v=${pl.state.airspeed.toFixed(0)} | ${log.join(' ')} | hit by ${shooters.join(', ')} | z=${JSON.stringify(Object.fromEntries(Object.entries(pl.damage.zones).filter(([, v]) => v > 0.05).map(([k, v]) => [k, +v.toFixed(2)])))}\n`,
+            `${nation} ${m.date} ${m.type.padEnd(14)} ${pl.spec.shortName.padEnd(9)} ${res.playerFate.padEnd(8)} out=${pl.outcome} t=${core.world.time.toFixed(0)} agl=${pl.state.heightAboveGround.toFixed(0)} v=${pl.state.airspeed.toFixed(0)} | ${log.join(' ')} | hit by ${shooters.join(', ')} | z=${JSON.stringify(
+              Object.fromEntries(
+                Object.entries(pl.damage.zones)
+                  .filter(([, v]) => v > 0.05)
+                  .map(([k, v]) => [k, +v.toFixed(2)]),
+              ),
+            )}\n`,
           );
         }
         campaign.applyMissionResult(p, m, res);

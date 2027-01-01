@@ -1826,3 +1826,59 @@ site, and only a habit stood in the way.
 - **In an emergency,** the owner can switch the rule off in the repository settings under Rules, and on again afterwards.
 - **GitHub deletes a branch when its pull request merges,** so merged branches no longer pile up. Local branches and worktrees
   still need removing by hand (`tools/dev/worktrees.mjs`).
+
+## D-135 — A linter for mistakes, not for style
+
+The owner asked which quality tools the project needs, without rules for their own sake. The candidates were run on the
+code on 2026-12-31, and a rule was kept only for what it found or protects.
+
+- **Oxlint, with type information** (`.oxlintrc.json`, `pnpm lint`, in `pnpm check` and CI). It takes under a second. It
+  found 87 things worth fixing, none of them a bug a player could see: casts that do nothing, unused code in the `.mjs` tools
+  (which `tsc` doesn't read), and `void x` lines that hid unused values. One hid that `getLiveryTextures` ignored its date.
+- **It also holds rules that were only written down:** pure modules stay free of scene code, nothing imports a test file, and
+  sim, AI and world take chance from a seeded `Rng`. All three already held.
+- **Four compiler flags** that the code already met, or nearly: `noImplicitReturns`, `noImplicitOverride`,
+  `verbatimModuleSyntax` and `allowUnreachableCode: false`.
+- **Why Oxlint:** `typescript-eslint` supports TypeScript below 6.1, and we are on 7.1, so ESLint would need a second
+  TypeScript; it was not run. Biome found the same six unhandled promises, but marks those rules experimental. `tsrs`, a newer
+  engine for the same Oxlint rules, gave the same 87 findings and was no faster here.
+- **`--fix` did no harm with these rules.** Run on the code before the clean-up, it gave the same built game. It turns `void x` into a
+  bare `x`, which then fails the lint. One rule is left out because its fix was wrong (see the comment in the config).
+- **`oxlint-tsgolint` carries its own TypeScript.** Its version names it (7.1.2000 is 7.1.2), so update the two together.
+- **Tried and left out:**
+  - `noUncheckedIndexedAccess`: about 1,700 errors, mostly in loops over typed arrays, where the fix is a `!` that checks nothing.
+  - `exactOptionalPropertyTypes`: 92 errors, all about writing `undefined` to an optional field.
+  - Limits on file length, and rules on naming and order: taste.
+  - Knip (unused files and packages), jscpd (copied code) and import cycles: nothing unused, 0.16% copied, no cycles. The
+    linter keeps the last one; run the others by hand before a cleanup.
+  - Git hooks: every worktree shares them, and CI runs the same checks.
+- Complexity: D-137.
+- Formatting: D-136.
+
+## D-136 — Oxfmt lays out the code
+
+- **Why a formatter:** layout varied between files and agents, so a small change could carry unrelated line breaks.
+- **Oxfmt rather than Prettier:** same team and speed as Oxlint. The two gave the same output for all but 5 of 525 files, so
+  Prettier is an easy way out if Oxfmt, which is not yet at 1.0, causes trouble. The version is pinned exactly.
+- **140 characters a line.** At 120 the code grew by about a third more, mostly from flight maths broken over several lines.
+- **Tables are exempt** (`.oxfmtrc.json`), and so are prose, settings and captured data. Front lines, aerodromes and medals are
+  easier to check with one row to a line.
+- **One commit changed 358 files,** and the built game came out identical. `.git-blame-ignore-revs` keeps it out of blame.
+- **To bring an older branch over it:** merge the commit before the formatting, run `pnpm format` and commit, then merge the
+  formatting commit with `-X ours`. Add your own formatting commit to `.git-blame-ignore-revs`.
+
+## D-137 — A function may have at most 40 ways through it
+
+The owner wanted the code simpler, without rules that get in the way. Of about 4,000 functions in the game, 16 scored over 40 and
+three over 100: the flight model's step, the autopilot and the career debrief.
+
+- **Oxlint enforces 40** (`eslint/complexity`). Common limits are 15 to 20; those would flag 63 to 99 functions, mostly plain
+  lists of steps. A function that reads better whole is exempt by a comment that says why, and lint asks for the comment
+  back once it isn't needed. Two developer scripts have one.
+- **All 16 in the game were split,** at seams the code already had: a comment heading, a case of a switch, a job with state of
+  its own (`Guns`, `TargetAttack` and `BoomZoom` in `src/ai/`).
+- **The game is the same** (D-130's rule). The exact probes report `equal` for 39 missions, the AI and gunnery scenarios, and two
+  new ones: every aircraft at all three flight model levels (`flightmodel-equivalence`), and 312 careers
+  (`debrief-equivalence`). One-off comparisons covered tactics that are off by default, cameras, input
+  (a flight stick too), menus, sounds and the aircraft drawings. Simulation is as fast as before.
+- **A near miss can heal a wounded pilot.** Found on the way and kept as it was: H-46 in [DEFERRED-TODOS](docs/DEFERRED-TODOS.md).

@@ -174,7 +174,8 @@ export class Tracers {
     // A camera cut (view change, snap view, fly-by reposition) is not a head
     // movement the eye could follow: drop the history rather than smear.
     if (last && (last.pos.distanceTo(tmpPos) > CUT_DISTANCE_M || last.quat.angleTo(tmpQuat) > CUT_ANGLE_RAD)) this.hist.length = 0;
-    const slot = this.hist.length >= HISTORY ? this.hist.shift()! : { t: 0, inv: new Matrix4(), pos: new Vector3(), quat: new Quaternion(), m: null };
+    const slot =
+      this.hist.length >= HISTORY ? this.hist.shift()! : { t: 0, inv: new Matrix4(), pos: new Vector3(), quat: new Quaternion(), m: null };
     slot.t = this.clock;
     slot.inv.copy(camera.matrixWorldInverse);
     slot.pos.copy(tmpPos);

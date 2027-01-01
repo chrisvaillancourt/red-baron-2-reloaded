@@ -4,7 +4,7 @@ import { blastDamage, GROUND_TARGET_BOXES } from '../sim';
 import { driftAngle, RELEASE_DAMAGE, releaseRadiusM, releaseSolution } from './bombsight';
 
 describe('release radius', () => {
-  it('is where the sim\'s blast falls to the release damage, measured from the target\'s centre', () => {
+  it("is where the sim's blast falls to the release damage, measured from the target's centre", () => {
     for (const type of ['truck', 'hangar', 'artillery'] as const) {
       const r = releaseRadiusM(type, 20);
       const box = GROUND_TARGET_BOXES[type];
@@ -46,21 +46,17 @@ describe('release solution', () => {
     expect(past.cue).toBe('past');
   });
 
-  it('uses each target\'s own radius', () => {
+  it("uses each target's own radius", () => {
     const near = new Vector3(0, 0, -830);
     expect(releaseSolution(impact, groundVel, [{ id: 7, position: near, radiusM: 25 }]).cue).toBe('run-in');
     expect(releaseSolution(impact, groundVel, [{ id: 7, position: near, radiusM: 35 }]).cue).toBe('release');
   });
 
   it('picks the target nearest the track ahead, and none when nothing is near', () => {
-    const s = releaseSolution(
-      impact,
-      groundVel,
-      [
-        { id: 1, position: new Vector3(600, 0, -1500), radiusM: 25 },
-        { id: 2, position: new Vector3(40, 0, -2500), radiusM: 25 },
-      ],
-    );
+    const s = releaseSolution(impact, groundVel, [
+      { id: 1, position: new Vector3(600, 0, -1500), radiusM: 25 },
+      { id: 2, position: new Vector3(40, 0, -2500), radiusM: 25 },
+    ]);
     expect(s.targetId).toBe(2);
     expect(releaseSolution(impact, groundVel, [{ id: 3, position: new Vector3(5000, 0, 0), radiusM: 25 }]).cue).toBe('none');
     expect(releaseSolution(impact, groundVel, []).cue).toBe('none');

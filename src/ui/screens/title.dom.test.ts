@@ -26,7 +26,7 @@ function mount(): HTMLElement {
   const layer = document.createElement('div');
   layer.className = 'rb-ui';
   layer.style.cssText = 'position:fixed;inset:0';
-  layer.append(titleScreen(ctx, {} as never).el);
+  layer.append(titleScreen(ctx, {}).el);
   document.body.replaceChildren(layer);
   return layer;
 }
@@ -42,7 +42,7 @@ it.each(SIZES)('every title plaque contains its label and subtitle at %ix%i', as
   // System font stacks only (docs/ui.md), so nothing downloads; wait anyway so widths are final.
   await document.fonts.ready;
   const plaques = [...layer.querySelectorAll<HTMLButtonElement>('.title-menu .plaque')];
-  expect(plaques.some((p) => p.textContent!.includes('Airfield Defense'))).toBe(true);
+  expect(plaques.some((p) => p.textContent.includes('Airfield Defense'))).toBe(true);
   expect(getComputedStyle(plaques[0].querySelector('.sub')!).fontFamily).toContain('American Typewriter');
 
   const problems: string[] = [];
@@ -56,13 +56,15 @@ it.each(SIZES)('every title plaque contains its label and subtitle at %ix%i', as
     if (!inside(label, button)) problems.push(`${name}: label leaves its button`);
     // A crowded row used to absorb overflow by squeezing the numeral column out of line.
     const ord = plaque.querySelector<HTMLElement>('.ord')!;
-    if (Math.abs(ord.getBoundingClientRect().width - 2.4 * parseFloat(getComputedStyle(ord).fontSize)) > 0.5) problems.push(`${name}: numeral column squeezed`);
+    if (Math.abs(ord.getBoundingClientRect().width - 2.4 * parseFloat(getComputedStyle(ord).fontSize)) > 0.5)
+      problems.push(`${name}: numeral column squeezed`);
     const subEl = plaque.querySelector<HTMLElement>('.sub')!;
     if (!subEl.textContent) continue;
     const subRange = document.createRange();
     subRange.selectNodeContents(subEl);
     const sub = subRange.getBoundingClientRect();
-    if (!inside(sub, button)) problems.push(`${name}: subtitle "${subEl.textContent}" leaves its button (${Math.round(sub.right - button.right)}px past)`);
+    if (!inside(sub, button))
+      problems.push(`${name}: subtitle "${subEl.textContent}" leaves its button (${Math.round(sub.right - button.right)}px past)`);
     if (sub.left < label.right) problems.push(`${name}: subtitle overlaps the label`);
     // Label left, subtitle right, one line each, on the desktop layouts.
     if (w >= 1024) {

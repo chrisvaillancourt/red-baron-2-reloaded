@@ -56,10 +56,43 @@ const QUICK_SEEDS = [1, 77, 5000];
 // escort, types that never met, and the player on the other side's aircraft.
 const QUICK_VARIANTS = [
   { playerAircraft: 'albatros_dv', enemyAircraft: 'se5a', enemyCount: 1, wingmen: 0, date: undefined, enemySkill: 'novice' },
-  { playerAircraft: 'fokker_dri', enemyAircraft: 'sopwith_camel', enemyCount: 8, wingmen: 3, enemyAceId: 'mccudden', date: '1918-02-10', altitudeM: 4200 },
-  { playerAircraft: 'se5a', enemyAircraft: 'fokker_dri', enemyCount: 2, wingmen: 2, enemyAceId: 'mvr', date: undefined, altitudeM: 200, cloudCover: 1 },
-  { playerAircraft: 'bristol_f2b', enemyAircraft: 'albatros_dv', enemyCount: 5, wingmen: 1, playerStation: 'observer', escortCount: 4, escortAircraft: 'se5a' },
-  { playerAircraft: 'gotha_gv', enemyAircraft: 'sopwith_camel', enemyCount: 4, wingmen: 2, escortCount: 1, date: undefined, altitudeM: 6000 },
+  {
+    playerAircraft: 'fokker_dri',
+    enemyAircraft: 'sopwith_camel',
+    enemyCount: 8,
+    wingmen: 3,
+    enemyAceId: 'mccudden',
+    date: '1918-02-10',
+    altitudeM: 4200,
+  },
+  {
+    playerAircraft: 'se5a',
+    enemyAircraft: 'fokker_dri',
+    enemyCount: 2,
+    wingmen: 2,
+    enemyAceId: 'mvr',
+    date: undefined,
+    altitudeM: 200,
+    cloudCover: 1,
+  },
+  {
+    playerAircraft: 'bristol_f2b',
+    enemyAircraft: 'albatros_dv',
+    enemyCount: 5,
+    wingmen: 1,
+    playerStation: 'observer',
+    escortCount: 4,
+    escortAircraft: 'se5a',
+  },
+  {
+    playerAircraft: 'gotha_gv',
+    enemyAircraft: 'sopwith_camel',
+    enemyCount: 4,
+    wingmen: 2,
+    escortCount: 1,
+    date: undefined,
+    altitudeM: 6000,
+  },
   { playerAircraft: 'fokker_eiii', enemyAircraft: 'spad_xiii', enemyCount: 3, wingmen: 1, date: undefined },
   { playerAircraft: 'sopwith_camel', enemyAircraft: 'dh4', enemyCount: 6, wingmen: 3, playerSide: 'central', date: '1918-06-01' },
 ];
@@ -67,15 +100,37 @@ const QUICK_VARIANTS = [
 // A literal pilot: CareerService.createPilot reads Math.random and Date.now.
 function pilot(nation, date, squadronId, difficulty, missionsFlown, rngSeed, extra = {}) {
   return {
-    id: 'probe', firstName: 'Probe', lastName: nation, nation, side: SIDE[nation], difficulty, squadronId,
-    rankId: 'r', date, status: 'active', hospitalDays: 0, missionsFlown, victories: [], unconfirmedClaims: 0,
-    medals: [], log: [], fame: 0, rngSeed, createdAt: '', updatedAt: '', ...extra,
+    id: 'probe',
+    firstName: 'Probe',
+    lastName: nation,
+    nation,
+    side: SIDE[nation],
+    difficulty,
+    squadronId,
+    rankId: 'r',
+    date,
+    status: 'active',
+    hospitalDays: 0,
+    missionsFlown,
+    victories: [],
+    unconfirmedClaims: 0,
+    medals: [],
+    log: [],
+    fame: 0,
+    rngSeed,
+    createdAt: '',
+    updatedAt: '',
+    ...extra,
   };
 }
 
 // A newly thrown case shows up as a difference rather than failing the run.
 function attempt(fn) {
-  try { return fn(); } catch (e) { return { error: String(e?.message ?? e) }; }
+  try {
+    return fn();
+  } catch (e) {
+    return { error: String(e?.message ?? e) };
+  }
 }
 
 // The probe rejects undefined as lossy JSON; missions carry undefined fields
@@ -125,15 +180,29 @@ export default async function ({ load, input }) {
       const bombing = type === 'bombing';
       // Bombing also varies escorts and cloud so the D-082 clear-run search and escort paths run.
       const variants = bombing
-        ? [[0, 0], [0, 0.5], [2, 0], [2, 0.5]]
+        ? [
+            [0, 0],
+            [0, 0.5],
+            [2, 0],
+            [2, 0.5],
+          ]
         : [[undefined, 0.4]];
       for (const [escortCount, cloudCover] of variants) {
         for (const startPosition of STARTS) {
           for (const s of QUICK_SEEDS) {
             const o = {
-              playerAircraft: bombing ? 'dh4' : 'spad_xiii', enemyAircraft: 'fokker_dvii', enemyCount: 3, wingmen: 1,
-              enemySkill: 'veteran', wingmanSkill: 'veteran', altitudeM: 2500, startPosition, timeOfDay: 'midday',
-              cloudCover, type, date: '1918-06-01',
+              playerAircraft: bombing ? 'dh4' : 'spad_xiii',
+              enemyAircraft: 'fokker_dvii',
+              enemyCount: 3,
+              wingmen: 1,
+              enemySkill: 'veteran',
+              wingmanSkill: 'veteran',
+              altitudeM: 2500,
+              startPosition,
+              timeOfDay: 'midday',
+              cloudCover,
+              type,
+              date: '1918-06-01',
               ...(escortCount === undefined ? {} : { escortCount }),
             };
             quick.push(attempt(() => buildQuickMission(o, seed + s)));
@@ -145,8 +214,14 @@ export default async function ({ load, input }) {
       for (const startPosition of STARTS)
         for (const [k, variant] of QUICK_VARIANTS.entries()) {
           const o = {
-            enemySkill: 'veteran', wingmanSkill: 'regular', altitudeM: 2500, timeOfDay: 'morning', cloudCover: 0.6,
-            ...variant, type, startPosition,
+            enemySkill: 'veteran',
+            wingmanSkill: 'regular',
+            altitudeM: 2500,
+            timeOfDay: 'morning',
+            cloudCover: 0.6,
+            ...variant,
+            type,
+            startPosition,
           };
           quick.push(attempt(() => buildQuickMission(o, seed + 900 + k)));
         }

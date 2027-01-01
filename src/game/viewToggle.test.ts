@@ -17,10 +17,18 @@ function seat(station: CrewStationId) {
   const input = new InputManager(new EventTarget() as HTMLElement, () => DEFAULT_SETTINGS.controls);
   const rig = new CameraRig(70, 16 / 9);
   const crew = new PlayerCrew({ core, input, rig, message: () => {}, bindings: () => DEFAULT_KEY_BINDINGS, visual: () => undefined });
-  const session = new FlightSession({} as never, {} as never, mission, DEFAULT_SETTINGS, {} as never) as unknown as { handleCommands(commands: EdgeAction[]): void };
+  const session = new FlightSession({} as never, {} as never, mission, DEFAULT_SETTINGS, {} as never) as unknown as {
+    handleCommands(commands: EdgeAction[]): void;
+  };
   Object.assign(session, { core, world: core.world, input, rig, crew });
   crew.start();
-  return { rig, command: (c: EdgeAction) => { session.handleCommands([c]); return rig.mode; } };
+  return {
+    rig,
+    command: (c: EdgeAction) => {
+      session.handleCommands([c]);
+      return rig.mode;
+    },
+  };
 }
 
 it('one command switches between the cockpit and the chase view, from any view', () => {

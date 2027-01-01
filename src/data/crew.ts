@@ -57,7 +57,10 @@ function deriveStations(spec: AircraftSpec): CrewStation[] {
   return [pilot, observer];
 }
 
-const cloneArc = (a: FireArc): FireArc => ({ azimuthDeg: [a.azimuthDeg[0], a.azimuthDeg[1]], elevationDeg: [a.elevationDeg[0], a.elevationDeg[1]] });
+const cloneArc = (a: FireArc): FireArc => ({
+  azimuthDeg: [a.azimuthDeg[0], a.azimuthDeg[1]],
+  elevationDeg: [a.elevationDeg[0], a.elevationDeg[1]],
+});
 
 /** The station a gun is worked from, or undefined for a gun no station lists. */
 export function stationForGun(spec: AircraftSpec, mountIndex: number): CrewStation | undefined {
@@ -116,7 +119,8 @@ export function crewStationProblems(spec: AircraftSpec): string[] {
   for (const s of st) {
     if (ids.has(s.id)) out.push(`station ${s.id} listed twice`);
     ids.add(s.id);
-    if (s.crewIndex < 0 || s.crewIndex >= spec.geometry.crew) out.push(`${s.id}: crew index ${s.crewIndex} outside a crew of ${spec.geometry.crew}`);
+    if (s.crewIndex < 0 || s.crewIndex >= spec.geometry.crew)
+      out.push(`${s.id}: crew index ${s.crewIndex} outside a crew of ${spec.geometry.crew}`);
     for (const g of s.guns) {
       if (!spec.guns[g]) out.push(`${s.id}: no gun ${g}`);
       else if (worked.has(g)) out.push(`gun ${g} worked from ${worked.get(g)} and ${s.id}`);

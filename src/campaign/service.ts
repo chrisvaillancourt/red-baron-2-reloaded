@@ -1,6 +1,14 @@
 /** CampaignService implementation (see src/core/interfaces.ts). */
 import type { CampaignService } from '../core/interfaces';
-import type { AceStanding, CareerPilot, DebriefReport, NewPilotOptions, PilotSummary, QuickMissionOptions, SquadronInfo } from '../core/campaignTypes';
+import type {
+  AceStanding,
+  CareerPilot,
+  DebriefReport,
+  NewPilotOptions,
+  PilotSummary,
+  QuickMissionOptions,
+  SquadronInfo,
+} from '../core/campaignTypes';
 import type { AircraftId, MissionDefinition, MissionResult, Nation } from '../core/types';
 import { NATION_SIDE } from '../core/types';
 import { getRank, startRank } from '../data/ranks';
@@ -69,7 +77,9 @@ export function createCampaignService(storage?: StorageLike): CampaignServiceExt
       // repeats run to run (FRICTION F-33), and the enlistment screen's random seed gives real
       // careers variety. The career's own seed stays unique.
       const postingKey = opts.postingSeed === undefined ? ['posting'] : ['posting', opts.postingSeed];
-      const chosen = squadrons.find((s) => s.id === opts.squadronId) ?? new Rng(seedFrom(firstName, lastName, nation, date, ...postingKey)).pick(squadrons);
+      const chosen =
+        squadrons.find((s) => s.id === opts.squadronId) ??
+        new Rng(seedFrom(firstName, lastName, nation, date, ...postingKey)).pick(squadrons);
       const p: CareerPilot = {
         id: `p-${Date.now().toString(36)}-${hashString(`${rngSeed}`).toString(36)}`,
         firstName,

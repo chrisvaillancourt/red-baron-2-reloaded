@@ -181,7 +181,11 @@ function pierces(a: Face[], b: Face[]): boolean {
   for (const { tri: s, box } of a) {
     const cut = b.filter((f) => f.box.intersectsBox(box));
     if (cut.length === 0) continue;
-    for (const [p, q] of [[s.a, s.b], [s.b, s.c], [s.c, s.a]]) {
+    for (const [p, q] of [
+      [s.a, s.b],
+      [s.b, s.c],
+      [s.c, s.a],
+    ]) {
       const l = p.distanceTo(q);
       if (l < 1e-6) continue;
       ray.set(p, _q.copy(q).sub(p).divideScalar(l));
@@ -201,14 +205,18 @@ export function loosePieces(islands: Island[], meshes: RegExp, tolerance = 0.012
     const touching = near.some((o) => {
       const faces = o.faces.filter((f) => f.box.intersectsBox(reach));
       return (
-        faces.some(({ tri, box }) => isl.verts.some((v) => box.distanceToPoint(v) <= tolerance && tri.closestPointToPoint(v, _p).distanceTo(v) <= tolerance)) ||
+        faces.some(({ tri, box }) =>
+          isl.verts.some((v) => box.distanceToPoint(v) <= tolerance && tri.closestPointToPoint(v, _p).distanceTo(v) <= tolerance),
+        ) ||
         pierces(isl.faces, faces) ||
         pierces(faces, isl.faces)
       );
     });
     if (touching) continue;
     let gap = Infinity;
-    for (const o of islands) if (o !== isl) for (const { tri } of o.faces) for (const v of isl.verts) gap = Math.min(gap, tri.closestPointToPoint(v, _p).distanceTo(v));
+    for (const o of islands)
+      if (o !== isl)
+        for (const { tri } of o.faces) for (const v of isl.verts) gap = Math.min(gap, tri.closestPointToPoint(v, _p).distanceTo(v));
     out.push({ mesh: isl.mesh, at: isl.box.getCenter(new Vector3()), gap });
   }
   return out;

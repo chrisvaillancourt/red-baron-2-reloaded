@@ -207,7 +207,9 @@ export function linearToDisplay(rgb: [number, number, number], exposure: number)
   const ig = 0.076 * r + 0.90834 * g + 0.01566 * b;
   const ib = 0.0284 * r + 0.13383 * g + 0.83777 * b;
   const fit = (v: number) => (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.432951) + 0.238081);
-  const fr = fit(ir), fg = fit(ig), fb = fit(ib);
+  const fr = fit(ir),
+    fg = fit(ig),
+    fb = fit(ib);
   r = 1.60475 * fr - 0.53108 * fg - 0.07367 * fb;
   g = -0.10208 * fr + 1.10813 * fg - 0.00605 * fb;
   b = -0.00327 * fr - 0.07276 * fg + 1.07602 * fb;

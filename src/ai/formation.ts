@@ -84,8 +84,19 @@ export class Formation {
 }
 
 /** Is a live flight-mate within `rangeM` keeping station in formation (and passing `test`)? */
-export function hasMateInFormation(self: AircraftEntity, world: WorldQuery, rangeM: number, test?: (a: AircraftEntity) => boolean): boolean {
+export function hasMateInFormation(
+  self: AircraftEntity,
+  world: WorldQuery,
+  rangeM: number,
+  test?: (a: AircraftEntity) => boolean,
+): boolean {
   return world.aircraft.some(
-    (a) => a !== self && a.flightId === self.flightId && isAlive(a) && (!test || test(a)) && pilotOf(a)?.phase === 'formation' && a.state.position.distanceToSquared(self.state.position) < rangeM * rangeM,
+    (a) =>
+      a !== self &&
+      a.flightId === self.flightId &&
+      isAlive(a) &&
+      (!test || test(a)) &&
+      pilotOf(a)?.phase === 'formation' &&
+      a.state.position.distanceToSquared(self.state.position) < rangeM * rangeM,
   );
 }

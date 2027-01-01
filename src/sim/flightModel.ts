@@ -15,14 +15,7 @@
  */
 import { Quaternion, Vector3 } from 'three';
 import type { AircraftEntity, AircraftSpec, FlightEnvironment, FlightState, RealismSettings } from '../core/types';
-import {
-  dragCoefficient,
-  getCoefficients,
-  liftCoefficient,
-  powerAtAltitude,
-  propThrust,
-  type FlightCoefficients,
-} from './coefficients';
+import { dragCoefficient, getCoefficients, liftCoefficient, powerAtAltitude, propThrust, type FlightCoefficients } from './coefficients';
 import { G } from './atmosphere';
 import { bombMassNotAboard } from './bombs';
 
@@ -89,8 +82,6 @@ const _dq = new Quaternion();
 const _right = new Vector3();
 const _up = new Vector3();
 const _fwd = new Vector3();
-
-const NO_CONTACTS: readonly ContactPoint[] = [];
 
 interface ContactPoint {
   r: Vector3;
@@ -218,22 +209,31 @@ export function engineOffsetX(spec: AircraftSpec, i: number): number {
   return n <= 1 ? 0 : -off + (2 * off * i) / (n - 1);
 }
 
-const _multi = { power: 0, thrust: 0, drag: 0, yaw: 0 };
+/** What the engines deliver: shaft power (W), thrust and windmilling drag (N), and the yaw of an engine out (N m, + nose left). */
+const _engines = { power: 0, thrust: 0, drag: 0, yaw: 0 };
 
 /**
  * Multi-engine types: each engine delivers its share of `enginePowerHp` scaled by its own
  * damage, and a dead one windmills. Thrust and propeller drag act at each nacelle, so an
  * engine out yaws the aircraft toward it: `yaw` is the body-y moment (N m, + nose left).
  */
-function multiEngine(ac: AircraftEntity, co: FlightCoefficients, altitude: number, it: SimInternal, uFwd: number, qd: number, fuelOk: boolean) {
+function multiEngine(
+  ac: AircraftEntity,
+  co: FlightCoefficients,
+  altitude: number,
+  it: SimInternal,
+  uFwd: number,
+  qd: number,
+  fuelOk: boolean,
+) {
   const n = ac.spec.performance.engineCount ?? 1;
   const perEngine = powerAtAltitude(co, altitude) / n;
   const disc = co.propDiscArea / n;
   const allDead = ac.damage.engineDead;
-  _multi.power = 0;
-  _multi.thrust = 0;
-  _multi.drag = 0;
-  _multi.yaw = 0;
+  _engines.power = 0;
+  _engines.thrust = 0;
+  _engines.drag = 0;
+  _engines.yaw = 0;
   for (let i = 0; i < n; i++) {
     const e = engineDamage(ac, i);
     const alive = !allDead && e < 1 && fuelOk;
@@ -243,13 +243,89 @@ function multiEngine(ac: AircraftEntity, co: FlightCoefficients, altitude: numbe
     const power = perEngine * frac * health;
     const thrust = propThrust(co, power, uFwd);
     const drag = qd * disc * 0.05 * (1 - frac);
-    _multi.power += power;
-    _multi.thrust += thrust;
-    _multi.drag += drag;
+    _engines.power += power;
+    _engines.thrust += thrust;
+    _engines.drag += drag;
     // Thrust along -Z at body x gives a body-y moment x*T; drag along +Z gives -x*D.
-    _multi.yaw += engineOffsetX(ac.spec, i) * (thrust - drag);
+    _engines.yaw += engineOffsetX(ac.spec, i) * (thrust - drag);
   }
-  return _multi;
+  return _engines;
+}
+
+function singleEngine(ac: AircraftEntity, co: FlightCoefficients, it: SimInternal, uFwd: number, qd: number) {
+  const damage = ac.damage.zones.engine;
+  let health = 1 - 0.75 * damage;
+  if (damage > 0.5) health *= 0.65 + 0.35 * (0.5 + 0.5 * wobble(it.time * 6, it.seed, 6));
+  _engines.power = powerAtAltitude(co, ac.state.position.y) * it.powerFrac * health;
+  _engines.thrust = propThrust(co, _engines.power, uFwd);
+  _engines.drag = qd * co.propDiscArea * 0.05 * (1 - it.powerFrac);
+  _engines.yaw = 0;
+  return _engines;
+}
+
+/** The air this step: filled by `meetAir`, reused each call. */
+const _air = {
+  /** Airspeed, and the part of it along the nose (never negative), m/s. */
+  speed: 0,
+  forward: 0,
+  /** Angle of attack and sideslip, rad. */
+  alpha: 0,
+  beta: 0,
+  /** Density, kg/m³, and dynamic pressure, Pa. */
+  rho: 0,
+  qd: 0,
+  /** How deep the wing is in the stall, 0..1. */
+  stall: 0,
+};
+type Air = Readonly<typeof _air>;
+
+/** How the air meets the aircraft. Leaves its body velocity in `_vb`, and the turn from world to body in `_qInv`. */
+function meetAir(s: FlightState, env: FlightEnvironment, co: FlightCoefficients): Air {
+  env.windAt(s.position, _wind);
+  _vAir.copy(s.velocity).sub(_wind);
+  _qInv.copy(s.orientation).invert();
+  _vb.copy(_vAir).applyQuaternion(_qInv);
+  const V = _vb.length();
+  _air.speed = V;
+  _air.forward = Math.max(0, -_vb.z);
+  _air.alpha = V > 0.5 ? Math.atan2(-_vb.y, -_vb.z) : 0;
+  _air.beta = V > 0.5 ? Math.asin(clamp(_vb.x / V, -1, 1)) : 0;
+  _air.rho = env.airDensityAt(s.position.y);
+  _air.qd = 0.5 * _air.rho * V * V;
+  _air.stall = clamp((_air.alpha - co.alphaStall) / (4 * DEG), 0, 1);
+  return _air;
+}
+
+/** Spool toward `throttle`, turn the propellers, burn fuel. Returns what the engines deliver (reused each call). */
+function runEngines(
+  ac: AircraftEntity,
+  co: FlightCoefficients,
+  it: SimInternal,
+  realism: RealismSettings,
+  throttle: number,
+  { speed: V, forward: uFwd, qd }: Air,
+  dt: number,
+) {
+  const s = ac.state;
+  const dmg = ac.damage;
+  const fuelOk = s.fuelL > 0 || !realism.limitedFuel;
+  // A twin runs while either engine does (the `engine` zone holds the worst one).
+  const multi = (ac.spec.performance.engineCount ?? 1) > 1;
+  const alive = !dmg.engineDead && fuelOk && (multi ? anyEngineAlive(ac) : dmg.zones.engine < 1);
+  const blipping = ac.controls.blip && co.isRotary;
+  if (blipping) it.powerFrac = Math.min(it.powerFrac, 0.03);
+  const target = alive && !blipping ? throttle : 0;
+  it.powerFrac += (target - it.powerFrac) * Math.min(1, dt / co.engineLag);
+  const out = multi ? multiEngine(ac, co, s.position.y, it, uFwd, qd, fuelOk) : singleEngine(ac, co, it, uFwd, qd);
+  const rpmTarget =
+    alive && !blipping
+      ? co.rpmIdle + (co.rpmMax - co.rpmIdle) * Math.sqrt(it.powerFrac) * (0.9 + 0.1 * Math.min(1.3, V / co.vMax))
+      : co.rpmMax * 0.35 * Math.min(1.3, V / co.vMax);
+  s.engineRpm += (rpmTarget - s.engineRpm) * Math.min(1, dt / 0.7);
+  if (realism.limitedFuel) {
+    s.fuelL = Math.max(0, s.fuelL - co.fuelBurnFull * (0.25 + 0.75 * it.powerFrac) * dt - (dmg.fuelLeak ? 0.12 * dt : 0));
+  }
+  return out;
 }
 
 /** Map a desired angle of attack to the stick position that commands it (inverse of the pitch law). */
@@ -335,6 +411,278 @@ export function stepFlight(ac: AircraftEntity, env: FlightEnvironment, realism: 
   for (let i = 0; i < n; i++) stepOnce(ac, env, realism, h);
 }
 
+const _stick = { pitch: 0, roll: 0, yaw: 0, throttle: 0, authority: 1 };
+type Stick = Readonly<typeof _stick>;
+
+/**
+ * The stick, rudder and throttle as they reach the aircraft: a dead pilot's wander, a wounded one's are weak and shaky.
+ * `authority`: how much the surfaces still do, 0..1.
+ */
+function readStick(ac: AircraftEntity, it: SimInternal, outOfControl: boolean): Stick {
+  const c = ac.controls;
+  const z = ac.damage.zones;
+  const { time: t, seed } = it;
+  _stick.pitch = clamp(c.pitch, -1, 1);
+  _stick.roll = clamp(c.roll, -1, 1);
+  _stick.yaw = clamp(c.yaw, -1, 1);
+  _stick.throttle = ac.damage.pilotKilled ? c.throttle : clamp(c.throttle, 0, 1);
+  _stick.authority = (1 - 0.7 * z.controls) * (1 - 0.5 * z.tail) * (outOfControl ? 0.6 : 1);
+  if (outOfControl) {
+    _stick.pitch = -0.25 + 0.35 * wobble(t, seed, 1);
+    _stick.roll = 0.5 * wobble(t, seed, 2) + (seed & 1 ? 0.3 : -0.3);
+    _stick.yaw = 0.4 * wobble(t, seed, 3);
+  } else if (ac.damage.pilotWounded) {
+    _stick.pitch = clamp(_stick.pitch * 0.85 + 0.06 * wobble(t, seed, 4), -1, 1);
+    _stick.roll = clamp(_stick.roll * 0.85 + 0.06 * wobble(t, seed, 5), -1, 1);
+  }
+  return _stick;
+}
+
+/**
+ * Spin mode (latched; never in relaxed). Entered from a stall with yaw rate `rRate`: any
+ * uncoordinated stall on 'authentic', only with pro-spin rudder held on 'standard'.
+ * Returns whether the aircraft is spinning.
+ */
+function updateSpin(
+  it: SimInternal,
+  onGround: boolean,
+  level: RealismSettings['flightModel'],
+  stick: Stick,
+  air: Air,
+  rRate: number,
+  dt: number,
+): boolean {
+  const relaxed = level === 'relaxed';
+  const authentic = level === 'authentic';
+  if (!it.spinning && !relaxed && !onGround && air.stall > 0.4 && Math.abs(rRate) > 0.15) {
+    const proSpin = stick.yaw * Math.sign(rRate);
+    const uncoordinated = Math.abs(stick.yaw) > 0.3 || Math.abs(air.beta) > 4 * DEG;
+    if (authentic ? uncoordinated && proSpin > -0.2 : proSpin > 0.5) {
+      it.spinning = true;
+      it.spinDir = rRate >= 0 ? 1 : -1;
+      it.spinRecover = 0;
+    }
+  }
+  if (!it.spinning) return false;
+  // Recovery: stick forward + opposite rudder (authentic), or simply releasing pro-spin controls (standard).
+  const against = stick.yaw * it.spinDir;
+  const recovering = authentic ? stick.pitch < 0.2 && against < -0.3 : stick.pitch < 0.3 && against < 0.3;
+  it.spinRecover = recovering ? it.spinRecover + dt : Math.max(0, it.spinRecover - dt);
+  if (it.spinRecover > (authentic ? 1.5 : 0.6) || onGround || relaxed) it.spinning = false;
+  return it.spinning;
+}
+
+/** What touching the ground comes to this step. */
+type Touch = 'clear' | 'rolling' | 'crashed' | 'ditched';
+
+/**
+ * Wheels, skid, wingtips and airframe against the ground: adds their forces to `_fWorld` and the
+ * body angular acceleration they cause to `angAcc`, until one of them makes it a crash.
+ */
+function touchGround(
+  ac: AircraftEntity,
+  env: FlightEnvironment,
+  co: FlightCoefficients,
+  level: RealismSettings['flightModel'],
+  mass: number,
+  angAcc: Vector3,
+  dt: number,
+): Touch {
+  const s = ac.state;
+  const dmg = ac.damage;
+  const contacts = contactsOf(co, ac.spec);
+  if (s.position.y - contacts.reach > (env.maxGroundHeight ?? Infinity)) return 'clear';
+  const falling = dmg.destroyed || dmg.structuralFailure;
+  const sinkLimit = level === 'relaxed' ? 7 : level === 'authentic' ? 3.8 : 4.8;
+  let touch: Touch = 'clear';
+  _fwd.set(0, 0, -1).applyQuaternion(s.orientation);
+  for (const cp of contacts.points) {
+    _p.copy(cp.r).applyQuaternion(s.orientation).add(s.position);
+    const gh = env.groundHeightAt(_p.x, _p.z);
+    const pen = gh - _p.y;
+    if (pen <= 0) continue;
+    if (gh <= 0.3) return 'ditched';
+    if (falling) return 'crashed';
+    // Velocity of the contact point.
+    _tmp.copy(s.angularVelocity).cross(cp.r).applyQuaternion(s.orientation);
+    _vp.copy(s.velocity).add(_tmp);
+    if (cp.kind === 'hard') {
+      // Wingtips (skids) tolerate a scrape; nose-over or inverted contact at speed is a crash.
+      const isTip = Math.abs(cp.r.x) > 1;
+      if (s.velocity.length() > (isTip ? 22 : 9)) return 'crashed';
+      const wing = cp.r.x < 0 ? 'leftWing' : 'rightWing';
+      if (isTip) dmg.zones[wing] = Math.min(0.9, dmg.zones[wing] + dt * 0.5);
+    } else {
+      if (cp.kind === 'wheel' && (_vp.y < -sinkLimit || Math.hypot(_vp.x, _vp.z) > Math.max(48, co.vStallSL * 2.3))) return 'crashed';
+      touch = 'rolling';
+    }
+    contactForce(cp.kind === 'wheel', Math.max(0, 60 * mass * pen - 8 * mass * _vp.y));
+    _fWorld.add(_tmp2);
+    // Torque in body frame.
+    _tmp2.applyQuaternion(_qInv);
+    _torque.copy(cp.r).cross(_tmp2);
+    angAcc.x += _torque.x / co.inertiaPitch;
+    angAcc.y += _torque.y / co.inertiaYaw;
+    angAcc.z += _torque.z / co.inertiaRoll;
+  }
+  return touch;
+}
+
+/**
+ * Load `fn` (N) and friction at a contact point moving at `_vp`, into `_tmp2`: wheels roll along
+ * the heading (`_fwd`) and resist sideways; skid and hard points drag.
+ */
+function contactForce(wheel: boolean, fn: number): void {
+  _tmp2.set(0, fn, 0);
+  const fl = Math.hypot(_fwd.x, _fwd.z) || 1;
+  const hx = _fwd.x / fl;
+  const hz = _fwd.z / fl;
+  const vAlong = _vp.x * hx + _vp.z * hz;
+  const latx = _vp.x - vAlong * hx;
+  const latz = _vp.z - vAlong * hz;
+  const latSpeed = Math.hypot(latx, latz);
+  const fAlong = -(wheel ? 0.05 : 0.55) * fn * Math.tanh(vAlong / 0.5);
+  _tmp2.x += fAlong * hx;
+  _tmp2.z += fAlong * hz;
+  if (latSpeed > 1e-4) {
+    const fLat = (wheel ? 0.8 : 0.55) * fn * Math.tanh(latSpeed / 0.3);
+    _tmp2.x -= (latx / latSpeed) * fLat;
+    _tmp2.z -= (latz / latSpeed) * fLat;
+  }
+}
+
+/** The end: it stays where it hit. */
+function crash(ac: AircraftEntity, it: SimInternal, env: FlightEnvironment, kind: 'crashed' | 'ditched'): void {
+  const s = ac.state;
+  const dmg = ac.damage;
+  it.impacted = true;
+  it.impactKind = dmg.destroyed || dmg.structuralFailure ? 'impact' : kind;
+  if (ac.outcome === null) ac.outcome = kind;
+  dmg.destroyed = true;
+  s.velocity.set(0, 0, 0);
+  s.angularVelocity.set(0, 0, 0);
+  s.onGround = true;
+  const gh = env.groundHeightAt(s.position.x, s.position.z);
+  s.position.y = Math.max(s.position.y, gh + 0.5);
+  s.airspeed = 0;
+  s.heightAboveGround = s.position.y - gh;
+}
+
+/** Too many g, or too fast, for long enough and something breaks off. `worst`: damage of the worse wing. */
+function strain(
+  ac: AircraftEntity,
+  co: FlightCoefficients,
+  it: SimInternal,
+  V: number,
+  gLoad: number,
+  worst: number,
+  relaxed: boolean,
+  dt: number,
+): void {
+  const limit = co.gLimit * (1 - 0.5 * worst) * (relaxed ? 1.3 : 1);
+  const vne = co.vne * (1 - 0.3 * worst) * (relaxed ? 1.2 : 1);
+  const gStress = gLoad >= 0 ? gLoad / limit : -gLoad / (limit * 0.5);
+  const vStress = V / vne;
+  const stress = Math.max(gStress, vStress);
+  if (stress > 1) it.overstress += dt * (stress - 1) * 10 + dt * 0.3;
+  else it.overstress = Math.max(0, it.overstress - dt * 0.5);
+  if (it.overstress <= 1) return;
+  const r = ((it.seed >>> 5) % 100) / 100;
+  const part: FailedPart = vStress > gStress && r < 0.2 ? 'tail' : r < 0.6 ? 'leftWing' : 'rightWing';
+  it.failedPart = part;
+  ac.damage.zones[part] = 1;
+  ac.damage.structuralFailure = true;
+}
+
+/**
+ * Pitch law: stick commands an angle of attack about the hands-off trim.
+ * `tailRatio`: pressure at the tail over that at the wing.
+ */
+function commandAlpha(
+  ac: AircraftEntity,
+  co: FlightCoefficients,
+  level: RealismSettings['flightModel'],
+  stick: Stick,
+  air: Air,
+  tailRatio: number,
+  weight: number,
+): number {
+  const { pitch } = stick;
+  // A wounded pilot can't haul the stick fully back (his wound's severity is 0..1).
+  const pull =
+    pitch >= 0 ? pitch * (1 - 0.35 * ac.damage.zones.pilot) * (co.alphaCmdMax - co.alphaTrim) : -pitch * (co.alphaCmdMin - co.alphaTrim);
+  const asked = co.alphaTrim + pull;
+  let alpha = co.alphaTrim + (asked - co.alphaTrim) * stick.authority;
+  // The caps below limit the *wing* AoA. The law settles where the tail AoA meets the
+  // command, and slipstream makes the wing sit above that by qTail / qd under power at
+  // low speed, so scale the caps down by that ratio (else relaxed stall protection fails).
+  const qS = air.qd * co.wingArea;
+  if (qS > 50 && level !== 'authentic') {
+    const gCap = level === 'relaxed' ? Math.min(5.5, co.gLimit * 0.8) : co.gLimit * 1.08;
+    alpha = Math.min(alpha, (co.alpha0 + (gCap * weight) / qS / co.clAlpha) / tailRatio);
+  }
+  if (level === 'relaxed') alpha = Math.min(alpha, (co.alphaStall - 2.5 * DEG) / tailRatio);
+  return alpha - co.stallSharpness * air.stall * 3 * DEG; // nose drops at the break
+}
+
+/** Lift, drag and side force of the air (body velocity `_vb`), N, into `_fBody`. */
+function airForces(co: FlightCoefficients, V: number, beta: number, lift: number, drag: number, qS: number): void {
+  _fBody.set(0, 0, 0);
+  if (V <= 0.5) return;
+  const dx = _vb.x / V;
+  const dy = _vb.y / V;
+  const dz = _vb.z / V;
+  _liftDir.set(0, -dz, dy);
+  const ll = _liftDir.length();
+  if (ll > 1e-6) _liftDir.multiplyScalar(1 / ll);
+  _fBody.addScaledVector(_liftDir, lift);
+  _fBody.x -= dx * drag;
+  _fBody.y -= dy * drag;
+  _fBody.z -= dz * drag;
+  _fBody.x += -co.sideForceCoef * clamp(beta, -0.6, 0.6) * qS;
+}
+
+/** Stall break: a wing drops on entry (sharper for Albatros/Nieuport-type sections). */
+function dropWing(s: FlightState, co: FlightCoefficients, it: SimInternal, rRate: number): void {
+  const bias = Math.abs(rRate) > 0.05 ? Math.sign(rRate) : (it.seed >> 3) & 1 ? 1 : -1;
+  s.angularVelocity.z -= bias * co.stallSharpness * 0.6; // roll toward bias (p = -wz)
+}
+
+/** Angular acceleration in pilot convention, rad/s²: each effect in stepOnce adds its part. */
+const _turn = { pitch: 0, yaw: 0, roll: 0 };
+
+/** Torque, gyroscopic precession and slipstream of the propeller. */
+function addPropellerEffects(s: FlightState, co: FlightCoefficients, powerFrac: number, shaftPower: number, qd: number): void {
+  const omegaEng = Math.max(20, (s.engineRpm * 2 * Math.PI) / 60);
+  const torque = shaftPower / omegaEng;
+  const h = co.engineInertia * omegaEng;
+  // Reaction torque rolls left (engine turns clockwise seen from the cockpit).
+  _turn.roll -= (torque / co.inertiaRoll) * (co.isRotary ? 0.35 : 0.15);
+  // Gyroscopic: M = H x w with H along body -Z. (body x: +h*wy, body y: -h*wx)
+  _turn.pitch += (h * s.angularVelocity.y) / co.inertiaPitch;
+  _turn.yaw += (h * s.angularVelocity.x) / co.inertiaYaw; // body y accel = -h*wx -> r (=-wy) accel = +h*wx
+  // Spiral slipstream / rigging: rotaries want to yaw right under power.
+  _turn.yaw += (co.isRotary ? 0.6 : 0.08) * powerFrac * clamp(qd / 800, 0.3, 1.5);
+}
+
+/** Out-of-control tumbling after a structural failure. */
+function addTumbling(it: SimInternal): void {
+  const { time, seed, failedPart } = it;
+  _turn.roll += 3 * wobble(time, seed, 7) + (failedPart === 'rightWing' ? 4 : failedPart === 'leftWing' ? -4 : 0);
+  if (failedPart === 'tail') _turn.pitch += 4 * wobble(time, seed, 8) - 1.5;
+  _turn.yaw += 2 * wobble(time, seed, 9);
+}
+
+/** Should never happen, but never let NaN escape into the scene. */
+function resetIfNotFinite(s: FlightState): void {
+  if (Number.isFinite(s.position.x) && Number.isFinite(s.velocity.x) && Number.isFinite(s.orientation.w)) return;
+  s.velocity.set(0, 0, -30).applyQuaternion(s.orientation.set(0, 0, 0, 1));
+  s.angularVelocity.set(0, 0, 0);
+  if (!Number.isFinite(s.position.x)) s.position.set(0, 1000, 0);
+}
+
+const _angAcc = new Vector3();
+
 function stepOnce(ac: AircraftEntity, env: FlightEnvironment, realism: RealismSettings, dt: number): void {
   const s = ac.state;
   const co = getCoefficients(ac.spec);
@@ -357,38 +705,16 @@ function stepOnce(ac: AircraftEntity, env: FlightEnvironment, realism: RealismSe
 
   const level = realism.flightModel;
   const relaxed = level === 'relaxed';
-  const authentic = level === 'authentic';
 
   // ---------------------------------------------------------------- inputs
-  const c = ac.controls;
-  let pitchIn = clamp(c.pitch, -1, 1);
-  let rollIn = clamp(c.roll, -1, 1);
-  let yawIn = clamp(c.yaw, -1, 1);
-  let throttle = clamp(c.throttle, 0, 1);
   const outOfControl = dmg.pilotKilled || dmg.structuralFailure || (dmg.destroyed && ac.outcome !== null);
-  if (outOfControl) {
-    const t = it.time;
-    pitchIn = -0.25 + 0.35 * wobble(t, it.seed, 1);
-    rollIn = 0.5 * wobble(t, it.seed, 2) + (it.seed & 1 ? 0.3 : -0.3);
-    yawIn = 0.4 * wobble(t, it.seed, 3);
-    if (dmg.pilotKilled) throttle = c.throttle;
-  } else if (dmg.pilotWounded) {
-    const t = it.time;
-    pitchIn = clamp(pitchIn * 0.85 + 0.06 * wobble(t, it.seed, 4), -1, 1);
-    rollIn = clamp(rollIn * 0.85 + 0.06 * wobble(t, it.seed, 5), -1, 1);
-  }
+  const stick = readStick(ac, it, outOfControl);
+  const { roll: rollIn, authority: controlEff } = stick;
+  let yawIn = stick.yaw;
 
   // -------------------------------------------------------------- air data
-  env.windAt(s.position, _wind);
-  _vAir.copy(s.velocity).sub(_wind);
-  _qInv.copy(s.orientation).invert();
-  _vb.copy(_vAir).applyQuaternion(_qInv);
-  const V = _vb.length();
-  const alpha = V > 0.5 ? Math.atan2(-_vb.y, -_vb.z) : 0;
-  const beta = V > 0.5 ? Math.asin(clamp(_vb.x / V, -1, 1)) : 0;
-  const rho = env.airDensityAt(s.position.y);
-  const qd = 0.5 * rho * V * V;
-  const uFwd = Math.max(0, -_vb.z);
+  const air = meetAir(s, env, co);
+  const { speed: V, alpha, beta, rho, qd, stall: stallFactor } = air;
 
   // Rates in pilot convention.
   const qRate = s.angularVelocity.x;
@@ -396,62 +722,17 @@ function stepOnce(ac: AircraftEntity, env: FlightEnvironment, realism: RealismSe
   const pRate = -s.angularVelocity.z;
 
   // ---------------------------------------------------------------- engine
-  const fuelOk = s.fuelL > 0 || !realism.limitedFuel;
-  // A twin runs while either engine does (the `engine` zone holds the worst one).
-  const multi = (ac.spec.performance.engineCount ?? 1) > 1;
-  const engineAlive = !dmg.engineDead && fuelOk && (multi ? anyEngineAlive(ac) : z.engine < 1);
-  let target = engineAlive ? throttle : 0;
-  const blipping = c.blip && co.isRotary;
-  if (blipping) target = 0;
-  if (blipping) it.powerFrac = Math.min(it.powerFrac, 0.03);
-  it.powerFrac += (target - it.powerFrac) * Math.min(1, dt / co.engineLag);
-  let shaftPower: number;
-  let thrust: number;
-  let windmillDrag: number;
-  let engineYaw = 0;
-  if (multi) {
-    const out = multiEngine(ac, co, s.position.y, it, uFwd, qd, fuelOk);
-    shaftPower = out.power;
-    thrust = out.thrust;
-    windmillDrag = out.drag;
-    engineYaw = out.yaw;
-  } else {
-    let health = 1 - 0.75 * z.engine;
-    if (z.engine > 0.5) health *= 0.65 + 0.35 * (0.5 + 0.5 * wobble(it.time * 6, it.seed, 6));
-    shaftPower = powerAtAltitude(co, s.position.y) * it.powerFrac * health;
-    thrust = propThrust(co, shaftPower, uFwd);
-    windmillDrag = qd * co.propDiscArea * 0.05 * (1 - it.powerFrac);
-  }
-  const rpmTarget =
-    engineAlive && !blipping
-      ? co.rpmIdle + (co.rpmMax - co.rpmIdle) * Math.sqrt(it.powerFrac) * (0.9 + 0.1 * Math.min(1.3, V / co.vMax))
-      : co.rpmMax * 0.35 * Math.min(1.3, V / co.vMax);
-  s.engineRpm += (rpmTarget - s.engineRpm) * Math.min(1, dt / 0.7);
-  if (realism.limitedFuel) {
-    s.fuelL = Math.max(0, s.fuelL - co.fuelBurnFull * (0.25 + 0.75 * it.powerFrac) * dt - (dmg.fuelLeak ? 0.12 * dt : 0));
-  }
+  const { power: shaftPower, thrust, drag: windmillDrag, yaw: engineYaw } = runEngines(ac, co, it, realism, stick.throttle, air, dt);
 
   // ------------------------------------------------------------ aero forces
   const dL = it.failedPart === 'leftWing' ? 1 : z.leftWing;
   const dR = it.failedPart === 'rightWing' ? 1 : z.rightWing;
-  const wingFactor = 1 - 0.3 * (dL + dR) - (it.failedPart === 'leftWing' || it.failedPart === 'rightWing' ? 0.25 : 0);
+  const wingLost = it.failedPart === 'leftWing' || it.failedPart === 'rightWing';
+  const wingFactor = 1 - 0.3 * (dL + dR) - (wingLost ? 0.25 : 0);
   const cl = liftCoefficient(co, alpha) * wingFactor;
   const cd = dragCoefficient(co, cl, alpha) + 0.03 * (dL + dR) + 0.02 * z.fuselage + 0.4 * Math.sin(beta) ** 2;
   const qS = qd * co.wingArea;
-  _fBody.set(0, 0, 0);
-  if (V > 0.5) {
-    const dx = _vb.x / V;
-    const dy = _vb.y / V;
-    const dz = _vb.z / V;
-    _liftDir.set(0, -dz, dy);
-    const ll = _liftDir.length();
-    if (ll > 1e-6) _liftDir.multiplyScalar(1 / ll);
-    _fBody.addScaledVector(_liftDir, qS * cl);
-    _fBody.x -= dx * (qS * cd + windmillDrag);
-    _fBody.y -= dy * (qS * cd + windmillDrag);
-    _fBody.z -= dz * (qS * cd + windmillDrag);
-    _fBody.x += -co.sideForceCoef * clamp(beta, -0.6, 0.6) * qS;
-  }
+  airForces(co, V, beta, qS * cl, qS * cd + windmillDrag, qS);
   _fBody.z -= thrust;
   // Normal load factor (aero + thrust along body up), before ground forces.
   const gLoad = _fBody.y / weight;
@@ -461,9 +742,7 @@ function stepOnce(ac: AircraftEntity, env: FlightEnvironment, realism: RealismSe
   _fWorld.y -= weight;
 
   // ------------------------------------------------------------- moments
-  const stallFactor = clamp((alpha - co.alphaStall) / (4 * DEG), 0, 1);
   const stalled = stallFactor > 0.15;
-  const controlEff = (1 - 0.7 * z.controls) * (1 - 0.5 * z.tail) * (outOfControl ? 0.6 : 1);
   const dampMul = relaxed ? 1.5 : 1;
   const vDamp = Math.max(V, 6);
 
@@ -472,56 +751,20 @@ function stepOnce(ac: AircraftEntity, env: FlightEnvironment, realism: RealismSe
   const qTail = qd + qSlip;
   const alphaTail = qTail > 1 ? (qd * alpha) / qTail : 0;
 
-  // Pitch law: stick commands an angle of attack about the hands-off trim.
-  // A wounded pilot can't haul the stick fully back (z.pilot is wound severity 0..1).
-  const pilotStrength = 1 - 0.35 * z.pilot;
-  let alphaCmd =
-    pitchIn >= 0
-      ? co.alphaTrim + pitchIn * pilotStrength * (co.alphaCmdMax - co.alphaTrim)
-      : co.alphaTrim + -pitchIn * (co.alphaCmdMin - co.alphaTrim);
-  alphaCmd = co.alphaTrim + (alphaCmd - co.alphaTrim) * controlEff;
-  // The caps below limit the *wing* AoA. The law settles where the tail AoA meets the
-  // command, and slipstream makes the wing sit above that by qTail / qd under power at
-  // low speed, so scale the caps down by that ratio (else relaxed stall protection fails).
   const tailRatio = qd > 1 ? qTail / qd : 1;
-  if (qS > 50) {
-    const gCap = relaxed ? Math.min(5.5, co.gLimit * 0.8) : level === 'standard' ? co.gLimit * 1.08 : Infinity;
-    if (Number.isFinite(gCap)) alphaCmd = Math.min(alphaCmd, (co.alpha0 + (gCap * weight) / qS / co.clAlpha) / tailRatio);
-  }
-  if (relaxed) alphaCmd = Math.min(alphaCmd, (co.alphaStall - 2.5 * DEG) / tailRatio);
-  alphaCmd -= co.stallSharpness * stallFactor * 3 * DEG; // nose drops at the break
+  const alphaCmd = commandAlpha(ac, co, level, stick, air, tailRatio, weight);
 
-  // Spin mode (latched; never in relaxed). Entered from a stall with yaw rate:
-  // any uncoordinated stall on 'authentic', only with pro-spin rudder held on 'standard'.
-  if (!it.spinning && !relaxed && !s.onGround && stallFactor > 0.4 && Math.abs(rRate) > 0.15) {
-    const proSpin = yawIn * Math.sign(rRate);
-    const uncoordinated = Math.abs(yawIn) > 0.3 || Math.abs(beta) > 4 * DEG;
-    if (authentic ? uncoordinated && proSpin > -0.2 : proSpin > 0.5) {
-      it.spinning = true;
-      it.spinDir = rRate >= 0 ? 1 : -1;
-      it.spinRecover = 0;
-    }
-  }
-  let spinDrive = 0;
-  if (it.spinning) {
-    const dir = it.spinDir;
-    // Recovery: stick forward + opposite rudder (authentic), or simply releasing pro-spin controls (standard).
-    const recovering = authentic ? pitchIn < 0.2 && yawIn * dir < -0.3 : pitchIn < 0.3 && yawIn * dir < 0.3;
-    it.spinRecover = recovering ? it.spinRecover + dt : Math.max(0, it.spinRecover - dt);
-    if (it.spinRecover > (authentic ? 1.5 : 0.6) || s.onGround || relaxed) it.spinning = false;
-    else spinDrive = 1;
-  }
-  const spinDir = it.spinDir;
+  const spinDrive = updateSpin(it, s.onGround, level, stick, air, rRate, dt) ? 1 : 0;
 
   let pitchStiff = co.pitchStiffness * (1 - 0.8 * spinDrive);
   if (it.failedPart === 'tail') pitchStiff *= 0.05;
-  let qDot = pitchStiff * qTail * (alphaCmd - alphaTail) - co.pitchDamping * dampMul * rho * vDamp * qRate;
+  _turn.pitch = pitchStiff * qTail * (alphaCmd - alphaTail) - co.pitchDamping * dampMul * rho * vDamp * qRate;
   // In a developed spin the wing stays deeply stalled (~32 deg alpha).
-  if (spinDrive > 0) qDot += 5 * (32 * DEG - alpha) - 1.5 * qRate;
+  if (spinDrive) _turn.pitch += 5 * (32 * DEG - alpha) - 1.5 * qRate;
 
   const rollEff = controlEff * (1 - 0.6 * stallFactor) * (1 - 0.2 * (dL + dR)) * (1 - 0.25 * z.pilot);
-  const asym = (it.failedPart === 'leftWing' || it.failedPart === 'rightWing' ? 0.03 : 0.012) * qd * clamp(cl / co.clMax, -1, 1);
-  let pDot =
+  const asym = (wingLost ? 0.03 : 0.012) * qd * clamp(cl / co.clMax, -1, 1);
+  _turn.roll =
     co.rollAuthority * qd * rollIn * rollEff -
     co.rollDamping * dampMul * rho * vDamp * pRate -
     co.dihedralEffect * qd * clamp(beta, -0.5, 0.5) -
@@ -529,11 +772,9 @@ function stepOnce(ac: AircraftEntity, env: FlightEnvironment, realism: RealismSe
 
   if (realism.autoRudder || relaxed) {
     // Coordinate turns in the air; on the ground, damp yaw to stop ground loops.
-    yawIn = s.onGround
-      ? clamp(yawIn - rRate * 4, -1, 1)
-      : clamp(yawIn + clamp(beta * 5, -0.8, 0.8) + 0.12 * rollIn, -1, 1);
+    yawIn = s.onGround ? clamp(yawIn - rRate * 4, -1, 1) : clamp(yawIn + clamp(beta * 5, -0.8, 0.8) + 0.12 * rollIn, -1, 1);
   }
-  let rDot =
+  _turn.yaw =
     co.yawAuthority * qTail * yawIn * controlEff +
     co.weathercock * qd * clamp(beta, -0.6, 0.6) -
     co.yawDamping * dampMul * rho * vDamp * rRate -
@@ -541,170 +782,45 @@ function stepOnce(ac: AircraftEntity, env: FlightEnvironment, realism: RealismSe
 
   if (relaxed && Math.abs(rollIn) < 0.05 && !s.onGround) {
     const bank = bankAngle(s.orientation);
-    if (Math.abs(bank) < 70 * DEG) pDot += -bank * 1.2 - pRate * 0.8;
+    if (Math.abs(bank) < 70 * DEG) _turn.roll += -bank * 1.2 - pRate * 0.8;
   }
 
-  // Stall break: wing drop on entry (sharper for Albatros/Nieuport-type sections).
-  if (stalled && !it.wasStalled && !relaxed && !s.onGround) {
-    const bias = Math.abs(rRate) > 0.05 ? Math.sign(rRate) : ((it.seed >> 3) & 1 ? 1 : -1);
-    s.angularVelocity.z -= bias * co.stallSharpness * 0.6; // roll toward bias (p = -wz)
-  }
+  if (stalled && !it.wasStalled && !relaxed && !s.onGround) dropWing(s, co, it, rRate);
   it.wasStalled = stalled;
-  if (spinDrive > 0) {
-    pDot += (spinDir * 2.2 - pRate) * 3;
-    rDot += (spinDir * 1.3 - rRate) * 2.5;
+  if (spinDrive) {
+    _turn.roll += (it.spinDir * 2.2 - pRate) * 3;
+    _turn.yaw += (it.spinDir * 1.3 - rRate) * 2.5;
   }
 
-  // Out-of-control tumbling for structural failure.
-  if (dmg.structuralFailure) {
-    pDot += 3 * wobble(it.time, it.seed, 7) + (it.failedPart === 'rightWing' ? 4 : it.failedPart === 'leftWing' ? -4 : 0);
-    qDot += it.failedPart === 'tail' ? 4 * wobble(it.time, it.seed, 8) - 1.5 : 0;
-    rDot += 2 * wobble(it.time, it.seed, 9);
-  }
+  if (dmg.structuralFailure) addTumbling(it);
+  if (realism.engineTorque && !relaxed) addPropellerEffects(s, co, it.powerFrac, shaftPower, qd);
 
-  // Torque and gyroscopic precession.
-  if (realism.engineTorque && !relaxed) {
-    const omegaEng = Math.max(20, (s.engineRpm * 2 * Math.PI) / 60);
-    const torque = shaftPower / omegaEng;
-    const h = co.engineInertia * omegaEng;
-    // Reaction torque rolls left (engine turns clockwise seen from the cockpit).
-    pDot -= (torque / co.inertiaRoll) * (co.isRotary ? 0.35 : 0.15);
-    // Gyroscopic: M = H x w with H along body -Z. (body x: +h*wy, body y: -h*wx)
-    qDot += (h * s.angularVelocity.y) / co.inertiaPitch;
-    rDot += (h * s.angularVelocity.x) / co.inertiaYaw; // body y accel = -h*wx -> r (=-wy) accel = +h*wx
-    // Spiral slipstream / rigging: rotaries want to yaw right under power.
-    rDot += (co.isRotary ? 0.6 : 0.08) * it.powerFrac * clamp(qd / 800, 0.3, 1.5);
-  }
-
-  // Convert to body angular acceleration.
-  let ax = qDot;
-  let ay = -rDot + engineYaw / co.inertiaYaw;
-  let az = -pDot;
+  // As body angular acceleration.
+  const angAcc = _angAcc.set(_turn.pitch, -_turn.yaw + engineYaw / co.inertiaYaw, -_turn.roll);
 
   // ------------------------------------------------------- ground contact
-  let onGround = false;
-  const contacts = contactsOf(co, ac.spec);
-  const canTouch = s.position.y - contacts.reach <= (env.maxGroundHeight ?? Infinity);
-  const k = 60 * mass;
-  const cdamp = 8 * mass;
-  let crash: 'crashed' | 'ditched' | null = null;
-  const destroyedFalling = dmg.destroyed || dmg.structuralFailure;
-  _fwd.set(0, 0, -1).applyQuaternion(s.orientation);
-  for (const cp of canTouch ? contacts.points : NO_CONTACTS) {
-    _p.copy(cp.r).applyQuaternion(s.orientation).add(s.position);
-    const gh = env.groundHeightAt(_p.x, _p.z);
-    const pen = gh - _p.y;
-    if (pen <= 0) continue;
-    // Velocity of the contact point.
-    _tmp.copy(s.angularVelocity).cross(cp.r).applyQuaternion(s.orientation);
-    _vp.copy(s.velocity).add(_tmp);
-    if (gh <= 0.3) {
-      crash = 'ditched';
-      break;
-    }
-    if (destroyedFalling) {
-      crash = 'crashed';
-      break;
-    }
-    const hSpeed = Math.hypot(_vp.x, _vp.z);
-    if (cp.kind === 'hard') {
-      // Wingtips (skids) tolerate a scrape; nose-over or inverted contact at speed is a crash.
-      const isTip = Math.abs(cp.r.x) > 1;
-      if (s.velocity.length() > (isTip ? 22 : 9)) {
-        crash = 'crashed';
-        break;
-      }
-      if (isTip) dmg.zones[cp.r.x < 0 ? 'leftWing' : 'rightWing'] = Math.min(0.9, dmg.zones[cp.r.x < 0 ? 'leftWing' : 'rightWing'] + dt * 0.5);
-    } else if (cp.kind === 'wheel') {
-      const sinkLimit = relaxed ? 7 : authentic ? 3.8 : 4.8;
-      if (_vp.y < -sinkLimit || hSpeed > Math.max(48, co.vStallSL * 2.3)) {
-        crash = 'crashed';
-        break;
-      }
-    }
-    onGround = onGround || cp.kind !== 'hard';
-    const fn = Math.max(0, k * pen - cdamp * _vp.y);
-    _tmp2.set(0, fn, 0);
-    // Friction: wheels roll along heading, resist sideways; skid & hard points drag.
-    const fx = _fwd.x;
-    const fz = _fwd.z;
-    const fl = Math.hypot(fx, fz) || 1;
-    const hx = fx / fl;
-    const hz = fz / fl;
-    const vAlong = _vp.x * hx + _vp.z * hz;
-    const latx = _vp.x - vAlong * hx;
-    const latz = _vp.z - vAlong * hz;
-    const latSpeed = Math.hypot(latx, latz);
-    const muRoll = cp.kind === 'wheel' ? 0.05 : 0.55;
-    const muLat = cp.kind === 'wheel' ? 0.8 : 0.55;
-    const fAlong = -muRoll * fn * Math.tanh(vAlong / 0.5);
-    _tmp2.x += fAlong * hx;
-    _tmp2.z += fAlong * hz;
-    if (latSpeed > 1e-4) {
-      const fLat = muLat * fn * Math.tanh(latSpeed / 0.3);
-      _tmp2.x -= (latx / latSpeed) * fLat;
-      _tmp2.z -= (latz / latSpeed) * fLat;
-    }
-    _fWorld.add(_tmp2);
-    // Torque in body frame.
-    _tmp2.applyQuaternion(_qInv);
-    _torque.copy(cp.r).cross(_tmp2);
-    ax += _torque.x / co.inertiaPitch;
-    ay += _torque.y / co.inertiaYaw;
-    az += _torque.z / co.inertiaRoll;
-  }
-
-  if (crash) {
-    it.impacted = true;
-    it.impactKind = destroyedFalling ? 'impact' : crash;
-    if (ac.outcome === null) ac.outcome = crash;
-    dmg.destroyed = true;
-    s.velocity.set(0, 0, 0);
-    s.angularVelocity.set(0, 0, 0);
-    s.onGround = true;
-    const gh = env.groundHeightAt(s.position.x, s.position.z);
-    s.position.y = Math.max(s.position.y, gh + 0.5);
-    s.airspeed = 0;
-    s.heightAboveGround = s.position.y - gh;
+  const touch = touchGround(ac, env, co, level, mass, angAcc, dt);
+  if (touch === 'crashed' || touch === 'ditched') {
+    crash(ac, it, env, touch);
     return;
   }
+  const onGround = touch === 'rolling';
 
   // ---------------------------------------------------- structural limits
-  if (!dmg.structuralFailure && !s.onGround) {
-    const worst = Math.max(dL, dR);
-    const limit = co.gLimit * (1 - 0.5 * worst) * (relaxed ? 1.3 : 1);
-    const vne = co.vne * (1 - 0.3 * worst) * (relaxed ? 1.2 : 1);
-    const gStress = gLoad >= 0 ? gLoad / limit : -gLoad / (limit * 0.5);
-    const vStress = V / vne;
-    const stress = Math.max(gStress, vStress);
-    if (stress > 1) it.overstress += dt * (stress - 1) * 10 + dt * 0.3;
-    else it.overstress = Math.max(0, it.overstress - dt * 0.5);
-    if (it.overstress > 1) {
-      const r = ((it.seed >>> 5) % 100) / 100;
-      const part: FailedPart = vStress > gStress && r < 0.2 ? 'tail' : r < 0.6 ? 'leftWing' : 'rightWing';
-      it.failedPart = part;
-      dmg.zones[part] = 1;
-      dmg.structuralFailure = true;
-    }
-  }
+  if (!dmg.structuralFailure && !s.onGround) strain(ac, co, it, V, gLoad, Math.max(dL, dR), relaxed, dt);
 
   // ----------------------------------------------------------- integrate
   const inv = 1 / mass;
   s.velocity.addScaledVector(_fWorld, inv * dt);
   s.position.addScaledVector(s.velocity, dt);
   const w = s.angularVelocity;
-  w.x = clamp(w.x + ax * dt, -8, 8);
-  w.y = clamp(w.y + ay * dt, -8, 8);
-  w.z = clamp(w.z + az * dt, -8, 8);
+  w.x = clamp(w.x + angAcc.x * dt, -8, 8);
+  w.y = clamp(w.y + angAcc.y * dt, -8, 8);
+  w.z = clamp(w.z + angAcc.z * dt, -8, 8);
   _dq.set(w.x * dt * 0.5, w.y * dt * 0.5, w.z * dt * 0.5, 1);
   s.orientation.multiply(_dq).normalize();
 
-  if (!Number.isFinite(s.position.x) || !Number.isFinite(s.velocity.x) || !Number.isFinite(s.orientation.w)) {
-    // Defensive reset: should never happen, but never let NaN escape into the scene.
-    s.velocity.set(0, 0, -30).applyQuaternion(s.orientation.set(0, 0, 0, 1));
-    s.angularVelocity.set(0, 0, 0);
-    if (!Number.isFinite(s.position.x)) s.position.set(0, 1000, 0);
-  }
+  resetIfNotFinite(s);
 
   // ------------------------------------------------------------ derived
   const gh = env.groundHeightAt(s.position.x, s.position.z);

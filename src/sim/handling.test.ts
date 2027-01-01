@@ -161,7 +161,10 @@ describe('ground handling', () => {
         ap.update(ac, { airspeedByPitch: co.vBestClimbSL, heading: 0, throttle: 1 }, SIM_DT);
       } else {
         // Raise the tail to level, then rotate at 1.2 Vs.
-        ac.controls.pitch = v < co.vStallSL * 1.2 ? Math.max(-1, Math.min(1, (0.02 - pitchAngle(ac.state.orientation)) * 5 - ac.state.angularVelocity.x)) : 0.3;
+        ac.controls.pitch =
+          v < co.vStallSL * 1.2
+            ? Math.max(-1, Math.min(1, (0.02 - pitchAngle(ac.state.orientation)) * 5 - ac.state.angularVelocity.x))
+            : 0.3;
         ac.controls.roll = 0;
       }
       if (airborneAt < 0 && ac.state.heightAboveGround > 25) airborneAt = t;

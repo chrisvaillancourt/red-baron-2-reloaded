@@ -44,7 +44,8 @@ export class RoadRibbons {
       let cur: Pt[] = [];
       let acc = 0;
       for (let i = 0; i < r.points.length - 1; i++) {
-        const a = r.points[i], b = r.points[i + 1];
+        const a = r.points[i],
+          b = r.points[i + 1];
         const len = Math.hypot(b.x - a.x, b.z - a.z);
         const n = Math.max(1, Math.ceil(len / STEP));
         for (let k = 0; k < n; k++) {
@@ -82,11 +83,15 @@ export class RoadRibbons {
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i - 1)];
       const b = pts[Math.min(pts.length - 1, i + 1)];
-      const dx = b.x - a.x, dz = b.z - a.z;
+      const dx = b.x - a.x,
+        dz = b.z - a.z;
       const l = Math.hypot(dx, dz) || 1;
-      const nx = -dz / l, nz = dx / l;
-      const x1 = pts[i].x + nx * hw, z1 = pts[i].z + nz * hw;
-      const x2 = pts[i].x - nx * hw, z2 = pts[i].z - nz * hw;
+      const nx = -dz / l,
+        nz = dx / l;
+      const x1 = pts[i].x + nx * hw,
+        z1 = pts[i].z + nz * hw;
+      const x2 = pts[i].x - nx * hw,
+        z2 = pts[i].z - nz * hw;
       pos.push(x1 - p.cx, terrainHeightAt(x1, z1) + 0.12, z1 - p.cz, x2 - p.cx, terrainHeightAt(x2, z2) + 0.12, z2 - p.cz);
       if (i > 0) {
         const k = i * 2;

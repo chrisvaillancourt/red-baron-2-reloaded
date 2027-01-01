@@ -15,6 +15,7 @@ describe('ab.mjs survey set names', () => {
   });
 
   it('name no empty set', () => {
-    for (const table of [FAIRNESS_SETS, TAILHOLD_SETS, RAID_SETS]) for (const [k, v] of Object.entries(table)) expect(v.length, k).toBeGreaterThan(0);
+    for (const table of [FAIRNESS_SETS, TAILHOLD_SETS, RAID_SETS])
+      for (const [k, v] of Object.entries(table)) expect(v.length, k).toBeGreaterThan(0);
   });
 });

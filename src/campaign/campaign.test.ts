@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CareerPilot } from '../core/campaignTypes';
-import type { AircraftId, MissionDefinition, MissionResult, PilotFate, VictoryClaim } from '../core/types';
+import type { MissionDefinition, MissionResult, PilotFate, VictoryClaim } from '../core/types';
 import { SECTOR_BOUNDS } from '../core/geo';
 import { AIRCRAFT } from '../data/aircraft';
 import { AERODROMES, getAerodrome } from '../data/aerodromes';
@@ -16,7 +16,8 @@ import { Rng } from './rng';
 import { squadronAircraftOn } from './squadronUtil';
 import { aceStandings } from './standings';
 
-const inBounds = (x: number, z: number) => x >= SECTOR_BOUNDS.minX && x <= SECTOR_BOUNDS.maxX && z >= SECTOR_BOUNDS.minZ && z <= SECTOR_BOUNDS.maxZ;
+const inBounds = (x: number, z: number) =>
+  x >= SECTOR_BOUNDS.minX && x <= SECTOR_BOUNDS.maxX && z >= SECTOR_BOUNDS.minZ && z <= SECTOR_BOUNDS.maxZ;
 
 function validateMission(m: MissionDefinition, strictService: boolean) {
   const ids = new Set([...m.flights.map((f) => f.id), ...m.balloons.map((b) => b.id), ...m.groundTargets.map((g) => g.id)]);
@@ -70,13 +71,40 @@ function randomResult(m: MissionDefinition, rng: Rng, fate?: PilotFate): Mission
   for (let i = 0; i < n && enemies.length; i++) {
     const f = rng.pick(enemies);
     const mem = rng.pick(f.members);
-    claims.push({ time: 100 * i, victimAircraftId: f.aircraftId, victimName: mem.pilotName ?? AIRCRAFT[f.aircraftId].name, victimAceId: mem.aceId, victimSide: f.side, x: f.start.x, z: f.start.z, witnessed: rng.chance(0.5), shared: false });
+    claims.push({
+      time: 100 * i,
+      victimAircraftId: f.aircraftId,
+      victimName: mem.pilotName ?? AIRCRAFT[f.aircraftId].name,
+      victimAceId: mem.aceId,
+      victimSide: f.side,
+      x: f.start.x,
+      z: f.start.z,
+      witnessed: rng.chance(0.5),
+      shared: false,
+    });
   }
   if (m.balloons.length && rng.chance(0.5)) {
     const b = m.balloons[0];
-    claims.push({ time: 500, victimAircraftId: 'balloon', victimName: 'Balloon', victimSide: b.side, x: b.x, z: b.z, witnessed: true, shared: false });
+    claims.push({
+      time: 500,
+      victimAircraftId: 'balloon',
+      victimName: 'Balloon',
+      victimSide: b.side,
+      x: b.x,
+      z: b.z,
+      witnessed: true,
+      shared: false,
+    });
   }
-  const f = fate ?? rng.weighted<PilotFate>([['returned', 80], ['wounded', 8], ['landed-elsewhere', 5], ['killed', 4], ['captured', 3]]);
+  const f =
+    fate ??
+    rng.weighted<PilotFate>([
+      ['returned', 80],
+      ['wounded', 8],
+      ['landed-elsewhere', 5],
+      ['killed', 4],
+      ['captured', 3],
+    ]);
   return {
     missionId: m.id,
     playerFate: f,
@@ -85,7 +113,9 @@ function randomResult(m: MissionDefinition, rng: Rng, fate?: PilotFate): Mission
     claims,
     objectives: m.objectives.map((o) => ({ id: o.id, completed: rng.chance(0.6) })),
     missionSuccess: rng.chance(0.6),
-    friendlyLosses: rng.chance(0.2) ? [{ name: m.flights[0].members[1]?.pilotName ?? 'Lt. X', aceId: m.flights[0].members[1]?.aceId, fate: 'killed' }] : [],
+    friendlyLosses: rng.chance(0.2)
+      ? [{ name: m.flights[0].members[1]?.pilotName ?? 'Lt. X', aceId: m.flights[0].members[1]?.aceId, fate: 'killed' }]
+      : [],
     enemyLosses: claims.length,
     flightTimeS: 1800,
     roundsFired: 400,
@@ -124,7 +154,11 @@ describe('campaign data', () => {
     expect(ACES.length).toBeGreaterThanOrEqual(30);
     for (const a of ACES) {
       for (const s of a.service) {
-        if (s.squadronId) expect(SQUADRONS.some((q) => q.id === s.squadronId), `${a.id} ${s.squadronId}`).toBe(true);
+        if (s.squadronId)
+          expect(
+            SQUADRONS.some((q) => q.id === s.squadronId),
+            `${a.id} ${s.squadronId}`,
+          ).toBe(true);
         for (const id of s.aircraft) expect(AIRCRAFT[id], id).toBeDefined();
       }
       for (let i = 1; i < a.victories.length; i++) {
@@ -152,7 +186,14 @@ describe('pilot creation & persistence', () => {
   it('round-trips pilots through storage', () => {
     const storage = memoryStorage();
     const a = createCampaignService(storage);
-    const p = a.createPilot({ firstName: 'Werner', lastName: 'Kessler', nation: 'germany', startDate: '1917-04-01', squadronId: 'jasta11', difficulty: 'pilot' });
+    const p = a.createPilot({
+      firstName: 'Werner',
+      lastName: 'Kessler',
+      nation: 'germany',
+      startDate: '1917-04-01',
+      squadronId: 'jasta11',
+      difficulty: 'pilot',
+    });
     expect(p.squadronId).toBe('jasta11');
     expect(p.rankId).toBe('de-ltn');
     const b = createCampaignService(storage);
@@ -173,7 +214,11 @@ describe('pilot creation & persistence', () => {
 
   it('assigns the same squadron to the same new pilot every time (seeded careers repeat: FRICTION F-33)', () => {
     const s = newService();
-    for (const [nation, startDate] of [['britain', '1917-09-15'], ['germany', '1918-04-01'], ['france', '1917-08-01']] as const) {
+    for (const [nation, startDate] of [
+      ['britain', '1917-09-15'],
+      ['germany', '1918-04-01'],
+      ['france', '1917-08-01'],
+    ] as const) {
       const opts = { firstName: 'Auto', lastName: 'Pilot7', nation, startDate, difficulty: 'pilot' } as const;
       const first = s.createPilot(opts).squadronId;
       for (let i = 0; i < 12; i++) expect(s.createPilot(opts).squadronId, nation).toBe(first);
@@ -188,7 +233,8 @@ describe('pilot creation & persistence', () => {
     const opts = { firstName: 'John', lastName: 'Smith', nation: 'britain', startDate: '1917-09-15', difficulty: 'pilot' } as const;
     const postings = new Set(Array.from({ length: 30 }, (_, i) => s.createPilot({ ...opts, postingSeed: i }).squadronId));
     expect(postings.size).toBeGreaterThan(1);
-    for (const seed of [3, 17]) expect(s.createPilot({ ...opts, postingSeed: seed }).squadronId).toBe(s.createPilot({ ...opts, postingSeed: seed }).squadronId);
+    for (const seed of [3, 17])
+      expect(s.createPilot({ ...opts, postingSeed: seed }).squadronId).toBe(s.createPilot({ ...opts, postingSeed: seed }).squadronId);
   });
 
   it('moves the start date forward when a nation has no squadrons yet', () => {
@@ -234,7 +280,14 @@ describe('mission generator', () => {
 
   it('honours an aircraft choice and ground start', () => {
     const s = newService();
-    const p = s.createPilot({ firstName: 'A', lastName: 'B', nation: 'germany', startDate: '1917-10-15', squadronId: 'jasta11', difficulty: 'pilot' });
+    const p = s.createPilot({
+      firstName: 'A',
+      lastName: 'B',
+      nation: 'germany',
+      startDate: '1917-10-15',
+      squadronId: 'jasta11',
+      difficulty: 'pilot',
+    });
     expect(s.availableAircraft(p)).toContain('fokker_dri');
     const m = s.generateMission(p, 'fokker_dri', { startOnGround: true });
     expect(m.flights[0].aircraftId).toBe('fokker_dri');
@@ -245,7 +298,14 @@ describe('mission generator', () => {
 
   it('puts Jasta 11 aces in the sky over Arras in April 1917', () => {
     const s = newService();
-    const p = s.createPilot({ firstName: 'A', lastName: 'B', nation: 'britain', startDate: '1917-04-10', squadronId: 'rfc60', difficulty: 'pilot' });
+    const p = s.createPilot({
+      firstName: 'A',
+      lastName: 'B',
+      nation: 'britain',
+      startDate: '1917-04-10',
+      squadronId: 'rfc60',
+      difficulty: 'pilot',
+    });
     const aces = new Set<string>();
     for (let i = 0; i < 60; i++) {
       p.missionsFlown = i;
@@ -256,7 +316,14 @@ describe('mission generator', () => {
 
   it('never fields an ace this career has already shot down', () => {
     const s = newService();
-    const p = s.createPilot({ firstName: 'A', lastName: 'B', nation: 'britain', startDate: '1917-04-10', squadronId: 'rfc60', difficulty: 'pilot' });
+    const p = s.createPilot({
+      firstName: 'A',
+      lastName: 'B',
+      nation: 'britain',
+      startDate: '1917-04-10',
+      squadronId: 'rfc60',
+      difficulty: 'pilot',
+    });
     p.alteredAces = { mvr: { fate: 'killed', date: '1917-04-09' } };
     for (let i = 0; i < 60; i++) {
       p.missionsFlown = i;
@@ -269,7 +336,14 @@ describe('mission generator', () => {
 
   it('ace standings: an ace between service spells is off the front, not flying', () => {
     const s = newService();
-    const p = s.createPilot({ firstName: 'A', lastName: 'B', nation: 'britain', startDate: '1917-04-10', squadronId: 'rfc60', difficulty: 'pilot' });
+    const p = s.createPilot({
+      firstName: 'A',
+      lastName: 'B',
+      nation: 'britain',
+      startDate: '1917-04-10',
+      squadronId: 'rfc60',
+      difficulty: 'pilot',
+    });
     const lothar = (date: string) => aceStandings(p, date).find((r) => r.aceId === 'lothar')!.status;
     expect(lothar('1917-04-20')).toBe('active');
     // Wounded 13 May 1917, back at Jasta 11 on 24 September.
@@ -281,13 +355,27 @@ describe('mission generator', () => {
 
   it('never flies a squadron mate who was killed or captured', () => {
     const s = newService();
-    const p = s.createPilot({ firstName: 'A', lastName: 'B', nation: 'usa', startDate: '1918-06-10', squadronId: 'us94', difficulty: 'pilot' });
+    const p = s.createPilot({
+      firstName: 'A',
+      lastName: 'B',
+      nation: 'usa',
+      startDate: '1918-06-10',
+      squadronId: 'us94',
+      difficulty: 'pilot',
+    });
     const mateNames = (m: MissionDefinition) => m.flights[0].members.filter((x) => !x.isPlayer && !x.aceId).map((x) => x.pilotName!);
     let m = s.generateMission(p);
-    for (let i = 0; i < 4 && mateNames(m).length < 2; i++) (p.missionsFlown += 1), (m = s.generateMission(p));
+    for (let i = 0; i < 4 && mateNames(m).length < 2; i++) {
+      p.missionsFlown += 1;
+      m = s.generateMission(p);
+    }
     const [dead, prisoner] = mateNames(m);
     expect(dead).toBeDefined();
-    const r = { ...randomResult(m, new Rng(5), 'returned'), claims: [], friendlyLosses: [{ name: dead, fate: 'killed' as const }, ...(prisoner ? [{ name: prisoner, fate: 'captured' as const }] : [])] };
+    const r = {
+      ...randomResult(m, new Rng(5), 'returned'),
+      claims: [],
+      friendlyLosses: [{ name: dead, fate: 'killed' as const }, ...(prisoner ? [{ name: prisoner, fate: 'captured' as const }] : [])],
+    };
     s.applyMissionResult(p, m, r);
     for (let i = 0; i < 25; i++) {
       p.missionsFlown += 1;
@@ -299,10 +387,21 @@ describe('mission generator', () => {
 
   it('retires an ace brought down by someone else in the fight (acesDown)', () => {
     const s = newService();
-    const p = s.createPilot({ firstName: 'A', lastName: 'B', nation: 'britain', startDate: '1917-04-10', squadronId: 'rfc60', difficulty: 'pilot' });
+    const p = s.createPilot({
+      firstName: 'A',
+      lastName: 'B',
+      nation: 'britain',
+      startDate: '1917-04-10',
+      squadronId: 'rfc60',
+      difficulty: 'pilot',
+    });
     const m = s.generateMission(p);
     const rng = new Rng(3);
-    const r = { ...randomResult(m, rng, 'returned'), claims: [], acesDown: [{ aceId: 'wolff', side: 'central' as const, fate: 'killed' as const }] };
+    const r = {
+      ...randomResult(m, rng, 'returned'),
+      claims: [],
+      acesDown: [{ aceId: 'wolff', side: 'central' as const, fate: 'killed' as const }],
+    };
     const report = s.applyMissionResult(p, m, r);
     expect(p.alteredAces?.wolff?.fate).toBe('killed');
     expect(report.narrative.join(' ')).toMatch(/Wolff/);
@@ -314,13 +413,18 @@ describe('mission generator', () => {
 
   it('keeps enemy numbers fightable against the player flight', () => {
     const s = newService();
-    for (const [nation, date] of [['britain', '1918-06-01'], ['germany', '1918-06-01'], ['france', '1917-06-01']] as const) {
+    for (const [nation, date] of [
+      ['britain', '1918-06-01'],
+      ['germany', '1918-06-01'],
+      ['france', '1917-06-01'],
+    ] as const) {
       const p = s.createPilot({ firstName: 'A', lastName: 'B', nation, startDate: date, difficulty: 'pilot' });
       for (let i = 0; i < 25; i++) {
         p.missionsFlown = i;
         const m = s.generateMission(p);
         const mine = m.flights[0].members.length;
-        for (const f of m.flights) if (f.role === 'enemy' && AIRCRAFT[f.aircraftId].role === 'fighter') expect(f.members.length).toBeLessThanOrEqual(mine + 1);
+        for (const f of m.flights)
+          if (f.role === 'enemy' && AIRCRAFT[f.aircraftId].role === 'fighter') expect(f.members.length).toBeLessThanOrEqual(mine + 1);
       }
     }
   });
@@ -333,7 +437,20 @@ describe('mission generator', () => {
     for (const type of types) {
       for (const startPosition of starts) {
         const m = s.buildQuickMission(
-          { playerAircraft: 'sopwith_camel', enemyAircraft: 'fokker_dri', enemyCount: 3, wingmen: 2, enemySkill: 'veteran', wingmanSkill: 'regular', altitudeM: 2500, startPosition, timeOfDay: 'afternoon', cloudCover: 0.4, type, enemyAceId: 'mvr' },
+          {
+            playerAircraft: 'sopwith_camel',
+            enemyAircraft: 'fokker_dri',
+            enemyCount: 3,
+            wingmen: 2,
+            enemySkill: 'veteran',
+            wingmanSkill: 'regular',
+            altitudeM: 2500,
+            startPosition,
+            timeOfDay: 'afternoon',
+            cloudCover: 0.4,
+            type,
+            enemyAceId: 'mvr',
+          },
           seed++,
         );
         validateMission(m, true);
@@ -350,14 +467,41 @@ describe('mission generator', () => {
 
 describe('debrief rules', () => {
   const base = (): CareerPilot => ({
-    id: 'x', firstName: 'Test', lastName: 'Pilot', nation: 'germany', side: 'central', difficulty: 'pilot', squadronId: 'jasta11', rankId: 'de-ltn',
-    date: '1917-06-01', status: 'active', hospitalDays: 0, missionsFlown: 0, victories: [], unconfirmedClaims: 0, medals: [], log: [], fame: 0, rngSeed: 7, createdAt: '', updatedAt: '',
+    id: 'x',
+    firstName: 'Test',
+    lastName: 'Pilot',
+    nation: 'germany',
+    side: 'central',
+    difficulty: 'pilot',
+    squadronId: 'jasta11',
+    rankId: 'de-ltn',
+    date: '1917-06-01',
+    status: 'active',
+    hospitalDays: 0,
+    missionsFlown: 0,
+    victories: [],
+    unconfirmedClaims: 0,
+    medals: [],
+    log: [],
+    fame: 0,
+    rngSeed: 7,
+    createdAt: '',
+    updatedAt: '',
   });
   const victory = (n: number) => ({ number: n, date: '1917-05-01', victim: 'Sopwith Pup', location: 'near Arras', confirmed: true });
 
   it('witnessed kills over our own lines are likelier to be confirmed', () => {
     const p = base();
-    const claim: VictoryClaim = { time: 0, victimAircraftId: 'sopwith_pup' as AircraftId, victimName: '', victimSide: 'allied', x: 30000, z: 0, witnessed: true, shared: false };
+    const claim: VictoryClaim = {
+      time: 0,
+      victimAircraftId: 'sopwith_pup',
+      victimName: '',
+      victimSide: 'allied',
+      x: 30000,
+      z: 0,
+      witnessed: true,
+      shared: false,
+    };
     const good = confirmationChance(p, claim, p.date);
     const bad = confirmationChance(p, { ...claim, witnessed: false, x: -40000 }, p.date);
     expect(good).toBeGreaterThan(bad + 0.2);
@@ -384,7 +528,14 @@ describe('debrief rules', () => {
   });
 
   it('respects the DFC institution date for the RAF', () => {
-    const p: CareerPilot = { ...base(), nation: 'britain', side: 'allied', rankId: 'gb-2lt', squadronId: 'rfc56', victories: [1, 2, 3, 4, 5].map(victory) };
+    const p: CareerPilot = {
+      ...base(),
+      nation: 'britain',
+      side: 'allied',
+      rankId: 'gb-2lt',
+      squadronId: 'rfc56',
+      victories: [1, 2, 3, 4, 5].map(victory),
+    };
     expect(checkMedals(p, '1918-05-01', false).map((m) => m.medalId)).toContain('mc');
     expect(checkMedals(p, '1918-07-01', false).map((m) => m.medalId)).toContain('dfc');
     expect(checkMedals(p, '1918-07-01', false).map((m) => m.medalId)).not.toContain('mc');
@@ -392,7 +543,14 @@ describe('debrief rules', () => {
 
   it('handles death, capture and wounds', () => {
     const s = newService();
-    const p = s.createPilot({ firstName: 'A', lastName: 'B', nation: 'france', startDate: '1917-05-01', squadronId: 'spa3', difficulty: 'pilot' });
+    const p = s.createPilot({
+      firstName: 'A',
+      lastName: 'B',
+      nation: 'france',
+      startDate: '1917-05-01',
+      squadronId: 'spa3',
+      difficulty: 'pilot',
+    });
     const m = s.generateMission(p);
     const rng = new Rng(3);
     const r = s.applyMissionResult(p, m, randomResult(m, rng, 'wounded'));
@@ -409,7 +567,14 @@ describe('debrief rules', () => {
 
   it('ends the career at the Armistice', () => {
     const s = newService();
-    const p = s.createPilot({ firstName: 'A', lastName: 'B', nation: 'usa', startDate: '1918-10-01', squadronId: 'us94', difficulty: 'pilot' });
+    const p = s.createPilot({
+      firstName: 'A',
+      lastName: 'B',
+      nation: 'usa',
+      startDate: '1918-10-01',
+      squadronId: 'us94',
+      difficulty: 'pilot',
+    });
     const rng = new Rng(9);
     let ended = false;
     for (let i = 0; i < 60 && !ended; i++) {
@@ -423,7 +588,14 @@ describe('debrief rules', () => {
 
   it('transfers Lafayette pilots to the 103rd Aero', () => {
     const s = newService();
-    const p = s.createPilot({ firstName: 'A', lastName: 'B', nation: 'usa', startDate: '1918-02-10', squadronId: 'n124', difficulty: 'pilot' });
+    const p = s.createPilot({
+      firstName: 'A',
+      lastName: 'B',
+      nation: 'usa',
+      startDate: '1918-02-10',
+      squadronId: 'n124',
+      difficulty: 'pilot',
+    });
     const rng = new Rng(11);
     for (let i = 0; i < 10 && p.squadronId === 'n124'; i++) {
       const m = s.generateMission(p);
@@ -439,7 +611,13 @@ describe('debrief rules', () => {
     let pilots = 0;
     while (flown < 40) {
       const nation = rng.pick(['germany', 'britain', 'france'] as const);
-      const p = s.createPilot({ firstName: 'Loop', lastName: `${pilots++}`, nation, startDate: '1917-01-20', difficulty: rng.pick(['recruit', 'pilot', 'ace'] as const) });
+      const p = s.createPilot({
+        firstName: 'Loop',
+        lastName: `${pilots++}`,
+        nation,
+        startDate: '1917-01-20',
+        difficulty: rng.pick(['recruit', 'pilot', 'ace'] as const),
+      });
       while (p.status === 'active' || p.status === 'hospital') {
         const choice = rng.pick(s.availableAircraft(p));
         const m = s.generateMission(p, choice);

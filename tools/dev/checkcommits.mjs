@@ -22,11 +22,7 @@ for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR
 
 const say = (line) => process.stderr.write(`${line}\n`);
 
-const GATES = [
-  installGate(say),
-  ['typecheck', 'pnpm', ['typecheck']],
-  ['test', 'pnpm', ['test']],
-];
+const GATES = [installGate(say), ['typecheck', 'pnpm', ['typecheck']], ['test', 'pnpm', ['test']]];
 
 const git = (root, ...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: 'pipe' }).trim();
 
@@ -49,7 +45,9 @@ function resolveCommits(root, refs) {
       } else {
         commits.push(git(root, 'rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`));
       }
-    } catch { usage(2, `cannot resolve ${JSON.stringify(ref)}`); }
+    } catch {
+      usage(2, `cannot resolve ${JSON.stringify(ref)}`);
+    }
   }
   return commits;
 }
@@ -58,14 +56,21 @@ async function main(args) {
   if (args.includes('--help') || args.includes('-h')) usage(0);
   if (!args.length) usage(2, 'give at least one commit or range');
   let root;
-  try { root = git(process.cwd(), 'rev-parse', '--show-toplevel'); } catch { usage(2, 'not inside a Git repository'); }
+  try {
+    root = git(process.cwd(), 'rev-parse', '--show-toplevel');
+  } catch {
+    usage(2, 'not inside a Git repository');
+  }
   const commits = resolveCommits(root, args);
   const logs = join(root, 'tools/dev/scratch/checkcommits', new Date().toISOString().replace(/[:.]/g, '-'));
   mkdirSync(logs, { recursive: true });
 
   let interrupted = null;
   for (const signal of ['SIGINT', 'SIGTERM']) {
-    process.on(signal, () => { interrupted ??= signal; stopAll(signal); });
+    process.on(signal, () => {
+      interrupted ??= signal;
+      stopAll(signal);
+    });
   }
 
   const results = [];
@@ -86,8 +91,14 @@ async function main(args) {
         const log = join(logs, `${index + 1}-${short}-${name}.log`);
         const outcome = await run(command, commandArgs, { cwd: directory, env, logFile: log });
         const status = interrupted ? 'interrupted' : outcome.code === 0 ? 'passed' : 'failed';
-        gates[name] = { status, code: outcome.code, signal: outcome.signal, error: outcome.error,
-          seconds: Math.round((Date.now() - started) / 100) / 10, log };
+        gates[name] = {
+          status,
+          code: outcome.code,
+          signal: outcome.signal,
+          error: outcome.error,
+          seconds: Math.round((Date.now() - started) / 100) / 10,
+          log,
+        };
         say(`  ${name} ${status} (${gates[name].seconds}s)`);
         if (status === 'failed') {
           const lines = (outcome.error ?? outcome.output).trimEnd().split('\n').slice(-EXCERPT_LINES);
@@ -102,9 +113,12 @@ async function main(args) {
     });
     result.cleanup = cleanup;
     const statuses = Object.values(gates).map((gate) => gate.status);
-    result.status = statuses.includes('interrupted') || (interrupted && statuses.includes('not-run') && !statuses.includes('failed'))
-      ? 'interrupted'
-      : statuses.every((s) => s === 'passed') ? 'passed' : 'failed';
+    result.status =
+      statuses.includes('interrupted') || (interrupted && statuses.includes('not-run') && !statuses.includes('failed'))
+        ? 'interrupted'
+        : statuses.every((s) => s === 'passed')
+          ? 'passed'
+          : 'failed';
     if (cleanup !== 'removed') say(`  cleanup: ${cleanup}`);
   }
 

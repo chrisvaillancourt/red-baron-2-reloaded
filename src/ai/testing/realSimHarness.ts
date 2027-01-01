@@ -125,7 +125,11 @@ export class SimWorld implements WorldQuery {
     this.env = createFlightEnvironment((x, z) => this.ground(x, z), { wind: [0, 0, 0], turbulence: 0 });
     const bus = createEventBus();
     bus.onAny((e) => this.events.push(e));
-    this.combat = createCombatSystem(bus, () => this.realism, { flak: o.flak ?? false, groundFire: o.groundFire ?? false, rng: createRng(o.seed ?? 1) });
+    this.combat = createCombatSystem(bus, () => this.realism, {
+      flak: o.flak ?? false,
+      groundFire: o.groundFire ?? false,
+      rng: createRng(o.seed ?? 1),
+    });
   }
 
   addFlight(f: MissionFlight): void {

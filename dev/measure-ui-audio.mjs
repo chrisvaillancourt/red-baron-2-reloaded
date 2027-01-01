@@ -29,9 +29,18 @@ const rows = await page.evaluate(async () => {
     let asum = 0;
     for (let ch = 0; ch < buf.numberOfChannels; ch++) {
       const d = buf.getChannelData(ch);
-      for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > 0.001) (active++, (asum += d[i] * d[i]));
+      for (let i = 0; i < d.length; i++)
+        if (Math.abs(d[i]) > 0.001) {
+          active++;
+          asum += d[i] * d[i];
+        }
     }
-    return { peak: db(peak), rms: db(Math.sqrt(sum / n)), activeRms: db(Math.sqrt(asum / Math.max(1, active))), activeMs: Math.round((active / buf.numberOfChannels / buf.sampleRate) * 1000) };
+    return {
+      peak: db(peak),
+      rms: db(Math.sqrt(sum / n)),
+      activeRms: db(Math.sqrt(asum / Math.max(1, active))),
+      activeMs: Math.round((active / buf.numberOfChannels / buf.sampleRate) * 1000),
+    };
   };
   const out = [];
   for (const s of ['click', 'hover', 'confirm', 'back', 'typewriter', 'stamp']) {

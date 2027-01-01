@@ -23,7 +23,21 @@ mkdirSync(out, { recursive: true });
 
 const SCENES = {
   sun: {
-    opts: { playerAircraft: 'albatros_dv', enemyAircraft: 'spad_xiii', enemyAceId: 'fonck', enemyCount: 1, wingmen: 0, enemySkill: 'ace', wingmanSkill: 'regular', altitudeM: 2000, startPosition: 'head-on', timeOfDay: 'afternoon', cloudCover: 0.15, type: 'dogfight', date: '1917-11-10' },
+    opts: {
+      playerAircraft: 'albatros_dv',
+      enemyAircraft: 'spad_xiii',
+      enemyAceId: 'fonck',
+      enemyCount: 1,
+      wingmen: 0,
+      enemySkill: 'ace',
+      wingmanSkill: 'regular',
+      altitudeM: 2000,
+      startPosition: 'head-on',
+      timeOfDay: 'afternoon',
+      cloudCover: 0.15,
+      type: 'dogfight',
+      date: '1917-11-10',
+    },
     // Player crosses the sun line; Fonck sits 2.8 km out on the sun's bearing, 450 m up.
     patch: `
       const sun = window.__sun;
@@ -44,7 +58,20 @@ const SCENES = {
     noHud: ['into-sun'],
   },
   cloud: {
-    opts: { playerAircraft: 'sopwith_camel', enemyAircraft: 'albatros_dv', enemyCount: 1, wingmen: 1, enemySkill: 'regular', wingmanSkill: 'ace', altitudeM: 1800, startPosition: 'advantage', timeOfDay: 'afternoon', cloudCover: 0.55, type: 'dogfight', date: '1917-08-20' },
+    opts: {
+      playerAircraft: 'sopwith_camel',
+      enemyAircraft: 'albatros_dv',
+      enemyCount: 1,
+      wingmen: 1,
+      enemySkill: 'regular',
+      wingmanSkill: 'ace',
+      altitudeM: 1800,
+      startPosition: 'advantage',
+      timeOfDay: 'afternoon',
+      cloudCover: 0.55,
+      type: 'dogfight',
+      date: '1917-08-20',
+    },
     patch: `mission.weather.cloudBaseM = 1500; mission.weather.cloudTopM = 2400;`,
     wound: true,
     shots: [8, 11, 14, 16, 18, 20, 23, 27, 32, 38, 44, 50],
@@ -55,7 +82,20 @@ const SCENES = {
   // wingman (Camel) starting ~200 m behind it at 2,000 m. The player flies straight on and
   // takes no part. Watch for the brake turn, the Camel sliding past, and the reversal.
   defence: {
-    opts: { playerAircraft: 'sopwith_camel', enemyAircraft: 'fokker_dvii', enemyCount: 1, wingmen: 1, enemySkill: 'veteran', wingmanSkill: 'ace', altitudeM: 2000, startPosition: 'advantage', timeOfDay: 'afternoon', cloudCover: 0.1, type: 'dogfight', date: '1918-07-15' },
+    opts: {
+      playerAircraft: 'sopwith_camel',
+      enemyAircraft: 'fokker_dvii',
+      enemyCount: 1,
+      wingmen: 1,
+      enemySkill: 'veteran',
+      wingmanSkill: 'ace',
+      altitudeM: 2000,
+      startPosition: 'advantage',
+      timeOfDay: 'afternoon',
+      cloudCover: 0.1,
+      type: 'dogfight',
+      date: '1918-07-15',
+    },
     patch: `
       const p = mission.flights.find((f) => f.role === 'player-flight');
       const e = mission.flights.find((f) => f.role === 'enemy');
@@ -82,27 +122,36 @@ for (const [name, sc] of Object.entries(SCENES)) {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`http://localhost:${port}/?q=ultra&seed=${process.env.SEED ?? sc.seed ?? 1}`);
   await page.waitForFunction(() => !!window.__rb2?.services);
-  await page.evaluate(async ([opts, patch]) => {
-    const s = window.__rb2.services;
-    const settings = structuredClone(s.getSettings());
-    settings.realism.invulnerable = true;
-    settings.graphics = 'ultra';
-    const { sunDirectionFor } = await import('/src/world/sun.ts');
-    window.__sun = sunDirectionFor(opts.date, opts.timeOfDay).toArray();
-    // Seeded (dev server only) so the same stretch of front, and its clouds, comes up each run.
-    const { buildQuickMission } = await import('/src/campaign/index.ts');
-    const mission = buildQuickMission(opts, Number(new URLSearchParams(location.search).get('seed') ?? 1));
-    if (patch) new Function('mission', patch)(mission);
-    const host = document.createElement('div');
-    host.style.cssText = 'position:fixed;inset:0;z-index:50';
-    document.body.appendChild(host);
-    s.launcher.fly(mission, settings, host);
-  }, [sc.opts, sc.patch ?? null]);
+  await page.evaluate(
+    async ([opts, patch]) => {
+      const s = window.__rb2.services;
+      const settings = structuredClone(s.getSettings());
+      settings.realism.invulnerable = true;
+      settings.graphics = 'ultra';
+      const { sunDirectionFor } = await import('/src/world/sun.ts');
+      window.__sun = sunDirectionFor(opts.date, opts.timeOfDay).toArray();
+      // Seeded (dev server only) so the same stretch of front, and its clouds, comes up each run.
+      const { buildQuickMission } = await import('/src/campaign/index.ts');
+      const mission = buildQuickMission(opts, Number(new URLSearchParams(location.search).get('seed') ?? 1));
+      if (patch) new Function('mission', patch)(mission);
+      const host = document.createElement('div');
+      host.style.cssText = 'position:fixed;inset:0;z-index:50';
+      document.body.appendChild(host);
+      s.launcher.fly(mission, settings, host);
+    },
+    [sc.opts, sc.patch ?? null],
+  );
   await waitForFlightReady(page);
   if (sc.wound) {
     await page.evaluate(() => {
-      const w = window.__rb2.session.world, p = window.__rb2.session.player;
-      for (const a of w.aircraft) if (a.side !== p.side) { a.damage.pilotWounded = true; a.damage.zones.pilot = 0.6; a.damage.lastAttackerId = p.id; }
+      const w = window.__rb2.session.world,
+        p = window.__rb2.session.player;
+      for (const a of w.aircraft)
+        if (a.side !== p.side) {
+          a.damage.pilotWounded = true;
+          a.damage.zones.pilot = 0.6;
+          a.damage.lastAttackerId = p.id;
+        }
     });
   }
   await page.evaluate(() => {
@@ -115,13 +164,24 @@ for (const [name, sc] of Object.entries(SCENES)) {
       const P = cam.position.constructor;
       const enemy = w.aircraft.find((a) => a.side !== player.side && !a.outcome);
       if (!enemy) return;
-      const place = (from, look) => { cam.position.copy(from); cam.up.set(0, 1, 0); cam.lookAt(look); };
-      const ep = enemy.state.position, pp = player.state.position;
+      const place = (from, look) => {
+        cam.position.copy(from);
+        cam.up.set(0, 1, 0);
+        cam.lookAt(look);
+      };
+      const ep = enemy.state.position,
+        pp = player.state.position;
       switch (st.mode) {
         case 'victim-view': {
           // Just above and behind the victim's head, looking at the attacker.
           const fwd = new P(0, 0, -1).applyQuaternion(player.state.orientation);
-          place(pp.clone().addScaledVector(fwd, -6).add(new P(0, 2.2, 0)), ep);
+          place(
+            pp
+              .clone()
+              .addScaledVector(fwd, -6)
+              .add(new P(0, 2.2, 0)),
+            ep,
+          );
           break;
         }
         case 'into-sun': {
@@ -130,31 +190,64 @@ for (const [name, sc] of Object.entries(SCENES)) {
           const sun = w.sunDirection;
           const line = ep.clone().sub(pp);
           const d = Math.min(260, Math.max(60, line.length() * 0.25));
-          place(pp.clone().addScaledVector(sun, -d).add(new P(0, -d * 0.1, 0)), pp.clone().addScaledVector(line, 0.5));
+          place(
+            pp
+              .clone()
+              .addScaledVector(sun, -d)
+              .add(new P(0, -d * 0.1, 0)),
+            pp.clone().addScaledVector(line, 0.5),
+          );
           break;
         }
         case 'escape': {
           // Behind the pursuer (the wingman chasing him), looking at the fugitive.
-          const chaser = w.aircraft.filter((a) => a.side === player.side && !a.outcome).sort((a, b) => a.state.position.distanceTo(ep) - b.state.position.distanceTo(ep))[0] ?? player;
+          const chaser =
+            w.aircraft
+              .filter((a) => a.side === player.side && !a.outcome)
+              .sort((a, b) => a.state.position.distanceTo(ep) - b.state.position.distanceTo(ep))[0] ?? player;
           const cp = chaser.state.position;
           const back = cp.clone().sub(ep).normalize();
-          place(cp.clone().addScaledVector(back, 30).add(new P(0, 8, 0)), ep);
+          place(
+            cp
+              .clone()
+              .addScaledVector(back, 30)
+              .add(new P(0, 8, 0)),
+            ep,
+          );
           break;
         }
         case 'escape-far': {
           // Outside the cloud: behind the fugitive on his pursuer's side, at the nearest of
           // 500-900 m that is clear of cloud (fixed once chosen), through a 22° lens, so the
           // cloud swallowing him is in frame.
-          const chaser = w.aircraft.filter((a) => a.side === player.side && !a.outcome).sort((a, b) => a.state.position.distanceTo(ep) - b.state.position.distanceTo(ep))[0] ?? player;
+          const chaser =
+            w.aircraft
+              .filter((a) => a.side === player.side && !a.outcome)
+              .sort((a, b) => a.state.position.distanceTo(ep) - b.state.position.distanceTo(ep))[0] ?? player;
           const back = chaser.state.position.clone().sub(ep).setY(0).normalize();
           let pos = null;
           for (const d of [500, 600, 700, 800, 900]) {
-            const c = ep.clone().addScaledVector(back, d).add(new P(0, 60, 0));
-            if ((w.cloudDensityAt?.(c.x, c.y, c.z) ?? 0) < 0.01) { pos = c; break; }
+            const c = ep
+              .clone()
+              .addScaledVector(back, d)
+              .add(new P(0, 60, 0));
+            if ((w.cloudDensityAt?.(c.x, c.y, c.z) ?? 0) < 0.01) {
+              pos = c;
+              break;
+            }
           }
-          st.fixed = st.fixed ?? pos ?? ep.clone().addScaledVector(back, 900).add(new P(0, 60, 0));
+          st.fixed =
+            st.fixed ??
+            pos ??
+            ep
+              .clone()
+              .addScaledVector(back, 900)
+              .add(new P(0, 60, 0));
           place(st.fixed, ep);
-          if (cam.fov !== 22) { cam.fov = 22; cam.updateProjectionMatrix(); }
+          if (cam.fov !== 22) {
+            cam.fov = 22;
+            cam.updateProjectionMatrix();
+          }
           break;
         }
         case 'chase-defender': {
@@ -165,20 +258,34 @@ for (const [name, sc] of Object.entries(SCENES)) {
           const back = cp.clone().sub(ep).setY(0);
           if (back.lengthSq() < 1) back.set(0, 0, 1);
           back.normalize();
-          place(cp.clone().addScaledVector(back, 70).add(new P(0, 30, 0)), cp.clone().lerp(ep, 0.5));
-          if (cam.fov !== 60) { cam.fov = 60; cam.updateProjectionMatrix(); }
+          place(
+            cp
+              .clone()
+              .addScaledVector(back, 70)
+              .add(new P(0, 30, 0)),
+            cp.clone().lerp(ep, 0.5),
+          );
+          if (cam.fov !== 60) {
+            cam.fov = 60;
+            cam.updateProjectionMatrix();
+          }
           break;
         }
         case 'escape-wide': {
           const q = enemy.state.orientation;
           const right = new P(1, 0, 0).applyQuaternion(q);
-          place(ep.clone().addScaledVector(right, 260).add(new P(0, 40, 0)), ep);
+          place(
+            ep
+              .clone()
+              .addScaledVector(right, 260)
+              .add(new P(0, 40, 0)),
+            ep,
+          );
           break;
         }
       }
     };
   });
-  let prev = 0;
   const [from, to, step] = (process.env.SHOTS ?? '').split(':').map(Number);
   const shots = step > 0 ? Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step) : sc.shots;
   // WHEN=<regex>: poll every half second (to SHOTS' end, default 120 s) and shoot only while
@@ -190,9 +297,10 @@ for (const [name, sc] of Object.entries(SCENES)) {
     await page.waitForFunction((tt) => (window.__rb2?.session?.world?.time ?? 0) >= tt, t, { timeout: 180_000 });
     if (when) {
       const st = await page.evaluate(() => {
-        const s = window.__rb2.session, p = s.player;
+        const s = window.__rb2.session,
+          p = s.player;
         const e = s.world.aircraft.find((a) => a.side !== p.side);
-        return e ? s.aiState?.(e.id) ?? '' : '';
+        return e ? (s.aiState?.(e.id) ?? '') : '';
       });
       if (!when.test(st)) continue;
       if (++taken > 6) break;
@@ -203,7 +311,9 @@ for (const [name, sc] of Object.entries(SCENES)) {
       await page.evaluate((m) => (window.__cam.mode = m), cam);
       await waitFrames(page);
       const info = await page.evaluate(() => {
-        const s = window.__rb2.session, w = s.world, p = s.player;
+        const s = window.__rb2.session,
+          w = s.world,
+          p = s.player;
         const e = w.aircraft.find((a) => a.side !== p.side);
         if (!e) return 'no enemy';
         const st = s.aiState?.(e.id) ?? '';
@@ -214,7 +324,9 @@ for (const [name, sc] of Object.entries(SCENES)) {
         const sunDeg = sun ? ((Math.acos(Math.min(1, los.dot(sun))) * 180) / Math.PI).toFixed(0) : '-';
         const cd = (w.cloudDensityAt?.(e.state.position.x, e.state.position.y, e.state.position.z) ?? 0).toFixed(2);
         const wm = w.aircraft.find((a) => a.side === p.side && a !== p && !a.outcome);
-        const wing = wm ? ` wingman "${s.aiState?.(wm.id) ?? ''}" rW=${wm.state.position.distanceTo(e.state.position).toFixed(0)} eSpd=${e.state.airspeed.toFixed(0)} wSpd=${wm.state.airspeed.toFixed(0)}` : '';
+        const wing = wm
+          ? ` wingman "${s.aiState?.(wm.id) ?? ''}" rW=${wm.state.position.distanceTo(e.state.position).toFixed(0)} eSpd=${e.state.airspeed.toFixed(0)} wSpd=${wm.state.airspeed.toFixed(0)}`
+          : '';
         return `t=${w.time.toFixed(0)} enemy "${st}" r=${r} dh=${dh} sun=${sunDeg}° cloud=${cd}${e.outcome ? ' ' + e.outcome : ''}${wing}`;
       });
       const file = `${out}/${name}-t${String(Math.floor(t)).padStart(3, '0')}${Number.isInteger(t) ? '' : '.5'}-${cam}.jpg`;
@@ -222,9 +334,7 @@ for (const [name, sc] of Object.entries(SCENES)) {
       if (hide) await page.evaluate(() => window.__rb2.session.command('toggleHud'));
       console.log(`${file}  ${info}`);
     }
-    prev = t;
   }
-  void prev;
   console.log(name, errors.length ? `errors: ${errors.join(' | ')}` : 'no console errors');
   await page.close();
 }

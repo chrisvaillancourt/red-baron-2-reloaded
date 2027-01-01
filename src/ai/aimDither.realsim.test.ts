@@ -100,7 +100,14 @@ export interface DuelDither {
  * Idealised mouse user duelling an AI (as in src/game/mouseAim.realsim.test.ts): the aim
  * point rides the lead-computed position of a manoeuvring target.
  */
-export function duelDither(player: AircraftId, enemy: AircraftId, level: FlightModelLevel, seed = 1, seconds = 120, trace?: string[]): DuelDither {
+export function duelDither(
+  player: AircraftId,
+  enemy: AircraftId,
+  level: FlightModelLevel,
+  seed = 1,
+  seconds = 120,
+  trace?: string[],
+): DuelDither {
   const w = new SimWorld({ realism: { ...STANDARD_REALISM, flightModel: level, invulnerable: true }, seed, ground: () => 60 });
   const p = w.addAircraft({ aircraftId: player, side: 'allied', x: 0, z: 0, alt: 1800, heading: 0, controller: 'player' });
   const j = seed - 1;
@@ -131,7 +138,11 @@ export function duelDither(player: AircraftId, enemy: AircraftId, level: FlightM
     const rel = e.state.position.clone().sub(ac.state.position);
     const dist = rel.length();
     const tof = dist / (mv + ac.state.airspeed);
-    const lead = e.state.position.clone().addScaledVector(e.state.velocity.clone().sub(ac.state.velocity), tof).sub(ac.state.position).normalize();
+    const lead = e.state.position
+      .clone()
+      .addScaledVector(e.state.velocity.clone().sub(ac.state.velocity), tof)
+      .sub(ac.state.position)
+      .normalize();
     const ang = aim.angleTo(lead);
     if (ang > 1e-4) aim.lerp(lead, Math.min(1, (2.5 * dt) / ang)).normalize();
     const out = { pitch: 0, roll: 0, yaw: 0 };
@@ -151,7 +162,9 @@ export function duelDither(player: AircraftId, enemy: AircraftId, level: FlightM
       if (err < 6) n6 += dt;
     }
     if (trace && Math.round(w.time * 120) % 15 === 0 && dist < 900)
-      trace.push(`t=${w.time.toFixed(2)} d=${dist.toFixed(0)} err=${err.toFixed(1)} bank=${bank.toFixed(0)} roll=${ac.controls.roll.toFixed(2)} yaw=${ac.controls.yaw.toFixed(2)} pitch=${ac.controls.pitch.toFixed(2)} g=${ac.state.gLoad.toFixed(1)} V=${ac.state.airspeed.toFixed(0)} rec=${st.pilot?.recovering} nDes=${st.pilot?.lastNDes.toFixed(2)} rErr=${((st.pilot?.lastRollErr ?? 0) * 57.3).toFixed(0)} gnd=${st.pilot?.groundEmergency} ov=${st.pilot?.overspeed.toFixed(2)} stall=${ac.state.stalled}`);
+      trace.push(
+        `t=${w.time.toFixed(2)} d=${dist.toFixed(0)} err=${err.toFixed(1)} bank=${bank.toFixed(0)} roll=${ac.controls.roll.toFixed(2)} yaw=${ac.controls.yaw.toFixed(2)} pitch=${ac.controls.pitch.toFixed(2)} g=${ac.state.gLoad.toFixed(1)} V=${ac.state.airspeed.toFixed(0)} rec=${st.pilot?.recovering} nDes=${st.pilot?.lastNDes.toFixed(2)} rErr=${((st.pilot?.lastRollErr ?? 0) * 57.3).toFixed(0)} gnd=${st.pilot?.groundEmergency} ov=${st.pilot?.overspeed.toFixed(2)} stall=${ac.state.stalled}`,
+      );
     if (err > 2 && err < 8 && dist < 800 && Math.abs(rate) < 400) {
       win += dt;
       rateSum += Math.abs(rate) * dt;
@@ -162,7 +175,13 @@ export function duelDither(player: AircraftId, enemy: AircraftId, level: FlightM
     }
   });
   runSim(w, seconds, { scripted: script, aiEvery: 2, onStep: () => e.outcome !== null && w.time > 1 });
-  return { reversalsPerS: win > 0 ? reversals / win : 0, meanBankRate: win > 0 ? rateSum / win : 0, window: win, on3: inRange ? n3 / inRange : 0, on6: inRange ? n6 / inRange : 0 };
+  return {
+    reversalsPerS: win > 0 ? reversals / win : 0,
+    meanBankRate: win > 0 ? rateSum / win : 0,
+    window: win,
+    on3: inRange ? n3 / inRange : 0,
+    on6: inRange ? n6 / inRange : 0,
+  };
 }
 
 /** Diagnostic table (AI_SOAK=dither). */
@@ -179,7 +198,11 @@ describe.skipIf(!(process.env.AI_SOAK ?? '').split(',').includes('dither'))('dit
     const seeds = positiveIntEnv('AI_SEEDS', process.env.AI_SEEDS, 4);
     for (const [a, b] of pairs)
       for (const level of ['relaxed', 'standard', 'authentic'] as FlightModelLevel[]) {
-        let rev = 0, rate = 0, win = 0, on3 = 0, on6 = 0;
+        let rev = 0,
+          rate = 0,
+          win = 0,
+          on3 = 0,
+          on6 = 0;
         for (let s = 1; s <= seeds; s++) {
           const r = duelDither(a, b, level, s);
           rev += r.reversalsPerS * r.window;
@@ -188,7 +211,9 @@ describe.skipIf(!(process.env.AI_SOAK ?? '').split(',').includes('dither'))('dit
           on3 += r.on3 / seeds;
           on6 += r.on6 / seeds;
         }
-        rows.push(`${a.padEnd(14)} vs ${b.padEnd(13)} ${level.padEnd(9)}: near-aim ${win.toFixed(0)}s rev/s ${(rev / win).toFixed(2)} |bank rate| ${(rate / win).toFixed(1)} deg/s  on3 ${(on3 * 100).toFixed(0)}% on6 ${(on6 * 100).toFixed(0)}%`);
+        rows.push(
+          `${a.padEnd(14)} vs ${b.padEnd(13)} ${level.padEnd(9)}: near-aim ${win.toFixed(0)}s rev/s ${(rev / win).toFixed(2)} |bank rate| ${(rate / win).toFixed(1)} deg/s  on3 ${(on3 * 100).toFixed(0)}% on6 ${(on6 * 100).toFixed(0)}%`,
+        );
       }
     process.stdout.write('\n' + rows.join('\n') + '\n');
   }, 600_000);

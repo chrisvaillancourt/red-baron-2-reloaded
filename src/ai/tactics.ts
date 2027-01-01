@@ -112,17 +112,67 @@ export function tacticsProfile(skillT: number, tactics?: AceTactics): TacticsPro
   };
   switch (tactics) {
     case 'stalker':
-      return { ...base, patience: 180, heightAdv: 450, sunUse: 1, stragglerBias: 0.35, twoSeaterBias: 0.2, burstScale: 0.6, fireRangeScale: 0.8, commitment: 0.2, disengageDamage: 0.45 };
+      return {
+        ...base,
+        patience: 180,
+        heightAdv: 450,
+        sunUse: 1,
+        stragglerBias: 0.35,
+        twoSeaterBias: 0.2,
+        burstScale: 0.6,
+        fireRangeScale: 0.8,
+        commitment: 0.2,
+        disengageDamage: 0.45,
+      };
     case 'lone-hunter':
-      return { ...base, patience: 25, heightAdv: 250, sunUse: 0.7, stragglerBias: 0.3, burstScale: 1.3, commitment: 0.7, disengageDamage: 0.8 };
+      return {
+        ...base,
+        patience: 25,
+        heightAdv: 250,
+        sunUse: 0.7,
+        stragglerBias: 0.3,
+        burstScale: 1.3,
+        commitment: 0.7,
+        disengageDamage: 0.8,
+      };
     case 'leader':
-      return { ...base, patience: 120, heightAdv: 400, sunUse: 1, stragglerBias: 0.45, twoSeaterBias: 0.25, burstScale: 0.8, commitment: 0.35, disengageDamage: 0.6 };
+      return {
+        ...base,
+        patience: 120,
+        heightAdv: 400,
+        sunUse: 1,
+        stragglerBias: 0.45,
+        twoSeaterBias: 0.25,
+        burstScale: 0.8,
+        commitment: 0.35,
+        disengageDamage: 0.6,
+      };
     case 'brawler':
       return { ...base, patience: 10, heightAdv: 200, sunUse: 0.3, burstScale: 1.2, fireRangeScale: 0.9, commitment: 1 };
     case 'two-seater-hunter':
-      return { ...base, patience: 150, heightAdv: 300, sunUse: 0.6, stragglerBias: 0.3, twoSeaterBias: 0.7, burstScale: 0.8, fireRangeScale: 0.85, commitment: 0.4, disengageDamage: 0.6 };
+      return {
+        ...base,
+        patience: 150,
+        heightAdv: 300,
+        sunUse: 0.6,
+        stragglerBias: 0.3,
+        twoSeaterBias: 0.7,
+        burstScale: 0.8,
+        fireRangeScale: 0.85,
+        commitment: 0.4,
+        disengageDamage: 0.6,
+      };
     case 'calculated':
-      return { ...base, patience: 150, heightAdv: 400, sunUse: 0.9, stragglerBias: 0.3, burstScale: 0.8, commitment: 0.2, disengageDamage: 0.45 };
+      return {
+        ...base,
+        patience: 150,
+        heightAdv: 400,
+        sunUse: 0.9,
+        stragglerBias: 0.3,
+        burstScale: 0.8,
+        commitment: 0.2,
+        disengageDamage: 0.45,
+      };
     default:
       return base;
   }
@@ -152,7 +202,14 @@ export function outTurnedBy(self: AircraftEntity, target: AircraftEntity): boole
  * the sun to see the attack coming). `standoff` (m along the sun line) lets a stalker work
  * round at a distance before closing down the line. Writes into `out`.
  */
-export function attackSetupPoint(target: AircraftEntity, world: WorldQuery, heightAdv: number, sunUse: number, out: Vector3, standoff?: number): Vector3 {
+export function attackSetupPoint(
+  target: AircraftEntity,
+  world: WorldQuery,
+  heightAdv: number,
+  sunUse: number,
+  out: Vector3,
+  standoff?: number,
+): Vector3 {
   const tp = target.state.position;
   const tv = target.state.velocity;
   const sun = world.sunDirection;

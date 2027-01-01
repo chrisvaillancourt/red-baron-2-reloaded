@@ -22,7 +22,14 @@ const data = AIRCRAFT_LIST.map((s) => ({
   engineCount: s.performance.engineCount ?? 1,
   guns: s.guns,
   // Resolved through crew.ts, so the models' EyePoint_<id> empties match the sim's defaults.
-  stations: crewStations(s).map((st) => ({ id: st.id, crewIndex: st.crewIndex, guns: st.guns, bombAimer: !!st.bombAimer, eye: stationEye(s, st), posture: st.posture ?? 'standing' })),
+  stations: crewStations(s).map((st) => ({
+    id: st.id,
+    crewIndex: st.crewIndex,
+    guns: st.guns,
+    bombAimer: !!st.bombAimer,
+    eye: stationEye(s, st),
+    posture: st.posture ?? 'standing',
+  })),
   // Sizes from the table the renderer's falling bombs use, so a bomb keeps its size on release.
   bombs: (s.bombs ?? []).map((b) => ({ ...b, ...bombDimensions(b) })),
 }));
@@ -33,8 +40,20 @@ console.log(`wrote ${data.length} aircraft to ${out}`);
 // spring-1917 line is inlined because src/world/frontline.ts has runtime
 // imports that plain Node type-stripping can't resolve).
 const FRONT_1917: [number, number][] = [
-  [51.15, 2.73], [50.95, 2.85], [50.86, 2.95], [50.75, 2.93], [50.62, 2.85], [50.45, 2.8], [50.36, 2.85],
-  [50.29, 2.92], [50.2, 3.0], [50.1, 3.1], [49.98, 3.18], [49.85, 3.2], [49.7, 3.15], [49.55, 3.05],
+  [51.15, 2.73],
+  [50.95, 2.85],
+  [50.86, 2.95],
+  [50.75, 2.93],
+  [50.62, 2.85],
+  [50.45, 2.8],
+  [50.36, 2.85],
+  [50.29, 2.92],
+  [50.2, 3.0],
+  [50.1, 3.1],
+  [49.98, 3.18],
+  [49.85, 3.2],
+  [49.7, 3.15],
+  [49.55, 3.05],
 ];
 writeFileSync(
   resolve(here, 'blender/out/geography.json'),

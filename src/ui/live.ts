@@ -31,7 +31,7 @@ export function live<A extends [Plain, Plain?, Plain?, Plain?]>(write: (...args:
     d = d1;
     (write as typeof set)(a1, b1, c1, d1);
   };
-  return set as (...args: A) => void;
+  return set;
 }
 
 export function liveText(el: Element): (text: string | number) => void {

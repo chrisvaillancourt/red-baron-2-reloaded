@@ -4,7 +4,13 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { compress as compressPicture, looksSame as picturesLookSame, MENU_PICTURES, PICTURE_DIR, publishPictures } from '../../dev/menu-pictures.mjs';
+import {
+  compress as compressPicture,
+  looksSame as picturesLookSame,
+  MENU_PICTURES,
+  PICTURE_DIR,
+  publishPictures,
+} from '../../dev/menu-pictures.mjs';
 
 /** Two folders with one picture already published in the second. */
 function folders(t) {
@@ -22,7 +28,12 @@ const fake = { pictures, compress, looksSame };
 
 test('every menu picture in docs/screenshots can be retaken', () => {
   const committed = readdirSync(PICTURE_DIR).filter((f) => /^menu-.*\.png$/.test(f));
-  assert.deepEqual(committed.sort(), Object.keys(MENU_PICTURES).map((name) => `${name}.png`).sort());
+  assert.deepEqual(
+    committed.sort(),
+    Object.keys(MENU_PICTURES)
+      .map((name) => `${name}.png`)
+      .sort(),
+  );
 });
 
 test('publishes each shot under its picture name and says which changed', (t) => {

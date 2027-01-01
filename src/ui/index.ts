@@ -115,13 +115,15 @@ export function createUi(root: HTMLElement, services: GameServices, opts: UiOpti
     onBack: () => {
       if (getErrorOverlay()) return;
       if (modals.length) {
-        (modals[modals.length - 1].querySelector('[data-cancel]') as HTMLElement | null)?.click();
+        modals[modals.length - 1].querySelector<HTMLElement>('[data-cancel]')?.click();
         return;
       }
       if (screen?.onBack?.()) return;
       router.back();
     },
-    onTab: (dir) => { if (!getErrorOverlay()) screen?.onTab?.(dir); },
+    onTab: (dir) => {
+      if (!getErrorOverlay()) screen?.onTab?.(dir);
+    },
   });
 
   function mount(id: ScreenId, params: object): void {
@@ -207,8 +209,16 @@ export function createUi(root: HTMLElement, services: GameServices, opts: UiOpti
             'div',
             { class: 'actions' },
             // Info cards keep a hidden cancel target so Esc/B still closes them.
-            h('button', { class: 'btn', 'data-cancel': '', hidden: o.infoOnly || undefined, onClick: () => close(false) }, o.cancelLabel ?? 'Cancel'),
-            h('button', { class: `btn primary ${o.danger ? 'danger' : ''}`, 'data-autofocus': '', onClick: () => close(true) }, o.confirmLabel ?? 'Confirm'),
+            h(
+              'button',
+              { class: 'btn', 'data-cancel': '', hidden: o.infoOnly || undefined, onClick: () => close(false) },
+              o.cancelLabel ?? 'Cancel',
+            ),
+            h(
+              'button',
+              { class: `btn primary ${o.danger ? 'danger' : ''}`, 'data-autofocus': '', onClick: () => close(true) },
+              o.confirmLabel ?? 'Confirm',
+            ),
           ),
         ),
       );

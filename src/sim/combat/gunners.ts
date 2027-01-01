@@ -165,7 +165,14 @@ export function createGunners(ctx: CombatContext, guns: Guns) {
 
   const aimPoint = new Vector3();
   /** Work out the shot at `target` from station `k` of the gunner into `out` (`rel` and `dist` alone when out of range). */
-  function solve(ac: AircraftEntity, { post }: Gunner, k: number, target: AircraftEntity, range: number, out: FiringSolution): 'out-of-range' | 'out-of-arc' | 'bears' {
+  function solve(
+    ac: AircraftEntity,
+    { post }: Gunner,
+    k: number,
+    target: AircraftEntity,
+    range: number,
+    out: FiringSolution,
+  ): 'out-of-range' | 'out-of-arc' | 'bears' {
     const rel = out.rel.copy(target.state.position).sub(ac.state.position);
     out.dist = rel.length();
     if (out.dist > range) return 'out-of-range';
@@ -186,7 +193,13 @@ export function createGunners(ctx: CombatContext, guns: Guns) {
    * the one with the most guns that does, which he then moves to (GUNNER_SWITCH_S). 'ready'
    * when he can shoot now from his active station, with the shot in `out`.
    */
-  function bringToBear(ac: AircraftEntity, g: Gunner, target: AircraftEntity, range: number, out: FiringSolution): 'no-shot' | 'moving' | 'ready' {
+  function bringToBear(
+    ac: AircraftEntity,
+    g: Gunner,
+    target: AircraftEntity,
+    range: number,
+    out: FiringSolution,
+  ): 'no-shot' | 'moving' | 'ready' {
     // Left at a gunless station (the player just gave up the bombsight): he must move to a gun.
     const { stations, armed } = g.post;
     const atGun = g.active < armed;
@@ -259,7 +272,11 @@ export function createGunners(ctx: CombatContext, guns: Guns) {
   /** Aim error, rad: harder to hold on target when our own machine is manoeuvring or the target is crossing fast. */
   function aimError(ac: AircraftEntity, { post }: Gunner, { rel, relVel, dist }: FiringSolution): number {
     const ownRate = ac.state.angularVelocity.length();
-    const crossRate = crossing.copy(relVel).addScaledVector(rel, -relVel.dot(rel) / Math.max(1, dist * dist)).length() / Math.max(1, dist);
+    const crossRate =
+      crossing
+        .copy(relVel)
+        .addScaledVector(rel, -relVel.dot(rel) / Math.max(1, dist * dist))
+        .length() / Math.max(1, dist);
     const cw = ac.spec.crewStations ? ac.damage.crewWounds : undefined;
     const ownWound = cw ? (cw[post.crewIndex] ?? 0) : 0;
     return GUNNER_ERROR[ac.skill] * (1 + (ac.damage.pilotWounded ? 0.5 : 0)) * (1 + ownWound) * (1 + ownRate + 3 * crossRate);

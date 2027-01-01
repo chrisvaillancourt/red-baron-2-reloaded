@@ -84,7 +84,7 @@ export function createMarkers(settings: GameSettings): Instrument {
       el,
       update(t) {
         setDanger(t.danger);
-        turn(`rotate(${t.angle.toFixed(3)}rad) translateY(${-threatRing.toFixed(0)}px)`);
+        turn(`rotate(${t.angle.toFixed(3)}rad) translateY(${(-threatRing).toFixed(0)}px)`);
       },
     };
   });

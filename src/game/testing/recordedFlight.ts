@@ -34,7 +34,9 @@ export function recordedQuickFlight(seed = 5000, maxTime = 600, options: QuickMi
     core.step(h);
     rec.afterStep();
     if (++n % 12 === 0 && player.outcome === null) {
-      const near = core.world.aircraft.some((a) => a.side !== player.side && a.outcome === null && a.state.position.distanceTo(player.state.position) < 1500);
+      const near = core.world.aircraft.some(
+        (a) => a.side !== player.side && a.outcome === null && a.state.position.distanceTo(player.state.position) < 1500,
+      );
       if (near) combatOnPlayerS += 12 * h;
     }
   }

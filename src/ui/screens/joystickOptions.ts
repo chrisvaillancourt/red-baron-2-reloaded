@@ -1,5 +1,12 @@
 import {
-  assignStickButton, DEFAULT_STICK_BUTTONS, STICK_ACTION_CHOICES, stickAction, stickActionLabel, stickButtonName, stickButtons, type StickAction,
+  assignStickButton,
+  DEFAULT_STICK_BUTTONS,
+  STICK_ACTION_CHOICES,
+  stickAction,
+  stickActionLabel,
+  stickButtonName,
+  stickButtons,
+  type StickAction,
 } from '../../game/stickButtons';
 import type { UiContext } from '../context';
 import { h } from '../dom';
@@ -26,12 +33,19 @@ export function joystickOptions(ctx: Pick<UiContext, 'settings' | 'updateSetting
   const status = h('p', { class: 'typed joystick-status', role: 'status' });
   const rows = DEFAULT_STICK_BUTTONS.map((_, i) => {
     const name = i === 0 ? 'Trigger' : i === 1 ? '2 (thumb)' : stickButtonName(i);
-    const select = h(
+    const select: HTMLSelectElement = h(
       'select',
-      { class: 'input', 'aria-label': `Joystick button ${name}`, onChange: () => choose(i, select.value as StickAction), onBlur: () => (editing = null) },
+      {
+        class: 'input',
+        'aria-label': `Joystick button ${name}`,
+        onChange: () => choose(i, select.value as StickAction),
+        onBlur: () => (editing = null),
+      },
       h('option', { value: 'none' }, stickActionLabel('none')),
-      ...STICK_ACTION_CHOICES.map((c) => h('optgroup', { label: c.group }, ...c.actions.map((a) => h('option', { value: a }, stickActionLabel(a))))),
-    ) as HTMLSelectElement;
+      ...STICK_ACTION_CHOICES.map((c) =>
+        h('optgroup', { label: c.group }, ...c.actions.map((a) => h('option', { value: a }, stickActionLabel(a)))),
+      ),
+    );
     const note = h('td', { class: 'muted joystick-note' });
     return { select, note, row: h('tr', { dataset: { stickButton: String(i + 1) } }, h('td', null, name), h('td', null, select), note) };
   });
@@ -60,7 +74,10 @@ export function joystickOptions(ctx: Pick<UiContext, 'settings' | 'updateSetting
     clearTimeout(toastTimer);
     const other = action === 'none' ? -1 : from.indexOf(action);
     if (other === -1 || other === button) return;
-    toastTimer = window.setTimeout(() => ctx.toast(`Button ${stickButtonName(other)} now has “${stickActionLabel(from[button] ?? 'none')}”.`), 500);
+    toastTimer = window.setTimeout(
+      () => ctx.toast(`Button ${stickButtonName(other)} now has “${stickActionLabel(from[button] ?? 'none')}”.`),
+      500,
+    );
   }
 
   const el = h(
@@ -70,13 +87,23 @@ export function joystickOptions(ctx: Pick<UiContext, 'settings' | 'updateSetting
     h(
       'div',
       { class: 'presets' },
-      h('span', { class: 'typed muted', style: 'font-size:.85em;flex:1' }, 'Press a button on the joystick to find its row. Choosing an action another button has swaps the two. The stick, twist, lever and hat are fixed; on the pause card the trigger always selects and 2 always goes back.'),
+      h(
+        'span',
+        { class: 'typed muted', style: 'font-size:.85em;flex:1' },
+        'Press a button on the joystick to find its row. Choosing an action another button has swaps the two. The stick, twist, lever and hat are fixed; on the pause card the trigger always selects and 2 always goes back.',
+      ),
       h(
         'button',
         {
           class: 'btn small',
           onClick: async () => {
-            if (await ctx.confirm({ title: 'Restore default buttons?', body: 'All joystick buttons return to the standard layout.', confirmLabel: 'Restore' })) {
+            if (
+              await ctx.confirm({
+                title: 'Restore default buttons?',
+                body: 'All joystick buttons return to the standard layout.',
+                confirmLabel: 'Restore',
+              })
+            ) {
               editing = null;
               ctx.updateSettings((g) => delete g.controls.stickButtons);
               paint();

@@ -13,7 +13,17 @@ import type { SessionWorld } from './world';
 afterEach(() => vi.restoreAllMocks());
 
 const aircraft = (id: number, more: object = {}) =>
-  ({ id, kind: 'aircraft', side: 'allied', outcome: null, callsign: `P${id}`, spec: { name: 'Albatros D.V' }, damage: { zones: {} }, state: { position: new Vector3(), heightAboveGround: 2000 }, ...more }) as unknown as AircraftEntity;
+  ({
+    id,
+    kind: 'aircraft',
+    side: 'allied',
+    outcome: null,
+    callsign: `P${id}`,
+    spec: { name: 'Albatros D.V' },
+    damage: { zones: {} },
+    state: { position: new Vector3(), heightAboveGround: 2000 },
+    ...more,
+  }) as unknown as AircraftEntity;
 
 describe('FlightAudio', () => {
   it('goes silent for good after the first failure, and never throws', () => {
@@ -93,8 +103,18 @@ describe('TimeCompression', () => {
 describe('FlightScene', () => {
   function flight() {
     const [player, mate, late] = [1, 2, 3].map((id) => aircraft(id, { spec: { name: 'Pup', guns: [] } }));
-    const world = { aircraft: [player, mate], balloons: [], groundTargets: [], allAircraft: () => [player, mate, late] } as unknown as SessionWorld;
-    const visuals = new Map([1, 2, 3].map((id) => [id, { object: new Object3D(), update: vi.fn(), dispose: vi.fn() } satisfies Partial<AircraftVisual> as unknown as AircraftVisual]));
+    const world = {
+      aircraft: [player, mate],
+      balloons: [],
+      groundTargets: [],
+      allAircraft: () => [player, mate, late],
+    } as unknown as SessionWorld;
+    const visuals = new Map(
+      [1, 2, 3].map((id) => [
+        id,
+        { object: new Object3D(), update: vi.fn(), dispose: vi.fn() } satisfies Partial<AircraftVisual> as unknown as AircraftVisual,
+      ]),
+    );
     const renderer = { scene: new Scene() } as unknown as WorldRenderer;
     const scene = new FlightScene(renderer, world, visuals);
     scene.populate();
@@ -102,7 +122,7 @@ describe('FlightScene', () => {
     return { scene, renderer, visuals: new Map(visuals), seen, player, late };
   }
 
-  it('hides aircraft until they appear, and the player\'s own through the bombsight', () => {
+  it("hides aircraft until they appear, and the player's own through the bombsight", () => {
     const { scene, seen, player, late } = flight();
     expect(seen()).toEqual([1, 2]);
     scene.show(late);
@@ -153,7 +173,10 @@ describe('WingmanOrders', () => {
     expect(orders.command('wingmenMenu')).toBe(true);
     expect(orders.command('wingmenAttack')).toBe(true);
     expect(sent).toEqual([['attack-my-target', 7]]);
-    expect([...orders.given]).toEqual([[2, 'Attack'], [3, 'Attack']]);
+    expect([...orders.given]).toEqual([
+      [2, 'Attack'],
+      [3, 'Attack'],
+    ]);
     expect(said).toEqual(['P2: Attacking your target!']);
     expect(cards).toEqual([true, false]);
   });
@@ -180,7 +203,13 @@ describe('eventMessage', () => {
   const player = aircraft(1);
   const enemy = aircraft(5);
   const world = { getEntity: (id: number) => (id === 5 ? enemy : undefined) };
-  const destroyed = (killerId: number | null, victimId: number): GameEvent => ({ type: 'aircraft-destroyed', killerId, victimId, outcome: 'shot-down', position: new Vector3() });
+  const destroyed = (killerId: number | null, victimId: number): GameEvent => ({
+    type: 'aircraft-destroyed',
+    killerId,
+    victimId,
+    outcome: 'shot-down',
+    position: new Vector3(),
+  });
 
   it('claims only what the player shot down himself', () => {
     expect(eventMessage(destroyed(1, 5), player, world)).toEqual({ text: 'Albatros D.V going down!', opts: { kind: 'victory' } });

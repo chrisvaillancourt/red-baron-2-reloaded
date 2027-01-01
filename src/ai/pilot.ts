@@ -124,6 +124,7 @@ export interface Pilot {
   readonly dt: number;
   /** When he was last hit, s. */
   readonly hitAt: number;
+  readonly stats: AIStats;
   /** What he is doing. A behaviour that has the controls sets it; other pilots read it. */
   phase: AIPhase;
 }

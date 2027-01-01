@@ -2,7 +2,10 @@ import type { Browser } from '@playwright/test';
 import { expect, focusOn, tapPad, test, waitDefenseTime, waitForDefenseReady, waitFrames, type Page } from './fixtures';
 
 async function button(page: Page, index: number, value: number, controller = 0): Promise<void> {
-  await page.evaluate(({ index, value, controller }) => Object.assign(navigator.getGamepads()[controller]!.buttons[index], { pressed: value > 0.4, value }), { index, value, controller });
+  await page.evaluate(
+    ({ index, value, controller }) => Object.assign(navigator.getGamepads()[controller]!.buttons[index], { pressed: value > 0.4, value }),
+    { index, value, controller },
+  );
   await waitFrames(page);
 }
 async function tap(page: Page, index: number, controller = 0): Promise<void> {
@@ -11,8 +14,15 @@ async function tap(page: Page, index: number, controller = 0): Promise<void> {
 
 async function controllerContext(browser: Browser, baseURL: string | undefined, connected = true) {
   const context = await browser.newContext({ baseURL });
-  await context.addInitScript(connected => {
-    const pads = [0, 1].map(index => ({ index, id: `test Xbox ${index}`, connected, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) }));
+  await context.addInitScript((connected) => {
+    const pads = [0, 1].map((index) => ({
+      index,
+      id: `test Xbox ${index}`,
+      connected,
+      mapping: 'standard',
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+    }));
     Object.defineProperty(navigator, 'getGamepads', { value: () => pads });
   }, connected);
   return context;
@@ -25,7 +35,9 @@ async function reachResupply(page: Page): Promise<void> {
   await waitForDefenseReady(page);
   await page.getByRole('button', { name: 'Use controller', exact: true }).click();
   // Consume scheduled groups, then let the actual model open resupply.
-  await page.evaluate(() => { Object.assign(window.__rb2Defense!.state, { raidTime: 1e6 }); });
+  await page.evaluate(() => {
+    Object.assign(window.__rb2Defense!.state, { raidTime: 1e6 });
+  });
   await page.waitForFunction(() => window.__rb2Defense!.state.threats.length > 0);
   await page.evaluate(() => {
     const state = window.__rb2Defense!.state;
@@ -36,7 +48,7 @@ async function reachResupply(page: Page): Promise<void> {
 }
 
 async function reconnectHolding(page: Page, buttons: number[]): Promise<void> {
-  await page.evaluate(buttons => {
+  await page.evaluate((buttons) => {
     const pad = navigator.getGamepads()[0]!;
     Object.assign(pad, { connected: false });
     for (const index of buttons) Object.assign(pad.buttons[index], { pressed: true, value: 1 });
@@ -177,9 +189,15 @@ test('held A during loading focuses cancellation but cannot auto-abandon', async
   const release: (() => void)[] = [];
   try {
     const page = await context.newPage();
-    await page.route('**/models/*.glb', route => new Promise<void>(resolve => {
-      release.push(() => { void route.abort().finally(resolve); });
-    }));
+    await page.route(
+      '**/models/*.glb',
+      (route) =>
+        new Promise<void>((resolve) => {
+          release.push(() => {
+            void route.abort().finally(resolve);
+          });
+        }),
+    );
     await page.goto('/');
     await page.getByRole('button', { name: /Airfield Defense/ }).click();
     await page.locator('[data-screen="defense-briefing"]:not(.leaving)').getByRole('button', { name: 'Man the guns', exact: true }).click();

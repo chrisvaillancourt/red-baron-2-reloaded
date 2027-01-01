@@ -117,7 +117,14 @@ export function chooseAimTarget(
     for (const off of lateral) {
       const tx = t.position.x + right.x * off;
       const tz = t.position.z + right.z * off;
-      if (targets.some((u) => Math.abs((u.position.x - tx) * right.x + (u.position.z - tz) * right.z) < blastReach(u, explosiveKg) && Math.abs((u.position.x - t.position.x) * dir.x + (u.position.z - t.position.z) * dir.z) < 80)) score++;
+      if (
+        targets.some(
+          (u) =>
+            Math.abs((u.position.x - tx) * right.x + (u.position.z - tz) * right.z) < blastReach(u, explosiveKg) &&
+            Math.abs((u.position.x - t.position.x) * dir.x + (u.position.z - t.position.z) * dir.z) < 80,
+        )
+      )
+        score++;
     }
     // Less correction off the track wins a tie (at most 1 point: the angle in radians / pi).
     const hx = t.position.x - pos.x;
@@ -138,7 +145,17 @@ export function chooseAimTarget(
  * or the nose (src/data/crew.ts arcs).
  */
 const BLIND_CANDIDATES: readonly (readonly [number, number])[] = [
-  [180, -20], [160, -25], [-160, -25], [180, -35], [135, -35], [-135, -35], [110, -45], [-110, -45], [0, -30], [30, -30], [-30, -30],
+  [180, -20],
+  [160, -25],
+  [-160, -25],
+  [180, -35],
+  [135, -35],
+  [-135, -35],
+  [110, -45],
+  [-110, -45],
+  [0, -30],
+  [30, -30],
+  [-30, -30],
 ];
 /** Ahead of the beam costs this much more than astern: from below and behind he gets a long shot, not a head-on pass. */
 const FRONT_PENALTY = 150 * DEG;

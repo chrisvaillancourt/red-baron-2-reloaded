@@ -23,6 +23,7 @@ export function formationOffset(slot: number, spacing = 45): Vector3 {
 const _fh = new Vector3();
 const _rh = new Vector3();
 const _forward = new Vector3();
+const _closing = new Vector3();
 
 /** World position of a slot relative to a leader. */
 export function slotPosition(leader: AircraftEntity, offset: Vector3, out = new Vector3()): Vector3 {
@@ -113,6 +114,26 @@ export function limitTurnDemand(self: AircraftEntity, dir: Vector3, maxAngle: nu
   const nh = fh + Math.sign(d) * maxAngle;
   const grad = dir.y / h;
   dir.set(Math.sin(nh), grad, -Math.cos(nh));
+}
+
+/** Toward a distant target's path: part of the way to where the two would meet. */
+export function interceptSteer(self: AircraftEntity, tgt: AircraftEntity, out: Vector3): void {
+  const s = self.state;
+  const t = tgt.state;
+  out.copy(t.position).sub(s.position);
+  const r = out.length();
+  const closure = Math.max(20, -out.dot(_closing.copy(t.velocity).sub(s.velocity)) / Math.max(r, 1));
+  out
+    .copy(t.position)
+    .addScaledVector(t.velocity, clamp(r / closure, 0, 30) * 0.6)
+    .sub(s.position);
+}
+
+/** Fragile types don't dive past their limit. */
+export function levelOffAtDiveLimit(self: AircraftEntity, maxSafeDiveSpeed: number, dir: Vector3): void {
+  if (dir.y >= 0 || self.state.velocity.length() <= maxSafeDiveSpeed * 0.95) return;
+  dir.normalize();
+  dir.y = 0;
 }
 
 export function nearestFriendlyAerodrome(side: Side, x: number, z: number, date: string): AerodromeWorld | undefined {

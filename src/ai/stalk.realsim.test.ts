@@ -33,7 +33,14 @@ function firstPass(seed: number): Entry | null {
   world.addAI(tgt, 'novice');
   // Behind the target's tail (in a novice's blind cone), 3 km back and a little above, as a
   // patrolling ace would be.
-  const ace: AircraftEntity = world.addAircraft({ aircraftId: 'albatros_dv', side: 'central', x: 1200 * (seed - 3), z: 3500, alt: 2300, heading: 0 });
+  const ace: AircraftEntity = world.addAircraft({
+    aircraftId: 'albatros_dv',
+    side: 'central',
+    x: 1200 * (seed - 3),
+    z: 3500,
+    alt: 2300,
+    heading: 0,
+  });
   world.addAI(ace, 'ace', { tactics: 'stalker', seed });
   let entry: Entry | null = null;
   // Entry geometry: where the ace was the last time it was outside 600 m of the target.
@@ -42,7 +49,12 @@ function firstPass(seed: number): Entry | null {
   runSim(world, 400, {
     onStep: (t) => {
       if (ace.state.position.distanceTo(tgt.state.position) > 600) {
-        outside = { dh: ace.state.position.y - tgt.state.position.y, sunDeg: sunAngle(tgt.state.position, ace.state.position, world) / DEG, seen: likelySpottedBy(ace, tgt, world), t };
+        outside = {
+          dh: ace.state.position.y - tgt.state.position.y,
+          sunDeg: sunAngle(tgt.state.position, ace.state.position, world) / DEG,
+          seen: likelySpottedBy(ace, tgt, world),
+          t,
+        };
       }
       for (; seen < world.events.length; seen++) {
         const e = world.events[seen];
@@ -67,7 +79,10 @@ describe('stalking (real sim)', { timeout: 120_000 }, () => {
     const off = run();
     const upSun = (xs: (Entry | null)[]) => xs.filter((e) => e && e.sunDeg < 16).length;
     const unseen = (xs: (Entry | null)[]) => xs.filter((e) => e && !e.seen).length;
-    const fmt = (xs: (Entry | null)[]) => xs.map((e) => (e ? `dh ${e.dh.toFixed(0)} sun ${e.sunDeg.toFixed(0)}° ${e.seen ? 'seen' : 'unseen'} t ${e.t.toFixed(0)}` : 'none')).join('; ');
+    const fmt = (xs: (Entry | null)[]) =>
+      xs
+        .map((e) => (e ? `dh ${e.dh.toFixed(0)} sun ${e.sunDeg.toFixed(0)}° ${e.seen ? 'seen' : 'unseen'} t ${e.t.toFixed(0)}` : 'none'))
+        .join('; ');
     const msg = `on: ${fmt(on)}\noff: ${fmt(off)}`;
     if (process.env.STALK_DEBUG) process.stdout.write(msg + '\n');
     expect(on.filter(Boolean).length, msg).toBeGreaterThanOrEqual(4);

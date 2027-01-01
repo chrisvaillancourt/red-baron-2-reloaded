@@ -5,7 +5,6 @@ import { crewStations } from '../data/crew';
 import { getHitModel, traceRound, type ZoneBox } from './hitboxes';
 import { loadModelGeometry } from './testing/modelGeometry';
 
-
 const across = (spec: AircraftSpec, y: number, z: number, occupied: (box: ZoneBox) => boolean = () => true) =>
   traceRound(getHitModel(spec), { x: -spec.geometry.span, y, z }, { x: spec.geometry.span, y, z }, occupied, true);
 
@@ -26,7 +25,13 @@ for (const id of ['gotha_gv', 'handley_page_o400', 'aeg_giv'] as const) {
           expect(trace?.damaged.filter((h) => h.zone === 'engine').map((h) => h.index)).toEqual([index]);
         }
         // Ahead of the measured nacelle and below its cowling is empty engine space.
-        const oldEmpty = traceRound(getHitModel(spec), { x, y: -0.55, z: shell.min[2] - 0.2 }, { x, y: -0.55, z: shell.min[2] - 0.1 }, () => true, true);
+        const oldEmpty = traceRound(
+          getHitModel(spec),
+          { x, y: -0.55, z: shell.min[2] - 0.2 },
+          { x, y: -0.55, z: shell.min[2] - 0.1 },
+          () => true,
+          true,
+        );
         expect(oldEmpty?.crossed.filter((h) => h.zone === 'engine') ?? []).toEqual([]);
         const engine = getHitModel(spec).zones.find((b) => b.engineIndex === index)!;
         // The damage box surrounds the nacelle shell, not the tall wing-support metal primitive.
@@ -34,7 +39,11 @@ for (const id of ['gotha_gv', 'handley_page_o400', 'aeg_giv'] as const) {
           expect(Math.abs(engine.min[axis] - shell.min[axis])).toBeLessThan(0.1);
           expect(Math.abs(engine.max[axis] - shell.max[axis])).toBeLessThan(0.1);
         }
-        expect(across(spec, y, (shell.min[2] + shell.max[2]) / 2)?.damaged.filter((h) => h.zone === 'engine').map((h) => h.index)).toEqual([0]);
+        expect(
+          across(spec, y, (shell.min[2] + shell.max[2]) / 2)
+            ?.damaged.filter((h) => h.zone === 'engine')
+            .map((h) => h.index),
+        ).toEqual([0]);
       }
     });
 
@@ -50,7 +59,11 @@ for (const id of ['gotha_gv', 'handley_page_o400', 'aeg_giv'] as const) {
         const occupied = (b: ZoneBox) => !b.station || b.station === station.id;
         const [x, y, z] = station.eye!;
         expect(x).toBe(0);
-        expect(across(spec, y + 0.3, z, occupied)?.damaged.filter((h) => h.zone === 'gunner').map((h) => h.index)).toEqual([station.crewIndex]);
+        expect(
+          across(spec, y + 0.3, z, occupied)
+            ?.damaged.filter((h) => h.zone === 'gunner')
+            .map((h) => h.index),
+        ).toEqual([station.crewIndex]);
         expect(across(spec, fuselage.min[1] - 0.5, z, occupied)).toBeNull();
       });
     }
@@ -65,8 +78,15 @@ it('only wounds the Gotha rear crew member at the station he currently occupies'
   for (const active of [dorsal, ventral]) {
     for (const target of [dorsal, ventral]) {
       const [, y, z] = target.eye!;
-      const trace = across(spec, y + (target.posture === 'prone' ? 0.3 : -0.3), z, (b) => !b.station || b.crewIndex !== active.crewIndex || b.station === active.id);
-      expect(trace?.damaged.filter((h) => h.zone === 'gunner').map((h) => h.index) ?? []).toEqual(active === target ? [active.crewIndex] : []);
+      const trace = across(
+        spec,
+        y + (target.posture === 'prone' ? 0.3 : -0.3),
+        z,
+        (b) => !b.station || b.crewIndex !== active.crewIndex || b.station === active.id,
+      );
+      expect(trace?.damaged.filter((h) => h.zone === 'gunner').map((h) => h.index) ?? []).toEqual(
+        active === target ? [active.crewIndex] : [],
+      );
     }
   }
 });

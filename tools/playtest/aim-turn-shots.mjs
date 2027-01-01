@@ -51,7 +51,7 @@ await waitForFlightReady(page);
 await waitFlightTime(page, 2);
 
 const sens = await page.evaluate(() => window.__rb2.services.getSettings().controls.mouseSensitivity);
-const pxPerStep = ((rate * Math.PI) / 180) * 0.05 / (0.0022 * sens);
+const pxPerStep = (((rate * Math.PI) / 180) * 0.05) / (0.0022 * sens);
 
 async function sweep(dx, dy, name) {
   const steps = Math.round(seconds / 0.05);

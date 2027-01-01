@@ -58,7 +58,16 @@ function landing(id: AircraftId, level: FlightModelLevel) {
     }
   });
   runSim(w, 90, { scripted: script, aiEvery: 2, onStep: () => touched > 0 && (p.outcome !== null || isStoppedOnGround(p)) });
-  return { touched, outcome: p.outcome, stopped: p.outcome === 'landed-friendly' || (p.outcome === null && isStoppedOnGround(p)), maxSink, v: +p.state.airspeed.toFixed(1), gnd: p.state.onGround, agl: +p.state.heightAboveGround.toFixed(1), t: +w.time.toFixed(1) };
+  return {
+    touched,
+    outcome: p.outcome,
+    stopped: p.outcome === 'landed-friendly' || (p.outcome === null && isStoppedOnGround(p)),
+    maxSink,
+    v: +p.state.airspeed.toFixed(1),
+    gnd: p.state.onGround,
+    agl: +p.state.heightAboveGround.toFixed(1),
+    t: +w.time.toFixed(1),
+  };
 }
 
 const TYPES: AircraftId[] = ['sopwith_camel', 'albatros_dv', 'spad_xiii', 'fokker_dri'];

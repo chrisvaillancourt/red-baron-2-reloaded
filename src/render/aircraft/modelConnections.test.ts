@@ -12,10 +12,11 @@ const MODELS = fileURLToPath(new URL('../../../public/models/', import.meta.url)
 function parse(file: string): Promise<Object3D> {
   const buf = readFileSync(file);
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-  return new Promise((res, rej) => new GLTFLoader().parse(ab as ArrayBuffer, '', (g) => res(g.scene), rej));
+  return new Promise((res, rej) => new GLTFLoader().parse(ab, '', (g) => res(g.scene), rej));
 }
 
-const list = (loose: Loose[]) => loose.map((l) => `${l.mesh} at ${l.at.toArray().map((n) => n.toFixed(2))}: ${(l.gap * 100).toFixed(1)} cm short`);
+const list = (loose: Loose[]) =>
+  loose.map((l) => `${l.mesh} at ${l.at.toArray().map((n) => n.toFixed(2))}: ${(l.gap * 100).toFixed(1)} cm short`);
 
 describe('aircraft parts are joined up', () => {
   for (const spec of AIRCRAFT_LIST) {

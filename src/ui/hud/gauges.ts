@@ -7,7 +7,11 @@ export interface Gauge {
   set(v: number): void;
 }
 
-function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, parent?: Element): SVGElementTagNameMap[K] {
+function el<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string | number>,
+  parent?: Element,
+): SVGElementTagNameMap[K] {
   const e = document.createElementNS(NS, tag);
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
   parent?.appendChild(e);
@@ -66,20 +70,63 @@ export function dial(o: DialOptions): Gauge {
     const a = (ang(v) * Math.PI) / 180;
     const r1 = 41;
     const r2 = major ? 33 : 37;
-    el('line', { x1: 50 + Math.sin(a) * r1, y1: 50 - Math.cos(a) * r1, x2: 50 + Math.sin(a) * r2, y2: 50 - Math.cos(a) * r2, 'stroke-width': major ? 2 : 1 }, ticks);
+    el(
+      'line',
+      {
+        x1: 50 + Math.sin(a) * r1,
+        y1: 50 - Math.cos(a) * r1,
+        x2: 50 + Math.sin(a) * r2,
+        y2: 50 - Math.cos(a) * r2,
+        'stroke-width': major ? 2 : 1,
+      },
+      ticks,
+    );
   }
   if (o.redline !== undefined) {
     const a1 = (ang(o.redline) * Math.PI) / 180;
     const a2 = (ang(o.max) * Math.PI) / 180;
     const r = 39;
-    el('path', { d: `M${50 + Math.sin(a1) * r},${50 - Math.cos(a1) * r} A${r},${r} 0 0 1 ${50 + Math.sin(a2) * r},${50 - Math.cos(a2) * r}`, stroke: '#c0392b', 'stroke-width': 3, fill: 'none' }, svg);
+    el(
+      'path',
+      {
+        d: `M${50 + Math.sin(a1) * r},${50 - Math.cos(a1) * r} A${r},${r} 0 0 1 ${50 + Math.sin(a2) * r},${50 - Math.cos(a2) * r}`,
+        stroke: '#c0392b',
+        'stroke-width': 3,
+        fill: 'none',
+      },
+      svg,
+    );
   }
   for (const n of o.numerals) {
     const a = (ang(n) * Math.PI) / 180;
-    const t = el('text', { x: 50 + Math.sin(a) * 25, y: 50 - Math.cos(a) * 25 + 4.2, 'text-anchor': 'middle', fill: '#f3e7c8', 'font-size': o.small ? 14 : (o.fmt ? o.fmt(n) : String(n)).length >= 3 ? 9.5 : 12, 'font-family': 'Georgia, serif', 'font-weight': 600 }, svg);
+    const t = el(
+      'text',
+      {
+        x: 50 + Math.sin(a) * 25,
+        y: 50 - Math.cos(a) * 25 + 4.2,
+        'text-anchor': 'middle',
+        fill: '#f3e7c8',
+        'font-size': o.small ? 14 : (o.fmt ? o.fmt(n) : String(n)).length >= 3 ? 9.5 : 12,
+        'font-family': 'Georgia, serif',
+        'font-weight': 600,
+      },
+      svg,
+    );
     t.textContent = o.fmt ? o.fmt(n) : String(n);
   }
-  const lbl = el('text', { x: 50, y: o.small ? 70 : 63, 'text-anchor': 'middle', fill: '#c9b58a', 'font-size': 6, 'font-family': 'Georgia, serif', 'letter-spacing': 0.8 }, svg);
+  const lbl = el(
+    'text',
+    {
+      x: 50,
+      y: o.small ? 70 : 63,
+      'text-anchor': 'middle',
+      fill: '#c9b58a',
+      'font-size': 6,
+      'font-family': 'Georgia, serif',
+      'letter-spacing': 0.8,
+    },
+    svg,
+  );
   lbl.textContent = o.label.toUpperCase();
   if (o.unit) {
     const u = el('text', { x: 50, y: 70, 'text-anchor': 'middle', fill: '#8f7f60', 'font-size': 5, 'font-family': 'Georgia, serif' }, svg);
@@ -108,7 +155,18 @@ export function compass(small = false): Gauge {
   for (let d = 0; d < 360; d += 10) {
     const a = (d * Math.PI) / 180;
     const major = d % 30 === 0;
-    el('line', { x1: 50 + Math.sin(a) * 41, y1: 50 - Math.cos(a) * 41, x2: 50 + Math.sin(a) * (major ? 34 : 38), y2: 50 - Math.cos(a) * (major ? 34 : 38), stroke: '#e9dcc0', 'stroke-width': major ? 1.8 : 0.9 }, card);
+    el(
+      'line',
+      {
+        x1: 50 + Math.sin(a) * 41,
+        y1: 50 - Math.cos(a) * 41,
+        x2: 50 + Math.sin(a) * (major ? 34 : 38),
+        y2: 50 - Math.cos(a) * (major ? 34 : 38),
+        stroke: '#e9dcc0',
+        'stroke-width': major ? 1.8 : 0.9,
+      },
+      card,
+    );
   }
   const letters: [number, string][] = [
     [0, 'N'],
@@ -118,7 +176,20 @@ export function compass(small = false): Gauge {
   ];
   for (const [d, s] of letters) {
     const a = (d * Math.PI) / 180;
-    const t = el('text', { x: 50 + Math.sin(a) * 26, y: 50 - Math.cos(a) * 26 + 3.5, 'text-anchor': 'middle', fill: d === 0 ? '#ff7a5a' : '#f3e7c8', 'font-size': 14, 'font-weight': 600, 'font-family': 'Georgia, serif', transform: `rotate(${d} ${50 + Math.sin(a) * 26} ${50 - Math.cos(a) * 26})` }, card);
+    const t = el(
+      'text',
+      {
+        x: 50 + Math.sin(a) * 26,
+        y: 50 - Math.cos(a) * 26 + 3.5,
+        'text-anchor': 'middle',
+        fill: d === 0 ? '#ff7a5a' : '#f3e7c8',
+        'font-size': 14,
+        'font-weight': 600,
+        'font-family': 'Georgia, serif',
+        transform: `rotate(${d} ${50 + Math.sin(a) * 26} ${50 - Math.cos(a) * 26})`,
+      },
+      card,
+    );
     t.textContent = s;
   }
   el('path', { d: 'M50,5 L53,13 L47,13 Z', fill: '#e8b04a', stroke: '#1a120a', 'stroke-width': 0.6 }, svg);

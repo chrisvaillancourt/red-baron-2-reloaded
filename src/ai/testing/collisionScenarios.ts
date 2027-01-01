@@ -47,11 +47,43 @@ export function furball(seed: number, tally: Tally, humanLeader: boolean): void 
   const B: AircraftEntity[] = [];
   for (let i = 0; i < 4; i++) {
     const slot = i === 0 ? [0, 0] : [(i % 2 ? 1 : -1) * 60 * Math.ceil(i / 2), 50 * Math.ceil(i / 2)];
-    A.push(world.addAircraft({ aircraftId: alliedTypes[i], side: 'allied', x: slot[0] + rng() * 20, z: 1300 + slot[1], alt: 1500 + rng() * 60, heading: 0, flightId: 'A', skill: 'regular', controller: humanLeader && i === 0 ? 'player' : 'ai' }));
-    B.push(world.addAircraft({ aircraftId: centralTypes[i], side: 'central', x: slot[0] + (rng() - 0.5) * 200, z: -1300 - slot[1], alt: 1500 + rng() * 150, heading: Math.PI, flightId: 'B', skill: 'regular' }));
+    A.push(
+      world.addAircraft({
+        aircraftId: alliedTypes[i],
+        side: 'allied',
+        x: slot[0] + rng() * 20,
+        z: 1300 + slot[1],
+        alt: 1500 + rng() * 60,
+        heading: 0,
+        flightId: 'A',
+        skill: 'regular',
+        controller: humanLeader && i === 0 ? 'player' : 'ai',
+      }),
+    );
+    B.push(
+      world.addAircraft({
+        aircraftId: centralTypes[i],
+        side: 'central',
+        x: slot[0] + (rng() - 0.5) * 200,
+        z: -1300 - slot[1],
+        alt: 1500 + rng() * 150,
+        heading: Math.PI,
+        flightId: 'B',
+        skill: 'regular',
+      }),
+    );
   }
-  A.forEach((ac, i) => world.addAI(ac, i === 0 ? 'veteran' : 'regular', { seed: seed * 100 + ac.id, leaderId: i ? A[0].id : undefined, formationSlot: i || undefined, avoidCollisions: !(humanLeader && i === 0) }));
-  B.forEach((ac, i) => world.addAI(ac, 'regular', { seed: seed * 100 + ac.id, leaderId: i ? B[0].id : undefined, formationSlot: i || undefined }));
+  A.forEach((ac, i) =>
+    world.addAI(ac, i === 0 ? 'veteran' : 'regular', {
+      seed: seed * 100 + ac.id,
+      leaderId: i ? A[0].id : undefined,
+      formationSlot: i || undefined,
+      avoidCollisions: !(humanLeader && i === 0),
+    }),
+  );
+  B.forEach((ac, i) =>
+    world.addAI(ac, 'regular', { seed: seed * 100 + ac.id, leaderId: i ? B[0].id : undefined, formationSlot: i || undefined }),
+  );
   run(world, tally, 240, A, B);
 }
 
@@ -63,12 +95,36 @@ export function vic(seed: number, tally: Tally): void {
     { x: -3000, z: -2500, altitude: 1700, action: 'fly' as const },
     { x: 0, z: 0, altitude: 1500, action: 'fly' as const },
   ];
-  const f: MissionFlight = { id: 'V', role: 'friendly', side: 'allied', nation: 'britain', aircraftId: 'sopwith_camel', members: [], start: { x: 0, z: 0, altitude: 1500, heading: 0, airspeed: 45 }, waypoints: wps, task: 'fighter-sweep' };
+  const f: MissionFlight = {
+    id: 'V',
+    role: 'friendly',
+    side: 'allied',
+    nation: 'britain',
+    aircraftId: 'sopwith_camel',
+    members: [],
+    start: { x: 0, z: 0, altitude: 1500, heading: 0, airspeed: 45 },
+    waypoints: wps,
+    task: 'fighter-sweep',
+  };
   const world = new SimWorld({ frontX: 1e9, seed, ground: () => 60, flights: [f] });
   const V: AircraftEntity[] = [];
   const types: AircraftId[] = ['sopwith_camel', 'sopwith_camel', 'se5a', 'sopwith_camel', 'se5a'];
-  for (let i = 0; i < 5; i++) V.push(world.addAircraft({ aircraftId: types[i], side: 'allied', x: (i % 2 ? 1 : -1) * 40 * Math.ceil(i / 2) + rng() * 10, z: 40 * Math.ceil(i / 2), alt: 1500 + rng() * 20, heading: 0, flightId: 'V', skill: 'regular' }));
-  V.forEach((ac, i) => world.addAI(ac, 'regular', { seed: seed * 100 + ac.id, leaderId: i ? V[0].id : undefined, formationSlot: i || undefined }));
+  for (let i = 0; i < 5; i++)
+    V.push(
+      world.addAircraft({
+        aircraftId: types[i],
+        side: 'allied',
+        x: (i % 2 ? 1 : -1) * 40 * Math.ceil(i / 2) + rng() * 10,
+        z: 40 * Math.ceil(i / 2),
+        alt: 1500 + rng() * 20,
+        heading: 0,
+        flightId: 'V',
+        skill: 'regular',
+      }),
+    );
+  V.forEach((ac, i) =>
+    world.addAI(ac, 'regular', { seed: seed * 100 + ac.id, leaderId: i ? V[0].id : undefined, formationSlot: i || undefined }),
+  );
   run(world, tally, 300, V, []);
 }
 
@@ -102,6 +158,5 @@ function run(world: SimWorld, tally: Tally, seconds: number, A: AircraftEntity[]
   if (first >= 0) tally.firstKill.push(first);
   if (A[0]?.controller === 'player' && A[0].outcome && A[0].outcome !== 'landed-friendly') tally.humanLost++;
 }
-
 
 export const tally = (): Tally => ({ runs: 0, collisions: new Map(), kills: 0, firstKill: [], humanLost: 0 });

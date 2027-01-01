@@ -80,7 +80,14 @@ function supportsClipControl(): boolean {
   }
 }
 
-const DEFAULT_WEATHER: Weather = { cloudCover: 0.35, cloudBaseM: 1500, cloudTopM: 2300, wind: [4, 0, 1], visibilityM: 30_000, turbulence: 0.2 };
+const DEFAULT_WEATHER: Weather = {
+  cloudCover: 0.35,
+  cloudBaseM: 1500,
+  cloudTopM: 2300,
+  wind: [4, 0, 1],
+  visibilityM: 30_000,
+  turbulence: 0.2,
+};
 
 /**
  * How far a surface must be behind another to be in its shadow, in meters. Three wants a share of the
@@ -122,7 +129,14 @@ export class WorldRendererImpl implements WorldRenderer {
   private time = 0;
   private frameTimes: number[] = [];
   private lastFrame = performance.now();
-  private readonly skyParams: SkyParams = { sunDirection: new Vector3(0, 1, 0), turbidity: 4, rayleigh: 1.5, mieCoefficient: 0.005, mieDirectionalG: 0.8, overcast: 0 };
+  private readonly skyParams: SkyParams = {
+    sunDirection: new Vector3(0, 1, 0),
+    turbidity: 4,
+    rayleigh: 1.5,
+    mieCoefficient: 0.005,
+    mieDirectionalG: 0.8,
+    overcast: 0,
+  };
   private readonly fogDisplay = new Color();
   /** Display-space post effects, or null on presets without them. */
   readonly post: PostFx | null;
@@ -131,7 +145,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.quality = QUALITY[opts.quality];
     this.far = this.quality.farPlane;
     this.date = opts.date;
-    this.craterGrids.ensure(this.date);
+    void this.craterGrids.ensure(this.date); // whenReady() waits for it.
     const reversed = supportsClipControl();
     this.renderer = new WebGLRenderer({
       canvas,
@@ -201,7 +215,8 @@ export class WorldRendererImpl implements WorldRenderer {
     this.scene.add(this.aerodromes.group);
     this.clouds = new CloudLayer(this.quality);
     this.scene.add(this.clouds.group);
-    for (const m of [...this.trees.litMaterials(), ...this.towns.litMaterials(), ...this.aerodromes.litMaterials()]) addCloudShadows(m, this.cloudShadows.uniforms);
+    for (const m of [...this.trees.litMaterials(), ...this.towns.litMaterials(), ...this.aerodromes.litMaterials()])
+      addCloudShadows(m, this.cloudShadows.uniforms);
     this.effects = new EffectsSystem(this.quality.maxParticles, (x, z) => this.sideOfGround(x, z));
     this.scene.add(this.effects.group);
 
@@ -268,7 +283,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.aerodromes.setGrassColor(PALETTES[seasonOf(date).name].pasture);
 
     if (dateChanged) {
-      this.craterGrids.ensure(date);
+      void this.craterGrids.ensure(date);
       this.terrain.setDate(date);
       this.mask.texture.dispose();
       this.mask = buildFeatureMask(date, this.quality.maskResolution);
@@ -300,7 +315,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.sky.position.set(0, 0, 0);
     const prev = this.envTarget;
     this.envTarget = this.pmrem.fromScene(envScene, 0, 1, 3000);
-    this.scene.environment = this.envTarget.texture as Texture;
+    this.scene.environment = this.envTarget.texture;
     prev?.dispose();
     u.sunDisc.value = 1;
     (u.hazeColor.value as Color).copy(prevHaze);
@@ -321,7 +336,7 @@ export class WorldRendererImpl implements WorldRenderer {
       this.lastCpu[k] = ms;
       this.timings[k] = (this.timings[k] ?? 0) * 0.9 + ms * 0.1;
     };
-    T("terrain", () => this.terrain.update(camera));
+    T('terrain', () => this.terrain.update(camera));
     this.sea.update(dt, camera);
     const tu = this.terrainMaterial.userData.uniforms;
     tu.uTime.value = this.time;
@@ -345,16 +360,16 @@ export class WorldRendererImpl implements WorldRenderer {
         this.sun.shadow.bias = -SHADOW_BIAS_M / (sc.far - sc.near);
       }
     }
-    T("towns", () => this.towns.update(cam));
-    T("trees", () => this.trees.update(cam));
-    T("rivers", () => this.rivers.update(cam));
-    T("roads", () => this.roads.update(cam));
+    T('towns', () => this.towns.update(cam));
+    T('trees', () => this.trees.update(cam));
+    T('rivers', () => this.rivers.update(cam));
+    T('roads', () => this.roads.update(cam));
     this.aerodromes.update(dt, this.weather);
-    T("clouds", () => {
+    T('clouds', () => {
       this.clouds.update(dt, camera, world.time);
       this.cloudShadows.update(cam, world.time);
     });
-    T("effects", () => this.effects.update(dt, camera, world, bullets, bombs));
+    T('effects', () => this.effects.update(dt, camera, world, bullets, bombs));
     this.syncBalloons(world, dt);
     // In-cloud whiteout: thicken fog when the camera is inside a cloud.
     const inside = this.clouds.densityAt(cam);
@@ -455,7 +470,11 @@ export class WorldRendererImpl implements WorldRenderer {
       terrainPending: this.terrain.pendingCount,
       particles: this.effects.activeCount,
       cpu: Object.fromEntries(Object.entries(this.timings).map(([k, v]) => [k, Math.round(v * 100) / 100])),
-      trees: { ...this.trees.takePerf(), townBuildMax: this.towns.buildMaxMs, frameMax: this.frameTimes.length ? Math.max(...this.frameTimes) : 0 },
+      trees: {
+        ...this.trees.takePerf(),
+        townBuildMax: this.towns.buildMaxMs,
+        frameMax: this.frameTimes.length ? Math.max(...this.frameTimes) : 0,
+      },
     };
   }
 

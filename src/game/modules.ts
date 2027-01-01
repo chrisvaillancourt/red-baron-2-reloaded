@@ -10,8 +10,7 @@
 import { createAudioEngine } from '../audio';
 import { createCampaignService } from '../campaign';
 import { createUi } from '../ui';
-import type { FlightLauncher } from '../core/interfaces';
-import type { AudioEngine } from '../core/interfaces';
+import type { AudioEngine, FlightLauncher } from '../core/interfaces';
 import type { DefenseLauncher } from '../core/defense';
 import type { GameModules, MenuModules } from './moduleTypes';
 

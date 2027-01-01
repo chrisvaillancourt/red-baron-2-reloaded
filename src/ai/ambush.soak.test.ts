@@ -24,7 +24,11 @@ applyTacticsFlagsFromEnv(process.env);
 const REPS = positiveIntEnv('AI_AMBUSH_REPS', process.env.AI_AMBUSH_REPS, 12);
 const DEG = Math.PI / 180;
 
-interface Entry { dh: number; sunDeg: number; seen: boolean }
+interface Entry {
+  dh: number;
+  sunDeg: number;
+  seen: boolean;
+}
 
 function firstPass(skill: SkillLevel, tactics: AceTactics | undefined, rep: number): Entry | null {
   const date = '1917-11-10';
@@ -43,7 +47,11 @@ function firstPass(skill: SkillLevel, tactics: AceTactics | undefined, rep: numb
   runSim(world, 420, {
     onStep: () => {
       if (ace.state.position.distanceTo(tgt.state.position) > 600) {
-        outside = { dh: ace.state.position.y - tgt.state.position.y, sunDeg: sunAngle(tgt.state.position, ace.state.position, world) / DEG, seen: likelySpottedBy(ace, tgt, world) };
+        outside = {
+          dh: ace.state.position.y - tgt.state.position.y,
+          sunDeg: sunAngle(tgt.state.position, ace.state.position, world) / DEG,
+          seen: likelySpottedBy(ace, tgt, world),
+        };
       }
       for (; seen < world.events.length; seen++) {
         const e = world.events[seen];

@@ -13,7 +13,11 @@ interface PendingBurst {
   lethalRadius: number;
 }
 
-export function createFlak(ctx: CombatContext, { damageAircraft }: Damage, { flakEnabled, groundFireEnabled }: { flakEnabled: boolean; groundFireEnabled: boolean }) {
+export function createFlak(
+  ctx: CombatContext,
+  { damageAircraft }: Damage,
+  { flakEnabled, groundFireEnabled }: { flakEnabled: boolean; groundFireEnabled: boolean },
+) {
   const { bus, rng } = ctx;
   const pending: PendingBurst[] = [];
 
@@ -111,7 +115,19 @@ export function createFlak(ctx: CombatContext, { damageAircraft }: Damage, { fla
         if (d > f.lethalRadius) continue;
         const scale = (1 - d / f.lethalRadius) ** 2;
         const n = Math.floor(8 * scale + rng());
-        const zones: DamageZone[] = ['leftWing', 'rightWing', 'leftWing', 'rightWing', 'fuselage', 'fuselage', 'tail', 'engine', 'fuelTank', 'controls', 'pilot'];
+        const zones: DamageZone[] = [
+          'leftWing',
+          'rightWing',
+          'leftWing',
+          'rightWing',
+          'fuselage',
+          'fuselage',
+          'tail',
+          'engine',
+          'fuelTank',
+          'controls',
+          'pilot',
+        ];
         for (let k = 0; k < n; k++) damageAircraft(ac, zones[Math.floor(rng() * zones.length)], 0.03, null, ctx.now);
       }
     }

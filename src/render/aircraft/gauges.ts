@@ -28,7 +28,17 @@ export function headingDeg(q: { x: number; y: number; z: number; w: number }): n
   return h;
 }
 
-function dial(ctx: CanvasRenderingContext2D, label: string, min: number, max: number, major: number, value: number, sweep = 300, fmt: (v: number) => string = String, multiplier = '') {
+function dial(
+  ctx: CanvasRenderingContext2D,
+  label: string,
+  min: number,
+  max: number,
+  major: number,
+  value: number,
+  sweep = 300,
+  fmt: (v: number) => string = String,
+  multiplier = '',
+) {
   const c = SIZE / 2;
   ctx.fillStyle = '#e9e1c9';
   ctx.fillRect(0, 0, SIZE, SIZE);
@@ -52,7 +62,8 @@ function dial(ctx: CanvasRenderingContext2D, label: string, min: number, max: nu
     const a = ang(v);
     const isMajor = Math.abs((v - min) / major - Math.round((v - min) / major)) < 1e-6;
     ctx.lineWidth = isMajor ? 3 : 1.5;
-    const r1 = c - 10, r0 = isMajor ? c - 24 : c - 18;
+    const r1 = c - 10,
+      r0 = isMajor ? c - 24 : c - 18;
     ctx.beginPath();
     ctx.moveTo(c + Math.cos(a) * r0, c + Math.sin(a) * r0);
     ctx.lineTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1);
@@ -116,7 +127,12 @@ function compass(ctx: CanvasRenderingContext2D, heading: number) {
     ctx.stroke();
   }
   ctx.font = `bold ${Math.round(SIZE * 0.13)}px Georgia, serif`;
-  const labels: [string, number][] = [['N', 0], ['E', 90], ['S', 180], ['W', 270]];
+  const labels: [string, number][] = [
+    ['N', 0],
+    ['E', 90],
+    ['S', 180],
+    ['W', 270],
+  ];
   for (const [t, d] of labels) {
     const a = (d * Math.PI) / 180 - Math.PI / 2;
     ctx.save();
@@ -150,7 +166,14 @@ export function createGaugeSet(nation: Nation, rotary: boolean, fuelCapacityL: n
     t.flipY = false;
     t.colorSpace = SRGBColorSpace;
     textures[k] = t;
-    materials[k] = new MeshStandardMaterial({ map: t, roughness: 0.35, metalness: 0, emissive: 0x2a241a, emissiveIntensity: 0.25, emissiveMap: t });
+    materials[k] = new MeshStandardMaterial({
+      map: t,
+      roughness: 0.35,
+      metalness: 0,
+      emissive: 0x2a241a,
+      emissiveIntensity: 0.25,
+      emissiveMap: t,
+    });
   }
   const set: GaugeSet = {
     materials,
@@ -166,7 +189,9 @@ export function createGaugeSet(nation: Nation, rotary: boolean, fuelCapacityL: n
         dial(canvases.Gauge_Speed.getContext('2d')!, 'km/h', 0, 260, 40, s.airspeed * 3.6, 300);
       }
       compass(canvases.Gauge_Compass.getContext('2d')!, headingDeg(ac.state.orientation));
-      dial(canvases.Gauge_Fuel.getContext('2d')!, 'FUEL', 0, 1, 0.5, fuelCapacityL > 0 ? s.fuelL / fuelCapacityL : 0, 180, (v) => (v === 0 ? 'E' : v === 1 ? 'F' : '½'));
+      dial(canvases.Gauge_Fuel.getContext('2d')!, 'FUEL', 0, 1, 0.5, fuelCapacityL > 0 ? s.fuelL / fuelCapacityL : 0, 180, (v) =>
+        v === 0 ? 'E' : v === 1 ? 'F' : '½',
+      );
       for (const k of GAUGE_KINDS) textures[k].needsUpdate = true;
     },
     dispose() {

@@ -153,7 +153,16 @@ export class HumanAim {
    * One tick of tracking `target` (an aircraft, or a fixed point with `vel` zero). Writes the
    * direction to fly the nose along into `out` (unit).
    */
-  track(self: AircraftEntity, targetId: number, targetPos: Vector3, targetVel: Vector3, muzzleVelocity: number, now: number, dt: number, out: Vector3): Vector3 {
+  track(
+    self: AircraftEntity,
+    targetId: number,
+    targetPos: Vector3,
+    targetVel: Vector3,
+    muzzleVelocity: number,
+    now: number,
+    dt: number,
+    out: Vector3,
+  ): Vector3 {
     const s = self.state;
     const p = this.p;
     if (this.targetId !== targetId || now - this.lastT > RESET_GAP_S) {

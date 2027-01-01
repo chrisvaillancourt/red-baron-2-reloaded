@@ -7,7 +7,18 @@
  * pixels, and fades out with distance (spotting range), so it never draws
  * over a visible model and never reveals aircraft beyond the haze.
  */
-import { BufferGeometry, CanvasTexture, Float32BufferAttribute, PerspectiveCamera, Points, PointsMaterial, Vector3, type Camera, type Texture, type WebGLRenderer } from 'three';
+import {
+  BufferGeometry,
+  CanvasTexture,
+  Float32BufferAttribute,
+  PerspectiveCamera,
+  Points,
+  PointsMaterial,
+  Vector3,
+  type Camera,
+  type Texture,
+  type WebGLRenderer,
+} from 'three';
 
 /** Screen size (px) of the dot and the span below which it takes over from the mesh. */
 export const DOT_PX = 2.6;
@@ -67,7 +78,7 @@ export function createSpotDot(span: number): { points: Points; material: PointsM
   points.onBeforeRender = (renderer: WebGLRenderer, _scene, camera: Camera) => {
     const h = renderer.domElement.height / renderer.getPixelRatio(); // CSS pixels, like DOT_PX
     const fov = camera instanceof PerspectiveCamera ? camera.fov : 70;
-    const pxPerRad = h / 2 / Math.tan(((fov * Math.PI) / 180) / 2);
+    const pxPerRad = h / 2 / Math.tan((fov * Math.PI) / 180 / 2);
     const dist = camera.position.distanceTo(points.getWorldPosition(_wp));
     material.opacity = spotDotOpacity(span, dist, pxPerRad);
   };

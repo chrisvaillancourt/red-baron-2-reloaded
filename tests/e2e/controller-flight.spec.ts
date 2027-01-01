@@ -14,18 +14,27 @@ async function controllerContext(browser: Browser, baseURL: string | undefined) 
   const context = await browser.newContext({ baseURL });
   await context.addInitScript(() => {
     // Pad 0 appears only after the menu has pinned pad 1.
-    const pads = [0, 1].map(index => ({ index, id: `flight controller ${index}`, connected: index === 1,
-      mapping: 'standard', axes: [0, 0, 0, 0], timestamp: 0,
-      buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) }));
+    const pads = [0, 1].map((index) => ({
+      index,
+      id: `flight controller ${index}`,
+      connected: index === 1,
+      mapping: 'standard',
+      axes: [0, 0, 0, 0],
+      timestamp: 0,
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+    }));
     Object.defineProperty(navigator, 'getGamepads', { value: () => pads });
   });
   return context;
 }
 
 async function hold(page: Page, buttons: number[], pressed: boolean, controller = 1) {
-  await page.evaluate(({ buttons, pressed, controller }) => {
-    for (const index of buttons) Object.assign(navigator.getGamepads()[controller]!.buttons[index], { pressed, value: pressed ? 1 : 0 });
-  }, { buttons, pressed, controller });
+  await page.evaluate(
+    ({ buttons, pressed, controller }) => {
+      for (const index of buttons) Object.assign(navigator.getGamepads()[controller]!.buttons[index], { pressed, value: pressed ? 1 : 0 });
+    },
+    { buttons, pressed, controller },
+  );
   await waitFrames(page);
 }
 async function tap(page: Page, button: number, controller = 1) {
@@ -33,22 +42,38 @@ async function tap(page: Page, button: number, controller = 1) {
   await tapPad(page, button, controller);
 }
 async function stick(page: Page, x: number, controller = 1) {
-  await page.evaluate(({ x, controller }) => { (navigator.getGamepads()[controller]!.axes as number[])[0] = x; }, { x, controller });
+  await page.evaluate(
+    ({ x, controller }) => {
+      (navigator.getGamepads()[controller]!.axes as number[])[0] = x;
+    },
+    { x, controller },
+  );
   await waitFrames(page);
 }
 
-const flight = (page: Page) => page.evaluate(() => {
-  const s = window.__rb2!.session!;
-  const c = s.player!.controls;
-  return { paused: s.paused, mode: s.cameraMode, station: s.station, fire: c.fireGuns, roll: c.roll, throttle: c.throttle };
-});
+const flight = (page: Page) =>
+  page.evaluate(() => {
+    const s = window.__rb2!.session!;
+    const c = s.player!.controls;
+    return { paused: s.paused, mode: s.cameraMode, station: s.station, fire: c.fireGuns, roll: c.roll, throttle: c.throttle };
+  });
 
 async function fly(page: Page): Promise<void> {
   await page.evaluate(() => {
     const s = window.__rb2!.services!;
-    const m = s.campaign.buildQuickMission({ type: 'dogfight', playerAircraft: 'bristol_f2b', enemyAircraft: 'albatros_dv',
-      enemySkill: 'regular', wingmanSkill: 'regular', wingmen: 0, enemyCount: 1, altitudeM: 2000, timeOfDay: 'midday',
-      cloudCover: 0.1, startPosition: 'head-on' } as never);
+    const m = s.campaign.buildQuickMission({
+      type: 'dogfight',
+      playerAircraft: 'bristol_f2b',
+      enemyAircraft: 'albatros_dv',
+      enemySkill: 'regular',
+      wingmanSkill: 'regular',
+      wingmen: 0,
+      enemyCount: 1,
+      altitudeM: 2000,
+      timeOfDay: 'midday',
+      cloudCover: 0.1,
+      startPosition: 'head-on',
+    } as never);
     // Hide the menus as the UI's own launch does, so only the flight HUD navigates.
     (document.querySelector('.rb-ui') as HTMLElement).hidden = true;
     const host = document.createElement('div');
@@ -58,7 +83,9 @@ async function fly(page: Page): Promise<void> {
     (window as Win).__result = undefined;
     // Mouse off: no instructor adds its own stick to the controls under test.
     const settings = s.getSettings();
-    void s.launcher.fly(m, { ...settings, controls: { ...settings.controls, mouseMode: 'off' } }, host).then((r) => ((window as Win).__result = r));
+    void s.launcher
+      .fly(m, { ...settings, controls: { ...settings.controls, mouseMode: 'off' } }, host)
+      .then((r) => ((window as Win).__result = r));
   });
   await waitForFlightReady(page);
 }
@@ -207,7 +234,9 @@ test('controller flight: ownership, pause and Flight actions, hints, release and
       await end(page);
     });
     expect(errors).toEqual([]);
-  } finally { await context.close(); }
+  } finally {
+    await context.close();
+  }
 });
 
 test('Flying Manual and Flying School controller prompts come from the mapped table', async ({ browser, baseURL }) => {
@@ -228,7 +257,9 @@ test('Flying Manual and Flying School controller prompts come from the mapped ta
     await expect(school).toContainText('press Menu and choose Flight actions');
     await waitAnimations(page);
     await page.screenshot({ path: 'test-results/controller-flight/flying-school.png' });
-  } finally { await context.close(); }
+  } finally {
+    await context.close();
+  }
 });
 
 test('desktop map: flight inputs never drive the map; a fresh B, View or M closes it once', async ({ browser, baseURL }) => {
@@ -314,5 +345,7 @@ test('desktop map: flight inputs never drive the map; a fresh B, View or M close
     });
     await end(page);
     expect(errors).toEqual([]);
-  } finally { await context.close(); }
+  } finally {
+    await context.close();
+  }
 });

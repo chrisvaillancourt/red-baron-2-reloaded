@@ -1,6 +1,13 @@
 import {
-  BoxGeometry, CircleGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, TorusGeometry, Vector3,
+  BoxGeometry,
+  CircleGeometry,
+  CylinderGeometry,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  TorusGeometry,
+  Vector3,
 } from 'three';
 import type { DefenseWeaponId } from '../../core/defense';
 
@@ -14,9 +21,17 @@ export class BatteryWeapons {
   readonly object = new Group();
   readonly muzzle = new Vector3();
   readonly direction = new Vector3(0, 0, -1);
-  private readonly stations = new Map<DefenseWeaponId, {
-    root: Group; barrel: Group; bolt: Mesh; flash: Mesh; muzzle: Vector3; kick: number;
-  }>();
+  private readonly stations = new Map<
+    DefenseWeaponId,
+    {
+      root: Group;
+      barrel: Group;
+      bolt: Mesh;
+      flash: Mesh;
+      muzzle: Vector3;
+      kick: number;
+    }
+  >();
   private selected: DefenseWeaponId = 'mg';
 
   constructor() {
@@ -84,9 +99,10 @@ export class BatteryWeapons {
         for (const x of [-0.53, 0.53]) {
           const shield = box(root, x, -0.49, -1.48, 0.48, 0.63, 0.045);
           shield.rotation.y = x < 0 ? 0.13 : -0.13;
-          for (const y of [-0.74, -0.24]) for (const dx of [-0.18, 0.18]) {
-            box(root, x + dx, y, -1.448, 0.025, 0.025, 0.02, steel);
-          }
+          for (const y of [-0.74, -0.24])
+            for (const dx of [-0.18, 0.18]) {
+              box(root, x + dx, y, -1.448, 0.025, 0.025, 0.02, steel);
+            }
         }
         box(root, 0, -0.84, -1.48, 1.45, 0.13, 0.05);
       }
@@ -98,8 +114,17 @@ export class BatteryWeapons {
       if (id === 'flak') sight.add(new Mesh(new TorusGeometry(ringRadius * 0.56, 0.002, 6, 40), sightMat));
       // Short radial ticks preserve an unobstructed central aiming aperture.
       for (let i = 0; i < 4; i++) {
-        const a = i * Math.PI / 2;
-        const tick = box(sight, Math.sin(a) * ringRadius * 0.83, Math.cos(a) * ringRadius * 0.83, 0, 0.0025, ringRadius * 0.27, 0.003, sightMat);
+        const a = (i * Math.PI) / 2;
+        const tick = box(
+          sight,
+          Math.sin(a) * ringRadius * 0.83,
+          Math.cos(a) * ringRadius * 0.83,
+          0,
+          0.0025,
+          ringRadius * 0.27,
+          0.003,
+          sightMat,
+        );
         tick.rotation.z = -a;
       }
       box(sight, 0, -0.155, 0, 0.012, 0.13, 0.016, sightMat);

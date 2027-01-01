@@ -23,14 +23,23 @@ const TYPES = Object.keys(EXPECTED) as CareerMissionType[];
 
 function plan(type: CareerMissionType, side: Side, date: string, baseId: string, seed: number) {
   const base = getAerodrome(baseId)!;
-  const ctx = newCtx(seed, { date, side, nation: side === 'allied' ? 'britain' : 'germany', playerAircraft: side === 'allied' ? 'se5a' : 'albatros_dv', difficulty: 'pilot' });
+  const ctx = newCtx(seed, {
+    date,
+    side,
+    nation: side === 'allied' ? 'britain' : 'germany',
+    playerAircraft: side === 'allied' ? 'se5a' : 'albatros_dv',
+    difficulty: 'pilot',
+  });
   ctx.playerFlightSize = 3;
   return { ctx, base, plan: planCareerMission(ctx, type, base, frontAnchor(base, date, 0)) };
 }
 
 describe('career mission planners', () => {
   it.each(TYPES)('%s: lays out a mission of its type for either side', (type) => {
-    for (const [side, baseId] of [['allied', 'filescamp'], ['central', 'valenciennes']] as const) {
+    for (const [side, baseId] of [
+      ['allied', 'filescamp'],
+      ['central', 'valenciennes'],
+    ] as const) {
       for (let seed = 1; seed <= 12; seed++) {
         const { ctx, base, plan: p } = plan(type, side, '1917-10-01', baseId, seed);
         const at = `${side} ${seed}`;
@@ -41,7 +50,10 @@ describe('career mission planners', () => {
         expect(p.waypoints.at(-1), at).toMatchObject({ action: 'land', label: base.name });
         const [primary, ...rest] = ctx.objectives;
         expect(primary, at).toMatchObject({ kind: EXPECTED[type][0], primary: true });
-        expect(rest.every((o) => !o.primary), at).toBe(true);
+        expect(
+          rest.every((o) => !o.primary),
+          at,
+        ).toBe(true);
         const known = new Set([...ctx.flights, ...ctx.balloons, ...ctx.groundTargets].map((t) => t.id));
         p.waypoints.forEach((_, i) => known.add(`${PLAYER_FLIGHT_ID}:${i}`));
         for (const o of ctx.objectives) for (const id of o.targetIds) expect(known.has(id), `${at} ${o.kind} ${id}`).toBe(true);

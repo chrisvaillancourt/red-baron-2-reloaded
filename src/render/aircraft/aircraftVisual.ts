@@ -64,15 +64,13 @@ let bounceStamp = -1;
 function patchGroundBounce(m: MeshStandardMaterial): void {
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uGroundBounce = GROUND_BOUNCE;
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uGroundBounce;')
-      .replace(
-        '#include <lights_fragment_maps>',
-        `#include <lights_fragment_maps>
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uGroundBounce;').replace(
+      '#include <lights_fragment_maps>',
+      `#include <lights_fragment_maps>
 #if defined( RE_IndirectDiffuse )
   { vec3 wN = inverseTransformDirection( normal, viewMatrix ); irradiance += uGroundBounce * clamp( 0.5 - 0.5 * wN.y, 0.0, 1.0 ); }
 #endif`,
-      );
+    );
   };
   m.customProgramCacheKey = () => 'rb2-ground-bounce';
 }
@@ -106,12 +104,12 @@ function surfaceDetail(kind: SurfaceKind): Texture {
   const pixels = new Uint8Array(size * size * 4);
   let seed = 173;
   for (let y = 0; y < size; y++) {
-    const warp = kind === 'wood' ? 0.3 * Math.sin(y * 2 * Math.PI / size) : 0;
-    const weft = kind === 'fabric' ? Math.sin(y * Math.PI / 2) : 0;
+    const warp = kind === 'wood' ? 0.3 * Math.sin((y * 2 * Math.PI) / size) : 0;
+    const weft = kind === 'fabric' ? Math.sin((y * Math.PI) / 2) : 0;
     for (let x = 0; x < size; x++) {
       let relief: number;
       if (kind === 'wood') relief = 0.5 + 0.5 * Math.sin(2 * Math.PI * (x / 8 + warp));
-      else if (kind === 'fabric') relief = 0.5 + 0.25 * (Math.sin(x * Math.PI / 2) + weft);
+      else if (kind === 'fabric') relief = 0.5 + 0.25 * (Math.sin((x * Math.PI) / 2) + weft);
       else {
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
         relief = seed / 4294967296;
@@ -149,7 +147,14 @@ function sharedMaterials(finish: SurfaceFinish): Record<string, Material> {
       Rubber: new MeshStandardMaterial({ color: 0x151412, roughness: 0.92, name: 'Rubber' }),
       Pilot: new MeshStandardMaterial({ color: 0x4a2f1d, roughness: 0.62, name: 'Pilot' }),
       Skin: new MeshStandardMaterial({ color: 0xc99577, roughness: 0.6, name: 'Skin' }),
-      Glass: new MeshStandardMaterial({ color: 0x9fc7d8, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.55, name: 'Glass' }),
+      Glass: new MeshStandardMaterial({
+        color: 0x9fc7d8,
+        roughness: 0.05,
+        metalness: 0.3,
+        transparent: true,
+        opacity: 0.55,
+        name: 'Glass',
+      }),
       Bomb: new MeshStandardMaterial({ color: 0x55583f, metalness: 0.35, roughness: 0.55, name: 'Bomb' }),
       Gauge: new MeshStandardMaterial({ color: 0xe8e0c8, roughness: 0.4, name: 'Gauge' }),
     };
@@ -157,20 +162,43 @@ function sharedMaterials(finish: SurfaceFinish): Record<string, Material> {
   }
   const detail = finish !== 'low';
   const relief = finish === 'full';
-  const wood = { color: 0xffffff, map: woodTexture(), metalness: 0, roughness: 0.5,
-    roughnessMap: detail ? surfaceDetail('wood') : null, name: 'Wood' };
+  const wood = {
+    color: 0xffffff,
+    map: woodTexture(),
+    metalness: 0,
+    roughness: 0.5,
+    roughnessMap: detail ? surfaceDetail('wood') : null,
+    name: 'Wood',
+  };
   const variants = {
     // Gunmetal: moderately metallic so it still reads under a dim sky env map (0.85 went black).
-    Metal: new MeshStandardMaterial({ color: 0x4c4c48, metalness: 0.55, roughness: 0.5,
-      roughnessMap: detail ? surfaceDetail('metal') : null, name: 'Metal' }),
-    Wood: relief ? new MeshPhysicalMaterial({ ...wood, bumpMap: surfaceDetail('wood'), bumpScale: 0.0004,
-      clearcoat: 0.25, clearcoatRoughness: 0.35 }) : new MeshStandardMaterial(wood),
-    Leather: new MeshStandardMaterial({ color: 0x3a2416, roughness: 0.78, side: DoubleSide,
+    Metal: new MeshStandardMaterial({
+      color: 0x4c4c48,
+      metalness: 0.55,
+      roughness: 0.5,
+      roughnessMap: detail ? surfaceDetail('metal') : null,
+      name: 'Metal',
+    }),
+    Wood: relief
+      ? new MeshPhysicalMaterial({ ...wood, bumpMap: surfaceDetail('wood'), bumpScale: 0.0004, clearcoat: 0.25, clearcoatRoughness: 0.35 })
+      : new MeshStandardMaterial(wood),
+    Leather: new MeshStandardMaterial({
+      color: 0x3a2416,
+      roughness: 0.78,
+      side: DoubleSide,
       roughnessMap: detail ? surfaceDetail('leather') : null,
-      bumpMap: relief ? surfaceDetail('leather') : null, bumpScale: 0.0003, name: 'Leather' }),
-    Cloth: new MeshStandardMaterial({ color: 0xe9e4d6, roughness: 0.9,
+      bumpMap: relief ? surfaceDetail('leather') : null,
+      bumpScale: 0.0003,
+      name: 'Leather',
+    }),
+    Cloth: new MeshStandardMaterial({
+      color: 0xe9e4d6,
+      roughness: 0.9,
       roughnessMap: detail ? surfaceDetail('fabric') : null,
-      bumpMap: relief ? surfaceDetail('fabric') : null, bumpScale: 0.0002, name: 'Cloth' }),
+      bumpMap: relief ? surfaceDetail('fabric') : null,
+      bumpScale: 0.0002,
+      name: 'Cloth',
+    }),
   };
   for (const m of Object.values(variants)) patchGroundBounce(m);
   const materials = { ...commonMaterials, ...variants };
@@ -187,9 +215,9 @@ function woodTexture(): Texture {
   const ctx = c.getContext('2d')!;
   const image = ctx.createImageData(c.width, c.height);
   for (let y = 0; y < c.height; y++) {
-    const warp = 1.3 * Math.sin(y * 2 * Math.PI / c.height) + 0.35 * Math.sin(y * 8 * Math.PI / c.height);
+    const warp = 1.3 * Math.sin((y * 2 * Math.PI) / c.height) + 0.35 * Math.sin((y * 8 * Math.PI) / c.height);
     for (let x = 0; x < c.width; x++) {
-      const phase = x * 64 * Math.PI / c.width + warp;
+      const phase = (x * 64 * Math.PI) / c.width + warp;
       const grain = Math.sin(phase) * 7 + Math.sin(phase * 3) * 2;
       const i = (y * c.width + x) * 4;
       image.data[i] = 110 + grain;
@@ -448,8 +476,15 @@ class AircraftVisualImpl implements AircraftVisual {
       if (pivots.length === 0) continue;
       firstFlex ??= st.id;
       const firstGun = spec.guns[st.guns[0]];
-      const aft = st.id === 'dorsal' || st.id === 'ventral' || st.id === 'rear' || (st.id === 'observer' && !!firstGun && firstGun.position[2] > 0);
-      const g: StationGuns = { pivots, arcs: st.arcs, stowYaw: aft ? Math.PI : 0, stowPitch: st.id === 'ventral' ? -0.6 : aft ? 0.12 : 0, simAimed: false };
+      const aft =
+        st.id === 'dorsal' || st.id === 'ventral' || st.id === 'rear' || (st.id === 'observer' && !!firstGun && firstGun.position[2] > 0);
+      const g: StationGuns = {
+        pivots,
+        arcs: st.arcs,
+        stowYaw: aft ? Math.PI : 0,
+        stowPitch: st.id === 'ventral' ? -0.6 : aft ? 0.12 : 0,
+        simAimed: false,
+      };
       this.stationGuns.set(st.id, g);
       this.stow(g);
     }
@@ -483,7 +518,14 @@ class AircraftVisualImpl implements AircraftVisual {
       const blades = root.getObjectByName(bladesName);
       const sign = propSpinSign(node, root.worldToLocal(pivot.getWorldPosition(new Vector3())).z);
       // One pass: three draws a see-through double-sided material twice, re-deriving its shader both times, every frame.
-      const discMat = new MeshBasicMaterial({ map: propDiscTexture(), transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true, opacity: 0 });
+      const discMat = new MeshBasicMaterial({
+        map: propDiscTexture(),
+        transparent: true,
+        depthWrite: false,
+        side: DoubleSide,
+        forceSinglePass: true,
+        opacity: 0,
+      });
       this.ownedMaterials.push(discMat);
       const disc = new Mesh(discGeo, discMat);
       disc.name = 'PropDisc';
@@ -512,7 +554,13 @@ class AircraftVisualImpl implements AircraftVisual {
     this.dotGeometry = dot.points.geometry;
 
     // Bullet-hole decals
-    this.holeMat = new MeshBasicMaterial({ color: 0x0d0b09, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: DoubleSide });
+    this.holeMat = new MeshBasicMaterial({
+      color: 0x0d0b09,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      side: DoubleSide,
+    });
     this.ownedMaterials.push(this.holeMat);
     // One decal mesh from the start, hidden until the first hit, so its shader is ready by then.
     const skin = this.zoneMeshes.get('fuselage')?.[0];
@@ -685,7 +733,7 @@ class AircraftVisualImpl implements AircraftVisual {
     const meshes = this.zoneMeshes.get(zone);
     if (!meshes || meshes.length === 0) return;
     const mesh = meshes[Math.floor(Math.random() * meshes.length)];
-    const geo = mesh.geometry as BufferGeometry;
+    const geo = mesh.geometry;
     const pos = geo.getAttribute('position');
     const index = geo.getIndex();
     const triCount = index ? index.count / 3 : pos.count / 3;
@@ -695,8 +743,12 @@ class AircraftVisualImpl implements AircraftVisual {
     const a = new Vector3().fromBufferAttribute(pos, vi(0));
     const b = new Vector3().fromBufferAttribute(pos, vi(1));
     const c = new Vector3().fromBufferAttribute(pos, vi(2));
-    let u = Math.random(), v = Math.random();
-    if (u + v > 1) { u = 1 - u; v = 1 - v; }
+    let u = Math.random(),
+      v = Math.random();
+    if (u + v > 1) {
+      u = 1 - u;
+      v = 1 - v;
+    }
     const p = a.clone().addScaledVector(b.clone().sub(a), u).addScaledVector(c.clone().sub(a), v);
     const n = b.clone().sub(a).cross(c.clone().sub(a));
     if (n.lengthSq() < 1e-12) return;
@@ -713,13 +765,24 @@ class AircraftVisualImpl implements AircraftVisual {
     p.addScaledVector(n, 0.003);
     const q = new Vector3();
     for (let k = 0; k < 6; k++) {
-      const a0 = (k / 6) * Math.PI * 2, a1 = ((k + 1) / 6) * Math.PI * 2;
+      const a0 = (k / 6) * Math.PI * 2,
+        a1 = ((k + 1) / 6) * Math.PI * 2;
       const base = (used * 18 + k * 3) * 3;
-      attr.array[base] = p.x; attr.array[base + 1] = p.y; attr.array[base + 2] = p.z;
-      q.copy(p).addScaledVector(e1, Math.cos(a0) * r).addScaledVector(e2, Math.sin(a0) * r * (0.7 + Math.random() * 0.6));
-      attr.array[base + 3] = q.x; attr.array[base + 4] = q.y; attr.array[base + 5] = q.z;
-      q.copy(p).addScaledVector(e1, Math.cos(a1) * r).addScaledVector(e2, Math.sin(a1) * r);
-      attr.array[base + 6] = q.x; attr.array[base + 7] = q.y; attr.array[base + 8] = q.z;
+      attr.array[base] = p.x;
+      attr.array[base + 1] = p.y;
+      attr.array[base + 2] = p.z;
+      q.copy(p)
+        .addScaledVector(e1, Math.cos(a0) * r)
+        .addScaledVector(e2, Math.sin(a0) * r * (0.7 + Math.random() * 0.6));
+      attr.array[base + 3] = q.x;
+      attr.array[base + 4] = q.y;
+      attr.array[base + 5] = q.z;
+      q.copy(p)
+        .addScaledVector(e1, Math.cos(a1) * r)
+        .addScaledVector(e2, Math.sin(a1) * r);
+      attr.array[base + 6] = q.x;
+      attr.array[base + 7] = q.y;
+      attr.array[base + 8] = q.z;
     }
     attr.needsUpdate = true;
     g.setDrawRange(0, (used + 1) * 18);
@@ -735,7 +798,12 @@ class AircraftVisualImpl implements AircraftVisual {
     this.detached.add(part);
     const scene = this.object.parent;
     if (!scene) return;
-    const names = part === 'tail' ? /^(Stabilizer|Elevator|Fin|Rudder)/ : part === 'leftWing' ? /^(Wing_(Upper|Main|Middle)_L|Aileron_L)/ : /^(Wing_(Upper|Main|Middle)_R|Aileron_R)/;
+    const names =
+      part === 'tail'
+        ? /^(Stabilizer|Elevator|Fin|Rudder)/
+        : part === 'leftWing'
+          ? /^(Wing_(Upper|Main|Middle)_L|Aileron_L)/
+          : /^(Wing_(Upper|Main|Middle)_R|Aileron_R)/;
     const parts: Object3D[] = [];
     this.object.traverse((o) => {
       if (names.test(o.name) && !parts.some((p) => isAncestor(p, o))) parts.push(o);
@@ -746,7 +814,10 @@ class AircraftVisualImpl implements AircraftVisual {
       scene.attach(p);
       this.debris.push({
         obj: p,
-        vel: baseVel.clone().multiplyScalar(0.85).add(new Vector3((Math.random() - 0.5) * 8, 3 + Math.random() * 4, (Math.random() - 0.5) * 8)),
+        vel: baseVel
+          .clone()
+          .multiplyScalar(0.85)
+          .add(new Vector3((Math.random() - 0.5) * 8, 3 + Math.random() * 4, (Math.random() - 0.5) * 8)),
         spin: new Vector3((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6),
         life: 25,
       });
@@ -811,11 +882,16 @@ export type AircraftVisualExt = AircraftVisual & {
 };
 
 /** Factory matching AircraftVisualFactory; resolves to the extended visual. */
-export async function createAircraftVisual(spec: AircraftSpec, livery: Livery, quality: GraphicsQuality = 'high'): Promise<AircraftVisualExt> {
+export async function createAircraftVisual(
+  spec: AircraftSpec,
+  livery: Livery,
+  quality: GraphicsQuality = 'high',
+): Promise<AircraftVisualExt> {
   const template = await loadTemplate(spec);
   return new AircraftVisualImpl(template, spec, livery, quality);
 }
 
 // Compile-time check that the factory satisfies the shared contract.
 const _factoryCheck: AircraftVisualFactory = createAircraftVisual;
+// oxlint-disable-next-line typescript/no-meaningless-void-operator -- the check is its type, so nothing uses the value.
 void _factoryCheck;

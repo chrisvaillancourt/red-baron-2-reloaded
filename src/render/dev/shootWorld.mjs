@@ -48,12 +48,23 @@ const SHOTS = [
   { name: 'arras-1917-2000', q: 'town=Arras&alt=2000&pitch=-22&yaw=90&date=1917-09-15&tod=afternoon&cover=0.35&back=4000' },
 ];
 
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu', ...(process.env.UNCAPPED ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : [])] });
+const browser = await chromium.launch({
+  headless: true,
+  channel: 'chrome',
+  args: [
+    '--use-angle=metal',
+    '--ignore-gpu-blocklist',
+    '--enable-gpu',
+    ...(process.env.UNCAPPED ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []),
+  ],
+});
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 page.on('console', (m) => {
   if (m.type() === 'error' || m.type() === 'warning') console.log('[console]', m.type(), m.text().slice(0, 300));
 });
-page.on('response', (r) => { if (r.status() >= 400) console.log('[http]', r.status(), r.url()); });
+page.on('response', (r) => {
+  if (r.status() >= 400) console.log('[http]', r.status(), r.url());
+});
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
 for (const s of SHOTS) {
   if (only.length && !only.includes(s.name)) continue;
@@ -62,12 +73,15 @@ for (const s of SHOTS) {
   await page.waitForFunction(() => window.__harness, null, { timeout: 30000 });
   for (let i = 0; i < 20; i++) {
     const st = await page.evaluate(() => window.__harness.stats());
-    if (process.env.VERBOSE) console.log("  t", i, JSON.stringify(st));
+    if (process.env.VERBOSE) console.log('  t', i, JSON.stringify(st));
     if (i >= 6 && st.terrainPending === 0) break;
     await page.waitForTimeout(1000);
   }
   const stats = await page.evaluate(() => window.__harness.stats());
-  await page.evaluate((clean) => { document.getElementById('panel').classList.add('hidden'); if (clean) document.getElementById('stats').style.display = 'none'; }, !!process.env.CLEAN);
+  await page.evaluate((clean) => {
+    document.getElementById('panel').classList.add('hidden');
+    if (clean) document.getElementById('stats').style.display = 'none';
+  }, !!process.env.CLEAN);
   await page.screenshot({ path: `${out}/${s.name}.png` });
   console.log(s.name, `${Date.now() - t0}ms`, JSON.stringify(stats));
 }

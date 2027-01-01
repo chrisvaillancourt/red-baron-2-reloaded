@@ -88,7 +88,10 @@ export class SegmentIndex {
   readonly lineLengths: number[] = [];
 
   /** `cellSize` sets the grid that decides between equally near segments (see winsTie). */
-  constructor(lines: Pt[][], private readonly cellSize = 4000) {
+  constructor(
+    lines: Pt[][],
+    private readonly cellSize = 4000,
+  ) {
     lines.forEach((pts, li) => {
       let along = 0;
       const first = this.segs.length;
@@ -104,9 +107,24 @@ export class SegmentIndex {
         const nx = -dz / len;
         const nz = dx / len;
         this.segs.push({
-          ax: a.x, az: a.z, bx: b.x, bz: b.z, line: li, index: i, len, startAlong: along, nx, nz, pax: nx, paz: nz, pbx: nx, pbz: nz,
-          col0: Math.floor(Math.min(a.x, b.x) / cellSize), col1: Math.floor(Math.max(a.x, b.x) / cellSize),
-          row0: Math.floor(Math.min(a.z, b.z) / cellSize), row1: Math.floor(Math.max(a.z, b.z) / cellSize),
+          ax: a.x,
+          az: a.z,
+          bx: b.x,
+          bz: b.z,
+          line: li,
+          index: i,
+          len,
+          startAlong: along,
+          nx,
+          nz,
+          pax: nx,
+          paz: nz,
+          pbx: nx,
+          pbz: nz,
+          col0: Math.floor(Math.min(a.x, b.x) / cellSize),
+          col1: Math.floor(Math.max(a.x, b.x) / cellSize),
+          row0: Math.floor(Math.min(a.z, b.z) / cellSize),
+          row1: Math.floor(Math.max(a.z, b.z) / cellSize),
         });
         along += len;
       }
@@ -132,7 +150,16 @@ export class SegmentIndex {
 
   /** Add the box round segments `from` to `to` - 1, and its parts. */
   private addBox(from: number, to: number): void {
-    const box: Box = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, from, to, leaf: to - from <= LEAF_SEGMENTS, next: 0 };
+    const box: Box = {
+      minX: Infinity,
+      maxX: -Infinity,
+      minZ: Infinity,
+      maxZ: -Infinity,
+      from,
+      to,
+      leaf: to - from <= LEAF_SEGMENTS,
+      next: 0,
+    };
     for (let i = from; i < to; i++) {
       const s = this.segs[i];
       box.minX = Math.min(box.minX, s.ax - BOX_PAD, s.bx - BOX_PAD);

@@ -27,14 +27,14 @@ import { bakeStatic } from './objects/bakeStatic';
 
 /** Mown-grass stripes (tileable greyscale, tinted by material colour). */
 function mownTexture(): CanvasTexture {
-  const c = document.createElement("canvas");
+  const c = document.createElement('canvas');
   c.width = c.height = 256;
-  const ctx = c.getContext("2d")!;
+  const ctx = c.getContext('2d')!;
   // Alternating mower bands with fine grass noise. A seeded LCG (not a sine hash,
   // whose diagonal structure aliased into chevrons at grazing angles), then a
   // slight blur so the texture mips cleanly.
   let s = 1234567;
-  const rnd = () => ((s = (Math.imul(s, 1103515245) + 12345) >>> 0) / 4294967296);
+  const rnd = () => (s = (Math.imul(s, 1103515245) + 12345) >>> 0) / 4294967296;
   const img = ctx.createImageData(256, 256);
   for (let y = 0; y < 256; y++)
     for (let x = 0; x < 256; x++) {
@@ -58,7 +58,10 @@ function mownTexture(): CanvasTexture {
 
 /** Bessonneau hangar: wooden frame with a canvas roof of shallow arched profile. */
 function bessonneauGeometry(): BufferGeometry {
-  const w = 20, d = 24, wallH = 3.2, ridge = 8.2;
+  const w = 20,
+    d = 24,
+    wallH = 3.2,
+    ridge = 8.2;
   const segs = 10;
   const pos: number[] = [];
   // Profile: vertical walls to wallH then an ogee-ish curve to the ridge.
@@ -93,7 +96,7 @@ function hut(): BufferGeometry {
   const r = new BoxGeometry(6.6, 0.2, 12.6).translate(0, 2.7, 0);
   b.deleteAttribute('uv');
   r.deleteAttribute('uv');
-  return mergeGeometries([b, r])!;
+  return mergeGeometries([b, r]);
 }
 
 function tent(): BufferGeometry {
@@ -110,7 +113,14 @@ export class AerodromeLayer {
   private readonly tentMat = new MeshStandardMaterial({ color: 0xc4b894, roughness: 0.95 });
   private readonly whiteMat = new MeshStandardMaterial({ color: 0xe8e4d8, roughness: 0.9 });
   private readonly sockMat = new MeshStandardMaterial({ color: 0xe0dcd0, roughness: 0.8, side: DoubleSide });
-  private readonly grassMat = new MeshStandardMaterial({ map: mownTexture(), roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, color: 0x6e8a44 });
+  private readonly grassMat = new MeshStandardMaterial({
+    map: mownTexture(),
+    roughness: 0.95,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    color: 0x6e8a44,
+  });
   private readonly drumMat = new MeshStandardMaterial({ color: 0x3a3d33, roughness: 0.6, metalness: 0.3 });
 
   /** Lit materials, for renderer-wide shading such as cloud shadows. */
@@ -232,7 +242,8 @@ export class AerodromeLayer {
     m.transparent = true;
     m.depthWrite = false;
     m.onBeforeCompile = (sh) => {
-      sh.vertexShader = 'varying vec2 vAeroUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvAeroUv = uv;');
+      sh.vertexShader =
+        'varying vec2 vAeroUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvAeroUv = uv;');
       sh.fragmentShader =
         `varying vec2 vAeroUv;
         float aeroHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }

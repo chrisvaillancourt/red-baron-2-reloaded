@@ -54,7 +54,17 @@ describe('AI on the real flight model', { timeout: 60_000 }, () => {
       ];
       const world = new SimWorld({ flights: [routeFlight('f', side, id, wps)], frontX: side === 'allied' ? 60000 : -60000 });
       const lead = world.addAircraft({ aircraftId: id, side, x: 0, z: 0, alt: 1500, heading: 0, flightId: 'f' });
-      const wings = [1, 2].map((slot) => world.addAircraft({ aircraftId: id, side, x: formationOffset(slot).x, z: formationOffset(slot).z, alt: 1500, heading: 0, flightId: 'f' }));
+      const wings = [1, 2].map((slot) =>
+        world.addAircraft({
+          aircraftId: id,
+          side,
+          x: formationOffset(slot).x,
+          z: formationOffset(slot).z,
+          alt: 1500,
+          heading: 0,
+          flightId: 'f',
+        }),
+      );
       world.addAI(lead, 'regular');
       wings.forEach((w, i) => world.addAI(w, 'regular', { leaderId: lead.id, formationSlot: i + 1 }));
       let err = 0;
@@ -86,7 +96,16 @@ describe('AI on the real flight model', { timeout: 60_000 }, () => {
       ];
       const world = new SimWorld({ flights: [routeFlight('f', side, id, wps)] });
       const lead = world.addAircraft({ aircraftId: id, side, x: home.x, z: home.z, alt: 50, heading: hdg, flightId: 'f', onGround: true });
-      const wing = world.addAircraft({ aircraftId: id, side, x: home.x + Math.cos(hdg) * 25, z: home.z + Math.sin(hdg) * 25, alt: 50, heading: hdg, flightId: 'f', onGround: true });
+      const wing = world.addAircraft({
+        aircraftId: id,
+        side,
+        x: home.x + Math.cos(hdg) * 25,
+        z: home.z + Math.sin(hdg) * 25,
+        alt: 50,
+        heading: hdg,
+        flightId: 'f',
+        onGround: true,
+      });
       world.addAI(lead, 'regular', { homeAerodromeId: home.id });
       world.addAI(wing, 'regular', { homeAerodromeId: home.id });
       let airborneAt = -1;
@@ -151,18 +170,39 @@ describe('AI on the real flight model', { timeout: 60_000 }, () => {
     // Averaged over seeds: single duels swing from 30 s to 3 min either way.
     const survival = (defend: boolean, seed: number): number => {
       const world = new SimWorld({ frontX: 1e9, seed });
-      const tgt = world.addAircraft({ aircraftId: 'albatros_dv', side: 'central', x: 0, z: 0, alt: 1500, heading: 0, flightId: 't', skill: 'veteran' });
-      const att = world.addAircraft({ aircraftId: 'sopwith_camel', side: 'allied', x: 20, z: 450, alt: 1520, heading: 0, flightId: 'a', skill: 'ace' });
+      const tgt = world.addAircraft({
+        aircraftId: 'albatros_dv',
+        side: 'central',
+        x: 0,
+        z: 0,
+        alt: 1500,
+        heading: 0,
+        flightId: 't',
+        skill: 'veteran',
+      });
+      const att = world.addAircraft({
+        aircraftId: 'sopwith_camel',
+        side: 'allied',
+        x: 20,
+        z: 450,
+        alt: 1520,
+        heading: 0,
+        flightId: 'a',
+        skill: 'ace',
+      });
       world.addAI(att, 'ace', { seed: seed + 4 });
       if (defend) world.addAI(tgt, 'veteran', { seed: 6, task: 'recon' });
       let died = 240;
       runSim(world, 240, {
-        scripted: defend ? undefined : new Map([[tgt.id, (ac: AircraftEntity) => void Object.assign(ac.controls, { pitch: 0, roll: 0, yaw: 0, throttle: 0.7 })]]),
+        scripted: defend
+          ? undefined
+          : new Map([[tgt.id, (ac: AircraftEntity) => void Object.assign(ac.controls, { pitch: 0, roll: 0, yaw: 0, throttle: 0.7 })]]),
         onStep: (t) => {
           if (tgt.outcome || tgt.damage.destroyed) {
             died = t;
             return true;
           }
+          return false;
         },
       });
       return died;
@@ -176,14 +216,32 @@ describe('AI on the real flight model', { timeout: 60_000 }, () => {
     expect(defended).toBeGreaterThan(straight * 1.5);
   });
 
-  it("two-seater gunners punish a careless attacker sitting on their tail", () => {
+  it('two-seater gunners punish a careless attacker sitting on their tail', () => {
     let gunnerHits = 0;
     let attackerLosses = 0;
     for (let seed = 1; seed <= 4; seed++) {
       const wps: Waypoint[] = [{ x: 0, z: -30000, altitude: 1500, action: 'fly' }];
       const world = new SimWorld({ flights: [routeFlight('r', 'allied', 're8', wps, { task: 'recon' })], frontX: 1e9, seed });
-      const re8 = world.addAircraft({ aircraftId: 're8', side: 'allied', x: 0, z: 0, alt: 1500, heading: 0, flightId: 'r', skill: 'regular' });
-      const att = world.addAircraft({ aircraftId: 'albatros_diii', side: 'central', x: 30, z: 500, alt: 1480, heading: 0, flightId: 'h', skill: 'novice' });
+      const re8 = world.addAircraft({
+        aircraftId: 're8',
+        side: 'allied',
+        x: 0,
+        z: 0,
+        alt: 1500,
+        heading: 0,
+        flightId: 'r',
+        skill: 'regular',
+      });
+      const att = world.addAircraft({
+        aircraftId: 'albatros_diii',
+        side: 'central',
+        x: 30,
+        z: 500,
+        alt: 1480,
+        heading: 0,
+        flightId: 'h',
+        skill: 'novice',
+      });
       world.addAI(re8, 'regular', { task: 'recon', seed });
       world.addAI(att, 'novice', { seed: seed + 10 });
       runSim(world, 120, { onStep: () => !!att.outcome || !!re8.outcome });
@@ -207,7 +265,16 @@ describe('AI on the real flight model', { timeout: 60_000 }, () => {
         { x: -6000, z: 0, altitude: 1000, action: 'fly' },
       ];
       world.addFlight(routeFlight('bb', 'allied', 'se5a', wps, { task: 'balloon-attack' }));
-      const ac = world.addAircraft({ aircraftId: 'se5a', side: 'allied', x: -3000, z: 0, alt: 1200, heading: Math.PI / 2, flightId: 'bb', skill: 'veteran' });
+      const ac = world.addAircraft({
+        aircraftId: 'se5a',
+        side: 'allied',
+        x: -3000,
+        z: 0,
+        alt: 1200,
+        heading: Math.PI / 2,
+        flightId: 'bb',
+        skill: 'veteran',
+      });
       world.addAI(ac, 'veteran', { task: 'balloon-attack', seed });
       runSim(world, 300, { onStep: () => !!ac.outcome || (balloon.destroyed && ac.state.position.x < -500) });
       if (balloon.destroyed || balloon.burning) burned++;
@@ -221,12 +288,26 @@ describe('AI on the real flight model', { timeout: 60_000 }, () => {
     for (const setup of ['ammo', 'engine'] as const) {
       const world = new SimWorld({ frontX: 3000 });
       const ac = world.addAircraft({ aircraftId: 'sopwith_camel', side: 'allied', x: 8000, z: 0, alt: 1500, heading: Math.PI / 2 });
-      const enemy = world.addAircraft({ aircraftId: 'albatros_dv', side: 'central', x: 8600, z: 0, alt: 1500, heading: Math.PI / 2, controller: 'none' });
+      const enemy = world.addAircraft({
+        aircraftId: 'albatros_dv',
+        side: 'central',
+        x: 8600,
+        z: 0,
+        alt: 1500,
+        heading: Math.PI / 2,
+        controller: 'none',
+      });
       enemy.controls.throttle = 0.7;
       const ctl = world.addAI(ac, 'regular');
-      if (setup === 'ammo') for (const g of ac.guns) (g.roundsLeft = 0), (g.sparesLeft = 0);
-      else ac.damage.zones.engine = 0.6;
-      runSim(world, 300, { onStep: () => world.sideOfFrontAt(ac.state.position.x, ac.state.position.z) === "allied" && ac.state.position.x < 1500 });
+      if (setup === 'ammo') {
+        for (const g of ac.guns) {
+          g.roundsLeft = 0;
+          g.sparesLeft = 0;
+        }
+      } else ac.damage.zones.engine = 0.6;
+      runSim(world, 300, {
+        onStep: () => world.sideOfFrontAt(ac.state.position.x, ac.state.position.z) === 'allied' && ac.state.position.x < 1500,
+      });
       expect(ctl.phase, setup).toBe('rtb');
       expect(ac.outcome, setup).toBeNull();
       expect(world.sideOfFrontAt(ac.state.position.x, ac.state.position.z), setup).toBe('allied');
@@ -239,8 +320,30 @@ describe('AI on the real flight model', { timeout: 60_000 }, () => {
     const skills: SkillLevel[] = ['novice', 'regular', 'veteran', 'ace'];
     const all: AircraftEntity[] = [];
     for (let i = 0; i < 4; i++) {
-      all.push(world.addAircraft({ aircraftId: 'fokker_dri', side: 'central', x: i * 200, z: -900, alt: 750, heading: Math.PI, flightId: 'c', skill: skills[i] }));
-      all.push(world.addAircraft({ aircraftId: 'spad_xiii', side: 'allied', x: i * 200, z: 900, alt: 700, heading: 0, flightId: 'a', skill: skills[3 - i] }));
+      all.push(
+        world.addAircraft({
+          aircraftId: 'fokker_dri',
+          side: 'central',
+          x: i * 200,
+          z: -900,
+          alt: 750,
+          heading: Math.PI,
+          flightId: 'c',
+          skill: skills[i],
+        }),
+      );
+      all.push(
+        world.addAircraft({
+          aircraftId: 'spad_xiii',
+          side: 'allied',
+          x: i * 200,
+          z: 900,
+          alt: 700,
+          heading: 0,
+          flightId: 'a',
+          skill: skills[3 - i],
+        }),
+      );
     }
     all.forEach((a, i) => world.addAI(a, a.skill, { seed: i + 1 }));
     runSim(world, 180);

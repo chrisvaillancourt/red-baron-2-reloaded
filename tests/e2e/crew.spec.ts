@@ -1,4 +1,14 @@
-import { bootApp, expect, test, waitAnimations, waitFlightClock, waitFlightTime, waitForFlightReady, waitFrames, type Page } from './fixtures';
+import {
+  bootApp,
+  expect,
+  test,
+  waitAnimations,
+  waitFlightClock,
+  waitFlightTime,
+  waitForFlightReady,
+  waitFrames,
+  type Page,
+} from './fixtures';
 
 /**
  * Crew stations in the real browser game (docs/bombers.md): the seat keys, the gunner's view
@@ -78,7 +88,9 @@ const session = (page: Page) =>
       bombs: p.bombs ?? null,
       alive: p.outcome === null,
       // Rounds left in the flexible (observer's) guns, drums included.
-      flexRounds: p.guns.filter((g) => p.spec.guns[g.mountIndex].mount === 'flexible').reduce((n, g) => n + g.roundsLeft + g.sparesLeft * 97, 0),
+      flexRounds: p.guns
+        .filter((g) => p.spec.guns[g.mountIndex].mount === 'flexible')
+        .reduce((n, g) => n + g.roundsLeft + g.sparesLeft * 97, 0),
     };
   });
 

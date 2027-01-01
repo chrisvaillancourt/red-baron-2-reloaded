@@ -50,7 +50,8 @@ describe('CloudShadows', () => {
     let clear: [number, number] | null = null;
     for (let dx = -9000; dx <= 9000 && !clear; dx += 500)
       for (let dz = -9000; dz <= 9000 && !clear; dz += 500)
-        if (near.every((o) => Math.hypot(o.cx - (b.cx + dx), o.cz - (b.cz + dz)) > 1.6 * Math.max(o.rx, o.rz))) clear = [b.cx + dx, b.cz + dz];
+        if (near.every((o) => Math.hypot(o.cx - (b.cx + dx), o.cz - (b.cz + dz)) > 1.6 * Math.max(o.rx, o.rz)))
+          clear = [b.cx + dx, b.cz + dz];
     expect(clear).not.toBeNull();
     expect(s.sample(clear![0], clear![1], 0)).toBe(0);
   });

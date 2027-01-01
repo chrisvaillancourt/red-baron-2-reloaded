@@ -4,7 +4,11 @@ import type { AircraftEntity, GameEvent } from '../core/types';
 import type { HudMessageOptions } from '../ui/hud/types';
 
 /** The message for `e`, or null when it needs none. */
-export function eventMessage(e: GameEvent, player: AircraftEntity | null, world: Pick<WorldQuery, 'getEntity'>): { text: string; opts: HudMessageOptions } | null {
+export function eventMessage(
+  e: GameEvent,
+  player: AircraftEntity | null,
+  world: Pick<WorldQuery, 'getEntity'>,
+): { text: string; opts: HudMessageOptions } | null {
   switch (e.type) {
     case 'radio':
       return { text: e.text, opts: { from: e.from || undefined, kind: e.from ? 'radio' : 'info' } };
@@ -20,7 +24,9 @@ export function eventMessage(e: GameEvent, player: AircraftEntity | null, world:
     case 'balloon-destroyed':
       return player && e.killerId === player.id ? { text: 'Balloon flamed!', opts: { kind: 'victory' } } : null;
     case 'gun-jammed':
-      return player && e.aircraftId === player.id ? { text: 'Gun jammed! Hammer the clear-jam key.', opts: { kind: 'warning', duration: 3 } } : null;
+      return player && e.aircraftId === player.id
+        ? { text: 'Gun jammed! Hammer the clear-jam key.', opts: { kind: 'warning', duration: 3 } }
+        : null;
     default:
       return null;
   }

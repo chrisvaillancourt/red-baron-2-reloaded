@@ -81,8 +81,15 @@ describe('dates and times', () => {
   });
 
   it('drop caps skip a paragraph that opens with an abbreviated rank', () => {
-    expect(takesDropCap('The CO was pleased with the day\'s work.')).toBe(true);
+    expect(takesDropCap("The CO was pleased with the day's work.")).toBe(true);
     expect(takesDropCap('Écrasé au sol.')).toBe(true);
-    for (const t of ['Lt. Smith is missing.', 'S/Lt. Moreau went down in flames.', 'Ltn. H. Müller did not return.', '2nd Lt. J. Collins was killed.', '"Well done," said the CO.']) expect(takesDropCap(t), t).toBe(false);
+    for (const t of [
+      'Lt. Smith is missing.',
+      'S/Lt. Moreau went down in flames.',
+      'Ltn. H. Müller did not return.',
+      '2nd Lt. J. Collins was killed.',
+      '"Well done," said the CO.',
+    ])
+      expect(takesDropCap(t), t).toBe(false);
   });
 });

@@ -5,8 +5,16 @@
  * Exposes window.__harness for Playwright.
  */
 import { BoxGeometry, Euler, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, Vector3 } from 'three';
-import type { BulletView, WorldQuery } from '../../core/interfaces';
-import type { AircraftEntity, BalloonEntity, GraphicsQuality, GroundTargetEntity, GroundTargetType, TimeOfDay, Weather } from '../../core/types';
+import type { WorldQuery } from '../../core/interfaces';
+import type {
+  AircraftEntity,
+  BalloonEntity,
+  GraphicsQuality,
+  GroundTargetEntity,
+  GroundTargetType,
+  TimeOfDay,
+  Weather,
+} from '../../core/types';
 import { AERODROMES } from '../../data/aerodromes';
 import { AIRCRAFT } from '../../data/aircraft';
 import { stepBomb } from '../../sim/bombs';
@@ -20,7 +28,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const canvas = $<HTMLCanvasElement>('c');
 const quality = (params.get('q') ?? 'high') as GraphicsQuality;
 let date = params.get('date') ?? '1917-06-01';
-($<HTMLInputElement>('date')).value = date;
+$<HTMLInputElement>('date').value = date;
 
 const world = createWorldRenderer(canvas, { quality, date });
 const camera = new PerspectiveCamera(70, innerWidth / innerHeight, world.near, world.far);
@@ -71,7 +79,11 @@ $('tod').addEventListener('change', (e) => {
   tod = (e.target as HTMLSelectElement).value as TimeOfDay;
   applyEnv();
 });
-for (const [id, key] of [['cover', 'cloudCover'], ['base', 'cloudBaseM'], ['vis', 'visibilityM']] as const) {
+for (const [id, key] of [
+  ['cover', 'cloudCover'],
+  ['base', 'cloudBaseM'],
+  ['vis', 'visibilityM'],
+] as const) {
   $(id).addEventListener('change', (e) => {
     (weather as unknown as Record<string, number>)[key] = Number((e.target as HTMLInputElement).value);
     applyEnv();
@@ -81,7 +93,9 @@ for (const [id, key] of [['cover', 'cloudCover'], ['base', 'cloudBaseM'], ['vis'
 // --- teleport ------------------------------------------------------------------
 const tp = $<HTMLSelectElement>('tp');
 const places: { name: string; x: number; z: number }[] = [
-  ...TOWNS_WORLD.filter((t) => t.size !== 'village' || ['Passchendaele', 'Thiepval', 'Vimy', 'Pozières', 'Bullecourt'].includes(t.name)).map((t) => ({ name: t.name, x: t.x, z: t.z })),
+  ...TOWNS_WORLD.filter(
+    (t) => t.size !== 'village' || ['Passchendaele', 'Thiepval', 'Vimy', 'Pozières', 'Bullecourt'].includes(t.name),
+  ).map((t) => ({ name: t.name, x: t.x, z: t.z })),
   ...AERODROMES.map((a) => ({ name: `✈ ${a.name}`, x: a.x, z: a.z })),
 ];
 for (const p of places) {
@@ -148,7 +162,7 @@ let nextId = 1;
 function spawnDemo() {
   const c = camera.position.clone();
   const fwd = new Vector3(0, 0, -1).applyQuaternion(camera.quaternion).setY(0).normalize();
-  const s = Number(params.get("ds") ?? 1);
+  const s = Number(params.get('ds') ?? 1);
   const center = c.clone().addScaledVector(fwd, 400 * s);
   // Two circling aircraft: one smoking, one on fire.
   for (let i = 0; i < 2; i++) {
@@ -160,7 +174,12 @@ function spawnDemo() {
       damage: { smoking: i === 0, onFire: i === 1, engineDead: false },
       outcome: null,
     } as unknown as AircraftEntity;
-    (ac as unknown as { orbit: { c: Vector3; r: number; w: number; a: number } }).orbit = { c: center.clone().add(new Vector3(0, i * 30, 0)), r: 140 + i * 60, w: 0.35 - i * 0.1, a: i * 2 };
+    (ac as unknown as { orbit: { c: Vector3; r: number; w: number; a: number } }).orbit = {
+      c: center.clone().add(new Vector3(0, i * 30, 0)),
+      r: 140 + i * 60,
+      w: 0.35 - i * 0.1,
+      a: i * 2,
+    };
     aircraft.push(ac);
     const ph = placeholderPlane();
     world.scene.add(ph);
@@ -172,7 +191,17 @@ function spawnDemo() {
     const bx = center.x + (i ? 250 : -250) * s;
     const bz = center.z - 300 * s;
     const gy = terrainHeightAt(bx, bz);
-    const b: BalloonEntity = { id: nextId++, kind: 'balloon', side: i ? 'central' : 'allied', position: new Vector3(bx, gy + Math.max(60, 400 * s), bz), anchor: new Vector3(bx, gy, bz), health: 1, burning: false, destroyed: false, observerBailed: false };
+    const b: BalloonEntity = {
+      id: nextId++,
+      kind: 'balloon',
+      side: i ? 'central' : 'allied',
+      position: new Vector3(bx, gy + Math.max(60, 400 * s), bz),
+      anchor: new Vector3(bx, gy, bz),
+      health: 1,
+      burning: false,
+      destroyed: false,
+      observerBailed: false,
+    };
     balloons.push(b);
     world.scene.add(world.createBalloonVisual(b));
   }
@@ -183,10 +212,23 @@ function spawnDemo() {
     const o = world.createGroundTargetVisual(t, i % 2 ? 'central' : 'allied');
     o.position.set(gx, gy, gz);
     world.scene.add(o);
-    grounds.push({ id: nextId++, kind: 'ground', type: t, side: 'allied', position: o.position.clone(), heading: 0, health: 1, destroyed: false });
+    grounds.push({
+      id: nextId++,
+      kind: 'ground',
+      type: t,
+      side: 'allied',
+      position: o.position.clone(),
+      heading: 0,
+      health: 1,
+      destroyed: false,
+    });
   });
   // Flak field.
-  for (let i = 0; i < 10; i++) world.handleEvent({ type: 'flak-burst', position: center.clone().add(new Vector3((Math.random() - 0.5) * 500, 150 + Math.random() * 200, (Math.random() - 0.5) * 500)) });
+  for (let i = 0; i < 10; i++)
+    world.handleEvent({
+      type: 'flak-burst',
+      position: center.clone().add(new Vector3((Math.random() - 0.5) * 500, 150 + Math.random() * 200, (Math.random() - 0.5) * 500)),
+    });
 }
 $('demo').addEventListener('click', spawnDemo);
 $('flak').addEventListener('click', () => {
@@ -205,7 +247,10 @@ if (params.get('fx') === 'flak') {
   const fire = () => {
     const f = new Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
     for (let i = 0; i < 4; i++) {
-      const p = camera.position.clone().addScaledVector(f, 220 + Math.random() * 260).add(new Vector3((Math.random() - 0.5) * 240, (Math.random() - 0.3) * 80, (Math.random() - 0.5) * 120));
+      const p = camera.position
+        .clone()
+        .addScaledVector(f, 220 + Math.random() * 260)
+        .add(new Vector3((Math.random() - 0.5) * 240, (Math.random() - 0.3) * 80, (Math.random() - 0.5) * 120));
       world.handleEvent({ type: 'flak-burst', position: p });
     }
   };
@@ -235,16 +280,35 @@ function bombRun(dist = 320, alt = 180, n = 6): void {
   // the sim's own ballistics (stepBomb: drag and the harness wind), as combat's bombs do.
   const lead = 38 * Math.sqrt((2 * alt) / 9.81);
   for (let i = 0; i < n; i++) {
-    const p = c.clone().addScaledVector(side, (i - (n - 1) / 2) * 22).addScaledVector(f, (i % 2) * 14 - lead);
+    const p = c
+      .clone()
+      .addScaledVector(side, (i - (n - 1) / 2) * 22)
+      .addScaledVector(f, (i % 2) * 14 - lead);
     const store = i % 3 === 2 ? 1 : 0;
     setTimeout(() => {
       const position = new Vector3(p.x, terrainHeightAt(p.x, p.z) + alt, p.z);
       world.handleEvent({ type: 'bomb-released', aircraftId: g.id, storeIndex: store, position: position.clone() });
-      harnessBombs.push({ position, velocity: f.clone().multiplyScalar(38), storeIndex: store, massKg: spec.bombs![store].massKg, shooterId: g.id, side: 'central', age: 0 });
+      harnessBombs.push({
+        position,
+        velocity: f.clone().multiplyScalar(38),
+        storeIndex: store,
+        massKg: spec.bombs![store].massKg,
+        shooterId: g.id,
+        side: 'central',
+        age: 0,
+      });
     }, i * 250);
   }
 }
-type HarnessBomb = { position: Vector3; velocity: Vector3; storeIndex: number; massKg: number; shooterId: number; side: 'central'; age: number };
+type HarnessBomb = {
+  position: Vector3;
+  velocity: Vector3;
+  storeIndex: number;
+  massKg: number;
+  shooterId: number;
+  side: 'central';
+  age: number;
+};
 const harnessBombs: HarnessBomb[] = [];
 function stepHarnessBombs(dt: number): void {
   for (let i = harnessBombs.length - 1; i >= 0; i--) {
@@ -255,7 +319,13 @@ function stepHarnessBombs(dt: number): void {
     if (b.position.y > gy) continue;
     harnessBombs.splice(i, 1);
     const store = AIRCRAFT.gotha_gv.bombs![b.storeIndex];
-    world.handleEvent({ type: 'bomb-exploded', shooterId: b.shooterId, position: new Vector3(b.position.x, gy, b.position.z), explosiveKg: store.explosiveKg, damagedTargetIds: [] });
+    world.handleEvent({
+      type: 'bomb-exploded',
+      shooterId: b.shooterId,
+      position: new Vector3(b.position.x, gy, b.position.z),
+      explosiveKg: store.explosiveKg,
+      damagedTargetIds: [],
+    });
   }
 }
 if (params.get('fx') === 'bombs') setTimeout(() => bombRun(), 500);
@@ -315,7 +385,13 @@ function frame(now: number) {
       gunTimer = 0.07;
       const a = aircraft[0];
       const dir = a.state.velocity.clone().normalize();
-      bullets.push({ position: a.state.position.clone().addScaledVector(dir, 4), velocity: dir.multiplyScalar(800).add(a.state.velocity), tracer: bullets.length % 2 === 0, side: 'allied', age: 0 });
+      bullets.push({
+        position: a.state.position.clone().addScaledVector(dir, 4),
+        velocity: dir.multiplyScalar(800).add(a.state.velocity),
+        tracer: bullets.length % 2 === 0,
+        side: 'allied',
+        age: 0,
+      });
     }
     for (const b of bullets) {
       b.age += dt;
@@ -326,7 +402,7 @@ function frame(now: number) {
   }
   camera.updateMatrixWorld();
   stepHarnessBombs(dt);
-  world.update(dt, camera, worldQuery, bullets as BulletView[], harnessBombs);
+  world.update(dt, camera, worldQuery, bullets, harnessBombs);
   world.render(camera);
   const s = world.stats();
   $('stats').textContent =

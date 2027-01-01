@@ -11,10 +11,24 @@ describe('ammunition', () => {
     const player = makeAircraft({ aircraftId: 'bristol_f2b', side: 'allied', x: 0, z: 0, alt: 1000, heading: 0 });
     player.guns = createGunStates(player.spec, true);
     const view = buildHudView({
-      player, world: new TestWorld(), camera: new PerspectiveCamera(), settings: DEFAULT_SETTINGS, timeScale: 1, cameraMode: 'cockpit',
-      padlockId: null, padlockObstructed: false, targetId: null, aimDirection: null, waypointIndex: 0, wingmanOrders: new Map(), hint: null,
+      player,
+      world: new TestWorld(),
+      camera: new PerspectiveCamera(),
+      settings: DEFAULT_SETTINGS,
+      timeScale: 1,
+      cameraMode: 'cockpit',
+      padlockId: null,
+      padlockObstructed: false,
+      targetId: null,
+      aimDirection: null,
+      waypointIndex: 0,
+      wingmanOrders: new Map(),
+      hint: null,
     });
-    expect(view.guns.map((g) => [g.roundsLeft, g.spares])).toEqual([[Infinity, Infinity], [Infinity, Infinity]]);
+    expect(view.guns.map((g) => [g.roundsLeft, g.spares])).toEqual([
+      [Infinity, Infinity],
+      [Infinity, Infinity],
+    ]);
   });
 });
 

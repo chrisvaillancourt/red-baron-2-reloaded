@@ -126,7 +126,10 @@ function hangar(side: Side): Group {
   g.add(box(22, 6, 2, wallMat, 0, 0, 12));
   g.add(box(2, 6, 24, wallMat, -11, 0, 0));
   g.add(box(2, 6, 24, wallMat, 11, 0, 0));
-  const roof = new Mesh(new CylinderGeometry(12.5, 12.5, 26, 16, 1, true, -Math.PI / 2, Math.PI), side === 'central' ? mats.red : mats.canvasDark);
+  const roof = new Mesh(
+    new CylinderGeometry(12.5, 12.5, 26, 16, 1, true, -Math.PI / 2, Math.PI),
+    side === 'central' ? mats.red : mats.canvasDark,
+  );
   roof.rotation.x = -Math.PI / 2;
   roof.scale.set(1, 1, 0.4);
   roof.position.y = 6;

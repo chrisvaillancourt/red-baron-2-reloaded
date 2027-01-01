@@ -22,9 +22,28 @@ describe('SoundBank', () => {
     const warmed = made.length;
     expect(warmed).toBeGreaterThan(30); // several sounds have variants
     const flight: SoundId[] = [
-      'gun:vickers', 'gun:spandau', 'gun:lewis', 'gun:parabellum', 'gun:hotchkiss', 'hit:fabric', 'hit:wood', 'hit:metal',
-      'whizz', 'flak', 'explosion', 'explosion-small', 'whoomph', 'crash', 'jam', 'hammer', 'latch', 'dryclick', 'scrape',
-      'bomb-release', 'bomb-whistle', 'bomb-burst',
+      'gun:vickers',
+      'gun:spandau',
+      'gun:lewis',
+      'gun:parabellum',
+      'gun:hotchkiss',
+      'hit:fabric',
+      'hit:wood',
+      'hit:metal',
+      'whizz',
+      'flak',
+      'explosion',
+      'explosion-small',
+      'whoomph',
+      'crash',
+      'jam',
+      'hammer',
+      'latch',
+      'dryclick',
+      'scrape',
+      'bomb-release',
+      'bomb-whistle',
+      'bomb-burst',
     ];
     for (const id of flight) bank.get(id);
     for (const kind of ['rotary9', 'inline6', 'v8', 'v12'] as const) bank.engine(kind);

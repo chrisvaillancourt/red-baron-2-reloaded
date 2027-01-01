@@ -18,9 +18,24 @@ export default async function aiEquivalence({ load, input }) {
   const SAMPLE_EVERY = 12; // physics steps (120 Hz) between samples: 10 Hz
   const cases = [
     // 146-198 shots, 9-21 hits.
-    ...[1, 2, 3].map((seed) => ({ id: `furball/4v4/${seed}`, kind: 'furball', seed, seconds: 60, suites: ['default'], min: { 'gun-fired': 20, 'bullet-hit': 2 } })),
+    ...[1, 2, 3].map((seed) => ({
+      id: `furball/4v4/${seed}`,
+      kind: 'furball',
+      seed,
+      seconds: 60,
+      suites: ['default'],
+      min: { 'gun-fired': 20, 'bullet-hit': 2 },
+    })),
     // Long enough for a kill (aircraft-destroyed and its aftermath enter the trace). 307 shots, 49 hits, 1 kill.
-    { id: 'furball/4v4-veteran/1', kind: 'furball', seed: 1, seconds: 85, skills: ['veteran', 'regular'], suites: ['default'], min: { 'gun-fired': 30, 'bullet-hit': 5, 'aircraft-destroyed': 1 } },
+    {
+      id: 'furball/4v4-veteran/1',
+      kind: 'furball',
+      seed: 1,
+      seconds: 85,
+      skills: ['veteran', 'regular'],
+      suites: ['default'],
+      min: { 'gun-fired': 30, 'bullet-hit': 5, 'aircraft-destroyed': 1 },
+    },
     // 24 shots.
     { id: 'raid/escorted/1', kind: 'raid', seed: 1, seconds: 40, suites: ['default'], min: { 'gun-fired': 3 } },
     // 73 shots, 2 hits.
@@ -28,7 +43,14 @@ export default async function aiEquivalence({ load, input }) {
     // 72 shots, 2 hits.
     { id: 'quick/dogfight/7000', kind: 'quick', seed: 7000, seconds: 30, suites: ['default'], min: { 'gun-fired': 10, 'bullet-hit': 1 } },
     // Longer variants for a heavier refactor check; not part of the CI default. 533-594 shots, 32-82 hits.
-    ...[4, 5, 6].map((seed) => ({ id: `furball/4v4/${seed}/long`, kind: 'furball', seed, seconds: 150, suites: ['long'], min: { 'gun-fired': 50, 'bullet-hit': 5 } })),
+    ...[4, 5, 6].map((seed) => ({
+      id: `furball/4v4/${seed}/long`,
+      kind: 'furball',
+      seed,
+      seconds: 150,
+      suites: ['long'],
+      min: { 'gun-fired': 50, 'bullet-hit': 5 },
+    })),
     // 25 flak bursts; no shots, hits or bomb events in 120 s.
     { id: 'quick/bombing/7001/long', kind: 'quick-bombing', seed: 7001, seconds: 120, suites: ['long'], min: { 'flak-burst': 3 } },
   ];
@@ -40,10 +62,12 @@ export default async function aiEquivalence({ load, input }) {
   let selected;
   if (input.suite !== undefined) {
     const suites = Array.isArray(input.suite) ? input.suite : [input.suite];
-    if (!suites.length || suites.some((s) => !['all', 'default', 'long'].includes(s)) || new Set(suites).size !== suites.length) throw new Error('Invalid or empty suite selection');
+    if (!suites.length || suites.some((s) => !['all', 'default', 'long'].includes(s)) || new Set(suites).size !== suites.length)
+      throw new Error('Invalid or empty suite selection');
     selected = cases.filter((c) => suites.includes('all') || c.suites.some((s) => suites.includes(s)));
   } else if (Array.isArray(input.cases) && input.cases.length) {
-    if (new Set(input.cases).size !== input.cases.length || input.cases.some((id) => !cases.some((c) => c.id === id))) throw new Error('Unknown or duplicate case selection');
+    if (new Set(input.cases).size !== input.cases.length || input.cases.some((id) => !cases.some((c) => c.id === id)))
+      throw new Error('Unknown or duplicate case selection');
     selected = cases.filter((c) => input.cases.includes(c.id));
   } else throw new Error('Input must explicitly select a nonempty suite or cases');
   if (!selected.length) throw new Error('Selection contains no cases');
@@ -104,7 +128,13 @@ export default async function aiEquivalence({ load, input }) {
       },
       finish(world) {
         // Events after the last sample still count: keep them in a final sample.
-        if (pending.length) samples.push({ aircraft: world.aircraft.map((ac) => aircraftSample(ac, controllers().get(ac.id))), events: pending, step: tally.steps, t: world.time });
+        if (pending.length)
+          samples.push({
+            aircraft: world.aircraft.map((ac) => aircraftSample(ac, controllers().get(ac.id))),
+            events: pending,
+            step: tally.steps,
+            t: world.time,
+          });
         pending = [];
       },
     };
@@ -128,12 +158,37 @@ export default async function aiEquivalence({ load, input }) {
     const tr = tracer(() => world.controllers);
     if (c.kind === 'furball') {
       const tap = harnessTap(tr);
-      const run = combatRun({ a: 'se5a', sa: c.skills?.[0] ?? 'regular', b: 'albatros_dv', sb: c.skills?.[1] ?? 'regular', n: 4, seed: c.seed, seconds: c.seconds, tap: (w) => { world = w; tap(w); } });
+      const run = combatRun({
+        a: 'se5a',
+        sa: c.skills?.[0] ?? 'regular',
+        b: 'albatros_dv',
+        sb: c.skills?.[1] ?? 'regular',
+        n: 4,
+        seed: c.seed,
+        seconds: c.seconds,
+        tap: (w) => {
+          world = w;
+          tap(w);
+        },
+      });
       world = run.world;
     } else if (c.kind === 'low-level') {
       const tap = harnessTap(tr);
       let last = null;
-      lowLevelRun({ a: 'se5a', sa: 'regular', b: 'fokker_dvii', sb: 'veteran', n: [2, 2], seed: c.seed, seconds: c.seconds, kind: 'bounce', tap: (w) => { world = last = w; tap(w); } });
+      lowLevelRun({
+        a: 'se5a',
+        sa: 'regular',
+        b: 'fokker_dvii',
+        sb: 'veteran',
+        n: [2, 2],
+        seed: c.seed,
+        seconds: c.seconds,
+        kind: 'bounce',
+        tap: (w) => {
+          world = last = w;
+          tap(w);
+        },
+      });
       world = last;
     } else if (c.kind === 'raid') {
       world = new SimWorld({ seed: c.seed, frontX: -100000, realism: STANDARD_REALISM });
@@ -144,19 +199,68 @@ export default async function aiEquivalence({ load, input }) {
       const wing = world.addAircraft({ aircraftId: 'dh4', side: 'allied', x: -36, z: 45, alt: 2506, heading: EAST, flightId: 'b' });
       world.addAI(lead, 'regular', { role: 'friendly', task: 'bomb', seed: c.seed * 100 + lead.id });
       world.addAI(wing, 'regular', { role: 'friendly', task: 'bomb', leaderId: lead.id, formationSlot: 1, seed: c.seed * 100 + wing.id });
-      const camel = world.addAircraft({ aircraftId: 'sopwith_camel', side: 'allied', x: -250, z: 0, alt: 2800, heading: EAST, flightId: 'x' });
+      const camel = world.addAircraft({
+        aircraftId: 'sopwith_camel',
+        side: 'allied',
+        x: -250,
+        z: 0,
+        alt: 2800,
+        heading: EAST,
+        flightId: 'x',
+      });
       world.addAI(camel, 'regular', { role: 'friendly', task: 'escort', seed: c.seed * 100 + camel.id });
       for (let i = 0; i < 2; i++) {
-        const dv = world.addAircraft({ aircraftId: 'albatros_dv', side: 'central', x: 2200 + i * 80, z: 300 - i * 120, alt: 2700 + i * 40, heading: -EAST, flightId: 'e', skill: 'veteran' });
+        const dv = world.addAircraft({
+          aircraftId: 'albatros_dv',
+          side: 'central',
+          x: 2200 + i * 80,
+          z: 300 - i * 120,
+          alt: 2700 + i * 40,
+          heading: -EAST,
+          flightId: 'e',
+          skill: 'veteran',
+        });
         world.addAI(dv, 'veteran', { role: 'enemy', task: 'defend', seed: c.seed * 100 + dv.id });
       }
       const tap = harnessTap(tr);
-      runSim(world, c.seconds, { onStep: () => void tap(world) });
+      runSim(world, c.seconds, { onStep: () => tap(world) });
     } else {
       // The integrated game path: production mission build, SimCore stepping, event bus.
-      const mission = c.kind === 'quick'
-        ? buildQuickMission({ type: 'dogfight', playerAircraft: 'sopwith_camel', enemyAircraft: 'albatros_dv', wingmen: 2, enemyCount: 3, wingmanSkill: 'regular', enemySkill: 'regular', altitudeM: 2000, startPosition: 'head-on', timeOfDay: 'midday', cloudCover: 0 }, c.seed)
-        : buildQuickMission({ type: 'bombing', playerAircraft: 'dh4', enemyAircraft: 'fokker_dvii', wingmen: 2, enemyCount: 2, wingmanSkill: 'regular', enemySkill: 'regular', altitudeM: 2500, startPosition: 'head-on', timeOfDay: 'midday', cloudCover: 0, escortCount: 2 }, c.seed);
+      const mission =
+        c.kind === 'quick'
+          ? buildQuickMission(
+              {
+                type: 'dogfight',
+                playerAircraft: 'sopwith_camel',
+                enemyAircraft: 'albatros_dv',
+                wingmen: 2,
+                enemyCount: 3,
+                wingmanSkill: 'regular',
+                enemySkill: 'regular',
+                altitudeM: 2000,
+                startPosition: 'head-on',
+                timeOfDay: 'midday',
+                cloudCover: 0,
+              },
+              c.seed,
+            )
+          : buildQuickMission(
+              {
+                type: 'bombing',
+                playerAircraft: 'dh4',
+                enemyAircraft: 'fokker_dvii',
+                wingmen: 2,
+                enemyCount: 2,
+                wingmanSkill: 'regular',
+                enemySkill: 'regular',
+                altitudeM: 2500,
+                startPosition: 'head-on',
+                timeOfDay: 'midday',
+                cloudCover: 0,
+                escortCount: 2,
+              },
+              c.seed,
+            );
       const core = new SimCore(headlessModules, mission, () => STANDARD_REALISM, { aiPlayer: true });
       const coreTracer = tracer(() => core.ai);
       const unsubscribe = core.bus.onAny((e) => coreTracer.events([e]));
@@ -184,7 +288,9 @@ export default async function aiEquivalence({ load, input }) {
     availableCaseIds: cases.map((c) => c.id),
     // Array order is the comparison order: the first differing case, then sample, wins.
     cases: observations,
-    tally: requireCoverage('ai-equivalence', Object.fromEntries(observations.map((o) =>
-      [o.id, { counts: o.tally.events, minimums: selected.find((c) => c.id === o.id).min }]))),
+    tally: requireCoverage(
+      'ai-equivalence',
+      Object.fromEntries(observations.map((o) => [o.id, { counts: o.tally.events, minimums: selected.find((c) => c.id === o.id).min }])),
+    ),
   };
 }

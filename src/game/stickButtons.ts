@@ -12,8 +12,18 @@ export type StickAction = EdgeAction | 'fire' | 'blip' | 'none';
 
 /** By button: the number printed on the stick, less one. */
 export const DEFAULT_STICK_BUTTONS: readonly StickAction[] = [
-  'fire', 'viewToggle', 'blip', 'clearJam', 'viewPadlock', 'padlockNearest',
-  'nextTarget', 'viewChase', 'map', 'pause', 'timeNormal', 'timeCompress',
+  'fire',
+  'viewToggle',
+  'blip',
+  'clearJam',
+  'viewPadlock',
+  'padlockNearest',
+  'nextTarget',
+  'viewChase',
+  'map',
+  'pause',
+  'timeNormal',
+  'timeCompress',
 ];
 
 /** The layout in force: the player's, or the default until they change it. */
@@ -28,7 +38,9 @@ export interface StickContext {
 
 /** At a gun these pilot's actions give way to the crew's. */
 const AT_GUN: Partial<Record<StickAction, StickAction>> = {
-  viewPadlock: 'stationPrev', padlockNearest: 'stationNext', viewChase: 'stationPilot',
+  viewPadlock: 'stationPrev',
+  padlockNearest: 'stationNext',
+  viewChase: 'stationPilot',
 };
 const IN_BOMBSIGHT: Partial<Record<StickAction, StickAction>> = { viewToggle: 'releaseBomb' };
 
@@ -68,8 +80,18 @@ export function stickActionLabel(action: StickAction): string {
 
 /** Key actions a button can't stand in for: the stick, twist, lever and hat have them. */
 const AXIS_ACTIONS = new Set([
-  'pitchUp', 'pitchDown', 'rollLeft', 'rollRight', 'yawLeft', 'yawRight', 'throttleUp', 'throttleDown',
-  'lookLeft', 'lookRight', 'lookBack', 'lookUp',
+  'pitchUp',
+  'pitchDown',
+  'rollLeft',
+  'rollRight',
+  'yawLeft',
+  'yawRight',
+  'throttleUp',
+  'throttleDown',
+  'lookLeft',
+  'lookRight',
+  'lookBack',
+  'lookUp',
 ]);
 
 /** Everything a button can do, grouped as the key bindings are. */
