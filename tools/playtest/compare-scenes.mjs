@@ -494,7 +494,7 @@ export const SCENES = [
 
 /**
  * An aircraft's own shadow on the ground, as its pilot would look for it: the camera 14 m sunward of a demo
- * aircraft and 8 m above it, looking down the sun's ray to where its shadow falls. `alt` is above sea level;
+ * aircraft, 40 m to its side and 8 m above, looking down to where its shadow falls. `alt` is above sea level;
  * the ground near Bapaume is at about 100 m.
  */
 function ownShadowScenes() {
@@ -520,9 +520,11 @@ function ownShadowScenes() {
           const t = (p.y - g) / Math.max(0.1, sd.y);
           const s = new V(p.x - sd.x * t, g, p.z - sd.z * t);
           const hz = new V(sd.x, 0, sd.z).normalize();
+          // Beside the sun's ray, or the aircraft would hide its own shadow.
           camera.position
             .copy(p)
             .addScaledVector(hz, 14)
+            .addScaledVector(new V(-hz.z, 0, hz.x), 40)
             .add(new V(0, 8, 0));
           camera.up.set(0, 1, 0);
           camera.lookAt(s);
