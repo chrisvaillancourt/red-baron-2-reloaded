@@ -2,7 +2,7 @@
 // page.evaluate, which sends only its source, so none may use anything outside itself.
 
 /** The fixed cameras of perf:counts and perf:layers, in the order they are visited. */
-export const VIEWS = ['cockpit', 'chase', 'fight', 'down', 'low', 'woods'];
+export const VIEWS = ['cockpit', 'chase', 'fight', 'down', 'low', 'woods', 'hedges'];
 
 /**
  * The woods camera, in world coordinates: 60 m up, 700 m south of Vert Galand aerodrome
@@ -12,12 +12,18 @@ export const VIEWS = ['cockpit', 'chase', 'fight', 'down', 'low', 'woods'];
 export const WOODS = { x: -33413, z: 18904, back: 700, height: 60, pitchDeg: 8 };
 
 /**
+ * The hedges camera, placed as the woods one: 60 m up over the hedged fields of Flanders west of
+ * Poperinghe, looking north and 8 degrees down, where the hedgerows are thickest.
+ */
+export const HEDGES = { x: -3800, z: -61000, back: 700, height: 60, pitchDeg: 8 };
+
+/**
  * Point the game's camera at view `name` and wait until the scene stops changing: nothing left
  * to stream in, and the same counts for three frames and a second. The tree layer packs what has
  * arrived only every 300 ms, so three frames alone can count before the last trees are drawn.
  * Keeps the camera in `window.__perfCamera` and returns the draw calls and triangles.
  */
-export async function settleView({ name, woods, timeoutMs }) {
+export async function settleView({ name, woods, hedges, timeoutMs }) {
   const session = window.__rb2.session;
   const world = window.__rb2render;
   const ground = (x, z) => session.world.groundHeightAt(x, z);
@@ -26,14 +32,18 @@ export async function settleView({ name, woods, timeoutMs }) {
   const at = session.player.state.position.clone();
   const from = (x, y, z) => new V(x, y, z).applyQuaternion(Q).add(at);
   const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
-  const woodsEye = new V(woods.x, ground(woods.x, woods.z + woods.back) + woods.height, woods.z + woods.back);
+  const fixed = (p) => {
+    const eye = new V(p.x, ground(p.x, p.z + p.back) + p.height, p.z + p.back);
+    return [eye, new V(p.x, eye.y - p.back * Math.tan((p.pitchDeg * Math.PI) / 180), p.z)];
+  };
   const cameras = {
     cockpit: null,
     chase: [from(0, 6, 28), from(0, 0, -60)],
     fight: [from(60, 40, 160), from(0, 0, -900)],
     down: [from(0, -10, -40), from(0, 0, -700).setY(0)], // clear of the player's own aircraft
     low: [from(0, 0, 0).setY(ground(at.x, at.z) + 60), from(0, 0, -900).setY(ground(at.x, at.z) + 20)],
-    woods: [woodsEye, new V(woods.x, woodsEye.y - woods.back * Math.tan((woods.pitchDeg * Math.PI) / 180), woods.z)],
+    woods: fixed(woods),
+    hedges: fixed(hedges),
   };
   if (!(name in cameras)) throw new Error(`No view "${name}".`);
   const cam = cameras[name];
