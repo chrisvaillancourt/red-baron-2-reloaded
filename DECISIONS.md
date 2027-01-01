@@ -1809,7 +1809,7 @@ and still break the game.
 - **Without a GPU the tests draw less:** Low graphics at a quarter of the resolution (`playwright.config.ts`). The page keeps its
   size, so layout and clicks are the same. On the M3 Max that took software rendering from 2 to 17 frames a second.
 - **What still needs the Mac:** frame rate and stutter (`pnpm perf:flight`), how the game looks on High, the 20-flight soak, and
-  real controllers. Run the suite on the GPU too for a change to rendering, three.js or Vite.
+  real controllers. Run the suite on a GPU too, here or on GitHub's Macs (D-139), for a change to rendering, three.js or Vite.
 - **A deploy doesn't wait for it.** It runs before the merge, and every push to `main` still has to pass the unit tests.
 - **Real time stays** where the thing itself runs on it: sound, speed measurements, the streaming limits behind the
   loading screen, and how long a message stays on the HUD, because that is time to read it.
@@ -1914,7 +1914,8 @@ drawing every frame, and 77 s drawing on demand.
   shader failed a crew test that draws nothing. A bad draw call never failed one; Chrome logs it as a warning, and the specs read errors.
 - **Draws into a texture stay on,** because the game does those once and keeps the result (the sky's reflections).
 - **Airfield Defense takes a picture now,** or CI would never draw that scene.
-- **GitHub's Macs were tried and left.** They have a real GPU and are free for a public repository. Five ran the whole suite in
-  4.1 minutes, drawing every frame at full graphics, against 4.9 on six Linux machines drawing on demand. But only five Mac jobs
-  run at once, and about half of the pull request runs so far started while another's was still going, so they would
-  queue. One of three trial runs also waited five minutes for a machine.
+- **GitHub's Macs run the suite only when started by hand,** for a change to rendering, three.js or Vite (`browser-tests.yml`
+  says how). They have a real GPU and are free for a public repository. Five ran the whole suite in 4.1 minutes, drawing every
+  frame at full graphics, against 4.9 on six Linux machines drawing on demand. But only five Mac jobs run at once, and about
+  half of the pull request runs so far started while another's was still going, so they would queue. One of three trial runs
+  also waited five minutes for a machine.
