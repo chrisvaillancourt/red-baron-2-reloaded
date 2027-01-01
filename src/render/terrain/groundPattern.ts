@@ -872,7 +872,12 @@ function fieldsRich(ctx: Ctx): void {
               .mul(fade(px, 18, 40)),
           );
         const lodged = smoothstep(0.66, 0.82, tblob(p.div(17).add(fid.mul(23)))).mul(fade(px, 10, 30));
-        fieldCol.mulAssign(sheen.add(1).sub(lodged.mul(0.16)));
+        // Lit bands go golden (less blue), so the sheen reads as ripe ears, not as grey.
+        fieldCol.mulAssign(
+          vec3(sheen, sheen, min(sheen, sheen.mul(0.4)))
+            .add(1)
+            .sub(lodged.mul(0.16)),
+        );
       });
       ctx.bump.addAssign(drill.sub(0.5).mul(0.03).mul(tillK));
     })
@@ -949,10 +954,14 @@ function fieldsRich(ctx: Ctx): void {
         fieldCol.mulAssign(cl.mul(0.3).add(1));
         ctx.bump.addAssign(cl.mul(0.06));
       });
-      const flint = smoothstep(0.58, 0.8, tblob(p.div(34).add(2)))
-        .mul(float(1).sub(flanders))
-        .mul(0.3);
-      fieldCol.assign(mix(fieldCol, chalk.mul(0.92), flint));
+      // Chalk shows on the crowns of the lands, as faint streaks along the plowing, in Artois only (north of the
+      // Somme's loam, south of Flanders' clay): warm off-white, never a grey patch.
+      const artois = smoothstep(50.18, 50.3, float(50.3).sub(p.y.div(111200))).mul(float(1).sub(flanders));
+      const flint = smoothstep(0.62, 0.95, crown)
+        .mul(smoothstep(0.45, 0.75, tblob(p.div(60).add(2))))
+        .mul(artois)
+        .mul(0.16);
+      fieldCol.assign(mix(fieldCol, chalk.mul(vec3(1.08, 1.02, 0.9)), flint));
       ctx.trough.assign(max(dead, float(1).sub(slice).mul(0.6)));
       ctx.exposed.assign(slice.mul(0.5).add(crown.mul(0.5)).mul(float(1).sub(dead)));
     })
