@@ -345,6 +345,15 @@ describe('HUD crew stations', () => {
     expect([seen(), drawn()]).toEqual([['PILOT 1/2', 'BOMBS 4/4 · 112 lb R.L.', 'Vickers', 'Lewis'], []]);
   });
 
+  it('dims a gun only while another seat works it, when the pilot has no gun of his own', () => {
+    const { hud, host } = mount();
+    const dimmed = (observer: boolean) => {
+      hud.update(view({ guns: [lewis({ observer })] }));
+      return getComputedStyle(host.querySelector('.hud-gun')!).opacity;
+    };
+    expect([dimmed(true), dimmed(false), dimmed(true)]).toEqual(['0.6', '1', '0.6']);
+  });
+
   it('calls the release and lights the impact mark', () => {
     const { hud, host } = mount();
     const cue = (change: Partial<HudBombsight>) => {
