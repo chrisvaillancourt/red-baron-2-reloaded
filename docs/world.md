@@ -150,14 +150,16 @@ checks take `--ground`, compare:builds `--before-ground` and `--after-ground`).
   chunks under it, so the count of tiles a frame matters as much as the texels. New strips are painted at once, one tile
   per piece the wrap-around cuts (about 30,000 texels a frame in fast flight). After a jump (a cut, a teleport) a
   level whose new strips exceed a quarter of it stops being read and is repainted in rows, coarsest first, within
-  480 k texels a frame (`recoveryBudget`, about 1.5 ms on an M3 Max). Until then a pixel that wants a level not yet
+  360 k texels a frame (`recoveryBudget`, about 1 ms on an M3 Max). Until then a pixel that wants a level not yet
   painted gets the computed pattern (`whileMissing: 'computed'`, as costly as before for the second a cut takes to
   repaint); `'coarser'` reads the next painted level instead, which is cheaper but visibly blurred meanwhile.
 * Stale land use, while the old picture stays readable: a chunk that appears marks its square stale in blocks of
-  size/16 texels, only in the levels it can be read in (from the camera's pixel angle and its distance) and only in
-  those whose texels are finer than the coarser chunk's vertex spacing (a swap shows nowhere else). Stale blocks are
-  repainted finest level first and nearest the camera first, neighbours in a row merged into one tile, within 160 k
-  texels (`budget`, about 0.5 ms) and four tiles a frame. `invalidateAll()` (a new palette, only when it changes)
+  size/16 texels, only in the levels it can be read in (the finest from the camera's pixel angle and its distance, the
+  coarsest from the grazing footprint at its far corner and the camera's height, two levels more for a camera that comes
+  lower or goes farther) and only in those whose texels are finer than the coarser chunk's vertex spacing (a swap shows
+  nowhere else). Stale blocks are
+  repainted finest level first and nearest the camera first, neighbours in a row merged into one tile, within 96 k
+  texels (`budget`, about 0.3 ms) and four tiles a frame. `invalidateAll()` (a new palette, only when it changes)
   marks every block stale; `reset()` and `setMask()` (a new date) forget everything.
 * Reading: the level of the pixel's footprint (the same `px` as the computed pattern) less half a level, so that thin
   lines at shallow angles stay as crisp as computed, but never finer than a level covers, blended with the next level

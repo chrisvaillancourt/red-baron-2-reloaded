@@ -82,11 +82,11 @@ export interface PaintedGroundOptions {
   /** Metres per texel of the finest level (default 0.25). */
   texel?: number;
   /**
-   * Texels of painting a frame, beyond the new strips: stale land use, nearest and finest first (default 160 k: about
-   * 0.5 ms on an M3 Max).
+   * Texels of painting a frame, beyond the new strips: stale land use, nearest and finest first (default 96 k: about
+   * 0.3 ms on an M3 Max).
    */
   budget?: number;
-  /** Texels a frame while a level is being repainted after a jump or a reset (default 480 k: about 1.5 ms). */
+  /** Texels a frame while a level is being repainted after a jump or a reset (default 360 k: about 1 ms). */
   recoveryBudget?: number;
   /**
    * Levels finer than the footprint asks for, read (default 0.5). A level's texels are bilinear-filtered on top of
@@ -147,13 +147,13 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
   const T0 = o.texel ?? 0.25;
   const step = Math.max(2, Math.round(N / 128));
   const plan = new PaintPlan({ size: N, levels: L, texel: T0, step, maxTile: N });
-  const defaultBudget = o.budget ?? 160_000;
-  const recoveryBudget = o.recoveryBudget ?? 480_000;
+  const defaultBudget = o.budget ?? 96_000;
+  const recoveryBudget = o.recoveryBudget ?? 360_000;
   const sharpen = o.sharpen ?? 0.5;
   const whileMissing = o.whileMissing ?? 'computed';
   /** Radians per pixel of the last camera, to tell which levels a chunk is read in. */
   let pxAngle = 0.001;
-  const camAt = { x: 0, z: 0 };
+  const camAt = { x: 0, y: 0, z: 0 };
 
   const target = new RenderTarget(N, N, {
     depth: L,
@@ -258,8 +258,18 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
     // And the levels where the swap shows: a chunk replaces its parent or its four children, so the coarser of the
     // two has vertices twice its own spacing apart, and a level whose texels are that wide or wider can't tell them apart.
     const coarseSpacing = (2 * (b.max.x - b.min.x)) / CHUNK_SEGMENTS;
-    const coarsest = Math.ceil(Math.log2(coarseSpacing / T0)) - 1;
-    plan.invalidate(x0, z0, x1, z1, finest, coarsest);
+    const shows = Math.ceil(Math.log2(coarseSpacing / T0)) - 1;
+    // And no coarser than it can be read from here: at horizontal distance r and height h, a pixel's footprint is at
+    // most about (r² + h²)·pxAngle/h (grazing), at the chunk's far corner; two levels more for a camera that comes
+    // lower or goes farther before the chunk is swapped again.
+    const r = Math.hypot(
+      Math.max(Math.abs(x0 - camAt.x), Math.abs(x1 - camAt.x)),
+      Math.max(Math.abs(z0 - camAt.z), Math.abs(z1 - camAt.z)),
+    );
+    const h = Math.max(1, camAt.y - b.max.y);
+    const widest = ((r * r + h * h) * pxAngle) / h;
+    const read = Math.ceil(Math.log2(Math.max(1e-9, widest / T0)) - sharpen) + 1 + 2;
+    plan.invalidate(x0, z0, x1, z1, finest, Math.min(shows, read));
   }
 
   const savedViewport = new Vector4();
@@ -346,6 +356,7 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
       const cx = e[12];
       const cz = e[14];
       camAt.x = cx;
+      camAt.y = e[13];
       camAt.z = cz;
       const cam = camera as PerspectiveCamera;
       if (cam.isPerspectiveCamera) pxAngle = (2 * Math.tan(MathUtils.degToRad(cam.fov) / 2)) / Math.max(1, renderer.domElement.height);
