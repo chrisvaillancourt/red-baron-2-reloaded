@@ -268,8 +268,9 @@ from the ends of its rows (`ends`), so hedges still stand on the painted edges.
 * Snow leaves dark what shows through it: the plow's ridges (the lands read as stripes), stubble, a little of the
   foot of hedged edges, the trench cuts, rivers and woods (about 40% cover). It thins on slopes toward the sun, more in a thaw, is
   trodden and dirty on roads, in towns, on aerodromes and in the churned belt, and fresh shelling leaves mud. Roofs
-  take snow too (`roofSnow` in `facades.ts`, 0 on Low), and so do hedges, streets and roads (`SnowTopMaterial` in
-  `snowTop.ts`, on upward faces, thinner where it is trodden). Trees don't yet.
+  take snow too (`roofSnow` in `facades.ts`, 0 on Low), and so do churches, the hangars, huts and tents of aerodromes,
+  hedges, streets and roads (`SnowTopMaterial` in `snowTop.ts`, on upward faces, so not on walls or the steep spires,
+  and thinner where it is trodden). Trees don't yet.
 * Wet ground: soil darkens by up to about a third (grass by a tenth) once the month or the rain makes it wetter than
   a dry month's damp, and puddles lie on roads. Water stands only in the bottoms of shell holes, darker and glossier
   (through `tWater`, so it shows the sky at a shallow angle) as the ground is sodden, and in the trench cuts; fields,

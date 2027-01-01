@@ -2088,7 +2088,8 @@ Step 6 of the [visuals plan](docs/visuals.md#6-ground).
   once, a little sooner on dark plowed soil than on pasture, until the ground shows through. Wet ground darkens, and water stands only in the bottoms of shell holes and in
   the trench cuts.
 - **Snow also lies on hedges, streets and roads** (`snowTop.ts`), which are layers of their own over the painted ground
-  and stood out as black lines; streets and roads are trodden, so theirs is thinner.
+  and stood out as black lines; streets and roads are trodden, so theirs is thinner. Churches and the aerodromes'
+  hangars, huts and tents take it on their roofs as the houses do.
 - **Cut after the pictures:** a thaw in patches (camouflage) or a field at a time (white paper cut-outs), snow kept
   along hedges, in furrows and on slopes in a thaw (white outlines), ponds in
   damp hollows (blue floods in a thaw, a pale stain in a wet field at a low sun), flat pools over the churned belt

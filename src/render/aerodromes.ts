@@ -50,6 +50,7 @@ import {
   vec4,
 } from 'three/tsl';
 import { movesByItself, StillGroup } from './stillGroup';
+import { SnowTopMaterial } from './snowTop';
 
 type F = Node<'float'>;
 type V2 = Node<'vec2'>;
@@ -190,10 +191,12 @@ function tent(): BufferGeometry {
 
 export class AerodromeLayer {
   readonly group = new StillGroup();
-  private readonly canvasMat = new MeshStandardMaterial({ color: 0xb1a584, roughness: 0.95, side: DoubleSide });
-  private readonly germanCanvasMat = new MeshStandardMaterial({ color: 0x8d8876, roughness: 0.95, side: DoubleSide });
-  private readonly woodMat = new MeshStandardMaterial({ color: 0x5b4632, roughness: 0.9 });
-  private readonly tentMat = new MeshStandardMaterial({ color: 0xc4b894, roughness: 0.95 });
+  // Hangars, huts and tents take the day's snow on their roofs (snowTop.ts). Settled: they stand still, and besides
+  // the camera they read only the snow, which is in renderGroup.
+  private readonly canvasMat = settle(new SnowTopMaterial({ color: 0xb1a584, roughness: 0.95, side: DoubleSide }, 0.9));
+  private readonly germanCanvasMat = settle(new SnowTopMaterial({ color: 0x8d8876, roughness: 0.95, side: DoubleSide }, 0.9));
+  private readonly woodMat = settle(new SnowTopMaterial({ color: 0x5b4632, roughness: 0.9 }, 0.9));
+  private readonly tentMat = settle(new SnowTopMaterial({ color: 0xc4b894, roughness: 0.95 }, 0.8));
   private readonly sockMat = new MeshStandardMaterial({ color: 0xe0dcd0, roughness: 0.8, side: DoubleSide });
   private readonly grassMat = lieOnGround(new MeshStandardNodeMaterial({ map: mownTexture(), roughness: 0.95, color: 0x6e8a44 }));
   private readonly markMat = lieOnGround(new MeshStandardNodeMaterial({ color: 0xe8e4d8, roughness: 0.9 }));

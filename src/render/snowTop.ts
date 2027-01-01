@@ -1,7 +1,8 @@
 /**
- * Snow on top of what stands or lies on the ground in layers of its own: hedges, garden hedges, streets and roads.
- * The fields' snow is painted into the ground (groundPattern.ts) and the houses' into their roofs (facades.ts);
- * without this, hedges and roads stayed bare dark lines across a white land.
+ * Snow on top of what stands or lies on the ground in layers of its own: hedges, garden hedges, streets and roads,
+ * churches, and the hangars, huts and tents of aerodromes. The fields' snow is painted into the ground
+ * (groundPattern.ts) and the houses' into their roofs (facades.ts); without this, hedges and roads stayed bare dark
+ * lines across a white land, and churches and hangars bare roofs.
  */
 import { MeshStandardNodeMaterial, type MeshStandardNodeMaterialParameters, type NodeBuilder } from 'three/webgpu';
 import { diffuseColor, mix, normalWorld, smoothstep, vec3, vec4 } from 'three/tsl';
