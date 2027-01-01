@@ -87,7 +87,7 @@ avoid generating preview images as well.
 * `tools/blender/build_models.py` — builds and exports every type to `public/models/<id>.glb`
   and optionally renders EEVEE previews. `--stats` prints the largest parts by
   triangle count. The ceiling is 24,000 triangles per model, about three times the models of
-  2026 (Camel 7,832); with the close-up detail below the largest is the Gotha, at 14,536.
+  2026 (Camel 7,832); with the close-up detail below the largest is the Gotha, at 16,096.
   Historical bomber-wave inventory at `ba65d43`: 33 types, 9.0 MB total;
   single-seaters 4.9–6.7k triangles (195–255 KB), two-seaters 6.9–7.7k (260–305 KB),
   Voisin/D.H.9/Breguet 7.5–9.3k, twins 10.3–10.8k (≈420–460 KB), about 1.45× the
@@ -233,8 +233,8 @@ opaque may cross it: `aim_z(y)` gives its height, the sights are built on it, th
 C.III). `aimLine.test.ts` casts a 0.15° cone of rays along it in every type whose pilot has a fixed gun,
 passing only the propeller, glass and crew (the B.E.2c's and the twins' front gunners do sit in the
 way, but their pilots have no fixed gun). `RotaryDetail` spins with the propeller, so it is a draw call of its own. Every mesh whose
-name ends in `Detail` is left out of the distant version (`LEFT_OUT` in `distant.ts`, `SMALL_PARTS` in
-`testing/coverage.ts`), so its triangles don't change; `distant.test.ts` checks that. `Glass` is drawn at
+name ends in `Detail` is left out of the distant version (`LEFT_OUT` in `distant.ts`, which
+`testing/coverage.ts` shares), so its triangles don't change; `distant.test.ts` checks that. `Glass` is drawn at
 opacity 0.3, so the windscreen doesn't tint the view ahead. New parts must touch what holds them (the
 joints test) and stay inside what the distant version covers from outside, or the openings test fails.
 
@@ -250,7 +250,17 @@ Not yet done: scalloped trailing edges in the silhouette (the relief only shades
 inspection rings, aileron horns and cables, spoked wheels, propeller laminations, inline engines'
 manifolds and radiator cores.
 
-Download: all 33 GLBs were 11.3 MB, now 18.0 MB. Camel 7,832 → 11,544 triangles (312 → 562 KB).
+**Smoother where the pilot looks.** The pilot's coaming roll follows its opening after one round of
+corner cutting and has 12 sides (10 before; twins keep 8); the rotary cowling's lip rolls round a quarter
+circle with 40 segments (24 before); the spinner has 20 sides and rings spaced round its curve. The
+instrument board and other unatlased wood use a mahogany-faced plywood (`woodTexture()`): grain along u in
+slow waves, darker figure lines, pores, a change of veneer and lighter worn patches, whose mean colour the
+distant version's `WOOD` follows. `Metal` is worn steel rather than flat black (a little lighter and
+smoother), with filed streaks in its roughness map.
+
+Download: all 33 GLBs were 11.3 MB on main; 18.4 MB after the first round of close-up detail; now 16.9 MB
+with the second round and the normals stored as bytes (`quantize-normals.mjs`, above). Largest: the Gotha, 16,096 triangles.
+Camel 7,832 → 14,140 triangles.
 
 **Matched captures.** In `dev/hangar.html`, use
 `await window.__hangar.show('sopwith_camel', 'Default', {quality: 'high',

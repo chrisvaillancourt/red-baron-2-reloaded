@@ -105,16 +105,22 @@ function surfaceDetail(kind: SurfaceKind): Texture {
   const size = 128;
   const pixels = new Uint8Array(size * size * 4);
   let seed = 173;
+  // Metal: streaks along u, as from a file or emery, each row its own random brightness.
+  const streak = new Float32Array(size);
   for (let y = 0; y < size; y++) {
-    const warp = kind === 'wood' ? 0.3 * Math.sin((y * 2 * Math.PI) / size) : 0;
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    streak[y] = seed / 4294967296;
+  }
+  for (let y = 0; y < size; y++) {
     const weft = kind === 'fabric' ? Math.sin((y * Math.PI) / 2) : 0;
     for (let x = 0; x < size; x++) {
       let relief: number;
-      if (kind === 'wood') relief = 0.5 + 0.5 * Math.sin(2 * Math.PI * (x / 8 + warp));
+      // Wood: the grain runs along u, as in woodTexture.
+      if (kind === 'wood') relief = 0.5 + 0.5 * Math.sin(2 * Math.PI * (y / 8 + 0.3 * Math.sin((x * 2 * Math.PI) / size)));
       else if (kind === 'fabric') relief = 0.5 + 0.25 * (Math.sin((x * Math.PI) / 2) + weft);
       else {
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        relief = seed / 4294967296;
+        relief = 0.6 * streak[y] + 0.25 * streak[(y + 1) % size] + 0.15 * (seed / 4294967296);
       }
       const i = (y * size + x) * 4;
       pixels[i] = Math.round(255 * relief);
@@ -175,10 +181,11 @@ function sharedMaterials(finish: SurfaceFinish): Record<string, Material> {
   };
   const variants = {
     // Gunmetal: moderately metallic so it still reads under a dim sky env map (0.85 went black).
+    // Worn steel rather than flat black: a little lighter and smoother, with filed streaks in the roughness.
     Metal: new MeshStandardMaterial({
-      color: 0x4c4c48,
-      metalness: 0.55,
-      roughness: 0.5,
+      color: 0x5b5a55,
+      metalness: 0.6,
+      roughness: 0.44,
       roughnessMap: detail ? surfaceDetail('metal') : null,
       name: 'Metal',
     }),
@@ -295,22 +302,48 @@ function fittingsMaterial(): MeshStandardMaterial {
 }
 
 let woodTex: Texture | null = null;
+/**
+ * Mahogany-faced plywood, one metre square (the unatlased faces have a UV unit per metre): the grain runs
+ * along u in slow waves, with darker figure lines, pores, a slow change of colour from one plank of veneer
+ * to the next, and lighter, worn patches. Seamless: every wave has a whole number of periods per tile.
+ * Its mean colour stays that of WOOD, which the distant version paints.
+ */
 function woodTexture(): Texture {
   if (woodTex) return woodTex;
   const c = document.createElement('canvas');
-  c.width = 256;
+  c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d')!;
-  const image = ctx.createImageData(c.width, c.height);
-  for (let y = 0; y < c.height; y++) {
-    const warp = 1.3 * Math.sin((y * 2 * Math.PI) / c.height) + 0.35 * Math.sin((y * 8 * Math.PI) / c.height);
-    for (let x = 0; x < c.width; x++) {
-      const phase = (x * 64 * Math.PI) / c.width + warp;
-      const grain = Math.sin(phase) * 7 + Math.sin(phase * 3) * 2;
-      const i = (y * c.width + x) * 4;
-      image.data[i] = 110 + grain;
-      image.data[i + 1] = 73 + grain * 0.75;
-      image.data[i + 2] = 40 + grain * 0.45;
+  const W = c.width,
+    H = c.height;
+  const image = ctx.createImageData(W, H);
+  let seed = 911;
+  const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const pores = new Float32Array(W * H);
+  for (let k = 0; k < 2600; k++) {
+    const px = Math.floor(rnd() * W),
+      py = Math.floor(rnd() * H),
+      len = 3 + Math.floor(rnd() * 9),
+      depth = 0.3 + 0.7 * rnd();
+    for (let i = 0; i < len; i++) pores[py * W + ((px + i) % W)] = Math.max(pores[py * W + ((px + i) % W)], depth);
+  }
+  const TAU = 2 * Math.PI;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const u = x / W,
+        v = y / H;
+      const warp =
+        0.03 * Math.sin(TAU * (u * 2 + 0.2)) + 0.012 * Math.sin(TAU * (u * 5 + v * 1 + 0.6)) + 0.005 * Math.sin(TAU * (u * 13 + v * 2));
+      const phase = TAU * (v + warp) * 46;
+      const line = Math.pow(0.5 + 0.5 * Math.sin(phase), 8); // the darker late wood
+      const soft = 0.5 + 0.5 * Math.sin(phase * 0.5 + 1.3);
+      const plank = 0.5 + 0.5 * Math.sin(TAU * (v * 3 + 0.15 * Math.sin(TAU * u)));
+      const wear = Math.max(0, Math.sin(TAU * (u * 2 + 0.3)) * Math.sin(TAU * (v * 2 + 0.1))) ** 3;
+      const k = 0.9 + 0.08 * soft + 0.1 * plank - 0.2 * line - 0.22 * pores[y * W + x] + 0.12 * wear;
+      const i = (y * W + x) * 4;
+      image.data[i] = Math.min(255, 116 * k + 6 * wear);
+      image.data[i + 1] = Math.min(255, 70 * k + 4 * wear);
+      image.data[i + 2] = Math.min(255, 40 * k + 2 * wear);
       image.data[i + 3] = 255;
     }
   }
@@ -427,7 +460,7 @@ function distantMaterial(): MeshStandardMaterial {
 }
 
 /** Color of the wood texture's grain (woodTexture), as the distant version paints wood. */
-const WOOD = new Color().setRGB(110 / 255, 73 / 255, 40 / 255, SRGBColorSpace);
+const WOOD = new Color().setRGB(110 / 255, 66 / 255, 38 / 255, SRGBColorSpace);
 const _camAt = new Vector3();
 const _rootAt = new Vector3();
 
