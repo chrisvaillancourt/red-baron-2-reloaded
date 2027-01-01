@@ -18,6 +18,9 @@ import type { AircraftEntity, BalloonEntity, GroundTargetEntity, MissionDefiniti
 import type { EventFields } from './eventCodec';
 
 export const SAMPLE_HZ = 20;
+/** Angle of attack and sideslip are kept in steps of this many radians, the load factor of G_STEP g. */
+export const AIR_STEP = 0.001;
+export const G_STEP = 0.01;
 /** The longest stretch a tape keeps, s of flight time. */
 export const WINDOW_S = 15 * 60;
 export const BUDGET_BYTES = 30_000_000;
@@ -109,8 +112,9 @@ function enginesOf(cast: TapeCast): number {
   return Math.max(0, ...cast.aircraft.map(engineSlots));
 }
 function aircraftBytes(cast: TapeCast): number {
-  // pos 12, quat 8, vel 6, spin 6, rpm 2, speed 2, fuel 1, controls 4, guns 2, aim 3 + station 1, zones, flags 2, outcome 1.
-  return 50 + ZONE_COUNT + storesOf(cast) + enginesOf(cast);
+  // pos 12, quat 8, vel 6, spin 6, rpm 2, speed 2, fuel 1, controls 4, guns 2, aim 3 + station 1, zones, flags 2, outcome 1,
+  // angle of attack, sideslip and g 6.
+  return 56 + ZONE_COUNT + storesOf(cast) + enginesOf(cast);
 }
 function frameBytes(cast: TapeCast): number {
   return 8 + 8 + 2 + cast.aircraft.length * aircraftBytes(cast) + cast.balloons.length * 14 + cast.groundTargets.length * 2;
@@ -132,6 +136,8 @@ export class FlightTape {
   readonly speed: Uint16Array;
   readonly fuel: Uint8Array;
   readonly ctl: Int8Array;
+  /** Angle of attack, sideslip (AIR_STEP rad) and load factor (G_STEP g): what the buffet sounds from. */
+  readonly air: Int16Array;
   readonly guns: Uint16Array;
   readonly aim: Int8Array;
   /** 1 + index into crewStations(spec) of the station whose aim `aim` holds; 0 for none. */
@@ -197,6 +203,7 @@ export class FlightTape {
     this.speed = new Uint16Array(n * a);
     this.fuel = new Uint8Array(n * a);
     this.ctl = new Int8Array(n * a * 4);
+    this.air = new Int16Array(n * a * 3);
     this.guns = new Uint16Array(n * a);
     this.aim = new Int8Array(n * a * 3);
     this.aimStation = new Uint8Array(n * a);

@@ -18,6 +18,12 @@ export interface Truth {
   orientation: Quaternion;
   /** Still flying (no outcome yet): a wreck may stop dead between two samples. */
   flying: boolean;
+  /** What the sounds and effects read besides the pose. */
+  heightAboveGround: number;
+  aoa: number;
+  sideslip: number;
+  gLoad: number;
+  angularVelocity: Vector3;
 }
 
 export interface TapedFlight {
@@ -64,6 +70,11 @@ export function tapedQuickFlight(o: TapedFlightOptions): TapedFlight {
           position: a.state.position.clone(),
           orientation: a.state.orientation.clone(),
           flying: a.outcome === null,
+          heightAboveGround: a.state.heightAboveGround,
+          aoa: a.state.aoa,
+          sideslip: a.state.sideslip,
+          gLoad: a.state.gLoad,
+          angularVelocity: a.state.angularVelocity.clone(),
         });
       }
       const falling = core.combat.bombs ?? [];

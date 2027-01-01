@@ -11,7 +11,7 @@ import { Quaternion, Vector3 } from 'three';
 import type { AircraftEntity, BalloonEntity, GroundTargetEntity } from '../../core/types';
 import { createControls, createDamageState, createGunStates } from '../../sim';
 import { decodeEvent, OUTCOMES, type EventFields, type RecordedEvent } from './eventCodec';
-import { DAMAGE_ZONE_KEYS, engineSlots, FLAG, type FlightTape } from './tape';
+import { AIR_STEP, DAMAGE_ZONE_KEYS, engineSlots, FLAG, G_STEP, type FlightTape } from './tape';
 import { SPIN_STEP, VEL_STEP } from './tapeRecorder';
 import { BombTrack, TracerTrack } from './tracks';
 
@@ -203,6 +203,18 @@ export class TapePlayer {
     st.engineRpm = lerp(tape.rpm, 1);
     st.airspeed = lerp(tape.speed, 0.01);
     st.altitude = p.y;
+    // As the sim has it: the crash of a wreck reaching the ground is heard from this (audioEngine.ts).
+    st.heightAboveGround = p.y - tape.cast.world.groundHeightAt(p.x, p.z);
+    const air = (j: number) => tape.air[i0 * 3 + j] + (tape.air[i1 * 3 + j] - tape.air[i0 * 3 + j]) * s;
+    st.aoa = air(0) * AIR_STEP;
+    st.sideslip = air(1) * AIR_STEP;
+    st.gLoad = air(2) * G_STEP;
+    const sp = tape.spin;
+    st.angularVelocity.set(
+      (sp[i0 * 3] + (sp[i1 * 3] - sp[i0 * 3]) * s) * SPIN_STEP,
+      (sp[i0 * 3 + 1] + (sp[i1 * 3 + 1] - sp[i0 * 3 + 1]) * s) * SPIN_STEP,
+      (sp[i0 * 3 + 2] + (sp[i1 * 3 + 2] - sp[i0 * 3 + 2]) * s) * SPIN_STEP,
+    );
     const c = this.aircraft[k].controls;
     const ctl = (j: number) => (tape.ctl[i0 * 4 + j] + (tape.ctl[i1 * 4 + j] - tape.ctl[i0 * 4 + j]) * s) / 127;
     c.pitch = ctl(0);

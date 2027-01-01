@@ -572,7 +572,8 @@ The recorder is pure: it reads `SimCore`'s world, combat and bus, and writes typ
 once, so a frame allocates nothing (`tape.test.ts` counts the garbage collections).
 
 - Frames, 20 a second of flight time: each aircraft's position, orientation, velocity and
-  angular velocity, engine rpm, airspeed, fuel, controls, the guns fired since the last frame,
+  angular velocity, engine rpm, airspeed, angle of attack, sideslip and g, fuel, controls, the
+  guns fired since the last frame,
   the first manned gun station's aim, damage by zone, fire and smoke, crew, engines, bombs
   aboard, outcome and whether it is in play; balloons' position and state; ground targets'
   state; where the frame's bombs in flight are in the bomb ring.

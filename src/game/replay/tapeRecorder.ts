@@ -8,7 +8,7 @@ import type { AircraftEntity, GameEvent } from '../../core/types';
 import { crewStations } from '../../data/crew';
 import { getStationAim } from '../../sim';
 import { encodeEvent, OUTCOMES, recordedEventType, type EventFields } from './eventCodec';
-import { DAMAGE_ZONE_KEYS, FLAG, FlightTape, SAMPLE_HZ, type TapeCast, type TapeSizes } from './tape';
+import { AIR_STEP, DAMAGE_ZONE_KEYS, FLAG, FlightTape, G_STEP, SAMPLE_HZ, type TapeCast, type TapeSizes } from './tape';
 import type { SessionWorld } from '../world';
 
 /** What the recorder reads of a flight: SimCore has it. */
@@ -54,6 +54,16 @@ function writeZones(out: Uint8Array, at: number, z: AircraftEntity['damage']['zo
   out[at + 7] = u8(z.fuselage);
   out[at + 8] = u8(z.controls);
   out[at + 9] = u8(z.guns);
+}
+
+/**
+ * Angle of attack, sideslip and g, cut to whole steps by the array (all stay far inside its range).
+ * Its own function: written inline with clampI16 they made garbage every frame (tape.test.ts).
+ */
+function writeAir(out: Int16Array, at: number, st: AircraftEntity['state']): void {
+  out[at] = st.aoa / AIR_STEP;
+  out[at + 1] = st.sideslip / AIR_STEP;
+  out[at + 2] = st.gLoad / G_STEP;
 }
 
 function flagsOf(ac: AircraftEntity, present: boolean): number {
@@ -174,6 +184,7 @@ export class TapeRecorder {
     tape.ctl[i * 4 + 1] = q8(c.roll);
     tape.ctl[i * 4 + 2] = q8(c.yaw);
     tape.ctl[i * 4 + 3] = q8(c.throttle);
+    writeAir(tape.air, i * 3, st);
     tape.guns[i] = this.fired[s];
     this.fired[s] = 0;
     this.writeAim(i, s, ac);
