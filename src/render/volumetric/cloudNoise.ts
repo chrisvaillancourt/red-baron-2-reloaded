@@ -3,7 +3,8 @@
  *
  * - `shape` (SHAPE_N³): Perlin–Worley, the billows. Gradient noise remapped by cellular noise gives round
  *   lobes with creases between them, the cauliflower of a cumulus top.
- * - `detail` (DETAIL_N³): three octaves of inverted cellular noise, the wisps and crisp edges.
+ * - `detail` (DETAIL_N³): three octaves of inverted cellular noise with rounded cells, the cauliflower bulges
+ *   that displace the surface (in metres, cloudShape.ts `BULGES`) and the wisps.
  *
  * Both tile in all three axes (every lattice and cell index wraps), so the shader can read them with repeat
  * wrapping at any scale. Pure arithmetic with an integer hash: the same bytes in a worker, on the main thread
@@ -29,8 +30,11 @@ function hash3(x: number, y: number, z: number, k: number): number {
 
 const wrap = (i: number, n: number) => ((i % n) + n) % n;
 
-/** Tiling cellular noise at `f` cells per period: 1 at a feature point, falling to 0 a cell away. */
-function worley(x: number, y: number, z: number, f: number, seed: number): number {
+/**
+ * Tiling cellular noise at `f` cells per period: 1 at a feature point, falling to 0 a cell away; linearly (a cone),
+ * or with `round` as 1 - d² (a rounded cap, with a sharp crease where two cells meet: a cauliflower bulge).
+ */
+function worley(x: number, y: number, z: number, f: number, seed: number, round = false): number {
   const px = x * f,
     py = y * f,
     pz = z * f;
@@ -50,7 +54,7 @@ function worley(x: number, y: number, z: number, f: number, seed: number): numbe
         const d = dx * dx + dy * dy + dz * dz;
         if (d < m) m = d;
       }
-  return 1 - Math.min(1, Math.sqrt(m));
+  return 1 - Math.min(1, round ? m : Math.sqrt(m));
 }
 
 /** Tiling gradient noise at `f` lattice cells per period, about -0.7..0.7. */
@@ -105,9 +109,9 @@ export function shapeNoiseAt(x: number, y: number, z: number): number {
   return sat(remap(perlin, 0, 1, w * 0.85 - 0.15, 1)) * 0.6 + w * 0.4;
 }
 
-/** Cellular fbm at a point of the unit cube, 0..1. */
+/** Cellular fbm of rounded cells at a point of the unit cube, 0..1: the bulges, and the wisps. */
 export function detailNoiseAt(x: number, y: number, z: number): number {
-  return worley(x, y, z, 3, 70) * 0.625 + worley(x, y, z, 6, 73) * 0.25 + worley(x, y, z, 12, 76) * 0.125;
+  return worley(x, y, z, 3, 70, true) * 0.625 + worley(x, y, z, 6, 73, true) * 0.25 + worley(x, y, z, 12, 76, true) * 0.125;
 }
 
 function fill(n: number, at: (x: number, y: number, z: number) => number): Uint8Array {

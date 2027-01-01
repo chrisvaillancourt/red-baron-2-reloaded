@@ -10,7 +10,7 @@
 import { Vector2, Vector3, type Data3DTexture, type DataTexture, type RenderTarget, type Vector4 } from 'three';
 import { Fn, Loop, exp, float, max, screenUV, uniform, vec3, vec4 } from 'three/tsl';
 import { NodeMaterial, QuadMesh, type Node, type WebGPURenderer } from 'three/webgpu';
-import { EXTINCTION_GAIN, OPAQUE_PATH_M, cloudDensity, mapAt, type ShapeUniforms } from './cloudShape';
+import { EXTINCTION_GAIN, OPAQUE_PATH_M, auxAt, cloudDensity, mapAt, type ShapeUniforms } from './cloudShape';
 
 export const SHADOW_N = 512;
 
@@ -49,7 +49,7 @@ export class CloudShadowPass {
         const y = u.band.x.add(dy.mul(float(i).add(0.5)));
         const xz = g.add(slope.mul(y));
         const q = vec3(xz.x, y, xz.y);
-        tau.addAssign(cloudDensity(su, q, mapAt(su, xz), false));
+        tau.addAssign(cloudDensity(su, q, mapAt(su, xz), auxAt(su, xz), false));
       });
       const path = dy.div(max(u.sunY, 0.12));
       return vec4(float(1).sub(exp(tau.mul(path).mul(sigma).negate())), 0, 0, 1);

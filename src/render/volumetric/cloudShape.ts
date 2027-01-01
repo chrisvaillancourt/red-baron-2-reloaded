@@ -14,8 +14,8 @@
  *
  * `cloudDensity` (TSL) and `densityCpu` (its CPU twin, for the parity test) are the same arithmetic.
  */
-import { ClampToEdgeWrapping, DataTexture, DataUtils, HalfFloatType, LinearFilter, RGFormat, RGBAFormat, Vector4 } from 'three';
-import { Fn, If, float, max, min, mix, smoothstep, texture, texture3D, vec2, vec3 } from 'three/tsl';
+import { ClampToEdgeWrapping, DataTexture, DataUtils, HalfFloatType, LinearFilter, RGBAFormat, Vector4 } from 'three';
+import { If, float, max, min, mix, smoothstep, texture, texture3D, vec2, vec3 } from 'three/tsl';
 import type { Data3DTexture } from 'three';
 import type { Node } from 'three/webgpu';
 import type { Weather } from '../../core/types';
@@ -29,16 +29,13 @@ type V3 = Node<'vec3'>;
 export const MAP_N = 512;
 /** One optical depth per this many metres of density 1: the AI's OPAQUE_PATH_M (world/clouds.ts). */
 export const OPAQUE_PATH_M = 80;
-/** Metres per period of the shape volume, and of the two detail octaves. */
+/** Metres per period of the shape volume (the bulges' periods are in `BULGES`). */
 export const SHAPE_M = 1800;
-/** The second, finer shape octave: its period as a share of SHAPE_M, and its weight. */
-export const SHAPE_FINE = { scale: 0.38, weight: 0.35 } as const;
-export const DETAIL_M = [430, 120] as const;
 /**
  * Extinction factor on the carved density, so that the mean optical depth along lines of sight equals the AI's
  * (carving removes water at the edges). Fitted by cloudShape.test.ts over many sight lines.
  */
-export const EXTINCTION_GAIN = 1.1;
+export const EXTINCTION_GAIN = 1.0;
 
 /** The AI's stratus slab under heavy overcast (CloudField.densityAt), or null. */
 export function overcastSlab(w: Weather): { lo: number; hi: number; density: number } | null {
@@ -52,10 +49,10 @@ export class CloudMap {
   /** Float copy of the texels (c, middle, half thickness, relief), for the CPU twin. */
   readonly values = new Float32Array(MAP_N * MAP_N * 4);
   private readonly half = new Uint16Array(MAP_N * MAP_N * 4);
-  /** The second map: distance to the nearest cloud (m) and how far downwind (0..1); and its float copy. */
+  /** The second map: distance to the nearest cloud (m), how far downwind (0..1) and the dome's radius (m); and its float copy. */
   readonly aux: DataTexture;
-  readonly auxValues = new Float32Array(MAP_N * MAP_N * 2);
-  private readonly auxHalf = new Uint16Array(MAP_N * MAP_N * 2);
+  readonly auxValues = new Float32Array(MAP_N * MAP_N * 4);
+  private readonly auxHalf = new Uint16Array(MAP_N * MAP_N * 4);
   /** x0, z0 of the map's corner in the drifting frame, and 1 / span. */
   readonly rect = new Vector4(0, 0, 1, 1);
   /** Highest cloud top in the map, metres, for the ray's band. */
@@ -71,7 +68,7 @@ export class CloudMap {
     this.texture.wrapT = ClampToEdgeWrapping;
     this.texture.generateMipmaps = false;
     this.texture.needsUpdate = true;
-    this.aux = new DataTexture(this.auxHalf, MAP_N, MAP_N, RGFormat, HalfFloatType);
+    this.aux = new DataTexture(this.auxHalf, MAP_N, MAP_N, RGBAFormat, HalfFloatType);
     this.aux.minFilter = LinearFilter;
     this.aux.magFilter = LinearFilter;
     this.aux.wrapS = ClampToEdgeWrapping;
@@ -112,6 +109,7 @@ export class CloudMap {
     /** Per texel, how high the chosen dome's column reaches (m, or its q when outside every dome), and its body. */
     const score = new Float32Array(MAP_N * MAP_N).fill(-1e9);
     const owner: CloudBody[] = [];
+    const radius = new Float32Array(MAP_N * MAP_N).fill(200);
     const wl = Math.hypot(w.wind[0], w.wind[2]);
     const wx = wl > 0.5 ? w.wind[0] / wl : 0;
     const wz = wl > 0.5 ? w.wind[2] / wl : 0;
@@ -147,8 +145,9 @@ export class CloudMap {
                     v[k * 4 + 2] = d.h;
                     v[k * 4 + 3] = b.crown - b.floor;
                     owner[k] = b;
+                    radius[k] = d.r;
                   }
-                  // Billows push the surface out to about q = -0.35 (BILLOW): the jump must stop short of that.
+                  // The noise pushes the surface out by up to about 150 m (BULGES): the jump must stop short of that.
                   if (q > -1.2) dist[k] = 0;
                 }
               }
@@ -161,10 +160,12 @@ export class CloudMap {
       for (let x = 0; x < MAP_N; x++) {
         const k = y * MAP_N + x;
         const b = owner[k];
-        rv[k * 2 + 1] = 0;
+        rv[k * 4 + 1] = 0;
+        rv[k * 4 + 2] = radius[k];
+        rv[k * 4 + 3] = 0;
         if (!b) continue;
         const along = ((x0 + (x + 0.5) * texel - b.cx) * wx + (z0 + (y + 0.5) * texel - b.cz) * wz) / (Math.max(b.rx, b.rz) * 0.75);
-        rv[k * 2 + 1] = smooth(0.1, 0.9, along);
+        rv[k * 4 + 1] = smooth(0.1, 0.9, along);
       }
     // Chamfer distance transform (texels), two passes.
     const g = Math.SQRT2;
@@ -181,10 +182,10 @@ export class CloudMap {
     const h = this.half;
     for (let k = 0; k < MAP_N * MAP_N; k++) {
       v[k * 4] = Math.max(-3, v[k * 4]);
-      rv[k * 2] = Math.min(60_000, Math.max(0, dist[k] - 1.5) * texel);
+      rv[k * 4] = Math.min(60_000, Math.max(0, dist[k] - 1.5) * texel);
       for (let c = 0; c < 4; c++) h[k * 4 + c] = DataUtils.toHalfFloat(v[k * 4 + c]);
     }
-    for (let k = 0; k < MAP_N * MAP_N * 2; k++) this.auxHalf[k] = DataUtils.toHalfFloat(rv[k]);
+    for (let k = 0; k < MAP_N * MAP_N * 4; k++) this.auxHalf[k] = DataUtils.toHalfFloat(rv[k]);
     // Billows lift a crown by up to about a fifth of its height.
     this.top = top + 60 + 0.25 * (top - w.cloudBaseM);
     this.texture.needsUpdate = true;
@@ -213,7 +214,7 @@ export class CloudMap {
   }
 
   /** Bilinear read of the second map (drifting-frame x, z). */
-  sampleAux(fx: number, fz: number, out: [number, number]): [number, number] {
+  sampleAux(fx: number, fz: number, out: [number, number, number]): [number, number, number] {
     const u = (fx - this.rect.x) * this.rect.z * MAP_N - 0.5;
     const w = (fz - this.rect.y) * this.rect.w * MAP_N - 0.5;
     const x0 = Math.max(0, Math.min(MAP_N - 1, Math.floor(u)));
@@ -223,9 +224,9 @@ export class CloudMap {
     const tx = Math.max(0, Math.min(1, u - x0));
     const ty = Math.max(0, Math.min(1, w - y0));
     const v = this.auxValues;
-    for (let c = 0; c < 2; c++) {
-      const a = v[(y0 * MAP_N + x0) * 2 + c] * (1 - tx) + v[(y0 * MAP_N + x1) * 2 + c] * tx;
-      const b = v[(y1 * MAP_N + x0) * 2 + c] * (1 - tx) + v[(y1 * MAP_N + x1) * 2 + c] * tx;
+    for (let c = 0; c < 3; c++) {
+      const a = v[(y0 * MAP_N + x0) * 4 + c] * (1 - tx) + v[(y0 * MAP_N + x1) * 4 + c] * tx;
+      const b = v[(y1 * MAP_N + x0) * 4 + c] * (1 - tx) + v[(y1 * MAP_N + x1) * 4 + c] * tx;
       out[c] = a * (1 - ty) + b * ty;
     }
     return out;
@@ -249,44 +250,109 @@ function smooth(a: number, b: number, x: number): number {
 }
 
 /**
- * Shape-noise displacement of the envelope: the two octaves' mean (their spread is about 0.1, so `gain` scales one
- * spread to 0.4 of the envelope), and the share of that at the base and at the top.
+ * The two noise volumes' mean and spread (cloudShape.test.ts measures them), so a displacement can be centred on
+ * zero and given in metres per spread.
  */
-export const BILLOW = { mean: 0.607, gain: 2, base: 0.5, top: 1.0 };
-/**
- * The edge: the carved envelope becomes cloud above `edge` and solid `1/sharp` above that. The AI's density
- * fades over the outer 40 % of a body, which drawn as it is looks like cotton wool; real cumulus ends in a crisp
- * surface. This puts the surface near where the AI's line of sight stops seeing through (cloudShape.test.ts).
- */
-export const EDGE = { edge: 0.24, sharp: 3.5 };
+export const NOISE_STATS = { shape: { mean: 0.607, sd: 0.134 }, detail: { mean: 0.657, sd: 0.16 } } as const;
 
 /**
- * How the envelope is carved, from its unclamped value `e` (1.5 (c - dy²), negative outside the AI's ellipsoid),
- * height in the body h (0 base..1 top) and the two noises. The billows move the surface both out and in by the
- * same amount on average, so a cloud keeps the AI's opacity; wisps then thin only the soft edge.
+ * The surface. The envelope is turned into an approximate signed distance in metres, positive inside: its value
+ * above `e0` over the length of its gradient, which has a closed form for DOME_GAIN (q - s⁴/h⁴) given the dome's
+ * radius (the second map holds it), held within ±`deep`. The flat base is a second distance, `s + lift` above
+ * the floor, the two meeting in a rounded foot (a smooth minimum over `foot` of the dome's height, at most
+ * `footMax` m), so a cloud's sides curve in toward its base instead of standing like a drum's. The shape volume
+ * swells the surface by `macro` m per spread and lifts the base by `baseVar`; the base is ragged by `baseRag` m of
+ * the middle bulges. The density then rises from 0 to 1 over `ramp` m across the surface (wider downwind).
+ * `e0` puts the surface where the AI's line of sight stops seeing through (cloudShape.test.ts).
  */
-export function carveCpu(e: number, h: number, shape: number, detail: number | null, wisp = 0): number {
-  const amp = BILLOW.base + (BILLOW.top - BILLOW.base) * h;
-  let d = sat((e + amp * BILLOW.gain * (shape - BILLOW.mean) - EDGE.edge) * (EDGE.sharp / (1 + 1.5 * wisp)));
-  if (detail !== null && d > 0) {
-    // Wispy at the base and downwind, billowing above.
-    const k = sat((detail - 0.35) * 2.5);
-    const w = k + (1 - 2 * k) * (1 - sat(h * 3));
-    const er = Math.min(0.9, w * 0.6 * (1 + wisp) * (1 - smooth(0.1, 0.8, d)));
-    d = sat((d - er) / (1 - er));
+export const SURFACE = {
+  e0: 0.48,
+  deep: 1000,
+  ramp: 18,
+  lift: 15,
+  foot: 0.45,
+  footMax: 160,
+  macro: 0,
+  baseVar: 10,
+  baseRag: 6,
+  baseFade: 160,
+} as const;
+
+/**
+ * The cauliflower: octaves of the rounded cellular volume, each read at `period` metres (a period holds three
+ * cells, so a bulge is about a third of it across) and pushing the surface out or in by `amp` metres per spread,
+ * centred so the mean push is zero. Round bulges with sharp creases between them, as a cumulus top; at the base
+ * only a quarter of it, and fading in over `SURFACE.baseFade` m up the side. The first octave is in the coarse
+ * density too (the light toward the sun, the ground shadows, clouds at any distance), so bulges shade each other
+ * and a distant cloud keeps its outline; the second is in the fine density; the third only near the camera.
+ */
+export const BULGES = [
+  { period: 960, amp: 28, off: [0, 0, 0] },
+  { period: 350, amp: 12, off: [0.37, 0.11, 0.73] },
+  { period: 125, amp: 5, off: [0.61, 0.29, 0.17] },
+] as const;
+/** Metres over which the third octave fades out from the camera: full within `[0]`, gone beyond `[1]`. */
+export const NEAR_BULGES_M = [1800, 3000] as const;
+/** The wisps: downwind the surface sinks by `sink` metres and its ramp widens by `soften` times. */
+export const WISP = { sink: 25, soften: 3 } as const;
+
+/** Smooth minimum of two distances (positive inside), rounding their meeting over k metres. */
+export function sminCpu(a: number, b: number, k: number): number {
+  const h = Math.max(k - Math.abs(a - b), 0) / k;
+  return Math.min(a, b) - h * h * k * 0.25;
+}
+
+/**
+ * Carved density from the envelope's signed distance `sd` (m), the height above the flat base `s` (m), the dome's
+ * height (m), the shape noise, the bulge octaves read so far (null when not read), the third octave's weight and
+ * the downwind share.
+ */
+export function carveCpu(sd: number, s: number, domeH: number, shape: number, b: readonly (number | null)[], near = 1, wisp = 0): number {
+  const sh = (shape - NOISE_STATS.shape.mean) / NOISE_STATS.shape.sd;
+  const amp = 0.25 + 0.75 * smooth(0, SURFACE.baseFade, s);
+  let push = sh * SURFACE.macro;
+  let rag = 0;
+  for (let i = 0; i < BULGES.length; i++) {
+    const v = b[i];
+    if (v === null || v === undefined) continue;
+    const z = (v - NOISE_STATS.detail.mean) / NOISE_STATS.detail.sd;
+    push += z * BULGES[i].amp * (i === 2 ? near : 1);
+    if (i === 1) rag = z;
   }
-  return d;
+  const side = sd + push * amp - wisp * WISP.sink;
+  const base = s + SURFACE.lift + sh * SURFACE.baseVar + rag * SURFACE.baseRag;
+  const dist = sminCpu(side, base, Math.max(1, Math.min(SURFACE.footMax, SURFACE.foot * domeH)));
+  return sat(dist / (SURFACE.ramp * (1 + WISP.soften * wisp)) + 0.5);
 }
 
 /**
  * Envelope at height y for one texel of the map: the AI's density for that texel's dome before clamping,
  * DOME_GAIN (q - s⁴/h⁴) with s the height above the flat base (and s = 0 below it, so the base is flat), the soft
- * base layer as the AI's, and the height in the whole heap (0 base .. 1 tallest crown).
+ * base layer as the AI's, the height in the whole heap (0 base .. 1 tallest crown), the height above the base s and
+ * the signed distance to the surface `e = e0` in metres (positive inside), given the dome's radius r.
  */
-export function envelopeCpu(q: number, floor: number, h: number, y: number, heap = h): { e: number; base: number; h: number } {
+export function envelopeCpu(
+  q: number,
+  floor: number,
+  h: number,
+  y: number,
+  heap = h,
+  r = h,
+): { e: number; base: number; h: number; s: number; sd: number } {
   const s = y - floor;
   const dy = Math.max(s, 0) / h;
-  return { e: DOME_GAIN * (q - dy * dy * dy * dy), base: sat(s / BASE_RAMP_M + 0.5), h: sat(s / Math.max(heap, 40)) };
+  const dy2 = dy * dy;
+  const e = DOME_GAIN * (q - dy2 * dy2);
+  const grad = DOME_GAIN * Math.sqrt((4 * Math.max(1 - q, 0)) / (r * r) + (16 * dy2 * dy2 * dy2) / (h * h));
+  const sd = Math.min(SURFACE.deep, Math.max(-SURFACE.deep, (e - SURFACE.e0) / Math.max(grad, 1e-5)));
+  return { e, base: sat(s / BASE_RAMP_M + 0.5), h: sat(s / Math.max(heap, 40)), s, sd };
+}
+
+/** How far the noise can move the surface (m): beyond it, inside is solid and outside empty without reading it. */
+export function reachM(octaves: number, near = 1): number {
+  let a = SURFACE.macro;
+  for (let i = 0; i < octaves; i++) a += BULGES[i].amp * (i === 2 ? near : 1);
+  return 2.5 * a + SURFACE.ramp * (1 + WISP.soften) + WISP.sink + SURFACE.footMax * 0.25;
 }
 
 export interface ShapeInputs {
@@ -296,27 +362,33 @@ export interface ShapeInputs {
 }
 
 const _m: [number, number, number, number] = [0, 0, 0, 0];
-const _r: [number, number] = [0, 0];
+const _r: [number, number, number] = [0, 0, 0];
 
-/** CPU twin of `cloudDensity`: carved density 0..1 at drifting-frame point (fx, y, fz). */
-export function densityCpu(s: ShapeInputs, fx: number, y: number, fz: number, detail = true): number {
+/** One bulge octave at drifting-frame point (fx, y, fz). */
+function bulgeCpu(s: ShapeInputs, i: number, fx: number, y: number, fz: number): number {
+  const o = BULGES[i];
+  return sampleVolume(s.noise.detail, DETAIL_N, fx / o.period + o.off[0], y / o.period + o.off[1], fz / o.period + o.off[2]);
+}
+
+/**
+ * CPU twin of `cloudDensity`: carved density 0..1 at drifting-frame point (fx, y, fz); `detail` false is the
+ * coarse density, `near` the third octave's weight (1 near the camera).
+ */
+export function densityCpu(s: ShapeInputs, fx: number, y: number, fz: number, detail = true, near = 1): number {
   const m = s.map.sample(fx, fz, _m);
   const r = s.map.sampleAux(fx, fz, _r);
   let d = 0;
-  const { e, base, h } = envelopeCpu(m[0], m[1], m[2], y, m[3]);
-  if (e > -1.2 && base > 0) {
-    const fine = SHAPE_M * SHAPE_FINE.scale;
-    const big = sampleVolume(s.noise.shape, SHAPE_N, fx / SHAPE_M, (y * 1.3) / SHAPE_M, fz / SHAPE_M);
-    const shape = detail
-      ? big * (1 - SHAPE_FINE.weight) +
-        sampleVolume(s.noise.shape, SHAPE_N, fx / fine + 0.31, y / fine, fz / fine + 0.57) * SHAPE_FINE.weight
-      : big;
-
-    const det = detail
-      ? sampleVolume(s.noise.detail, DETAIL_N, fx / DETAIL_M[0], y / DETAIL_M[0], fz / DETAIL_M[0]) * 0.65 +
-        sampleVolume(s.noise.detail, DETAIL_N, fx / DETAIL_M[1], y / DETAIL_M[1], fz / DETAIL_M[1]) * 0.35
-      : null;
-    d = carveCpu(e, h, shape, det, detail ? r[1] : 0) * base;
+  const env = envelopeCpu(m[0], m[1], m[2], y, m[3], r[2]);
+  const octaves = detail ? (near > 0 ? 3 : 2) : 1;
+  const reach = reachM(octaves, near);
+  const inner = Math.min(env.sd, env.s + SURFACE.lift);
+  if (inner > reach) d = 1;
+  else if (inner > -reach) {
+    const shape = sampleVolume(s.noise.shape, SHAPE_N, fx / SHAPE_M, (y * 1.3) / SHAPE_M, fz / SHAPE_M);
+    const b: (number | null)[] = [bulgeCpu(s, 0, fx, y, fz), null, null];
+    if (octaves > 1) b[1] = bulgeCpu(s, 1, fx, y, fz);
+    if (octaves > 2) b[2] = bulgeCpu(s, 2, fx, y, fz);
+    d = carveCpu(env.sd, env.s, m[2], shape, b, near, detail ? r[1] : 0);
   }
   const slab = overcastSlab(s.weather);
   if (slab) d = Math.max(d, slabCpu(s, slab, fx, y, fz));
@@ -326,15 +398,15 @@ export function densityCpu(s: ShapeInputs, fx: number, y: number, fz: number, de
 /** The stratocumulus sheet: the AI's slab with a rolling base and top, and cells inside. */
 export function slabCpu(s: ShapeInputs, slab: { lo: number; hi: number; density: number }, fx: number, y: number, fz: number): number {
   const roll = sampleVolume(s.noise.shape, SHAPE_N, fx / 5200, 0.37, fz / 5200);
-  const lo = slab.lo + (roll - BILLOW.mean) * 900;
-  const hi = slab.hi + (roll - BILLOW.mean) * 1200;
+  const lo = slab.lo + (roll - NOISE_STATS.shape.mean) * 900;
+  const hi = slab.hi + (roll - NOISE_STATS.shape.mean) * 1200;
   const inside = smooth(lo - 30, lo + 50, y) * (1 - smooth(hi - 90, hi, y));
   if (inside <= 0) return 0;
   const cells =
     sampleVolume(s.noise.shape, SHAPE_N, fx / SLAB.cell, (y * 1.6) / SLAB.cell, fz / SLAB.cell) * 0.65 +
     sampleVolume(s.noise.shape, SHAPE_N, fx / SLAB.fine + 0.5, y / SLAB.fine, fz / SLAB.fine) * 0.35;
   const cover = Math.min(1, slab.density * SLAB.cover);
-  const k = sat((((cells - BILLOW.mean) / SLAB.sd - (SLAB.th0 - SLAB.th1 * cover)) / SLAB.soft) * inside);
+  const k = sat((((cells - NOISE_STATS.shape.mean) / SLAB.sd - (SLAB.th0 - SLAB.th1 * cover)) / SLAB.soft) * inside);
   return k * Math.min(1, slab.density / Math.max(cover, 0.05) + 0.12);
 }
 
@@ -373,10 +445,12 @@ export function auxAt(u: ShapeUniforms, fxz: Node<'vec2'>): Node<'vec4'> {
 }
 
 /**
- * Carved density at drifting-frame point `q`, given its map texel `m`. `fine` adds the detail noise and the
- * downwind wisps (`wisp`, from the second map: near the camera, and not in the light rays toward the sun).
+ * Carved density at drifting-frame point `q`, given its map texel `m` and second map texel `a` (the dome's radius,
+ * and the downwind share for the wisps). `fine` adds the second bulge octave and the wisps (near the camera, not in
+ * the light rays toward the sun); `near` is the third octave's weight (1 close by, 0 beyond NEAR_BULGES_M).
+ * The same arithmetic as `densityCpu`.
  */
-export function cloudDensity(u: ShapeUniforms, q: V3, m: Node<'vec4'>, fine: boolean, wispIn: F | null = null): F {
+export function cloudDensity(u: ShapeUniforms, q: V3, m: Node<'vec4'>, a: Node<'vec4'>, fine: boolean, near: F | null = null): F {
   const d = float(0).toVar();
   const s = q.y.sub(m.y).toVar();
   const dy = max(s, 0).div(m.z).toVar();
@@ -384,52 +458,54 @@ export function cloudDensity(u: ShapeUniforms, q: V3, m: Node<'vec4'>, fine: boo
   const e = float(DOME_GAIN)
     .mul(m.x.sub(dy2.mul(dy2)))
     .toVar();
-  const base = s.div(BASE_RAMP_M).add(0.5).clamp(0, 1).toVar();
-  If(e.greaterThan(-1.2).and(base.greaterThan(0)), () => {
-    const h = s.div(max(m.w, 40)).clamp(0, 1).toVar();
-    const wisp = fine && wispIn ? wispIn : float(0);
-    // The coarse density (light toward the sun, the ground shadows, clouds beyond the detail range) skips the
-    // finer octave: a third of its reads, for detail too small to see in a shadow or at that range.
-    const big = vol(u.shape, q.mul(vec3(1, 1.3, 1)).div(SHAPE_M));
-    const shape = fine
-      ? big.mul(1 - SHAPE_FINE.weight).add(vol(u.shape, q.div(SHAPE_M * SHAPE_FINE.scale).add(vec3(0.31, 0, 0.57))).mul(SHAPE_FINE.weight))
-      : big;
-    const amp = float(BILLOW.base).add(h.mul(BILLOW.top - BILLOW.base));
-    d.assign(
-      e
-        .add(amp.mul(BILLOW.gain).mul(shape.sub(BILLOW.mean)))
-        .sub(EDGE.edge)
-        .mul(float(EDGE.sharp).div(wisp.mul(1.5).add(1)))
-        .clamp(0, 1),
-    );
+  const grad = float(DOME_GAIN).mul(
+    max(float(1).sub(m.x), 0)
+      .mul(4)
+      .div(a.z.mul(a.z))
+      .add(dy2.mul(dy2).mul(dy2).mul(16).div(m.z.mul(m.z)))
+      .sqrt(),
+  );
+  const sd = e.sub(SURFACE.e0).div(max(grad, 1e-5)).clamp(-SURFACE.deep, SURFACE.deep).toVar();
+  const nearW = fine && near ? near : float(0);
+  const wisp = fine ? a.y : float(0);
+  // How far the noise can move the surface: beyond it, solid inside and empty outside, without a read.
+  const reach = fine ? nearW.mul(2.5 * BULGES[2].amp).add(reachM(2)) : float(reachM(1));
+  const inner = min(sd, s.add(SURFACE.lift)).toVar();
+  If(inner.greaterThan(reach), () => {
+    d.assign(1);
+  }).ElseIf(inner.greaterThan(reach.negate()), () => {
+    const sh = vol(u.shape, q.mul(vec3(1, 1.3, 1)).div(SHAPE_M))
+      .sub(NOISE_STATS.shape.mean)
+      .div(NOISE_STATS.shape.sd)
+      .toVar();
+    const bulge = (i: number): F => {
+      const o = BULGES[i];
+      return vol(u.detail, q.div(o.period).add(vec3(o.off[0], o.off[1], o.off[2])))
+        .sub(NOISE_STATS.detail.mean)
+        .div(NOISE_STATS.detail.sd);
+    };
+    const push = sh.mul(SURFACE.macro).add(bulge(0).mul(BULGES[0].amp)).toVar();
+    const rag = float(0).toVar();
     if (fine) {
-      If(d.greaterThan(0), () => {
-        const det = vol(u.detail, q.div(DETAIL_M[0]))
-          .mul(0.65)
-          .add(vol(u.detail, q.div(DETAIL_M[1])).mul(0.35))
-          .toVar();
-        const k = det.sub(0.35).mul(2.5).clamp(0, 1).toVar();
-        const w = k.add(
-          float(1)
-            .sub(k.mul(2))
-            .mul(float(1).sub(h.mul(3).clamp(0, 1))),
-        );
-        const er = min(
-          w
-            .mul(0.6)
-            .mul(wisp.add(1))
-            .mul(float(1).sub(smoothstep(0.1, 0.8, d))),
-          0.9,
-        ).toVar();
-        d.assign(d.sub(er).div(float(1).sub(er)).clamp(0, 1));
+      rag.assign(bulge(1));
+      push.addAssign(rag.mul(BULGES[1].amp));
+      If(nearW.greaterThan(0), () => {
+        push.addAssign(bulge(2).mul(BULGES[2].amp).mul(nearW));
       });
     }
-    d.mulAssign(base);
+    const amp = smoothstep(0, SURFACE.baseFade, s).mul(0.75).add(0.25);
+    const side = sd.add(push.mul(amp)).sub(wisp.mul(WISP.sink));
+    const base = s.add(SURFACE.lift).add(sh.mul(SURFACE.baseVar)).add(rag.mul(SURFACE.baseRag));
+    // The rounded foot: a smooth minimum of the side and the base.
+    const k = max(min(m.z.mul(SURFACE.foot), SURFACE.footMax), 1).toVar();
+    const hk = max(k.sub(side.sub(base).abs()), 0).div(k);
+    const dist = min(side, base).sub(hk.mul(hk).mul(k).mul(0.25));
+    d.assign(dist.div(wisp.mul(WISP.soften).add(1).mul(SURFACE.ramp)).add(0.5).clamp(0, 1));
   });
   If(u.slab.z.greaterThan(0), () => {
     const roll = vol(u.shape, vec3(q.x.div(5200), 0.37, q.z.div(5200))).toVar();
-    const lo = u.slab.x.add(roll.sub(BILLOW.mean).mul(900));
-    const hi = u.slab.y.add(roll.sub(BILLOW.mean).mul(1200));
+    const lo = u.slab.x.add(roll.sub(NOISE_STATS.shape.mean).mul(900));
+    const hi = u.slab.y.add(roll.sub(NOISE_STATS.shape.mean).mul(1200));
     const inside = smoothstep(lo.sub(30), lo.add(50), q.y)
       .mul(float(1).sub(smoothstep(hi.sub(90), hi, q.y)))
       .toVar();
@@ -439,7 +515,7 @@ export function cloudDensity(u: ShapeUniforms, q: V3, m: Node<'vec4'>, fine: boo
         .add(vol(u.shape, q.div(SLAB.fine).add(vec3(0.5, 0, 0))).mul(0.35));
       const cover = min(u.slab.z.mul(SLAB.cover), 1);
       const k = cells
-        .sub(BILLOW.mean)
+        .sub(NOISE_STATS.shape.mean)
         .div(SLAB.sd)
         .sub(float(SLAB.th0).sub(cover.mul(SLAB.th1)))
         .div(SLAB.soft)
@@ -460,14 +536,3 @@ export { mix, vec2 };
 export function mapSpan(cloudRadius: number): number {
   return 2 * cloudRadius;
 }
-
-/** Fn wrapper so callers can share one compiled density function per shader. */
-export const densityFn = (u: ShapeUniforms, fine: boolean) =>
-  Fn(([q, m]: [V3, Node<'vec4'>]) => cloudDensity(u, q, m, fine)).setLayout({
-    name: fine ? 'cloudDensityFine' : 'cloudDensity',
-    type: 'float',
-    inputs: [
-      { name: 'q', type: 'vec3' },
-      { name: 'm', type: 'vec4' },
-    ],
-  });

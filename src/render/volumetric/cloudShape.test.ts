@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Weather } from '../../core/types';
 import { CloudField, cloudHash } from '../../world/clouds';
 import { buildCloudNoise, DETAIL_N, SHAPE_N, sampleVolume } from './cloudNoise';
-import { CloudMap, densityCpu, EXTINCTION_GAIN, OPAQUE_PATH_M, envelopeCpu } from './cloudShape';
+import { CloudMap, densityCpu, EXTINCTION_GAIN, NOISE_STATS, OPAQUE_PATH_M, envelopeCpu } from './cloudShape';
 
 const noise = buildCloudNoise();
 
@@ -84,6 +84,34 @@ describe('volumetric cloud shape', () => {
         6,
       );
     expect(sampleVolume(noise.detail, DETAIL_N, 0.2, 0.4, 0.6)).toBeCloseTo(sampleVolume(noise.detail, DETAIL_N, 1.2, 1.4, -0.4), 6);
+  });
+
+  it('the displacements are centred: NOISE_STATS holds the volumes’ mean and spread', () => {
+    for (const [v, st] of [
+      [noise.shape, NOISE_STATS.shape],
+      [noise.detail, NOISE_STATS.detail],
+    ] as const) {
+      let s = 0;
+      let s2 = 0;
+      for (const x of v) {
+        s += x / 255;
+        s2 += (x / 255) ** 2;
+      }
+      const mean = s / v.length;
+      expect(Math.abs(mean - st.mean)).toBeLessThan(0.003);
+      expect(Math.abs(Math.sqrt(s2 / v.length - mean * mean) - st.sd)).toBeLessThan(0.003);
+    }
+  });
+
+  it('the surface is a distance in metres: the bulges move it by metres, not by shares of the envelope', () => {
+    // On the side of a 300 m dome at mid height, one metre outward changes the signed distance by about a metre.
+    const r = 300;
+    const h = 400;
+    const at = (rho: number) => envelopeCpu(1 - (rho * rho) / (r * r), 1000, h, 1000 + 0.5 * h, h, r).sd;
+    let rho = 0;
+    while (at(rho) > 0) rho += 1;
+    expect(Math.abs(at(rho - 20) - at(rho) - 20)).toBeLessThan(3);
+    expect(Math.abs(at(rho) - at(rho + 20) - 20)).toBeLessThan(4);
   });
 
   it("the map reproduces the AI's density for a body's domes", () => {

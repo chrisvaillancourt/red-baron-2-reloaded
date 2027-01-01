@@ -35,6 +35,7 @@ import {
   pow,
   screenCoordinate,
   screenUV,
+  smoothstep,
   sqrt,
   struct,
   uniform,
@@ -44,7 +45,7 @@ import {
 } from 'three/tsl';
 import { NodeMaterial, type Node } from 'three/webgpu';
 import { hazeGround, hazeScaleHeight } from '../haze';
-import { EXTINCTION_GAIN, OPAQUE_PATH_M, auxAt, cloudDensity, mapAt, type ShapeUniforms } from './cloudShape';
+import { EXTINCTION_GAIN, NEAR_BULGES_M, OPAQUE_PATH_M, auxAt, cloudDensity, mapAt, type ShapeUniforms } from './cloudShape';
 
 type F = Node<'float'>;
 const MarchOut = struct({ col: 'vec4', mom: 'vec4' });
@@ -136,21 +137,22 @@ export function createMarchMaterial(
   const su: ShapeUniforms = { map: shape.map, aux: shape.aux, rect: u.rect, shape: shape.shape, detail: shape.detail, slab: u.slab };
   const sigma = EXTINCTION_GAIN / OPAQUE_PATH_M;
   /** Density at a world point (drifting-frame lookups inside). */
-  const densFine = Fn(([p, m, wisp]: [V3, Node<'vec4'>, F]) => {
+  const densFine = Fn(([p, m, a, near]: [V3, Node<'vec4'>, Node<'vec4'>, F]) => {
     const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
-    return cloudDensity(su, q, m, true, wisp);
+    return cloudDensity(su, q, m, a, true, near);
   }).setLayout({
     name: 'vcDensFine',
     type: 'float',
     inputs: [
       { name: 'p', type: 'vec3' },
       { name: 'm', type: 'vec4' },
-      { name: 'wisp', type: 'float' },
+      { name: 'a', type: 'vec4' },
+      { name: 'near', type: 'float' },
     ],
   });
   const densCoarse = Fn(([p]: [V3]) => {
     const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
-    return cloudDensity(su, q, mapAt(su, q.xz), false);
+    return cloudDensity(su, q, mapAt(su, q.xz), auxAt(su, q.xz), false);
   }).setLayout({ name: 'vcDensCoarse', type: 'float', inputs: [{ name: 'p', type: 'vec3' }] });
 
   /** Optical depth toward the sun from p: six steps, each 1.9 times the last. */
@@ -219,7 +221,7 @@ export function createMarchMaterial(
           const m = mapAt(su, q.xz).toVar();
           const d = float(0).toVar();
           If(t.lessThan(o.detailM), () => {
-            d.assign(densFine(p, m, a.y));
+            d.assign(densFine(p, m, a, float(1).sub(smoothstep(NEAR_BULGES_M[0], NEAR_BULGES_M[1], t))));
           }).Else(() => {
             d.assign(densCoarse(p));
           });
