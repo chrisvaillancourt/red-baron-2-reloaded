@@ -447,6 +447,33 @@ export const SCENES = [
     act: () => window.__harness.spawnDemo(),
     seconds: 1.5,
   },
+  {
+    name: 'sky-fire-cloud',
+    tags: ['sky', 'clouds', 'effects'],
+    title: 'A burning aircraft, its smoke and tracers against cumulus, from 120 m, 1,350 m',
+    page: 'world',
+    query: { town: 'Bapaume', alt: 1350, pitch: 2, date: '1917-05-01', tod: 'afternoon', cover: 0.6, base: 1400, back: 2500 },
+    act: (a) => {
+      window.__harness.spawnDemo();
+      window.besideDemo(a);
+      window.__harness.world.effects.muzzleFlash(ahead(60));
+    },
+    actArg: { i: 1, d: 120 },
+    seconds: 7,
+  },
+  {
+    name: 'sky-far-dot-cloud',
+    tags: ['sky', 'clouds', 'aircraft'],
+    title: 'Aircraft 1.8 km away, among cumulus at 1,350 m: distant dots in front of and behind cloud',
+    page: 'world',
+    query: { town: 'Bapaume', alt: 1350, pitch: 2, date: '1917-05-01', tod: 'afternoon', cover: 0.6, base: 1400, back: 2500 },
+    act: (a) => {
+      window.__harness.spawnDemo();
+      window.besideDemo(a);
+    },
+    actArg: { i: 1, d: 1800 },
+    seconds: 4,
+  },
   // Airfield Defense.
   { name: 'defense', tags: ['airfield'], title: 'Airfield Defense, seed 1917, first frame', page: 'defense' },
   // Places added after the first review.
