@@ -98,6 +98,7 @@ export async function createDefenseScene(
   foreground.environment = renderer.scene.environment;
   foreground.environmentIntensity = renderer.scene.environmentIntensity;
   const foregroundCamera = new PerspectiveCamera(settings.fov, 1, 0.025, 20);
+  renderer.overlay = { scene: foreground, camera: foregroundCamera };
   const fill = new HemisphereLight(0xc2d6e7, 0x665b3b, 1.3);
   const sun = new DirectionalLight(renderer.sun.color, renderer.sun.intensity);
   foreground.add(fill, sun, sun.target);
@@ -484,19 +485,9 @@ export async function createDefenseScene(
     },
     render() {
       if (disposed || contextLost) return;
-      // Post effects go on last, so the gun in the foreground gets the same grade and grain.
-      const post = renderer.post;
-      const postOn = post?.enabled ?? false;
-      if (post) post.enabled = false;
+      // The guns are an overlay: drawn after the world with their own camera and depth, and the post
+      // effects go on last, so the gun in the foreground gets the same grade and grain.
       renderer.render(camera);
-      const gl = renderer.renderer;
-      const autoClear = gl.autoClear;
-      gl.autoClear = false;
-      gl.clearDepth();
-      gl.render(foreground, foregroundCamera);
-      gl.autoClear = autoClear;
-      // PORT: the post effects should apply over both passes (port/post.ts); until then there are none.
-      if (post && postOn) post.enabled = true;
     },
     resize(width, height) {
       if (disposed) return;

@@ -65,3 +65,17 @@ export async function createGpuRenderer(canvas: HTMLCanvasElement, opts: GpuRend
   }
   return renderer;
 }
+
+interface WithNodeFrame {
+  _nodes?: { nodeFrame?: { update(deltaTime?: number): void } };
+}
+
+/**
+ * Start a new node frame, so the next draw really draws. three advances its node frame only in its own
+ * animation loop, and a pass node (`pass()` in a RenderPipeline) draws its scene once per node frame: a second
+ * `render()` before the next animation frame would show the old picture. Prewarm, Airfield Defense and the
+ * timing tools draw several times a frame. `_nodes` is private in r188 (Renderer.js); this reads it defensively.
+ */
+export function advanceNodeFrame(renderer: WebGPURenderer): void {
+  (renderer as unknown as WithNodeFrame)._nodes?.nodeFrame?.update();
+}

@@ -33,10 +33,10 @@ import { hourForTimeOfDay, seasonOf, sunPosition, turbidityFor } from './environ
 import { balloonBurnState, createBalloonVisual, syncBalloonVisual } from './objects/balloon';
 import { CraterGridLoader } from './terrain/craterGridLoader';
 import { createGroundTargetVisual, setGroundTargetDestroyed } from './objects/groundTargets';
-import { backendOf, createGpuRenderer, depthModeOf, type DepthMode, type RendererBackend } from './gpuRenderer';
+import { advanceNodeFrame, backendOf, createGpuRenderer, depthModeOf, type DepthMode, type RendererBackend } from './gpuRenderer';
 import { displayToLinear, hazeColor, hazeDensity, hazeFogNode } from './haze';
 import { releaseGpuResources } from './releaseGpu';
-import { PostFx } from './port/post';
+import { drawOverlay, PostFx, type PostOverlay } from './post/postFx';
 import { drawEverythingOnce } from './prewarm';
 import { gradeFor } from './post/grade';
 import { QUALITY, type QualityPreset } from './quality';
@@ -137,7 +137,11 @@ export class WorldRendererImpl implements WorldRenderer {
     overcast: 0,
   };
   private readonly fogDisplay = new Color();
-  /** Display-space post effects, or null on presets without them. */
+  /**
+   * Drawn over the scene with its own camera and depth, before the post effects (Airfield Defense's guns).
+   */
+  overlay: PostOverlay | null = null;
+  /** Post effects (post/postFx.ts), or null on presets without them. */
   readonly post: PostFx | null;
 
   /** Use createWorldRenderer(): the renderer must have finished `init()`. */
@@ -164,7 +168,7 @@ export class WorldRendererImpl implements WorldRenderer {
     // Post passes are extra render calls: count the whole frame, reset in render().
     this.renderer.info.autoReset = false;
     this.post = this.quality.postFx
-      ? new PostFx({ bloom: this.quality.bloom, bloomStrength: 0.32, bloomThreshold: 0.86, vignette: 0.22, grain: 0.018 })
+      ? new PostFx({ bloom: this.quality.bloom, bloomStrength: 0.32, bloomThreshold: 0.8, bloomRadius: 0.5, vignette: 0.22, grain: 0.018 })
       : null;
 
     this.scene.add(this.sky);
@@ -418,8 +422,14 @@ export class WorldRendererImpl implements WorldRenderer {
     const t0 = performance.now();
     this.renderer.info.reset();
     const dt = Math.min(0.1, this.frameTimes[this.frameTimes.length - 1] / 1000);
-    if (this.post?.enabled) this.post.render(this.renderer, this.scene, camera, dt);
-    else this.renderer.render(this.scene, camera);
+    if (this.post) {
+      this.post.overlay = this.overlay;
+      this.post.render(this.renderer, this.scene, camera, dt);
+    } else {
+      advanceNodeFrame(this.renderer);
+      this.renderer.render(this.scene, camera);
+      if (this.overlay) drawOverlay(this.renderer, this.overlay);
+    }
     this.lastCpu.render = performance.now() - t0;
     this.timings.render = (this.timings.render ?? 0) * 0.9 + this.lastCpu.render * 0.1;
   }
