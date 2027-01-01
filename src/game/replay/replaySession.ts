@@ -392,7 +392,8 @@ export class ReplaySession {
   }
 
   private draw(cam: Camera, dt: number): void {
-    this.renderer.update(dt, cam, this.world, this.player.tracers.bullets, this.player.bombTrack.bombs);
+    // Paused or in photo mode the camera still moves while time stands still.
+    this.renderer.update(dt, cam, this.world, this.player.tracers.bullets, this.player.bombTrack.bombs, dt === 0);
     this.renderer.render(cam);
   }
 

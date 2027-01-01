@@ -658,8 +658,15 @@ export class EffectsSystem {
 
   // --- per-frame ---------------------------------------------------------------
 
-  update(dt: number, camera: Camera, world: WorldQuery, bullets: readonly BulletView[], bombs?: readonly BombView[]): void {
-    this.tracers.update(bullets, camera, dt);
+  update(
+    dt: number,
+    camera: Camera,
+    world: WorldQuery,
+    bullets: readonly BulletView[],
+    bombs?: readonly BombView[],
+    cameraMoved = false,
+  ): void {
+    this.tracers.update(bullets, camera, dt, cameraMoved);
     this.bombs.update(world, bombs);
     camera.getWorldPosition(this.camPos);
     // Smoke/fire trails from damaged aircraft (emitted by distance travelled).

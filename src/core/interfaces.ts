@@ -189,9 +189,18 @@ export interface WorldRenderer {
   setEnvironment(date: string, timeOfDay: TimeOfDay, weather: Weather): void;
   /**
    * Stream terrain tiles and update effects around the camera. `bombs` (optional): the
-   * combat system's bombs in flight (`CombatSystem.bombs`), drawn as they fall.
+   * combat system's bombs in flight (`CombatSystem.bombs`), drawn as they fall. `cameraMoved`
+   * (optional): the camera moves while time stands still (photo mode, a paused replay), so tracers
+   * are drawn without the eye's persistence; an ordinary pause leaves it false.
    */
-  update(dt: number, camera: Camera, world: WorldQuery, bullets: readonly BulletView[], bombs?: readonly BombView[]): void;
+  update(
+    dt: number,
+    camera: Camera,
+    world: WorldQuery,
+    bullets: readonly BulletView[],
+    bombs?: readonly BombView[],
+    cameraMoved?: boolean,
+  ): void;
   /** Feed game events to the effects system (explosions, smoke, hits, flak). */
   handleEvent(e: GameEvent): void;
   /**

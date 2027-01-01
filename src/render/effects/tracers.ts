@@ -122,11 +122,12 @@ export class Tracers {
    *   as it was when the tail point was seen (the eye's persistence), so rounds
    *   smear across the view as you turn: the "hosepipe" that makes your own
    *   tracers readable from the cockpit, where they otherwise converge to a dot.
-   * @param dt Real frame time; 0 (paused) keeps the camera history frozen and draws no
-   *   persistence: with time standing still the eye has nothing to smear, and a camera moved
-   *   meanwhile (photo mode) would stretch the old history into beams.
+   * @param dt Real frame time; 0 (paused) keeps the camera history frozen, so an ordinary pause
+   *   shows the streaks exactly as the last frame flown drew them.
+   * @param cameraMoved The camera moves while time stands still (photo mode, a paused replay): it
+   *   is not the eye that saw the history, which would stretch into beams, so no persistence.
    */
-  update(bullets: readonly BulletView[], camera?: Camera, dt = 0): void {
+  update(bullets: readonly BulletView[], camera?: Camera, dt = 0, cameraMoved = false): void {
     const S = this.aStart.array as Float32Array;
     const E = this.aEnd.array as Float32Array;
     const H = this.aHeat.array as Float32Array;
@@ -141,7 +142,7 @@ export class Tracers {
       E[n * 3 + 1] = b.position.y;
       E[n * 3 + 2] = b.position.z;
       tail.set(b.position.x - b.velocity.x * len, b.position.y - b.velocity.y * len, b.position.z - b.velocity.z * len);
-      const m = camera && dt > 0 ? this.persistenceMatrix(len) : null;
+      const m = camera && !cameraMoved ? this.persistenceMatrix(len) : null;
       if (m) tail.applyMatrix4(m);
       S[n * 3] = tail.x;
       S[n * 3 + 1] = tail.y;

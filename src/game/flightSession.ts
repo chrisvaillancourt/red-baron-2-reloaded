@@ -583,7 +583,7 @@ export class FlightSession {
     const dt = Math.min(MAX_FRAME_DT, Math.max(0, (now - this.lastT) / 1000));
     this.lastT = now;
     const cam = this.photo!.frame(dt);
-    this.renderer.update(0, cam, this.world, this.combat.bullets, this.combat.bombs);
+    this.renderer.update(0, cam, this.world, this.combat.bullets, this.combat.bombs, true);
     this.renderer.render(cam);
   }
 
