@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   Color,
@@ -26,6 +26,8 @@ import {
   type Paint,
 } from './distant';
 import { bakeFixedParts } from './parts';
+import { buildFallbackModel } from './fallbackModel';
+import { detailedTriangles, distantTriangles, openings } from './testing/coverage';
 
 const MODELS = fileURLToPath(new URL('../../../public/models/', import.meta.url));
 
@@ -136,11 +138,12 @@ describe('when the distant version is drawn', () => {
 
 describe('the distant shape', () => {
   for (const id of ['albatros_dv', 'sopwith_camel', 'gotha_gv'] as const) {
-    it(`${id}: one mesh, far fewer triangles, nothing nobody can see`, async () => {
+    it(`${id}: one mesh, fewer triangles, nothing nobody can see`, async () => {
       const t = await template(id);
       const shape = buildDistantShape(t);
       expect(shape.triangles).toBeGreaterThan(1000);
-      expect(shape.triangles).toBeLessThan(0.7 * drawnTriangles(t));
+      // The sides the detailed model draws both ways go in twice, which takes back some of what the small parts save.
+      expect(shape.triangles).toBeLessThan(0.95 * drawnTriangles(t));
       const names = new Set(shape.sources.map((s) => s.name));
       for (const n of ['Pilot', 'Skin', 'Glass', 'Gauge', 'Bomb']) expect(names.has(n), n).toBe(false);
       expect(names.has('Livery_WingTop')).toBe(true);
@@ -159,6 +162,34 @@ describe('the distant shape', () => {
   it('is worked out once per template', async () => {
     const t = await template('sopwith_camel');
     expect(distantShape(t)).toBe(distantShape(t));
+  });
+});
+
+describe('openings in the distant version', () => {
+  // The material is single-sided, so a part the detailed model draws on both sides, or leaves open
+  // onto its inside, would show the sky through the fuselage (a Dr.I's cockpit at 264 m, for one).
+  const ids = readdirSync(MODELS)
+    .filter((f) => f.endsWith('.glb'))
+    .map((f) => f.slice(0, -4));
+  it('covers every model', () => expect(ids.length).toBeGreaterThanOrEqual(33));
+  for (const id of ids)
+    it(`${id}: none, from any of 14 directions`, async () => {
+      const t = await template(id);
+      expect(openings(detailedTriangles(t), distantTriangles(buildDistantShape(t)), buildDistantShape(t))).toEqual([]);
+    });
+  for (const id of ['sopwith_camel', 'gotha_gv', 'fokker_eiii'] as const)
+    it(`the procedural ${id}: none`, () => {
+      const t = buildFallbackModel(getAircraft(id));
+      const shape = buildDistantShape(t);
+      expect(openings(detailedTriangles(t), distantTriangles(shape), shape)).toEqual([]);
+    });
+  it('finds an opening where there is one', async () => {
+    const t = await template('fokker_dri');
+    const shape = buildDistantShape(t);
+    const detailed = detailedTriangles(t);
+    // The detailed model drawn single-sided, without its coaming and cockpit, as the first distant version was.
+    const open = detailed.filter((x) => !/^(Coaming|CockpitInterior)/.test(x.name)).map((x) => ({ ...x, bothSides: false }));
+    expect(openings(detailed, open, shape).find((o) => o.direction === 'from above')?.cells).toBeGreaterThan(20);
   });
 });
 

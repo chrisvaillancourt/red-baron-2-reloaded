@@ -285,7 +285,11 @@ v.dispose();
   keeps what it has. The model
   lives under a `Detailed` group beside `DistantVersion`; a hidden group skips its matrix updates,
   and is brought up to date the moment it is shown. The shape is built once per type from the
-  template, leaving out the cockpit, gauges, coaming, wires, guns, crew, bombs and blades; each
+  template, leaving out the gauges, wires, guns, crew, bombs and blades. Its material is single-sided
+  (a wing's pale underside would otherwise fight its top for the same pixels), so what the detailed
+  model draws on both sides (the fuselage, tail and cowling liveries, leather) goes in twice, facing
+  both ways, and the coaming and cockpit tub stay to close the opening: seen from any direction, no
+  sky shows where the detailed model has none (`testing/coverage.ts`). Each
   aircraft samples its colors from small copies of its livery canvases. Charring recolors a zone in
   steps of 1/16, and a lost wing or tail leaves the index as `breakApart` takes it from the model.
   `drawEverythingOnce` turns the choice off, so both versions are compiled behind the loading screen.

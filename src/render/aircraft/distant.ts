@@ -71,12 +71,21 @@ const ZONES: readonly ZoneGroup[] = ['leftWing', 'rightWing', 'tail', 'fuselage'
 const PARTS: readonly BreakingPart[] = ['leftWing', 'rightWing', 'tail'];
 
 /**
- * Parts nobody can see when the wingspan is a dozen pixels: the cockpit and its gauges, the coaming,
- * wires, guns, crew, bombs and their racks, and propeller blades (the discs stand in for them). `Fixed_`
- * meshes are the merged copies of fixed parts (parts.ts); the shape is built from the originals instead.
+ * Parts nobody can see when the wingspan is a dozen pixels: the gauges, wires, guns, crew, bombs and
+ * their racks, and propeller blades (the discs stand in for them). The coaming and the cockpit's tub
+ * stay: they close the opening in the fuselage, which would otherwise show the sky. `Fixed_` meshes are
+ * the merged copies of fixed parts (parts.ts); the shape is built from the originals instead.
  */
-const LEFT_OUT = /^(Cockpit|Gauge_|Coaming|Wires|Guns|Gun_|Muzzle_|Pilot|Gunner|PropBlades|Bomb|Fixed_)/;
+const LEFT_OUT = /^(Gauge_|Wires|Guns|Gun_|Muzzle_|Pilot|Gunner|PropBlades|Bomb|Fixed_)/;
 const LEFT_OUT_MATERIALS = /^(Glass|Gauge)/;
+
+/**
+ * Materials the detailed model draws on both sides (aircraftVisual.ts): the fuselage, tail and cowling
+ * liveries, which are open or single sheets in places, and leather. The distant version's material is
+ * single-sided, so their triangles go in twice, the second time facing the other way. Everything else
+ * is drawn on its front only, as in the detailed model: a wing's underside must not show through its top.
+ */
+export const BOTH_SIDES = /^(Livery_(Fuselage|Tail|Cowling)|Leather)$/;
 
 /** One material of the template's parts, whose look each aircraft chooses (`Paint`). */
 export interface DistantSource {
@@ -113,6 +122,9 @@ function partOf(o: Object3D, root: Object3D): number {
   return 0;
 }
 
+const CORNERS = [0, 1, 2] as const;
+const MIRRORED = [0, 2, 1] as const;
+
 const shapes = new WeakMap<Object3D, DistantShape>();
 
 /** The distant shape of a template, worked out the first time and then cached with it. */
@@ -147,6 +159,8 @@ export function buildDistantShape(root: Object3D): DistantShape {
     const count = index ? index.count : p.count;
     m.multiplyMatrices(toRoot, mesh.matrixWorld);
     nm.getNormalMatrix(m);
+    // A mirrored part turns its triangles round; three draws it the other way round too.
+    const order = m.determinant() < 0 ? MIRRORED : CORNERS;
     const z = ZONES.indexOf(zoneOf(mesh));
     const k = partOf(mesh, root);
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -159,19 +173,24 @@ export function buildDistantShape(root: Object3D): DistantShape {
       let s = sources.findIndex((x) => x.material === mat);
       if (s < 0) s = sources.push({ name, material: mat }) - 1;
       const end = Math.min(count, grp.start + grp.count);
+      const faces = BOTH_SIDES.test(name) ? 2 : 1;
       for (let i = grp.start; i + 2 < end; i += 3) {
-        for (let c = 0; c < 3; c++) {
-          const vi = index ? index.getX(i + c) : i + c;
-          v.fromBufferAttribute(p, vi).applyMatrix4(m);
-          pos.push(v.x, v.y, v.z);
-          if (n) v.fromBufferAttribute(n, vi).applyMatrix3(nm).normalize();
-          else v.set(0, 1, 0);
-          nrm.push(v.x, v.y, v.z);
-          uvs.push(uv ? uv.getX(vi) : 0, uv ? uv.getY(vi) : 0);
+        for (let face = 0; face < faces; face++) {
+          const back = face === 1;
+          for (const c of back ? (order === CORNERS ? MIRRORED : CORNERS) : order) {
+            const vi = index ? index.getX(i + c) : i + c;
+            v.fromBufferAttribute(p, vi).applyMatrix4(m);
+            pos.push(v.x, v.y, v.z);
+            if (n) v.fromBufferAttribute(n, vi).applyMatrix3(nm).normalize();
+            else v.set(0, 1, 0);
+            if (back) v.negate();
+            nrm.push(v.x, v.y, v.z);
+            uvs.push(uv ? uv.getX(vi) : 0, uv ? uv.getY(vi) : 0);
+          }
+          source.push(s);
+          zone.push(z);
+          part.push(k);
         }
-        source.push(s);
-        zone.push(z);
-        part.push(k);
       }
     }
   });

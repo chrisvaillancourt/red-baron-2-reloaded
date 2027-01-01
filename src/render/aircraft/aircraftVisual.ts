@@ -43,7 +43,7 @@ import { getLiveryTextures, type LiveryTextures } from './livery';
 import { controlSurfaceAngles, metaFromUserData, type AircraftMeta } from './meta';
 import { loadTemplate } from './modelLoader';
 import { BREAKING_PARTS, separateGauges, takesHoles, zoneOf, type ZoneGroup } from './parts';
-import { DistantAircraft, distantShape, showDetailed, spanPixels, type DistantSource, type Paint } from './distant';
+import { BOTH_SIDES, DistantAircraft, distantShape, showDetailed, spanPixels, type DistantSource, type Paint } from './distant';
 import { createSpotDot } from './spotDot';
 
 // ---------------------------------------------------------------------------
@@ -476,7 +476,7 @@ class AircraftVisualImpl implements AircraftVisual {
             m.bumpScale = ply ? 0.0004 : 0.0002;
           }
         }
-        if (slot === 'fuselage' || slot === 'tail' || slot === 'cowling') m.side = DoubleSide;
+        if (BOTH_SIDES.test(name)) m.side = DoubleSide;
       }
       m.name = name;
       patchGroundBounce(m);
