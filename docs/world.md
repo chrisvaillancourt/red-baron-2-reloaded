@@ -246,7 +246,8 @@ from the ends of its rows (`ends`), so hedges still stand on the painted edges.
   where the drill and the binder's wheels ran, the drill rows, a sheen of bands across the westerly wind bent by gusts,
   darker lodged patches), roots (green rows 0.55–0.72 m apart over dark soil, with gaps and yellowing), hay (mown and
   raked into swaths 3.6–5 m apart, or built into haycocks every 9 m that stand up in the relief), plow (furrow slices
-  0.3 m, lands of 9–16 m between dead furrows, clods close up, chalk and flints turned up in Artois) and stubble
+  0.3 m, lands of 9–16 m between dead furrows, clods close up, and in Artois faint warm streaks of chalk along the
+  crowns of the lands) and stubble
   (the reaper's passes, weeds coming through). Pasture is grazed unevenly: darker tufts, paler bitten patches and the
   paths the cattle tread. Every field has a headland 5–8 m wide where the rows turn, a ragged verge where the crop
   thins, and damp hollows that darken when wet and hold water when the ground is sodden. Each feature is box-filtered
@@ -254,12 +255,13 @@ from the ends of its rows (`ends`), so hedges still stand on the painted edges.
 * The day's ground (`groundStateFor(date, timeOfDay, weather)`, pure, tested): snow lies on the war's known cold spells
   (late February 1916, the Ancre's first snow of 17–21 November 1916, the great frost of 19 January to 15 February
   1917, the Arras snowstorms of 8–11 April 1917, 12 December 1917 to 14 January 1918): 30 to 43 days of the war's three winters, with the thaws; a winter
-  outside the war gets two short spells from an integer hash of its year. After a spell it thaws over a week, patchy,
-  grey and wet. Hoar frost whitens clear winter mornings without snow. Wetness comes from the month (dry summers,
+  outside the war gets two short spells from an integer hash of its year. After a spell it thaws over a week,
+  grey and wet, field by field (`melt`: dark plowed soil first, pasture last), the snow lingering in furrows, along
+  hedges and on slopes away from the sun, so from above it thins to streaks that follow the fields. Hoar frost whitens clear winter mornings without snow. Wetness comes from the month (dry summers,
   sodden autumns) and the overcast (heavy, low, murky cloud counts as rain); `sodden` is the standing water.
   The world renderer passes it with the sun's direction in `setEnvironment`; a change repaints the painted levels.
-* Snow leaves dark what shows through it: the plow's ridges (the lands read as stripes), stubble, the foot of hedged
-  edges, the trench cuts, rivers and woods (about 40% cover). It thins on slopes toward the sun, more in a thaw, is
+* Snow leaves dark what shows through it: the plow's ridges (the lands read as stripes), stubble, a little of the
+  foot of hedged edges, the trench cuts, rivers and woods (about 40% cover). It thins on slopes toward the sun, more in a thaw, is
   trodden and dirty on roads, in towns, on aerodromes and in the churned belt, and fresh shelling leaves mud. Roofs
   take snow too (`roofSnow` in `facades.ts`, 0 on Low). Hedges and trees don't yet.
 * Wet ground: soil darkens by up to about a third (grass by a tenth), water stands in furrows, paths and ruts (glossy
@@ -303,10 +305,13 @@ checks take `--ground`, compare:builds `--before-ground` and `--after-ground`).
 * Reading: the level of the pixel's footprint (the same `px` as the computed pattern) less half a level, so that thin
   lines at shallow angles stay as crisp as computed, but never finer than a level covers, blended with the next level
   so no edge shows. Beyond the coarsest level, or before any is painted, the pattern is computed as before.
-* Relief lighting (H-32, Medium and up): where a pixel's footprint is under 0.4 m and it reads one level, the slope of
-  the painted relief comes from four reads one texel either side (`reliefGrad`); over bilinear texels that slope is
-  continuous, so crater walls and furrows no longer light in 2×2 pixel steps as they did from the screen derivatives
-  of `tBump`. The grain's relief, farther pixels, Low and the computed ground keep the derivatives.
+* Relief lighting (H-32, Medium and up): where a pixel's footprint is under 0.4 m and it reads level 0, the slope of
+  the painted relief comes from four reads of level 0 one texel either side (`reliefGrad`); over bilinear texels that
+  slope is continuous, so crater walls and furrows no longer light in 2×2 pixel steps as they did from the screen
+  derivatives of `tBump`. Its share (`reliefSlopeWeight`) fades from 0.2 to 0.4 m of footprint and with level 0's
+  share of what is read, and it weights the relief's screen derivative, not its height: weighting the height, and by
+  the finer of any two levels read, left rows of dark dots where one level gave way to the next
+  (`reliefSlope.dom.test.ts`). The grain's relief, farther pixels, Low and the computed ground keep the derivatives.
 * In the game (`worldRenderer.ts`): `render()` calls `painted.update(renderer, camera, terrain.group)` before drawing
   (its main-thread time is `stats().cpu.paint`), `whenReady()` paints the levels whole around the last updated
   camera behind the loading screen, so the paint pipeline is built there, and `dispose()` frees the levels. A new world

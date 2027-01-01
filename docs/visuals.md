@@ -204,9 +204,11 @@ together with step 6, in the scenery batches.
 **Done: villages, towns and hedgerows** (D-147). Houses stand along streets and around blocks, with gardens behind them, and real hedges grow along the
 field edges that the ground already showed.
 
-Still to do: real tree shapes, field and soil textures, and snow and wet ground.
-Textures come from our own Blender pipeline, which ends D-029's "no texture assets". Also fixes the stepped crater walls (H-32).
-Because the ground is painted once, a richer pattern costs little per frame.
+**Done: crops, snow and wet ground** (D-153). On Medium and up every crop kind has its own procedural texture in the
+painted ground, the day's snow, thaw, frost and wetness come from the date and the weather, and the painted relief near
+the camera is lit from its world slope (H-32). Procedural, not texture assets: D-029 stands.
+
+Still to do: real tree shapes; snow on hedges, roads and streets, and pools that sit in the shell holes (H-75).
 
 ### 7. Fire and smoke
 
