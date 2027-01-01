@@ -215,8 +215,7 @@ models from being drawn far away.
 
 ### 9. Showing it off
 
-A photo mode, a replay camera, and the live world behind the menus. A replay needs the flight to be recorded: today's replay
-tools rerun the mission and don't reproduce the player's flight.
+**Done: a photo mode, and watching a flight again** with replay cameras (D-143). To do: the live world behind the menus.
 
 ### Only if the iPhone needs it
 

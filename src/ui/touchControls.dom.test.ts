@@ -130,6 +130,15 @@ describe('touch controls', () => {
     expect(page(m)).toEqual(expect.arrayContaining(['menu: Menu', 'toggle: Hide touch controls pressed', ...PADS]));
   });
 
+  it('offer Pause, whose card has Photo mode', () => {
+    const m = mountOn();
+    part(m, 'menu').click();
+    m.update();
+    expect(action(m, 'pause')?.textContent).toBe('Pause');
+    action(m, 'pause').click();
+    expect(m.calls).toEqual(['capture true', 'capture false', 'command pause']);
+  });
+
   it('put the slider back on the throttle the game has, wherever the pilot left it', async () => {
     const m = mountOn();
     const slider = part<HTMLInputElement>(m, 'throttle');
