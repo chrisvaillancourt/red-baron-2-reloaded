@@ -437,7 +437,13 @@ class Ground {
  * its centre (a long garden strip or hedge checked only at its centre could end in the river).
  */
 function dryBox(x: number, z: number, rot: number, w: number, d: number, margin: number): boolean {
-  if (!dry(x, z, margin)) return false;
+  // Far enough from the sea and every river at the centre, the corners are too (no river is over 80 m wide).
+  const reach = Math.hypot(w, d) / 2;
+  const cd = coastDistance(x, z);
+  if (cd < margin + 40) return false;
+  const rq = riverQuery(x, z, 250);
+  if (rq.river && rq.distance < rq.river.width * 0.5 + margin) return false;
+  if (cd >= margin + 40 + reach && (rq.river ? rq.distance - reach >= 40 + margin : reach + margin + 40 < 250)) return true;
   const ux = Math.cos(rot) * w * 0.5,
     uz = -Math.sin(rot) * w * 0.5,
     vx = Math.sin(rot) * d * 0.5,
@@ -451,6 +457,16 @@ const CORNERS = [
   [1, 1],
   [-1, 1],
 ] as const;
+
+/**
+ * A coast distance to pass to `terrainHeightAt` for every point within `reach` of (x, z): the height uses it only
+ * within 1.5 km of the shore, so farther inland one look serves them all, with the same heights. Undefined (each
+ * point looks for itself) near the shore.
+ */
+function inlandCoast(x: number, z: number, reach: number): number | undefined {
+  const cd = coastDistance(x, z);
+  return cd > 1500 + reach ? cd : undefined;
+}
 
 /** Clear of rivers and the sea, with `margin` metres to spare. */
 function dry(x: number, z: number, margin: number): boolean {
@@ -624,10 +640,11 @@ function place(c: Ctx, b: Omit<Building, 'y' | 'ruined'>, r: () => number, gap: 
   if (!dry(b.x, b.z, Math.hypot(b.w, b.d) / 2 + 3)) return null;
   if (!c.ground.clear(box, gap, streetGap)) return null;
   // Sunk to its lowest corner, so that no side stands off a slope; none where the ground drops more than 2.5 m across it.
-  let lo = terrainHeightAt(b.x, b.z),
+  const cd = inlandCoast(b.x, b.z, Math.hypot(b.w, b.d) / 2);
+  let lo = terrainHeightAt(b.x, b.z, cd),
     hi = lo;
   for (const [a, k] of CORNERS) {
-    const g = terrainHeightAt(b.x + box.ux * a * box.hu + box.vx * k * box.hv, b.z + box.uz * a * box.hu + box.vz * k * box.hv);
+    const g = terrainHeightAt(b.x + box.ux * a * box.hu + box.vx * k * box.hv, b.z + box.uz * a * box.hu + box.vz * k * box.hv, cd);
     lo = Math.min(lo, g);
     hi = Math.max(hi, g);
   }
@@ -1806,7 +1823,8 @@ function plotQuads(p: Plot, put: (x: number, z: number, w: number, d: number, y:
     uz = -Math.sin(p.rot),
     vx = Math.sin(p.rot),
     vz = Math.cos(p.rot);
-  const at = (a: number, c: number) => terrainHeightAt(p.x + ux * a * p.w + vx * c * p.d, p.z + uz * a * p.w + vz * c * p.d);
+  const cd = inlandCoast(p.x, p.z, Math.hypot(p.w, p.d) / 2);
+  const at = (a: number, c: number) => terrainHeightAt(p.x + ux * a * p.w + vx * c * p.d, p.z + uz * a * p.w + vz * c * p.d, cd);
   const h00 = at(-0.5, -0.5),
     h10 = at(0.5, -0.5),
     h01 = at(-0.5, 0.5),
@@ -1887,7 +1905,8 @@ function hedgeQuads(
 ): void {
   const dx = Math.sin(g.rot) * g.len,
     dz = Math.cos(g.rot) * g.len;
-  const at = (t: number) => terrainHeightAt(g.x + dx * t, g.z + dz * t);
+  const cd = inlandCoast(g.x, g.z, g.len / 2);
+  const at = (t: number) => terrainHeightAt(g.x + dx * t, g.z + dz * t, cd);
   const ya = at(-0.5),
     yb = at(0.5);
   let off = 0;
