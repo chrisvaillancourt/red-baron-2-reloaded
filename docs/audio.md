@@ -18,7 +18,7 @@ audio.playMusic('flight');
 bus.onAny((e) => audio.handleEvent(e, camera.position));
 // Every frame, after cameras update:
 audio.updateFlight(camera, player, world, dt, cockpitView);
-audio.updateBullets(combat.bullets);        // optional extra: near-miss whizzes
+audio.updateBullets(combat.bullets);        // the enemy's bullets going past
 // Leaving the flight:
 audio.stopFlight();
 ```

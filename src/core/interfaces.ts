@@ -251,6 +251,8 @@ export interface AudioEngine {
   warmUp?(): Promise<void>;
   /** Called every frame in flight. listener = active camera. */
   updateFlight(listener: Camera, player: AircraftEntity | null, world: WorldQuery, dt: number, cockpitView: boolean): void;
+  /** The bullets in flight, every frame after updateFlight: the enemy's are heard going past the listener. */
+  updateBullets?(bullets: readonly BulletView[]): void;
   handleEvent(e: GameEvent, listenerPos: Vector3): void;
   /** Stop all in-flight loops (engine drones, wind). */
   stopFlight(): void;
