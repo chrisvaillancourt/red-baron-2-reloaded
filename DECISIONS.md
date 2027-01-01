@@ -1942,7 +1942,7 @@ Each gust used to stand still: the flight model has a gust clock, but the game n
 gusts it flew into. `SimCore` now moves the clock on every step. The owner chose the full strength, to be adjusted later if
 play shows a need (H-47 in [DEFERRED-TODOS](docs/DEFERRED-TODOS.md)).
 
-- **Rougher air.** Flying hands-off, the bumps are about three times as strong in a Camel and ten times in a Bristol, which
+- **Rougher air.** With the autopilot holding straight and level, the bumps are about three times as strong in a Camel and ten times in a Bristol, which
   was smooth before. In the roughest weather a mission can have, a Camel at 300 m felt bumps of up to 0.35 g, from 0.08 g.
 - **Harder bombing raids.** In all six raid setups, 24 raids each, 17–21% fewer bombs hit the target, and success fell from
   79–83% to 54–71%. `ab.mjs` gives raids no verdict, but every setup moved the same way.
