@@ -221,5 +221,5 @@ describe('flight tape limits', () => {
     // Nor once engines are hit: a damaged one took 16 bytes a sample.
     for (const ac of raid.core.world.aircraft) ac.damage.engines = [0.1, 0.3];
     expect(scavengesWhileSampling(raid, 100_000, 400_000)).toBe(0);
-  });
+  }, 30_000); // a million samples: 1 to 3 s here, over Vitest's 5 s on a slow CI machine; the count matters, not the time
 });
