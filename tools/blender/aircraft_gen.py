@@ -135,8 +135,23 @@ MAT_DEFAULTS = {
     'Glass': ('#9fc7d8', 0.05, 0.3, False),
     'Gauge': ('#e8e0c8', 0.4, 0.0, False),
     'Cloth': ('#e9e4d6', 0.9, 0.0, False),
+    'Fittings': ('#b08d57', 0.45, 0.6, False),
     'Bomb': ('#50533f', 0.55, 0.25, False),
 }
+
+# The Fittings atlas, painted at runtime (fittingsTexture in aircraftVisual.ts; canvas uv, v down):
+# engraved name plates in rows by nation and columns by dial, over a strip of plain brass and plain
+# cream webbing that screws, belts and shock cord sample from one texel.
+FIT_DIALS = ('Gauge_RPM', 'Gauge_Speed', 'Gauge_Alt')
+FIT_NATIONS = ('germany', 'britain', 'france', 'usa')
+FIT_BRASS = (0.25, 0.875)
+FIT_CLOTH = (0.75, 0.875)
+
+
+def fit_plate_uv(nation, dial):
+    """The (u0, v0, u1, v1) of a name plate's face in the Fittings atlas."""
+    c, r = FIT_DIALS.index(dial), FIT_NATIONS.index(nation)
+    return (c / 3, r * 0.1875, (c + 1) / 3, (r + 1) * 0.1875)
 
 
 def get_mat(name):
@@ -166,6 +181,7 @@ class MB:
         self.f = []
         self.fuv = []
         self.fm = []
+        self.fill = {}  # material index -> the one atlas uv its faces take when none is given
 
     def vert(self, co):
         self.v.append(tuple(co))
@@ -184,6 +200,8 @@ class MB:
             axis = max(range(3), key=lambda i: abs(normal[i]))
             axes = ((1, 2), (0, 2), (0, 1))[axis]
             uvs = [(p[axes[0]], p[axes[1]]) for p in points]
+        if uvs is None and mat in self.fill:
+            uvs = [self.fill[mat]] * len(idx)
         self.f.append(tuple(idx))
         self.fuv.append(uvs if uvs is not None else [(0.0, 0.0)] * len(idx))
         self.fm.append(mat)
@@ -760,7 +778,7 @@ class Aircraft:
                 across = tangent.cross(up)
                 centre = p + up * (0.008 if pilot_hole else 0.0)
                 if pilot_hole:
-                    frames.append((centre, up, across, width, height))
+                    frames.append((centre, up, across, width, height, sides))
                 sections.append([tuple(centre + up * (height * math.cos(TAU * j / sides)) +
                                        across * (width * math.sin(TAU * j / sides))) for j in range(sides)])
             loft(mb, sections + [sections[0]], closed=True)
@@ -1411,9 +1429,13 @@ class Aircraft:
                     box(mb, (0.0, y, self.fuselage_top(y) + 0.035), (0.13, 0.11, 0.15), mat=0)
                     heads.append((y, self.fuselage_top(y) + 0.11))
                     zt = self.fuselage_top(y) + 0.11
+                    # A rocker crosses the centre line: where the pilot's line of aim passes that low
+                    # over the heads (the Albatros C.III), it is left off.
+                    rocker = zt + 0.045 < self.aim_z(y) - (y - self.pilot_eye()[1]) * math.tan(math.radians(0.25))
                     for dy in (-0.025, 0.025):
                         cylinder(ed, (0.035, y + dy, zt + 0.018), (0, 0, 1), 0.013, 0.036, sides=6)
-                        slab(ed, (-0.04, y + dy, zt + 0.04), (0.045, y + dy, zt + 0.04), (0, 1, 0), 0.012, 0.01)
+                        if rocker:
+                            slab(ed, (-0.04, y + dy, zt + 0.04), (0.045, y + dy, zt + 0.04), (0, 1, 0), 0.012, 0.01)
                     tube(ed, [(-0.061, y + 0.03, zt - 0.075), (-0.061, y + 0.03, zt - 0.015)], radius=0.004, sides=3, mat=1)
                 # the camshaft housing along the heads, and the vertical shaft that drives it
                 cylinder(ed, (-0.04, (heads[0][0] + heads[-1][0]) / 2, heads[0][1] + 0.02), (0, 1, 0), 0.022, heads[0][0] - heads[-1][0] + 0.1, sides=8)
@@ -1646,7 +1668,8 @@ class Aircraft:
                 tube(mb, [(s * x, le - 0.1, ends[0]), (s * x, le - 0.35, z0 - 0.22), (s * x, le - 0.7, ends[1])], radius=0.018, sides=5)
         objs = [mb.build('Undercarriage', parent, smooth=False), wh.build('Wheels', parent, smooth=True, sharp_angle=50)]
         # Shock cord bound round axle and leg at each vee, axle nuts, and the skid's steel shoe.
-        gd = MB(['Metal', 'Cloth'])
+        gd = MB(['Metal', 'Fittings'])
+        gd.fill[1] = FIT_CLOTH
         for s in (-1, 1):
             cx = s * ax * 0.55
             for k in range(5):
@@ -1726,25 +1749,39 @@ class Aircraft:
     def gun_sight(self, mb, muzzles):
         """The sight on the centre line ahead of the pilot: an Aldis tube on British types, a ring
         and bead on the others, each on posts down to the decking."""
+        # Both sights sit on the line of aim (`aim_z`), which must stay clear: the Aldis is an open
+        # tube the pilot looks through, and the bead's top stops just under the line.
         y0 = self.cpY + 0.5
         y1 = min(m[1] for m in muzzles) - 0.12
-        z = max(m[2] for m in muzzles) + 0.07
         post = lambda y, zz: slab(mb, (0, y, zz), (0, y, self.skin_z(y, 0.0) - 0.01), (1, 0, 0), 0.012, 0.01)
         if self.spec['nation'] == 'britain':
             ya, yb = y0 + 0.05, min(y1, y0 + 0.7)
-            cylinder(mb, (0, (ya + yb) / 2, z), (0, 1, 0), 0.022, yb - ya, sides=10)
-            cylinder(mb, (0, ya + 0.02, z), (0, 1, 0), 0.028, 0.05, sides=10)  # eyepiece
-            cylinder(mb, (0, yb - 0.02, z), (0, 1, 0), 0.026, 0.04, sides=10)
-            for y in (ya + 0.1, yb - 0.1):
-                post(y, z - 0.02)
+            a, b = Vector((0, ya, self.aim_z(ya))), Vector((0, yb, self.aim_z(yb)))
+            d = (b - a).normalized()
+            e1 = Vector((1, 0, 0))
+            e2 = d.cross(e1)
+            L = (b - a).length
+            # Section of the tube's wall, along the axis (metres from the rear) and out from it:
+            # the rubber eyepiece's collar, the body, the objective's collar, and the bore back.
+            prof = [(0.0, 0.027), (0.05, 0.027), (0.05, 0.022), (L - 0.04, 0.022), (L - 0.04, 0.025),
+                    (L, 0.025), (L, 0.018), (0.0, 0.018)]
+            N = 12
+            rings = [[tuple(a + d * s + (e1 * math.cos(TAU * k / N) + e2 * math.sin(TAU * k / N)) * r) for k in range(N)]
+                     for s, r in prof]
+            loft(mb, rings + [rings[0]], closed=True)
+            for s in (0.1, L - 0.1):
+                p = a + d * s
+                post(p.y, p.z - 0.021)
         else:
-            ring = [(0.036 * math.sin(a), y0 + 0.08, z + 0.045 + 0.036 * math.cos(a)) for a in [k * TAU / 16 for k in range(16)]]
-            tube(mb, ring, radius=0.0025, sides=3, closed_path=True)
-            for a in (0.0, math.pi / 2, math.pi, 1.5 * math.pi):
-                tube(mb, [(0, y0 + 0.08, z + 0.045), (0.036 * math.sin(a), y0 + 0.08, z + 0.045 + 0.036 * math.cos(a))], radius=0.0015, sides=3)
-            post(y0 + 0.08, z + 0.009)
-            ellipsoid(mb, (0, y1, z + 0.045), (0.006, 0.006, 0.006), segs=6, rings=4)
-            post(y1, z + 0.04)
+            yr = y0 + 0.08
+            zr = self.aim_z(yr)
+            ring = [(0.036 * math.sin(a), yr, zr + 0.036 * math.cos(a)) for a in [k * TAU / 24 for k in range(24)]]
+            tube(mb, ring, radius=0.0025, sides=4, closed_path=True)
+            post(yr, zr - 0.036)
+            # The bead's top a quarter of a degree under the line: the pilot sets the target on it.
+            zb = self.aim_z(y1) - (y1 - self.pilot_eye()[1]) * math.tan(math.radians(0.25)) - 0.006
+            ellipsoid(mb, (0, y1, zb), (0.006, 0.006, 0.006), segs=8, rings=5)
+            post(y1, zb - 0.005)
 
     def build_guns(self, parent, cockpit):
         mb = MB(['Metal', 'Rubber'])
@@ -2010,8 +2047,8 @@ class Aircraft:
         return [holder]
 
     # ------------------------------------------------------------ pilot & cockpit
-    def build_crew(self, root):
-        pilot = empty('Pilot', (0, 0, 0), root)
+    def pilot_eye(self):
+        """The pilot's eye (EyePoint, the cockpit camera); needs the wings."""
         top = self.fuselage_top(self.cpY)
         ez = top + 0.2  # seated eye height over the coaming (was 0.3: too high to see the panel)
         ey = self.cpY - 0.2  # head over the seat, aft in the opening
@@ -2023,7 +2060,19 @@ class Aircraft:
                     under = self.wing_surface_z(name, 0.3, max(le - ch, min(le, ey)))[1]
                     ez = min(ez, under - 0.09)
         ez = max(ez, top + 0.12)
-        self.eye = (0.0, ey, ez)
+        return (0.0, ey, ez)
+
+    def aim_z(self, y):
+        """Height of the pilot's line of aim at Blender y: from the eye to the point 150 m ahead of
+        the centre of gravity, where the HUD puts the guns' convergence (hudView.ts). Nothing
+        opaque may cross this line (models.test.ts checks it)."""
+        _, ey, ez = self.pilot_eye()
+        return ez + (y - ey) * (0.0 - ez) / (150.0 - ey)
+
+    def build_crew(self, root):
+        pilot = empty('Pilot', (0, 0, 0), root)
+        self.eye = self.pilot_eye()
+        _, ey, ez = self.eye
         self._figure(pilot, 'Pilot', (0, ey - 0.08, ez - 0.03), facing=1)
         # One figure per crew member at his first station: Gunner (crew 1), Gunner_2, Gunner_3.
         placed = set()
@@ -2142,7 +2191,7 @@ class Aircraft:
             tube(b, [(x + r * math.sin(TAU * j / N), panelY - 0.012, z + r * math.cos(TAU * j / N)) for j in range(N)], radius=0.006, sides=4, closed_path=True)
             b.build(name + '_Bezel', ck, smooth=True)
             g.build(name, ck, origin=(x, panelY - 0.013, z), smooth=False, recalc=False)
-            placed.append((x, z, r))
+            placed.append((x, z, r, name))
         self.build_cockpit_detail(ck, panelY, ptop, pbot, pw, fit, floor, fw, placed)
         return ck
 
@@ -2151,22 +2200,36 @@ class Aircraft:
         taps on the board; the stick's grip, throttle quadrant, pedals and cables; belts; the
         fuselage frame inside; the lacing of the coaming; a windscreen on Allied tractor scouts.
         One mesh, `CockpitDetail`, baked with the fixed parts and left out of the distant version."""
-        mb = MB(['Wood', 'Leather', 'Metal', 'Glass', 'Cloth', 'Rubber'])
-        WOOD, LEATHER, METAL, GLASS, CLOTH, RUBBER = range(6)
+        mb = MB(['Wood', 'Leather', 'Metal', 'Glass', 'Fittings', 'Rubber'])
+        WOOD, LEATHER, METAL, GLASS, FIT, RUBBER = range(6)
+        mb.fill[FIT] = FIT_BRASS
         cy = self.cpY
         top = self.fuselage_top(cy)
         bot = self.fuselage_bot(cy)
         face = panelY - 0.01  # the board's face toward the pilot
         german = self.spec['nation'] == 'germany'
-        # --- instrument board: screws round every bezel, a placard under the big dials
-        for x, z, r in gauges:
+        # --- instrument board: each dial's case has a flange on the board, held by four round
+        # brass screw heads; an engraved name plate under the big dials
+        nation = self.spec['nation'] if self.spec['nation'] in FIT_NATIONS else 'britain'
+        for x, z, r, name in gauges:
+            N = 24
+            r0, r1, fy = r + 0.004, r + 0.017, face - 0.0015
+            ring = lambda rr, yy: [(x + rr * math.sin(TAU * j / N), yy, z + rr * math.cos(TAU * j / N)) for j in range(N)]
+            loft(mb, [ring(r0, fy), ring(r1, fy), ring(r1 + 0.001, face + 0.001)], closed=True, mats=lambda i, j: METAL)
             for k in range(4):
                 a = TAU * (k + 0.5) / 4
-                cylinder(mb, (x + (r + 0.013) * math.sin(a), face - 0.002, z + (r + 0.013) * math.cos(a)), (0, 1, 0), 0.0045, 0.006, sides=4, mat=METAL)
-            pz = z - r - 0.024
-            clear = all(math.hypot(x - ox, pz - oz) > orr + 0.035 for ox, oz, orr in gauges if (ox, oz) != (x, z))
-            if r >= 0.045 and pz > pbot + 0.03 and clear:
-                box(mb, (x, face - 0.0015, pz), (0.056, 0.004, 0.014), mat=CLOTH)
+                cylinder(mb, (x + (r + 0.0115) * math.sin(a), fy - 0.0008, z + (r + 0.0115) * math.cos(a)), (0, 1, 0), 0.0032, 0.0016, sides=6, mat=FIT, r2=0.0021)
+            pz = z - r - 0.026
+            clear = all(math.hypot(x - ox, pz - oz) > orr + 0.035 for ox, oz, orr, _ in gauges if (ox, oz) != (x, z))
+            if name in FIT_DIALS and pz > pbot + 0.03 and clear:
+                u0, v0, u1, v1 = fit_plate_uv(nation, name)
+                w, h, py = 0.06, 0.015, face - 0.0018
+                front = [mb.vert(p) for p in ((x - w / 2, py, pz - h / 2), (x + w / 2, py, pz - h / 2), (x + w / 2, py, pz + h / 2), (x - w / 2, py, pz + h / 2))]
+                back = [mb.vert(p) for p in ((x - w / 2, face + 0.001, pz - h / 2), (x + w / 2, face + 0.001, pz - h / 2), (x + w / 2, face + 0.001, pz + h / 2), (x - w / 2, face + 0.001, pz + h / 2))]
+                mb.face(front, [(u0, v1), (u1, v1), (u1, v0), (u0, v0)], FIT)
+                mb.face(list(reversed(back)), None, FIT)
+                for k in range(4):
+                    mb.face([front[k], back[k], back[(k + 1) % 4], front[(k + 1) % 4]], None, FIT)
         gz = ptop - 0.075
         low = max(pbot + 0.05, gz - 0.2)
         # magneto switch: a brass plate and its toggle
@@ -2220,11 +2283,13 @@ class Aircraft:
             tube(mb, [(s * 0.04, cy + 0.08, floor + 0.03), (s * 0.06, cy - 0.9, floor + 0.016)], radius=0.0022, sides=3, mat=METAL)
         # --- belts: two shoulder straps over the seat back and a lap belt with its buckle
         sb = bot + 0.325
+        mb.fill[FIT] = FIT_CLOTH
         for s in (-1, 1):
-            slab(mb, (s * 0.08, cy - 0.455, bot + 0.75), (s * 0.085, cy - 0.44, bot + 0.55), (1, 0, 0), 0.04, 0.006, mat=CLOTH)
-            slab(mb, (s * 0.085, cy - 0.44, bot + 0.55), (s * 0.06, cy - 0.3, sb + 0.01), (1, 0, 0), 0.04, 0.006, mat=CLOTH)
-            slab(mb, (s * 0.2, cy - 0.37, sb), (s * 0.03, cy - 0.27, sb + 0.012), (0, 0, 1), 0.045, 0.006, mat=CLOTH)
-        box(mb, (0, cy - 0.27, sb + 0.014), (0.07, 0.05, 0.012), mat=METAL)
+            slab(mb, (s * 0.08, cy - 0.455, bot + 0.75), (s * 0.085, cy - 0.44, bot + 0.55), (1, 0, 0), 0.04, 0.006, mat=FIT)
+            slab(mb, (s * 0.085, cy - 0.44, bot + 0.55), (s * 0.06, cy - 0.3, sb + 0.01), (1, 0, 0), 0.04, 0.006, mat=FIT)
+            slab(mb, (s * 0.2, cy - 0.37, sb), (s * 0.03, cy - 0.27, sb + 0.012), (0, 0, 1), 0.045, 0.006, mat=FIT)
+        mb.fill[FIT] = FIT_BRASS
+        box(mb, (0, cy - 0.27, sb + 0.014), (0.07, 0.05, 0.012), mat=FIT)
         # --- the fuselage frame seen from inside: longerons, posts and cross-bracing wires
         ys = [cy + 0.05, cy - 0.4, cy - 0.85]  # behind the board, clear of the dials
         rows = []
@@ -2241,16 +2306,30 @@ class Aircraft:
                 tube(mb, [(s * a[0][0], a[0][1], a[0][2]), (s * b[1][0], b[1][1], b[1][2])], radius=0.0022, sides=3, mat=METAL)
                 tube(mb, [(s * a[1][0], a[1][1], a[1][2]), (s * b[0][0], b[0][1], b[0][2])], radius=0.0022, sides=3, mat=METAL)
         # --- lacing: thongs bound round the pilot's coaming roll every few centimetres
-        for k, (c, up, across, w, h) in enumerate(getattr(self, 'pilot_rim', [])):
-            if k % 3:
+        # Each thong is a flat strip laid on the roll's own section (the same polygon, 1 mm off it),
+        # over the top from the outer side to the inner; its ends go into the roll.
+        rim = getattr(self, 'pilot_rim', [])
+        run = 0.0
+        for k, (c, up, across, w, h, sides) in enumerate(rim):
+            if k:
+                run += (c - rim[k - 1][0]).length
+            if k and run < 0.085:
                 continue
-            ring = [tuple(c + up * ((h + 0.0035) * math.cos(TAU * j / 4)) + across * ((w + 0.0035) * math.sin(TAU * j / 4))) for j in range(4)]
-            tube(mb, ring, radius=0.0028, sides=3, closed_path=True, mat=RUBBER)
+            run = 0.0
+            tangent = up.cross(across).normalized()
+            rings = []
+            for j in range(-sides // 4, sides // 4 + 1):
+                a = TAU * j / sides
+                p = c + up * (h * math.cos(a)) + across * (w * math.sin(a))
+                n = (up * (math.cos(a) / h) + across * (math.sin(a) / w)).normalized()
+                rings.append([tuple(p + n * g + tangent * t) for g, t in ((0.0008, -0.0024), (0.0008, 0.0024), (0.0022, 0.0))])
+            loft(mb, rings, closed=True, mats=lambda i, j: RUBBER, cap_start=True, cap_end=True, cap_mat=RUBBER)
         # --- windscreen: Allied tractor types carried a small one ahead of the pilot
         if not german and not self.pusher and not self.twin:
             wy = cy + 0.43
             wz = self.fuselage_top(wy) - 0.012
-            lean, h = 0.07, 0.15
+            lean = 0.07
+            h = min(0.15, self.aim_z(wy - lean) - wz - 0.03)
             slab(mb, (0, wy, wz), (0, wy - lean, wz + h), (1, 0, 0), 0.24, 0.004, mat=GLASS)
             frame = [(-0.122, wy, wz), (0.122, wy, wz), (0.122, wy - lean, wz + h), (-0.122, wy - lean, wz + h)]
             tube(mb, frame, radius=0.005, sides=4, closed_path=True, mat=METAL)

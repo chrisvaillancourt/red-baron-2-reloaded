@@ -392,6 +392,10 @@ window.__hangar = {
     scene.background = new Color(0xff00ff);
     scene.fog = null;
   },
+  /** Hide the control panel (or show it again), for pictures of the aircraft alone. */
+  hideUi(hide = true) {
+    document.getElementById('ui')!.style.display = hide ? 'none' : '';
+  },
   /** No haze, to look at an aircraft hundreds of metres away (the distant version, distant.ts). */
   clearFog() {
     scene.fog = null;

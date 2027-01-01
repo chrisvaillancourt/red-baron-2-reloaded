@@ -159,6 +159,7 @@ function sharedMaterials(finish: SurfaceFinish): Record<string, Material> {
       }),
       Bomb: new MeshStandardMaterial({ color: 0x55583f, metalness: 0.35, roughness: 0.55, name: 'Bomb' }),
       Gauge: new MeshStandardMaterial({ color: 0xe8e0c8, roughness: 0.4, name: 'Gauge' }),
+      Fittings: fittingsMaterial(),
     };
     for (const m of Object.values(commonMaterials)) patchGroundBounce(m as MeshStandardMaterial);
   }
@@ -206,6 +207,91 @@ function sharedMaterials(finish: SurfaceFinish): Record<string, Material> {
   const materials = { ...commonMaterials, ...variants };
   materialsByFinish[finish] = materials;
   return materials;
+}
+
+/**
+ * Name plates under the big dials, by nation (rows) and dial (columns), over a strip of plain brass
+ * (screw heads, buckles) and plain webbing (belts, shock cord). The generator's FIT_* constants give the
+ * same layout (tools/blender/aircraft_gen.py). Canvas uv, v down.
+ */
+export const FITTINGS_PLATES: Record<string, readonly [string, string, string]> = {
+  // Columns: revolution counter, air speed, altimeter.
+  germany: ['TOURENZÄHLER', 'FAHRTMESSER', 'HÖHENMESSER'],
+  britain: ['REVOLUTIONS', 'AIR SPEED', 'ALTIMETER'],
+  france: ['COMPTE-TOURS', 'ANÉMOMÈTRE', 'ALTIMÈTRE'],
+  usa: ['TACHOMETER', 'AIR SPEED', 'ALTIMETER'],
+};
+
+function fittingsMaterial(): MeshStandardMaterial {
+  const W = 768,
+    H = 384;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d')!;
+  // A second canvas of the same layout: roughness in green, metalness in blue (three's channels).
+  const rm = document.createElement('canvas');
+  rm.width = W;
+  rm.height = H;
+  const r = rm.getContext('2d')!;
+  const brass = (x: number, y: number, w: number, h: number) => {
+    const grad = g.createLinearGradient(x, y, x, y + h);
+    grad.addColorStop(0, '#c9a866');
+    grad.addColorStop(0.5, '#a9843f');
+    grad.addColorStop(1, '#8c6b31');
+    g.fillStyle = grad;
+    g.fillRect(x, y, w, h);
+  };
+  const cellW = W / 3,
+    cellH = (H * 0.75) / 4;
+  Object.values(FITTINGS_PLATES).forEach((names, row) => {
+    const black = row === 0; // German plates: black enamel, the letters cut through to brass
+    names.forEach((name, col) => {
+      const x = col * cellW,
+        y = row * cellH;
+      brass(x, y, cellW, cellH);
+      if (black) {
+        g.fillStyle = '#17140f';
+        g.fillRect(x + 5, y + 5, cellW - 10, cellH - 10);
+      }
+      // a bevelled rim and a rivet at each end
+      g.strokeStyle = black ? '#b89656' : '#5a4320';
+      g.lineWidth = 2;
+      g.strokeRect(x + 3, y + 3, cellW - 6, cellH - 6);
+      for (const rx of [x + 12, x + cellW - 12]) {
+        g.fillStyle = black ? '#b89656' : '#6b5128';
+        g.beginPath();
+        g.arc(rx, y + cellH / 2, 4, 0, Math.PI * 2);
+        g.fill();
+      }
+      let size = 34;
+      g.font = `bold ${size}px "Times New Roman", Georgia, serif`;
+      while (g.measureText(name).width > cellW - 44 && size > 12) {
+        size -= 1;
+        g.font = `bold ${size}px "Times New Roman", Georgia, serif`;
+      }
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = black ? '#d8bb78' : '#1e160c';
+      g.fillText(name, x + cellW / 2, y + cellH / 2 + 2);
+      r.fillStyle = black ? 'rgb(0,90,40)' : 'rgb(0,110,220)';
+      r.fillRect(x, y, cellW, cellH);
+    });
+  });
+  brass(0, H * 0.75, W / 2, H * 0.25);
+  g.fillStyle = '#e4dcc6';
+  g.fillRect(W / 2, H * 0.75, W / 2, H * 0.25);
+  r.fillStyle = 'rgb(0,100,230)';
+  r.fillRect(0, H * 0.75, W / 2, H * 0.25);
+  r.fillStyle = 'rgb(0,235,0)';
+  r.fillRect(W / 2, H * 0.75, W / 2, H * 0.25);
+  const map = new CanvasTexture(c);
+  map.flipY = false;
+  map.colorSpace = SRGBColorSpace;
+  map.anisotropy = 8;
+  const data = new CanvasTexture(rm);
+  data.flipY = false;
+  return new MeshStandardMaterial({ map, roughnessMap: data, metalnessMap: data, roughness: 1, metalness: 1, name: 'Fittings' });
 }
 
 let woodTex: Texture | null = null;
