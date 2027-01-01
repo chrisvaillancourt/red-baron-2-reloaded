@@ -83,7 +83,13 @@ describe('TreeLayer', () => {
   it('uploads a cell once however the camera moves', () => {
     const tr = new TreeLayer(DATE, q);
     settle(tr, pos);
-    const first = new Map(drawn(tr).map((m) => [m.name, m]));
+    // A cell's own meshes; far cells are drawn in shared squares, made again when one of their cells changes.
+    const first = new Map(
+      drawn(tr)
+        .filter((m) => !m.name.startsWith('far'))
+        .map((m) => [m.name, m]),
+    );
+    expect(first.size).toBeGreaterThan(3);
     const p = pos.clone();
     for (let i = 0; i < 40; i++) {
       p.x += 7;
@@ -104,17 +110,37 @@ describe('TreeLayer', () => {
     settle(tr, pos);
     const nearGeo: unknown[] = [];
     const farGeo = new Set<unknown>();
+    const cellDistance = (x: number, z: number) =>
+      Math.hypot((Math.floor(x / CELL) + 0.5) * CELL - pos.x, (Math.floor(z / CELL) + 0.5) * CELL - pos.z);
+    const p = new Vector3();
     for (const m of drawn(tr)) {
-      const [ix, iz, k] = m.name.split(/[,:]/).map(Number);
-      const d = Math.hypot((ix + 0.5) * CELL - pos.x, (iz + 0.5) * CELL - pos.z);
-      if (d < 1300 || k === KIND_STUMP) nearGeo[k] ??= m.geometry;
-      if (d < 1300 || k === KIND_STUMP) expect(m.geometry).toBe(nearGeo[k]);
-      else farGeo.add(m.geometry);
-      expect(m.receiveShadow).toBe(d < 1300 || k === KIND_STUMP);
+      const far = m.name.startsWith('far');
+      for (let i = 0; i < m.count; i++) {
+        p.fromArray(m.instanceMatrix.array, i * 16 + 12);
+        // Poplars stand 9 m off their road, which may lie in the next cell.
+        const edge = (v: number) => Math.abs(v - Math.round(v / CELL) * CELL) < 10;
+        if (edge(p.x) || edge(p.z)) continue;
+        expect(cellDistance(p.x, p.z) < 1300).toBe(!far);
+      }
+      if (far) farGeo.add(m.geometry);
+      else {
+        const k = Number(m.name.split(':')[1]);
+        nearGeo[k] ??= m.geometry;
+        expect(m.geometry).toBe(nearGeo[k]);
+        expect(m.receiveShadow).toBe(true);
+      }
     }
-    expect(farGeo.size).toBe(1);
+    // Far: the one simple crown, without shadows, and the stumps as they are.
     expect(nearGeo.filter(Boolean).length).toBeGreaterThan(1);
-    expect(nearGeo).not.toContain([...farGeo][0]);
+    for (const m of drawn(tr).filter((x) => x.name.startsWith('far'))) {
+      if (m.geometry === nearGeo[KIND_STUMP]) expect(m.receiveShadow).toBe(true);
+      else {
+        expect(nearGeo).not.toContain(m.geometry);
+        expect(m.receiveShadow).toBe(false);
+      }
+    }
+    expect(farGeo.size).toBeGreaterThanOrEqual(1);
+    expect([...farGeo].filter((g) => g !== nearGeo[KIND_STUMP])).toHaveLength(1);
     tr.dispose();
   });
 });

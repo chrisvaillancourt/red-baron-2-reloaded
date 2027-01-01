@@ -205,6 +205,7 @@ export class TreeLayer {
     const near = (geometry: BufferGeometry) => ({ geometry, receiveShadow: true });
     this.batches = new SceneryBatches(this.material, {
       nearDistance: NEAR_DIST,
+      farBlock: 4 * CELL,
       kinds: [
         { near: near(q.clusteredTreeCrowns ? clusteredBroadleaf() : broadleaf(true)), far },
         { near: near(poplar(true)), far },

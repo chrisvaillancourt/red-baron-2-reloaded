@@ -38,6 +38,7 @@ const STUB = new BoxGeometry(0.5, 1, 0.5);
 function batches() {
   return new SceneryBatches(new MeshStandardMaterial({ vertexColors: true }), {
     nearDistance: 1300,
+    farBlock: 1000,
     kinds: [
       { near: { geometry: NEAR, receiveShadow: true }, far: { geometry: FAR, receiveShadow: false } },
       { near: { geometry: STUB, receiveShadow: true }, far: null },
@@ -81,9 +82,12 @@ describe('SceneryBatches', () => {
     scene.updateMatrixWorld();
     cam.updateMatrixWorld();
     const f = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-    const seen = (key: string) => drawn(b).filter((m) => m.frustumCulled && m.name.startsWith(key) && f.intersectsObject(m)).length;
-    expect(seen('0,4')).toBe(2);
-    expect(seen('0,-5')).toBe(0);
+    const ahead = drawn(b).filter((m) => m.boundingSphere!.center.z > 250);
+    const behind = drawn(b).filter((m) => m.boundingSphere!.center.z < 250);
+    expect(ahead.length).toBeGreaterThan(0);
+    expect(behind.length).toBeGreaterThan(0);
+    expect(ahead.every((m) => m.frustumCulled && f.intersectsObject(m))).toBe(true);
+    expect(behind.some((m) => !m.frustumCulled || f.intersectsObject(m))).toBe(false);
   });
 
   it('holds every object inside the cell’s bounding sphere', () => {
@@ -120,6 +124,38 @@ describe('SceneryBatches', () => {
     // Beyond the draw radius, nothing.
     b.view({ x: 250 + 3001, z: 250, lift: 0, drawRadius: 3000 });
     expect(drawn(b)).toHaveLength(0);
+  });
+
+  it('draws far cells of one square together, and makes that mesh again only when they change', () => {
+    const b = batches();
+    const v = { x: -2000, z: 250, lift: 0, drawRadius: 5000 };
+    b.view(v);
+    for (const [ix, iz] of [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+      [1, 1],
+      [2, 0],
+    ])
+      b.add(cell(ix, iz, [10, 3]));
+    const far = () => drawn(b).filter((m) => m.name.startsWith('far'));
+    // Two squares, each with the far crown and the stub.
+    expect(far().map((m) => [m.geometry, m.count])).toEqual([
+      [FAR, 40],
+      [STUB, 12],
+      [FAR, 10],
+      [STUB, 3],
+    ]);
+    expect(drawn(b)).toHaveLength(4);
+    const first = far();
+    for (let i = 0; i < 20; i++) b.view({ ...v, x: v.x + i });
+    expect(far()).toEqual(first);
+    // A cell of the first square comes near: only that square is made again.
+    b.view({ ...v, x: 250 - 1200 });
+    const now = far();
+    expect(now).not.toContain(first[0]);
+    expect(now).toContain(first[2]);
+    expect(b.shownCount).toBe(5 * 13);
   });
 
   it('draws a newly added cell at once, in the shape the last view calls for', () => {
