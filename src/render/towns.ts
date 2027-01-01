@@ -23,7 +23,7 @@ import { FacadeMaterial, RoofTileMaterial } from './facades';
 import { seasonOf } from './environment';
 import { hedgeGeometry, hedgeShadowGeometry } from './hedgeShapes';
 import { settle } from './nodes/settled';
-import { pullToEye } from './nodes/shared';
+import { lieOnGround } from './nodes/shared';
 import type { QualityPreset } from './quality';
 import { StillGroup } from './stillGroup';
 import { orchardTreeGeometry, treeMaterial, treeShadowGeometry } from './treeShapes';
@@ -181,7 +181,7 @@ export class TownLayer {
   /** Hedges: shaded by their vertex colours, toned by the instance colour. */
   private readonly greenMat = new MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: true });
   /** Settled: besides the camera it reads nothing that changes. */
-  private readonly laneMat = settle(pullToEye(new MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 }), 0.002));
+  private readonly laneMat = settle(lieOnGround(new MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 })));
 
   /** Lit materials, for renderer-wide shading such as cloud shadows. */
   litMaterials(): Material[] {

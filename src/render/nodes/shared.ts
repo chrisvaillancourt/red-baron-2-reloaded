@@ -16,12 +16,14 @@ import {
   cameraPosition,
   clamp,
   depth,
+  distance,
   dot,
   float,
   floor,
   fract,
   max,
   mix,
+  modelWorldMatrix,
   modelWorldMatrixInverse,
   positionLocal,
   positionView,
@@ -36,6 +38,7 @@ import {
   viewZToLogarithmicDepth,
 } from 'three/tsl';
 import type { Node, NodeBuilder, NodeMaterial } from 'three/webgpu';
+import { GROUND_LIFT } from '../groundLayers';
 
 type F = Node<'float'>;
 type V2 = Node<'vec2'>;
@@ -154,19 +157,18 @@ export const displayToLinear = Fn(([d]: [V3]) => {
 }).setLayout({ name: 'fxDisplayToLinear', type: 'vec3', inputs: [{ name: 'd', type: 'vec3' }] });
 
 /**
- * Draw a flat thing on the ground a little nearer the eye, in front of the ground it lies on: every point moves
- * `pull` of the way along its line of sight, so it stays at the same place on the screen, in every depth mode. What
- * stands on it loses only `pull` times the eye's height at its foot (12 cm from 60 m, at 0.002). Polygon offset grows
- * with the slope instead, and hid whole hedges behind the garden they stand in.
+ * For a flat thing that lies on the ground at a height from `ON_GROUND` (groundLayers.ts): raise it a little more the
+ * farther away it is, so that it clears the coarse triangles of far terrain.
  */
-export function pullToEye<M extends NodeMaterial>(mat: M, pull: number): M {
-  const eye = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1)).xyz;
-  mat.positionNode = mix(positionLocal, eye, pull);
+export function lieOnGround<M extends NodeMaterial>(mat: M): M {
+  const world = modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz;
+  mat.positionNode = positionLocal.add(vec3(0, distance(world, cameraPosition).mul(GROUND_LIFT), 0));
+  mat.userData.liesOnGround = true;
   return mat;
 }
 
 /**
- * Keep a decal (crater, bullet hole, road, river, mown grass) in front of the surface it lies on where the renderer
+ * Keep a decal (a bullet hole, a river) in front of the surface it lies on where the renderer
  * draws with logarithmic depth: the WebGL 2 fallback without EXT_clip_control (gpuRenderer.ts). The shader writes
  * the depth there, and polygon offset, which moves only the rasterized depth, does nothing, so the decal flickers
  * against the ground. This writes the logarithmic depth of a point `pull` of the way nearer the eye instead

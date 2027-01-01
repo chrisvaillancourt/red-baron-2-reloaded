@@ -24,7 +24,8 @@ import type { Weather } from '../core/types';
 import { aerodromesActiveOn, type AerodromeWorld } from '../data/aerodromes';
 import { terrainHeightAt } from '../world/terrain';
 import { bakeStatic } from './objects/bakeStatic';
-import { logDepthOffset } from './nodes/shared';
+import { ON_GROUND } from './groundLayers';
+import { lieOnGround } from './nodes/shared';
 import { settle } from './nodes/settled';
 import { MeshStandardNodeMaterial, type Node } from 'three/webgpu';
 import {
@@ -191,24 +192,14 @@ export class AerodromeLayer {
   private readonly germanCanvasMat = new MeshStandardMaterial({ color: 0x8d8876, roughness: 0.95, side: DoubleSide });
   private readonly woodMat = new MeshStandardMaterial({ color: 0x5b4632, roughness: 0.9 });
   private readonly tentMat = new MeshStandardMaterial({ color: 0xc4b894, roughness: 0.95 });
-  private readonly whiteMat = new MeshStandardMaterial({ color: 0xe8e4d8, roughness: 0.9 });
   private readonly sockMat = new MeshStandardMaterial({ color: 0xe0dcd0, roughness: 0.8, side: DoubleSide });
-  private readonly grassMat = logDepthOffset(
-    new MeshStandardNodeMaterial({
-      map: mownTexture(),
-      roughness: 0.95,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-      color: 0x6e8a44,
-    }),
-    0.001,
-  );
+  private readonly grassMat = lieOnGround(new MeshStandardNodeMaterial({ map: mownTexture(), roughness: 0.95, color: 0x6e8a44 }));
+  private readonly markMat = lieOnGround(new MeshStandardNodeMaterial({ color: 0xe8e4d8, roughness: 0.9 }));
   private readonly drumMat = new MeshStandardMaterial({ color: 0x3a3d33, roughness: 0.6, metalness: 0.3 });
 
   /** Lit materials, for renderer-wide shading such as cloud shadows. */
   litMaterials(): Material[] {
-    return [this.canvasMat, this.germanCanvasMat, this.woodMat, this.tentMat, this.whiteMat, this.sockMat, this.grassMat, this.drumMat];
+    return [this.canvasMat, this.germanCanvasMat, this.woodMat, this.tentMat, this.sockMat, this.grassMat, this.markMat, this.drumMat];
   }
   private readonly hangarGeo = bessonneauGeometry();
   private readonly hutGeo = hut();
@@ -243,21 +234,23 @@ export class AerodromeLayer {
     // Local frame: runway along local -Z (heading), hangars to the right side.
     g.rotation.y = -(a.runwayHeadingDeg * Math.PI) / 180;
     g.add(...this.camp(3 + (a.id.length % 3), a.side).map((m) => m.clone()));
-    // Mown landing ground (the field is flattened, so a flat decal sits on it).
-    const grass = new Mesh(new PlaneGeometry(560, a.runwayLength + 120).rotateX(-Math.PI / 2), this.grassMat);
-    grass.position.y = 0.05;
+    // Mown landing ground (the field is flattened, so a flat decal sits on it), in squares of about 80 m, because
+    // each corner is raised by its own distance.
+    const length = a.runwayLength + 120;
+    const grass = new Mesh(new PlaneGeometry(560, length, 7, Math.round(length / 80)).rotateX(-Math.PI / 2), this.grassMat);
+    grass.position.y = ON_GROUND.grass;
     grass.receiveShadow = true;
     // Before other transparents (canopy glass, muzzle flashes) so it never covers them.
     grass.renderOrder = -1;
     g.add(grass);
     // Landing T at the downwind end of the strip (allied practice; harmless on German fields).
     const T = new Group();
-    const bar = new Mesh(new PlaneGeometry(1.5, 12).rotateX(-Math.PI / 2), this.whiteMat);
-    const top = new Mesh(new PlaneGeometry(10, 1.5).rotateX(-Math.PI / 2), this.whiteMat);
+    const bar = new Mesh(new PlaneGeometry(1.5, 12).rotateX(-Math.PI / 2), this.markMat);
+    const top = new Mesh(new PlaneGeometry(10, 1.5).rotateX(-Math.PI / 2), this.markMat);
     top.position.z = -6;
     T.add(bar, top);
     const mark = bakeStatic(T)[0];
-    mark.position.set(-40, 0.08, a.runwayLength / 2 - 60);
+    mark.position.set(-40, ON_GROUND.landingMark, a.runwayLength / 2 - 60);
     g.add(mark);
     // Windsock
     const sock = new Group();
