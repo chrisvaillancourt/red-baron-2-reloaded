@@ -277,10 +277,11 @@ export function createMarchMaterial(
           const d = dc.x;
           If(d.greaterThan(0.003), () => {
             const st = d.mul(sigma).toVar();
-            // The light toward the sun: six steps near, four beyond the fine detail; behind nearly opaque cloud (less than a
-            // fifth of the light still reaching the eye) the last sample's, a metre or so away in the same cloud.
+            // The light toward the sun: six steps in a heap near by, four beyond the fine detail and in the overcast deck (no
+            // bulge flank to see there); behind nearly opaque cloud (less than a fifth of the light still reaching the eye)
+            // the last sample's, a metre or so away in the same cloud.
             If(T.greaterThan(0.2), () => {
-              If(t.lessThan(o.detailM), () => {
+              If(t.lessThan(o.detailM).and(m.x.greaterThan(0)), () => {
                 tauS.assign(sunDepth(p, fract(jit.add(0.5))));
               }).Else(() => {
                 tauS.assign(sunDepthFar(p, fract(jit.add(0.5))));
