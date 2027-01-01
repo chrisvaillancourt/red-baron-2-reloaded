@@ -137,7 +137,7 @@ export class FireLights {
     const picked = this.picked;
     picked.length = 0;
     const slots = enabled ? Math.max(this.lights.length, FIRE_LIGHT_SLOTS) : 0;
-    for (let i = 0; i < this.n; i++) {
+    for (let i = 0; i < (slots > 0 ? this.n : 0); i++) {
       const s = this.sources[i];
       const dx = s.x - cam.x,
         dy = s.y - cam.y,
