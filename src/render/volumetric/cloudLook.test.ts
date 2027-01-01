@@ -117,7 +117,7 @@ describe('clouds beside the sky', () => {
       // Photographs of sunrise cumulus: the body about half as bright as the sky beside it, grey rather than brown.
       expect(lum(body) / sky).toBeGreaterThan(0.35);
       expect(lum(body) / sky).toBeLessThan(0.75);
-      expect(body[2] / body[0]).toBeGreaterThan(0.6);
+      expect(body[2] / body[0]).toBeGreaterThan(0.7);
       // The thin rim, lit through: brighter than the sky.
       const rim = sampleRadianceCpu({ ...bodyFace(c, 1.5), st: SIGMA * 0.1 }, dawn.sunDirection, sun, li);
       expect(lum(rim) / sky).toBeGreaterThan(1.2);

@@ -168,6 +168,7 @@ export class VolumetricClouds {
     const li = cloudLightInputs(sunDir, [sunColor.x, sunColor.y, sunColor.z], sky, [groundAlbedo.x, groundAlbedo.y, groundAlbedo.z]);
     u.skyTop.value.set(...li.skyTop);
     u.skyLow.value.set(...li.skyLow);
+    u.skyAnti.value.set(...li.skyAnti);
     u.ground.value.set(...li.ground);
     const slab = overcastSlab(w);
     u.slab.value.set(slab?.lo ?? 0, slab?.hi ?? 0, slab?.density ?? 0);

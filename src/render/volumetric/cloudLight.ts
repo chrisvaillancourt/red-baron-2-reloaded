@@ -37,6 +37,8 @@ type RGB = [number, number, number];
 export interface CloudLightInputs {
   skyTop: RGB;
   skyLow: RGB;
+  /** The sky opposite the sun (a face turned from the sun sees it), at the same scale as skyLow. */
+  skyAnti: RGB;
   ground: RGB;
 }
 
@@ -59,12 +61,14 @@ export function cloudLightInputs(
     for (let c = 0; c < 3; c++) acc[c] += rgb[c] / 8;
   }
   const skyLow = acc.map((v) => v * 0.6) as RGB;
+  skyRadiance(tmp.set(-sunDir.x, 0.3, -sunDir.z).normalize(), sky, rgb);
+  const skyAnti = rgb.map((v) => v * 0.6) as RGB;
   // Ground light: sunlight and skylight off the fields. Grey: light thrown up by the fields, diffused through the
   // cloud, is too faint a green to see.
   const sunUp = Math.max(0, sunDir.y);
   const g = (groundAlbedo[0] + groundAlbedo[1] + groundAlbedo[2]) / 3;
   const ground = [0, 1, 2].map((c) => g * sunUp * 0.45 * sunColor[c] + g * (acc[0] + acc[1] + acc[2]) * 0.3) as RGB;
-  return { skyTop, skyLow, ground };
+  return { skyTop, skyLow, skyAnti, ground };
 }
 
 /** Henyey–Greenstein phase (CPU). */
@@ -111,12 +115,12 @@ export function sampleRadianceCpu(s: SampleState, sunDir: Vector3, sun: readonly
     (0.55 + (0.2 - 0.55) * heap) *
     (1 + (1 - Math.exp(-above * 0.5 * SIGMA) - 1) * heap);
   const open = 1 + (smooth(-CREASE_M, CREASE_M * 0.3, push) * (1 - CREASE_SHADE) + CREASE_SHADE - 1) * heap;
+  // Low sky light: around the horizon, or, on a face turned from the sun toward the eye, the sky opposite the sun.
+  const low = (i: number) => li.skyLow[i] + (li.skyAnti[i] - li.skyLow[i]) * fwd;
   const out: RGB = [0, 0, 0];
   for (let i = 0; i < 3; i++) {
     const amb =
-      ((li.skyLow[i] + (li.skyTop[i] - li.skyLow[i]) * skyMix) * (skyVis * 0.8 + 0.2) +
-        li.ground[i] * ((1 - height) * 0.7 + 0.3) +
-        sun[i] * filtered) *
+      ((low(i) + (li.skyTop[i] - low(i)) * skyMix) * (skyVis * 0.8 + 0.2) + li.ground[i] * ((1 - height) * 0.7 + 0.3) + sun[i] * filtered) *
       open;
     out[i] = sun[i] * (ms * SUN_GAIN * powder + diffused) + amb * AMBIENT;
   }

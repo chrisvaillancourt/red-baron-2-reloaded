@@ -78,6 +78,8 @@ export function createMarchUniforms() {
     sun: uniform(new Vector3(3, 3, 3)),
     skyTop: uniform(new Vector3(0.3, 0.4, 0.6)),
     skyLow: uniform(new Vector3(0.4, 0.45, 0.5)),
+    /** The sky opposite the sun, which lights a face turned from the sun toward the eye. */
+    skyAnti: uniform(new Vector3(0.4, 0.45, 0.5)),
     ground: uniform(new Vector3(0.05, 0.06, 0.04)),
   };
 }
@@ -332,7 +334,7 @@ export function createMarchMaterial(
               .toVar();
             // Sky light from above reaches deep into a cloud by many bounces: a soft, long falloff.
             const skyVis = exp(above.mul(-SKY_REACH * sigma));
-            const amb = mix(u.skyLow, u.skyTop, height.mul(0.6).add(0.4))
+            const amb = mix(mix(u.skyLow, u.skyAnti, fwd), u.skyTop, height.mul(0.6).add(0.4))
               .mul(skyVis.mul(0.8).add(0.2))
               .add(u.ground.mul(float(1).sub(height).mul(0.7).add(0.3)))
               .toVar();
