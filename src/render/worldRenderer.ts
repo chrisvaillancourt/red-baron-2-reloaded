@@ -181,8 +181,7 @@ export class WorldRendererImpl implements WorldRenderer {
       effects: this.quality.postFx,
       bloom: this.quality.bloom,
       bloomStrength: 0.32,
-      bloomThreshold: 0.8,
-      bloomRadius: 0.5,
+      bloomThreshold: 0.86,
       vignette: 0.22,
       grain: 0.018,
     });

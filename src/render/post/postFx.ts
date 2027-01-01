@@ -2,8 +2,10 @@
  * Post effects on three's RenderPipeline (docs/world.md, "Renderer"), in this order:
  *
  * 1. a scene pass, in linear high dynamic range (half float), multisampled when the preset has anti-aliasing;
- * 2. on High and Ultra, three's bloom on that high-range picture (it replaced D-123's display-space glow);
- * 3. tone mapping (ACES, the renderer's exposure) and the sRGB encoding;
+ * 2. tone mapping (ACES, the renderer's exposure) and the sRGB encoding;
+ * 3. on High and Ultra, a glow: three's bloom blur of the display picture's bright pass (`glowPass`), screen-blended
+ *    over it. It is today's glow (D-123) on three's blur: the bright pass works on display values, so a white sky
+ *    gives at most 1 − threshold and the glow stays on what is brighter than sky and sunlit cloud (sun, fire, flashes);
  * 4. the color grade (`grade.ts`, from sun height, overcast and visibility), vignette and film grain, on
  *    display values as before.
  *
@@ -12,7 +14,7 @@
  * renderer, with no effects: a diagnostic, in which alpha below 1 lets the page show through.
  *
  * An overlay (Airfield Defense's guns) is a second scene pass with its own camera and its own depth, laid over
- * the first by its alpha before the bloom, so the effects cover both.
+ * the first by its alpha before the glow, so the effects cover both.
  */
 import { Vector3, type Camera, type Scene } from 'three';
 import {
@@ -55,12 +57,10 @@ export interface PostFxOptions {
   /** Grade, vignette and grain (and bloom if `bloom`). Without: tone mapping only (Low). */
   effects: boolean;
   bloom: boolean;
-  /** Bloom strength: how much of the blurred bright light is added to the high-range picture. */
+  /** Glow strength: the blurred bright pass, screen-blended over the display picture. */
   bloomStrength: number;
-  /** Linear luminance above which pixels glow (0.8 tone-maps to about 0.86 on screen, the old display threshold). */
+  /** Display value (brightest channel, 0..1) above which pixels glow, with a soft knee of `GLOW_KNEE`. */
   bloomThreshold: number;
-  /** Bloom radius, 0..1 (three's BloomNode). */
-  bloomRadius: number;
   vignette: number;
   grain: number;
 }
@@ -68,6 +68,32 @@ export interface PostFxOptions {
 export const NEUTRAL_GRADE: PostGrade = { contrast: 0, saturation: 1, gain: [1, 1, 1], lift: [0, 0, 0] };
 
 type V3 = Node<'vec3'>;
+
+/** Width of the glow's soft start below the threshold, in display values. */
+export const GLOW_KNEE = 0.08;
+/**
+ * Three's bloom adds its five blur levels with weights that sum to 3 whatever the radius
+ * (`mix(f, 1.2 − f, radius)` for f = 1, 0.8, 0.6, 0.4, 0.2), so a flat bright area comes back three times as bright.
+ */
+const BLOOM_WEIGHT_SUM = 3;
+
+/** Today's bright pass on a display color: the part of the brightest channel above `threshold`, with a soft knee. */
+export function glowWeightCpu(c: readonly [number, number, number], threshold: number): number {
+  const l = Math.max(c[0], c[1], c[2]);
+  let soft = Math.min(2 * GLOW_KNEE, Math.max(0, l - threshold + GLOW_KNEE));
+  soft = (soft * soft) / (4 * GLOW_KNEE + 1e-4);
+  return Math.max(soft, l - threshold) / Math.max(l, 1e-4);
+}
+
+/** `glowWeightCpu` as the bloom's high pass (BloomNode.highPassFn), on display values. */
+const glowPass = ({ input, threshold }: { input: Node<'vec4'>; threshold: Node<'float'> }): Node<'vec4'> => {
+  const c = input.rgb;
+  const l = max(c.r, max(c.g, c.b));
+  const s = clamp(l.sub(threshold).add(GLOW_KNEE), 0, 2 * GLOW_KNEE);
+  const soft = s.mul(s).div(4 * GLOW_KNEE + 1e-4);
+  const w = max(soft, l.sub(threshold)).div(max(l, 1e-4));
+  return vec4(c.mul(w), 1);
+};
 
 /** COMPOSITE_FRAG of the WebGL game, after tone mapping: grade, vignette, grain on display values. */
 function gradeNode(display: V3, u: PostUniforms): V3 {
@@ -157,12 +183,20 @@ export class PostFx {
       const over = pass(this.overlay.scene, this.overlay.camera).getTextureNode('output') as unknown as Node<'vec4'>;
       color = vec4(mix(color.rgb, over.rgb, over.a), 1);
     }
-    let hdr: V3 = color.rgb;
-    if (this.options.effects && this.options.bloom)
-      hdr = hdr.add(bloom(color, this.options.bloomStrength, this.options.bloomRadius, this.options.bloomThreshold).rgb);
-    const display = renderOutput(vec4(hdr, 1)) as unknown as Node<'vec4'>;
+    // Tone mapping named here, not left to the context: the glow's high pass draws into a render target.
+    const display = renderOutput(vec4(color.rgb, 1), renderer.toneMapping, renderer.outputColorSpace) as unknown as Node<'vec4'>;
+    let shown: V3 = display.rgb;
+    if (this.options.effects && this.options.bloom) {
+      const glow = bloom(display, this.options.bloomStrength / BLOOM_WEIGHT_SUM, 0, this.options.bloomThreshold);
+      (glow as unknown as { highPassFn: typeof glowPass }).highPassFn = glowPass;
+      shown = vec3(1).sub(
+        vec3(1)
+          .sub(shown)
+          .mul(vec3(1).sub(clamp(glow.rgb, vec3(0), vec3(1)))),
+      );
+    }
     // Alpha 1 always: the canvas must not let the page show through where a material wrote less.
-    const pipeline = new RenderPipeline(renderer, vec4(this.options.effects ? gradeNode(display.rgb, this.u) : display.rgb, 1));
+    const pipeline = new RenderPipeline(renderer, vec4(this.options.effects ? gradeNode(shown, this.u) : shown, 1));
     pipeline.outputColorTransform = false;
     this.pipeline = pipeline;
     this.built = { renderer, scene, camera, overlay: this.overlay };
