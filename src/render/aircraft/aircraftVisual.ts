@@ -34,6 +34,7 @@ import type { AircraftEntity, AircraftSpec, CrewStationId, FireArc, GraphicsQual
 import { crewStations } from '../../data/crew';
 import { getStationAim } from '../../sim/combat';
 import { gunPitchLimits } from './gunAim';
+import { gunFired, type GunLook } from './gunFired';
 import { mergeBombStores, showBombs, type BombStoreView } from './bombRacks';
 import { propSpinSign, type PropNode } from './propSpin';
 import { createGaugeSet, type GaugeKind, type GaugeSet } from './gauges';
@@ -326,7 +327,7 @@ class AircraftVisualImpl implements AircraftVisual {
   /** The first flexible station, for the older single-gunner `aimFlexibleGun`. */
   private readonly firstFlexStation: CrewStationId | null;
   private bombStores: ReadonlyMap<number, BombStoreView> = new Map();
-  private readonly muzzles: { node: Object3D; sprite: Sprite; lastRounds: number; flash: number }[] = [];
+  private readonly muzzles: { node: Object3D; sprite: Sprite; last: GunLook; flash: number }[] = [];
   private readonly zoneMats = new Map<ZoneGroup, MeshStandardMaterial[]>();
   private readonly zoneMeshes = new Map<ZoneGroup, Mesh[]>();
   private readonly holeMat: MeshBasicMaterial;
@@ -501,7 +502,7 @@ class AircraftVisualImpl implements AircraftVisual {
       sprite.scale.setScalar(0.45);
       sprite.visible = false;
       node.add(sprite);
-      this.muzzles.push({ node, sprite, lastRounds: -1, flash: 0 });
+      this.muzzles.push({ node, sprite, last: { roundsLeft: -Infinity, cooldown: Infinity }, flash: 0 });
     });
 
     // Spotting dot for distant viewing (see spotDot.ts)
@@ -583,13 +584,14 @@ class AircraftVisualImpl implements AircraftVisual {
       }
     }
 
-    // Muzzle flashes: detect rounds consumed since the last frame.
+    // Muzzle flashes, for the guns fired since the last frame.
     for (let i = 0; i < this.muzzles.length; i++) {
       const m = this.muzzles[i];
       const g = ac.guns[i];
       if (!g) continue;
-      if (m.lastRounds >= 0 && g.roundsLeft < m.lastRounds) m.flash = 0.06;
-      m.lastRounds = g.roundsLeft;
+      if (gunFired(m.last, g)) m.flash = 0.06;
+      m.last.roundsLeft = g.roundsLeft;
+      m.last.cooldown = g.cooldown;
       m.flash -= dt;
       m.sprite.visible = m.flash > 0 && Math.random() > 0.25;
       if (m.sprite.visible) {
