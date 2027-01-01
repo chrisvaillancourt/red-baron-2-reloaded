@@ -303,6 +303,10 @@ checks take `--ground`, compare:builds `--before-ground` and `--after-ground`).
 * Reading: the level of the pixel's footprint (the same `px` as the computed pattern) less half a level, so that thin
   lines at shallow angles stay as crisp as computed, but never finer than a level covers, blended with the next level
   so no edge shows. Beyond the coarsest level, or before any is painted, the pattern is computed as before.
+* Relief lighting (H-32, Medium and up): where a pixel's footprint is under 1.2 m and it reads one level, the slope of
+  the painted relief comes from four reads one texel either side (`reliefGrad`); over bilinear texels that slope is
+  continuous, so crater walls and furrows no longer light in 2×2 pixel steps as they did from the screen derivatives
+  of `tBump`. The grain's relief, farther pixels, Low and the computed ground keep the derivatives.
 * In the game (`worldRenderer.ts`): `render()` calls `painted.update(renderer, camera, terrain.group)` before drawing
   (its main-thread time is `stats().cpu.paint`), `whenReady()` paints the levels whole around the last updated
   camera behind the loading screen, so the paint pipeline is built there, and `dispose()` frees the levels. A new world
