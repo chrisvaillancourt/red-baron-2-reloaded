@@ -162,7 +162,7 @@ session graphics preset without changing livery colours or instrument readabilit
 |---|---|
 | Low | Base/livery maps and wood grain; no detail roughness/bump maps or clearcoat |
 | Medium | Roughness detail only; no bump maps or clearcoat |
-| High / ultra | Full relief, roughness detail and wood varnish, as before |
+| High / ultra | Full relief, roughness detail and wood varnish, as before; the wings' rib relief (below) |
 
 Materials are cached by finish, never mutated when another quality loads. High/ultra
 share the full finish; wood colour and detail textures are generated lazily once.
@@ -232,10 +232,17 @@ name ends in `Detail` is left out of the distant version (`LEFT_OUT` in `distant
 opacity 0.3, so the windscreen doesn't tint the view ahead. New parts must touch what holds them (the
 joints test) and stay inside what the distant version covers from outside, or the openings test fails.
 
-Not yet done: ribs and sag in the wing fabric, scalloped trailing edges, rib tapes, inspection rings,
-aileron horns and cables, spoked wheels, propeller laminations, inline engines' manifolds and radiator
-cores. Ribs need more wing triangles, which the distant version would also draw: they need a coarse copy
-for it, or a way for it to skip them.
+**Wing fabric** (`wingRelief()` in `livery.ts`). On High and Ultra both wing materials get a
+`normalMap`, a plain property of the standard material, so it needs no shader code and no triangles: the
+fabric sags between the ribs (every `RIB_SPACING_M`, 0.3 m, where the painter draws the rib tapes), most
+toward the trailing edge, and each rib tape stands a little proud. It is flat over the plywood leading
+edge. One 1024×256 texture per type, in the wing atlas's layout, shared by its liveries; the colour map
+adds a faint shade mid-bay. It takes the place of the weave's bump on the wings (the weave's roughness
+stays). The tails keep the weave.
+
+Not yet done: scalloped trailing edges in the silhouette (the relief only shades them), ribs on the tail,
+inspection rings, aileron horns and cables, spoked wheels, propeller laminations, inline engines'
+manifolds and radiator cores.
 
 Download: all 33 GLBs were 11.3 MB, now 18.0 MB. Camel 7,832 → 11,544 triangles (312 → 562 KB).
 

@@ -3,7 +3,7 @@
  * patterns, rib tapes and weathering onto canvases that map onto the model
  * UV atlases (docs/models.md). Textures are cached per (aircraft, livery).
  */
-import { CanvasTexture, SRGBColorSpace, type Texture } from 'three';
+import { CanvasTexture, DataTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace, type Texture } from 'three';
 import type { AircraftSpec, Livery } from '../../core/types';
 import type { AircraftMeta } from './meta';
 import { roundelRings, rudderStripes } from './meta';
@@ -264,7 +264,75 @@ function weather(ctx: Ctx, x: number, y: number, w: number, h: number, seed: num
   ctx.restore();
 }
 
-/** Rib tapes: thin chordwise lines every `spacingPx` along u. */
+/** Spacing of the wing ribs, in metres: the rib tapes (ribTapes) and the fabric's relief (wingRelief) use it. */
+export const RIB_SPACING_M = 0.3;
+
+const reliefCache = new Map<string, Texture>();
+
+/**
+ * The wing fabric's relief, a tangent-space normal map in the wing atlas's layout (docs/models.md): the fabric
+ * sags between the ribs, most toward the trailing edge, where the wire pulls it into scallops, and a rib tape
+ * stands a little proud along each rib. One per type (the atlas spans `uv_span_ref` metres), shared by all its
+ * liveries and by both wing materials. A plain `normalMap`, so it needs no shader code.
+ */
+export function wingRelief(meta: AircraftMeta): Texture {
+  const key = `${meta.uv_span_ref}|${meta.uv_chord_ref}`;
+  const hit = reliefCache.get(key);
+  if (hit) return hit;
+  const W = 1024,
+    H = 256;
+  const height = new Float32Array(W * H);
+  const spacing = RIB_SPACING_M;
+  const smooth = (a: number, b: number, x: number) => {
+    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  for (let y = 0; y < H; y++) {
+    // Chord fraction of the reference chord: each half of the atlas is a region, v = region + 0.5 * fraction.
+    const v = (y + 0.5) / H;
+    const f = 2 * (v < 0.5 ? v : v - 0.5);
+    // Stiff over the plywood leading edge, sagging aft of the front spar, most at the trailing edge.
+    const sag = smooth(0.1, 0.3, f) * (0.55 + 0.45 * smooth(0.6, 0.98, f)) * (1 - smooth(1.02, 1.12, f));
+    for (let x = 0; x < W; x++) {
+      const m = ((x + 0.5) / W) * meta.uv_span_ref;
+      const d = (((m - spacing / 2) % spacing) + spacing) % spacing; // 0 at a rib
+      const toRib = Math.min(d, spacing - d);
+      const bay = Math.sin((Math.PI * d) / spacing); // 0 at the ribs, 1 between them
+      height[y * W + x] = -0.006 * sag * bay ** 1.5 + 0.0009 * Math.exp(-((toRib / 0.013) ** 2)) * (f < 1.05 ? 1 : 0);
+    }
+  }
+  const px = new Uint8Array(W * H * 4);
+  const mx = meta.uv_span_ref / W, // metres per texel along u
+    my = (meta.uv_chord_ref * 2) / H; // and along v
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const h = (xx: number, yy: number) => height[Math.min(H - 1, Math.max(0, yy)) * W + ((xx + W) % W)];
+      const dx = (h(x + 1, y) - h(x - 1, y)) / (2 * mx);
+      const dy = y % (H / 2) === 0 || y % (H / 2) === H / 2 - 1 ? 0 : (h(x, y + 1) - h(x, y - 1)) / (2 * my);
+      let nx = -dx * 6,
+        ny = -dy * 6;
+      const l = Math.hypot(nx, ny, 1);
+      nx /= l;
+      ny /= l;
+      const i = (y * W + x) * 4;
+      px[i] = Math.round(127.5 + 127.5 * nx);
+      px[i + 1] = Math.round(127.5 + 127.5 * ny);
+      px[i + 2] = Math.round(127.5 + 127.5 / l);
+      px[i + 3] = 255;
+    }
+  const t = new DataTexture(px, W, H);
+  t.name = 'wing-relief';
+  t.flipY = false;
+  t.magFilter = LinearFilter;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  reliefCache.set(key, t);
+  return t;
+}
+
+/** Rib tapes: thin chordwise lines every `spacingPx` along u, with a faint shadow where the fabric sags. */
 function ribTapes(ctx: Ctx, x: number, y: number, w: number, h: number, spacingPx: number, base: string) {
   ctx.save();
   ctx.globalAlpha = 0.35;
@@ -275,6 +343,16 @@ function ribTapes(ctx: Ctx, x: number, y: number, w: number, h: number, spacingP
     ctx.moveTo(px, y);
     ctx.lineTo(px, y + h);
     ctx.stroke();
+  }
+  // The sag between the ribs catches a little dirt and shade: darkest mid-bay, toward the trailing edge.
+  ctx.globalAlpha = 1;
+  for (let px = x + spacingPx / 2; px < x + w; px += spacingPx) {
+    const g = ctx.createLinearGradient(px, 0, px + spacingPx, 0);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0.5, 'rgba(20,16,8,0.07)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(px, y + h * 0.15, spacingPx, h * 0.85);
   }
   // leading-edge ply / trailing-edge wire shading
   ctx.globalAlpha = 0.18;
@@ -302,7 +380,7 @@ function paintWing(liv: Livery, meta: AircraftMeta, top: boolean, seed: number):
       ctx.fillStyle = base;
       ctx.fillRect(0, y0, WING_W, WING_H / 2);
     }
-    ribTapes(ctx, 0, y0, WING_W, WING_H / 2, 0.3 * pxU, base);
+    ribTapes(ctx, 0, y0, WING_W, WING_H / 2, RIB_SPACING_M * pxU, base);
   }
   weather(ctx, 0, 0, WING_W, WING_H, seed + (top ? 11 : 13));
   // insignia on the primary region: top-wing top surface / bottom-wing bottom surface

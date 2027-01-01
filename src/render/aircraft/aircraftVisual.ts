@@ -39,7 +39,7 @@ import { gunFired, type GunLook } from './gunFired';
 import { mergeBombStores, showBombs, type BombStoreView } from './bombRacks';
 import { propSpinSign, type PropNode } from './propSpin';
 import { createGaugeSet, type GaugeKind, type GaugeSet } from './gauges';
-import { getLiveryTextures, type LiveryTextures } from './livery';
+import { getLiveryTextures, wingRelief, type LiveryTextures } from './livery';
 import { controlSurfaceAngles, metaFromUserData, type AircraftMeta } from './meta';
 import { loadTemplate } from './modelLoader';
 import { BREAKING_PARTS, separateGauges, takesHoles, zoneOf, type ZoneGroup } from './parts';
@@ -557,7 +557,10 @@ class AircraftVisualImpl implements AircraftVisual {
         if (finish !== 'low') {
           const surface = surfaceDetail(slot === 'cowling' ? 'metal' : ply ? 'wood' : 'fabric');
           m.roughnessMap = surface;
-          if (finish === 'full' && slot !== 'cowling') {
+          if (finish === 'full' && (slot === 'wingTop' || slot === 'wingBottom')) {
+            // Ribs, rib tapes and the fabric's sag: a normal map, which takes the place of the weave's bump.
+            m.normalMap = wingRelief(this.meta);
+          } else if (finish === 'full' && slot !== 'cowling') {
             m.bumpMap = surface;
             m.bumpScale = ply ? 0.0004 : 0.0002;
           }
