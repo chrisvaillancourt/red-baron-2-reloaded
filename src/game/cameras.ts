@@ -190,6 +190,7 @@ export class CameraRig {
     if (this.mode === 'padlock') this.padlockId = this.targetId;
   }
 
+  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
   update(dt: number, player: AircraftEntity, world: WorldQuery, eye: Vector3, input: InputFrame | null): void {
     const cam = this.camera;
     const s = player.state;

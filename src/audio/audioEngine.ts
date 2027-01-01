@@ -326,6 +326,7 @@ export class WebAudioEngine implements ReloadedAudioEngine {
     });
   }
 
+  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
   handleEvent(e: GameEvent, listenerPos: Vector3): void {
     if (!this.hasListener) this.listenerPos.copy(listenerPos);
     const isPlayer = (id: number) => id === this.playerId;

@@ -278,6 +278,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     this.targetId = null;
   }
 
+  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
   private decide(self: AircraftEntity, world: WorldQuery): void {
     const p = this.profile;
     const known = this.perception.knownEnemies(world);
@@ -441,6 +442,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     return _rel.length() < 600 && angleBetween(f, _rel) < 70 * DEG;
   }
 
+  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
   private chooseTarget(self: AircraftEntity, world: WorldQuery, known: AircraftEntity[]): AircraftEntity | null {
     if (!this.canEngage()) return null;
     const task = this.opts.task;
@@ -733,6 +735,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
   }
 
   /** Pursuit & gunnery against the current air target. Returns false if no target. */
+  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
   private steerAttack(self: AircraftEntity, world: WorldQuery, dt: number, steer: SteerCommand): boolean {
     const tgt = this.targetId != null ? world.getEntity(this.targetId) : undefined;
     if (!tgt || tgt.kind !== 'aircraft' || !isAlive(tgt)) {
@@ -980,6 +983,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
    * above (and up-sun of) the target, dive through with one burst, zoom back up along the
    * pass instead of turning after him, and set up again.
    */
+  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
   private steerBoomZoom(
     self: AircraftEntity,
     tgt: AircraftEntity,
@@ -1129,6 +1133,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
   }
 
   /** Balloon / ground-target attack runs near a waypoint. Returns false when finished. */
+  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
   private steerTargetAttack(self: AircraftEntity, world: WorldQuery, wp: Waypoint, steer: SteerCommand): boolean {
     const balloon = wp.action === 'attack-balloon';
     if (this.attackPhaseStarted > 0 && this.now - this.attackPhaseStarted > 300) return false;
@@ -1269,6 +1274,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
   // Weapons
   // =====================================================================
 
+  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
   private weapons(self: AircraftEntity, world: WorldQuery, dt: number): void {
     const c = self.controls;
     c.fireGuns = false;

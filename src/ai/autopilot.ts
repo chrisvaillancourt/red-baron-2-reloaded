@@ -251,6 +251,7 @@ export class Autopilot {
     return Math.atan2(-_r.y, _u.y);
   }
 
+  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
   fly(ac: AircraftEntity, cmd: SteerCommand, world: WorldQuery, dt: number): void {
     const s = ac.state;
     const c = ac.controls;

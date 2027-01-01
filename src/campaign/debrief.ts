@@ -62,6 +62,7 @@ function woundDays(rng: Rng): number {
   ] as const);
 }
 
+// oxlint-disable-next-line eslint/complexity -- over the limit when it was set
 export function applyResult(p: CareerPilot, mission: MissionDefinition, result: MissionResult): DebriefReport {
   const rng = new Rng(seedFrom(p.rngSeed, p.missionsFlown, p.date, 'debrief'));
   const missionDate = mission.date;

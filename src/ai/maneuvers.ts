@@ -169,6 +169,7 @@ const _r = new Vector3();
 const _rel = new Vector3();
 const _v = new Vector3();
 
+// oxlint-disable-next-line eslint/complexity -- over the limit when it was set
 export function chooseDefensive(
   self: AircraftEntity,
   attacker: AircraftEntity | undefined,

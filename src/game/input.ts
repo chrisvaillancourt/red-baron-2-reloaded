@@ -304,6 +304,7 @@ export class InputManager {
    * Build this frame's input. `mouseSteers` should be true in views where mouse movement
    * steers (chase/cockpit); orbit/padlock use it for look.
    */
+  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
   update(dt: number, player: AircraftEntity | null, mouseSteers: boolean): InputFrame {
     const cs = this.getControls();
     if (this.lastMouseMode !== null && this.lastMouseMode !== cs.mouseMode) this.cancelTransientInput();

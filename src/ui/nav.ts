@@ -330,6 +330,7 @@ export function createNav(opts: NavOptions): Nav {
     }
   }
 
+  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
   function pollGamepads(now: number): void {
     raf = requestAnimationFrame(pollGamepads);
     const scope = opts.scope();

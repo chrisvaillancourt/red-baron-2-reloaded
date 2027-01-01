@@ -48,6 +48,7 @@ export function createDamage(ctx: CombatContext) {
     it.failedPart = part;
   }
 
+  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
   function damageAircraft(ac: AircraftEntity, zone: DamageZone, amount: number, attackerId: number | null, time: number, index?: number) {
     const d = ac.damage;
     if (d.destroyed && ac.outcome !== null) {

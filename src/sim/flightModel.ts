@@ -336,6 +336,7 @@ export function stepFlight(ac: AircraftEntity, env: FlightEnvironment, realism: 
   for (let i = 0; i < n; i++) stepOnce(ac, env, realism, h);
 }
 
+// oxlint-disable-next-line eslint/complexity -- over the limit when it was set
 function stepOnce(ac: AircraftEntity, env: FlightEnvironment, realism: RealismSettings, dt: number): void {
   const s = ac.state;
   const co = getCoefficients(ac.spec);

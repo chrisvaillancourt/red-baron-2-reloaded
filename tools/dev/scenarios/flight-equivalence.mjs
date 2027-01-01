@@ -127,6 +127,7 @@ const CASES = [
   ]),
 ];
 
+// oxlint-disable-next-line eslint/complexity -- over the limit when it was set
 export default async function flightEquivalence({ load, input }) {
   const { SimCore } = await load('src/game/simCore.ts');
   const { headlessModules } = await load('src/game/autoplay.ts');

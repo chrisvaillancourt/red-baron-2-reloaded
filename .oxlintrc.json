@@ -28,6 +28,10 @@
     "eslint/no-var": "error",
     "eslint/prefer-const": "error",
 
+    // Ways through one function (each if, loop, case, && and ?? adds one). Generous, so a long list of simple
+    // steps passes. A function that is over and reads better whole gets a disable comment that says why.
+    "eslint/complexity": ["error", { "max": 40 }],
+
     // Module structure. The layers are in the overrides below.
     "import/no-cycle": "error",
     "eslint/no-restricted-imports": ["error", { "patterns": [

@@ -196,6 +196,7 @@ export interface ProfileOptions {
   color?: string;
 }
 
+// oxlint-disable-next-line eslint/complexity -- over the limit when it was set
 export function aircraftProfile(spec: AircraftSpec, opts: ProfileOptions = {}): string {
   const g = spec.geometry;
   const mode = opts.mode ?? (opts.livery ? 'livery' : 'ink');
