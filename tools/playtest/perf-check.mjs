@@ -3,14 +3,15 @@
 //   pnpm perf:flight [--seconds 60] [--runs 2]
 //     Fly a fixed twelve-aircraft dogfight and report main-thread pauses, shaders compiled in
 //     flight and memory allocated. Needs a real GPU and a quiet machine. A run over a limit is
-//     repeated (up to --runs), and the check fails only if every run fails.
+//     repeated (up to --runs), and the check fails only if every run fails. WebGPU pipelines made
+//     with the Async calls are listed apart and never fail it, since no frame waits for them.
 //     With --trace <dir>, also record all of Chrome's threads. If the flight has a gap between
 //     frames, print which threads were busy in it and keep the recording, for ui.perfetto.dev.
 //     With --headed, fly in a visible window, whose frames follow the real screen. Leave it uncovered.
 //     With --size 1512x860 --pixel-ratio 1.5, draw as many pixels as a real window does
 //     (default 1280x720 at 1). The graphics preset still caps the pixel ratio: high at 1.5.
 //
-//   pnpm perf:counts
+//   pnpm perf:counts (ignores --seconds and --runs)
 //     Hold the same fight still and count draw calls and triangles from fixed cameras, then set
 //     off guns, flak and explosions, and check that no shader compiles after loading. Independent
 //     of machine speed, so it also works in a cloud session. After an intended increase, --update rewrites
@@ -18,9 +19,10 @@
 //
 //   pnpm perf:layers [--views woods,low] [--slow 6]
 //     Hold the same fight still and say what each part of the scene costs to draw, from the same
-//     cameras. Draws in bursts, waiting for the GPU once a burst, and alternates "everything" with
-//     "everything but one part". Default size 1512x860 at 1.5, a real window. Needs a real GPU and
-//     a quiet machine. --slow slows the main thread that many times, to stand in for a weak processor.
+//     cameras. Draws in bursts, waiting for the GPU once a burst: "everything" twice, the second
+//     as the noise floor, and "everything but one part", in a new order each batch.
+//     Default size 1512x860 at 1.5, a real window. Needs a real GPU and a quiet machine. --slow slows
+//     the main thread that many times, to stand in for a weak processor.
 //
 // All: [--graphics low|medium|high|ultra] [--json <file>] [--shots <dir>]
 // Exit 0 = within tools/playtest/perf-limits.json (layers has no limits), 1 = over a limit, 2 = could not measure.
@@ -34,7 +36,17 @@ import { automationLaunchOptions, disableGamepads, waitForFlightReady } from './
 import { busyThreads, readTrace, START_MARK, startTrace } from './chrome-trace.mjs';
 import { graphicsProbe } from './graphics-probe.mjs';
 import { measureLayers as drawLayers, settleView, VIEWS, WOODS } from './perf-page.mjs';
-import { formatLayers, judgeCounts, judgeFlight, layerRows, parseOptions, PAUSE_MS, summarizeFlight } from './perf-summary.mjs';
+import {
+  blindProbe,
+  formatLayers,
+  judgeCounts,
+  judgeFlight,
+  layerRows,
+  parseOptions,
+  partialDrawing,
+  PAUSE_MS,
+  summarizeFlight,
+} from './perf-summary.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const LIMITS_FILE = new URL('./perf-limits.json', import.meta.url);
@@ -90,7 +102,7 @@ function probe({ hold, startMark }) {
           p.start = ts;
           performance.mark(startMark, { startTime: ts }); // lines a trace up with the times reported here
         }
-        current = { ts, t: ts - p.start, gap: p.last ? ts - p.last : 0, work: 0, heap: 0, shaders: [] };
+        current = { ts, t: ts - p.start, gap: p.last ? ts - p.last : 0, work: 0, heap: 0, shaders: [], asyncShaders: [] };
         p.last = ts;
         p.frames.push(current);
       }
@@ -100,7 +112,7 @@ function probe({ hold, startMark }) {
       } finally {
         current.work += performance.now() - t0;
         current.heap = performance.memory.usedJSHeapSize; // Chrome only; throws elsewhere rather than reading 0
-        current.shaders.push(...window.__graphics.take());
+        for (const s of window.__graphics.takeEach()) (s.blocking ? current.shaders : current.asyncShaders).push(s.name);
       }
     });
 }
@@ -109,13 +121,10 @@ function probe({ hold, startMark }) {
  * A probe that saw no graphics device, or no shader built while loading, would report no shader
  * compiles whatever the game did: that is "could not measure", never a pass.
  */
-function assertProbeSaw({ devices, shadersBuilt }, shaders) {
-  const loading = shadersBuilt - shaders.length;
-  console.log(`graphics probe: ${devices.ever} devices made, ${loading} shaders built while loading`);
-  if (!devices.ever || !loading)
-    throw new Error(
-      `the graphics probe is blind (${devices.ever} devices, ${loading} shaders while loading): the game draws through something it does not wrap`,
-    );
+function assertProbeSaw(seen, afterLoading) {
+  console.log(`graphics probe: ${seen.devices.ever} devices made, ${seen.shadersBuilt - afterLoading} shaders built while loading`);
+  const blind = blindProbe(seen, afterLoading);
+  if (blind) throw new Error(blind);
 }
 
 async function startFight(browser, url, { graphics, view: { width, height, pixelRatio } }, hold = false) {
@@ -184,7 +193,7 @@ async function measureFlight(browser, url, { seconds, graphics, view, shoot, tra
     await assertStillFlying(page, errors);
     assertProbeSaw(
       seen,
-      frames.flatMap((f) => f.shaders),
+      frames.reduce((n, f) => n + f.shaders.length + f.asyncShaders.length, 0),
     );
     await shoot?.(page, 'end');
     return { summary: { drawn, ...summarizeFlight(frames) }, began, recording };
@@ -233,13 +242,14 @@ async function measureCounts(browser, url, { graphics, view, shoot }) {
     await page.evaluate(() => window.__rb2.session.command('viewCockpit'));
     await drawMore(6);
     await assertStillFlying(page, errors);
-    const { shaders, seen } = await page.evaluate(() => ({
+    const { shaders, asyncShaders, seen } = await page.evaluate(() => ({
       shaders: window.__perf.frames.flatMap((f) => f.shaders),
+      asyncShaders: window.__perf.frames.flatMap((f) => f.asyncShaders),
       seen: window.__graphics.snapshot(),
     }));
-    assertProbeSaw(seen, shaders);
+    assertProbeSaw(seen, shaders.length + asyncShaders.length);
     await shoot?.(page, 'effects');
-    return { views, shaders };
+    return { views, shaders, asyncShaders };
   } finally {
     await context.close();
   }
@@ -256,6 +266,8 @@ async function measureLayers(browser, url, { graphics, view, views, slow, shoot 
       await cdp?.send('Emulation.setCPUThrottlingRate', { rate: slow });
       try {
         const m = await page.evaluate(drawLayers, { batches: 7, perBatch: 24, singles: 10, tinyRatio: 0.05 });
+        const partial = partialDrawing(m.midBurst, counted);
+        if (partial) throw new Error(`${name}: ${partial}`);
         out[name] = { drawn: m.drawn, isolated: m.isolated, counted, rows: layerRows(m.variants) };
       } finally {
         await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 1 });
@@ -280,6 +292,8 @@ function printFlight(s) {
   for (const p of s.pauses.slice(0, 8))
     console.log(`  ${(p.t / 1000).toFixed(1)} s: ${p.ms} ms${p.shaders.length ? `, compiled ${p.shaders.join(', ')}` : ''}`);
   for (const g of s.late.slice(0, 8)) console.log(`  ${(g.t / 1000).toFixed(1)} s: ${g.ms} ms between frames`);
+  if (s.asyncShaders.length)
+    console.log(`pipelines made in the background, which no frame waits for: ${s.asyncShaders.map((x) => x.name).join(', ')}`);
 }
 
 /** Keep the recording of a flight with gaps and say what Chrome was doing in each. */
@@ -379,6 +393,8 @@ try {
     for (const [name, v] of Object.entries(c.views))
       console.log(`${name.padEnd(8)} ${String(v.drawCalls).padStart(5)} draw calls  ${String(v.triangles).padStart(9)} triangles`);
     console.log(`shaders compiled after loading: ${c.shaders.length ? c.shaders.join(', ') : 'none'}`);
+    if (c.asyncShaders.length)
+      console.log(`pipelines made in the background after loading, which no frame waits for: ${c.asyncShaders.join(', ')}`);
     if (o.update) {
       const over = (n) => Math.ceil(n * 1.05);
       LIMITS.counts[o.graphics] = Object.fromEntries(

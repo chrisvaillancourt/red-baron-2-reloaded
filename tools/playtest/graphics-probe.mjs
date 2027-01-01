@@ -18,8 +18,10 @@
  *   live while it is still reachable and not lost; a WebGPU device while it is reachable and neither
  *   destroyed nor lost.
  * - `shadersBuilt()`: how many WebGL programs were linked and WebGPU pipelines created, ever.
- * - `take()`: the names of those built since the last `take()`, oldest first. WebGL programs are
+ * - `take()`: the names of those built since the last `take()` or `takeEach()`, oldest first. WebGL programs are
  *   named by their `SHADER_NAME` or `SHADER_TYPE` define, WebGPU pipelines by their label.
+ * - `takeEach()`: the same, as `{ name, blocking }`. WebGPU pipelines made with `createRenderPipelineAsync` or
+ *   `createComputePipelineAsync` are not blocking: they compile without holding up a frame.
  * - `gpuBytes()`: an estimate of the memory held by WebGPU buffers and textures that were created
  *   and neither destroyed, collected, nor freed with their device. WebGL memory isn't counted.
  * - `snapshot()`: all of the above but `take()`, as one plain object.
@@ -31,7 +33,7 @@ export function graphicsProbe(options) {
   const deviceRecords = new WeakMap(); // GPUDevice -> its record
   const seen = new WeakSet(); // WebGL contexts already counted (getContext returns the same one again)
   const ever = { webgl: 0, webgpu: 0 };
-  const pending = [];
+  const pending = []; // { name, blocking }
   // A name cut from a shader's source can keep that whole source alive (V8 slices strings), so keep a copy.
   const name = (s) => JSON.parse(JSON.stringify(String(s)));
   let built = 0;
@@ -67,7 +69,7 @@ export function graphicsProbe(options) {
       const source = (this.getAttachedShaders(program) ?? []).map((s) => this.getShaderSource(s) ?? '').join('\n');
       const define = (key) => new RegExp(`#define ${key} (\\S+)`).exec(source)?.[1];
       built++;
-      pending.push(name(define('SHADER_NAME') ?? define('SHADER_TYPE') ?? 'unnamed'));
+      pending.push({ name: name(define('SHADER_NAME') ?? define('SHADER_TYPE') ?? 'unnamed'), blocking: true });
       return linkProgram.call(this, program);
     };
   }
@@ -100,12 +102,15 @@ export function graphicsProbe(options) {
         return result;
       };
     };
-    const pipeline = (_device, descriptor) => {
+    // A pipeline made with the Async calls compiles off the main thread: no frame waits for it.
+    const pipeline = (blocking) => (_device, descriptor) => {
       built++;
-      pending.push(name(descriptor?.label || 'unnamed'));
+      pending.push({ name: name(descriptor?.label || 'unnamed'), blocking });
     };
-    for (const name of ['createRenderPipeline', 'createRenderPipelineAsync', 'createComputePipeline', 'createComputePipelineAsync'])
-      wrap(name, pipeline);
+    for (const kind of ['Render', 'Compute']) {
+      wrap(`create${kind}Pipeline`, pipeline(true));
+      wrap(`create${kind}PipelineAsync`, pipeline(false));
+    }
     wrap('destroy', (device) => {
       const record = deviceRecords.get(device);
       if (record) record.dead = true;
@@ -171,7 +176,8 @@ export function graphicsProbe(options) {
       return out;
     },
     shadersBuilt: () => built,
-    take: () => pending.splice(0),
+    take: () => pending.splice(0).map((p) => p.name),
+    takeEach: () => pending.splice(0),
     gpuBytes() {
       let bytes = 0;
       for (const record of held) {

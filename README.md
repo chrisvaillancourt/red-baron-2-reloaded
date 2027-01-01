@@ -197,7 +197,7 @@ zsh tools/blender/render_art.sh
 | `pnpm e2e` | Playwright browser tests (uses installed Chrome and the GPU; set `E2E_SWIFTSHADER=1` on machines without a GPU) |
 | `pnpm e2e:soak` | Long-session leak test: 20 consecutive flights in one page (`E2E_SOAK_FLIGHTS` to change) |
 | `pnpm perf:flight` | Stutter check: flies a fixed 60 s dogfight and fails on main-thread pauses, dropped frames, shaders compiled in flight or too much memory allocated. Needs a GPU and a quiet machine |
-| `pnpm perf:counts` | Draw calls, triangles and late shader compiles in a fixed scene, against `tools/playtest/perf-limits.json`. A few seconds, or about 5 minutes in a cloud session |
+| `pnpm perf:counts` | Draw calls, triangles and late shader compiles in a fixed scene, against `tools/playtest/perf-limits.json`. A few seconds with a GPU. Without one it draws in software: about 3.6 minutes on High on a fast Mac, longer in a cloud session |
 | `pnpm perf:layers` | What each part of the scene (ground, trees, clouds, aircraft, shadows, glow...) costs to draw from the same fixed cameras. Needs a GPU and a quiet machine; two or three minutes for all six views |
 | `pnpm prodcheck <port>` | Checks a served production build (`pnpm build && pnpm preview --port <port>`): assets, workers, a flight, no errors. Pass a full URL to check a deployed site, e.g. the live build |
 | `node dev/walk-menus.mjs <url>` | screenshots every menu screen with real campaign data (dev server) |
