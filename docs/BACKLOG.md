@@ -137,24 +137,6 @@ chosen policy.
 **Evidence.** [STATUS archive](STATUS-ARCHIVE.md), `src/ui/screens/quick.ts`,
 [campaign](campaign.md).
 
-## Q-10 — CI runner migration
-
-**Goal.** Move both CI jobs off the pinned `ubuntu-24.04` runner as a planned change,
-after an isolated safe rehearsal.
-
-**Acceptance.**
-- `workflow_dispatch` validation of typecheck, tests and build passes before each
-  runner cutover.
-- Pinned actions, main-push-only publication and live release verification are preserved.
-
-**Non-goals.** Changing publication triggers or action pins as part of the move.
-
-**State.** Deferred until the target date, 2027-01-31; establish safe validation before
-any rehearsal.
-
-**Evidence.** D-077, `.github/workflows/deploy.yml`,
-[debt dispositions](BACKLOG-ARCHIVE.md#debt-dispositions).
-
 ## Q-12 — High-end modern iPhone playability
 
 **Goal.** The game plays well on a recent Pro-class iPhone in Safari with touch alone. The
@@ -252,6 +234,7 @@ Delivered, dropped or superseded. History is in [BACKLOG-ARCHIVE](BACKLOG-ARCHIV
 | Q-05 | Collision correction released | D-115; [PR #10](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/10) closed as superseded | [Q-05](BACKLOG-ARCHIVE.md#q-05--corrected-collision-integration-contract), [first wave](BACKLOG-ARCHIVE.md#workflowz-first-integrated-wave--2026-10-05-utc) |
 | Q-06 | Flight-mate mutual support dropped | D-121 | [Q-06](BACKLOG-ARCHIVE.md#q-06--ordinary-flight-mate-mutual-support) |
 | Q-08 | Bomber pacing measurement released; tuning continues as Q-08-TUNING | D-093/D-098/D-099 | [Q-08](BACKLOG-ARCHIVE.md#q-08--bomber-pacing-and-interception-measurement-only) |
+| Q-10 | CI runner moved to Ubuntu 26.04 | D-077, [rehearsal](https://github.com/chrisvaillancourt/red-baron-2-reloaded/actions/runs/53087611804) | [Q-10 row](BACKLOG-ARCHIVE.md#deferred-todos-blocked-task-table-before-2026-11-04) |
 | Q-11 | LICENSE chosen: MIT | D-122 | [Q-11](BACKLOG-ARCHIVE.md#q-11--license) |
 | Q-14 | Airfield Defense released | D-110, D-113, [PR #13](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/13), [PR #14](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/14) | [Q-14](BACKLOG-ARCHIVE.md#q-14--production-airfield-defense), [release review](BACKLOG-ARCHIVE.md#airfield-defense-release-review--2026-10-04) |
 | Q-15 | Claude worker routing superseded | D-119 | [Q-15](BACKLOG-ARCHIVE.md#q-15--deferred-claude-worker-routing) |

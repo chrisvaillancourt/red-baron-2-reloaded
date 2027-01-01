@@ -40,4 +40,3 @@ Other open contracts: [BACKLOG](BACKLOG.md). Visual follow-ups from the visuals 
 - Q-09 damage/career/raid policy decisions ([BACKLOG](BACKLOG.md#q-09-damage--damage-path-default)).
 - Q-12 touch: physical iPhone/Safari acceptance.
 - Q-13 controller: physical Xbox acceptance (USB and Bluetooth, Chrome and Safari).
-- Q-10 CI runner migration: target 2027-01-31.

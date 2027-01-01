@@ -748,6 +748,7 @@ when its text has changed, so repeated `get()` calls stay cheap.
 **Context.** D-072 deployed on `ubuntu-latest` and planned to pin only if the move to Ubuntu 26 on 2026-10-19 broke the build. Every push to `main` is a release, so a runner-image change would first show up as a failed or bad deploy.
 **Decision.** Both jobs in `.github/workflows/deploy.yml` run on `ubuntu-24.04`. Upgrading is a planned task, not a side effect: `docs/STATUS.md` Q-10 tracks it, with a target of 2027-01-31 and isolated branch/`workflow_dispatch`/production checks before cutover.
 **Consequences.** The 2026-10-19 image change can't reach deploys. The pin stays until the upgrade task moves it; update this entry when it does.
+**Update (2026-12-31).** Both jobs now run on `ubuntu-26.04`. The [rehearsal](https://github.com/chrisvaillancourt/red-baron-2-reloaded/actions/runs/53087611804) passed typecheck, tests and build there first. The image stays pinned, and the next move gets the same rehearsal.
 
 ## D-078 — Quick Mission default: 2 veteran Fokker D.VIIs (lead, wave 9; supersedes D-076)
 **Context.** D-071 and D-076 kept the default quick dogfight (a Camel and a regular wingman against 2 regular Albatros D.Vs) as a gentle first fight, at 4% player down for the veteran autoplayer against a 20–40% target, and left the change to the user. The D.V can't out-turn, out-dive or out-zoom a Camel in this flight model (D-075), so AI work alone can't make it dangerous. The user chose to change the default enemy to the D.VII.

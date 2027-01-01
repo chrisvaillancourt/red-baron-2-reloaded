@@ -51,7 +51,7 @@ Open Q-item contracts (goal, acceptance, non-goals, state) live only in
 - Q-07: [BACKLOG](BACKLOG.md#q-07--human-like-pursuer-calibration).
 - Q-08-TUNING, Q-08-HUMAN: [BACKLOG](BACKLOG.md#q-08-tuning--bomber-pacing-and-interception-tuning).
 - Q-09-DAMAGE, Q-09-SPONGE, Q-09-DAY, Q-09-RAID-ENEMY: [BACKLOG](BACKLOG.md#q-09-damage--damage-path-default).
-- Q-10: [BACKLOG](BACKLOG.md#q-10--ci-runner-migration).
+- Q-10: closed, moved to Ubuntu 26.04 (D-077).
 - Q-12-PHYSICAL: [BACKLOG Q-12](BACKLOG.md#q-12--high-end-modern-iphone-playability).
 - Q-13-PHYSICAL, Q-13-OPTIONS: [BACKLOG Q-13](BACKLOG.md#q-13--xbox-controller-coverage-and-ergonomics).
 - Q-06: closed, dropped (D-121).
