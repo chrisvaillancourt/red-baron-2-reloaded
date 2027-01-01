@@ -65,6 +65,11 @@ export const TRAIL_SPACING = { fire: 2.4, smoke: 2.25 };
 export const FLAME_GAP = 1;
 /** Meters of a burning aircraft's flight a flame puff lives for: about how long the flame is (flameSheet). */
 const FLAME_LENGTH = 17;
+/**
+ * Meters of a burning aircraft's flight over which its smoke thickens from none to full (smoothly): it starts in
+ * the flame's tail, some 8 to 15 m back, and is black and thick a few meters past it.
+ */
+const SMOKE_TAKEOVER = 20;
 
 /**
  * Where engine `e` exhausts, body frame (forward −Z): at a twin's nacelle, behind the crew
@@ -1003,7 +1008,10 @@ export class EffectsSystem {
       const oy = (this.side.y * Math.cos(phase) + this.upv.y * Math.sin(phase)) * tw;
       const oz = (this.side.z * Math.cos(phase) + this.upv.z * Math.sin(phase)) * tw;
       if (d.onFire) {
-        // Smoke, glowing where it leaves the fire. (The flames have their own, finer spacing: flameSheet.)
+        // Smoke, born inside the flame and glowing dull red there. It thickens over SMOKE_TAKEOVER meters of the
+        // flight, so it is thin and red-brown in the flame's tail and black a few meters past it, with no gap
+        // between (the default fade-in, a twelfth of its life, left some 40 m of see-through brown). (The
+        // flames have their own, finer spacing: flameSheet.)
         this.puff({
           x: x + ox + rnd(0.5),
           y: y + oy + rnd(0.5),
@@ -1012,17 +1020,18 @@ export class EffectsSystem {
           vy: 0.8,
           vz: rnd(2),
           life: 9 + Math.random() * 7,
-          size0: 1.6,
+          size0: 1.2,
           size1: 11 + Math.random() * 10,
           color: SMOKE.oil,
-          alpha0: 0.55 + Math.random() * 0.2,
+          alpha0: 0.5 + Math.random() * 0.18,
           alpha1: 0,
           drag: 0.6,
           windFollow: 1,
           lift: 0.7,
           spin: rnd(0.4),
-          heat: 2.4,
-          heatTau: 0.11,
+          fadeIn: Math.min(1, SMOKE_TAKEOVER / speed),
+          heat: 1,
+          heatTau: 0.15,
           dens: 0.95,
         });
         if (Math.random() < 0.18)

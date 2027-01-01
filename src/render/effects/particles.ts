@@ -82,6 +82,12 @@ export interface ParticleSpawn {
   heat?: number;
   /** Seconds for the glow to fall by e (default 0.4). */
   heatTau?: number;
+  /**
+   * Seconds from birth to full opacity, rising smoothly from none. Left out, a particle fades in over the first
+   * twelfth of its life, which for long-lived smoke is a second or more: too slow for smoke that must take over
+   * from a flame within a few meters (a burning aircraft's trail).
+   */
+  fadeIn?: number;
   /** Edge hardness at birth, 0 soft .. 1 a crisp ball (fresh flak); it softens with age. */
   hard?: number;
   /** Optical density, 0 thin steam (lit right through) .. 1 black oily smoke (dark core, bright sunward edge). */
@@ -388,6 +394,7 @@ export class ParticlePool {
   private readonly phys: Float32Array; // drag, lift, windFollow, spin
   private readonly misc: Float32Array; // rot, shape, stretch, seed
   private readonly fxs: Float32Array; // heat, heatTau, hard, dens
+  private readonly fade: Float32Array; // fadeIn seconds, 0 = a twelfth of the life
   /** Sort keys: distance to the camera in centimeters, times KEY_SLOTS, plus the particle's index. */
   private readonly keys: Float64Array;
   // GPU attributes
@@ -411,6 +418,7 @@ export class ParticlePool {
     this.phys = new Float32Array(capacity * 4);
     this.misc = new Float32Array(capacity * 4);
     this.fxs = new Float32Array(capacity * 4);
+    this.fade = new Float32Array(capacity);
     this.keys = new Float64Array(capacity);
     if (capacity > KEY_SLOTS) throw new Error(`A particle pool holds at most ${KEY_SLOTS}.`);
     const quad = new PlaneGeometry(2, 2);
@@ -492,6 +500,7 @@ export class ParticlePool {
     this.fxs[i * 4 + 1] = s.heatTau ?? 0.4;
     this.fxs[i * 4 + 2] = s.hard ?? 0;
     this.fxs[i * 4 + 3] = s.dens ?? 0.7;
+    this.fade[i] = s.fadeIn ?? 0;
   }
 
   private kill(i: number): void {
@@ -510,6 +519,7 @@ export class ParticlePool {
     cp(this.phys, 4);
     cp(this.misc, 4);
     cp(this.fxs, 4);
+    this.fade[i] = this.fade[j];
   }
 
   update(dt: number, wind: Vector3, camera: Camera, sort: boolean): void {
@@ -563,8 +573,10 @@ export class ParticlePool {
       const s = this.size[i * 2] + (this.size[i * 2 + 1] - this.size[i * 2]) * Math.sqrt(t);
       const a0 = this.alpha[i * 2],
         a1 = this.alpha[i * 2 + 1];
-      // Fade in quickly, then toward a1.
-      const a = Math.min(1, t * 12) * (a0 + (a1 - a0) * t);
+      // Fade in quickly (over fadeIn seconds, smoothly, or a twelfth of the life), then toward a1.
+      const fi = this.fade[i];
+      const u = fi > 0 ? Math.min(1, this.age[i] / fi) : 0;
+      const a = (fi > 0 ? u * u * (3 - 2 * u) : Math.min(1, t * 12)) * (a0 + (a1 - a0) * t);
       P[o * 4] = this.pos[i * 3];
       P[o * 4 + 1] = this.pos[i * 3 + 1];
       P[o * 4 + 2] = this.pos[i * 3 + 2];

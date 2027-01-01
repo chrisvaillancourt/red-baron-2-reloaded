@@ -82,4 +82,18 @@ describe('ParticlePool', () => {
     }
     expect(unsorted).toBe(0);
   });
+
+  it('fades a particle in over its fadeIn seconds, not a twelfth of its life', () => {
+    const p = new ParticlePool(10, false);
+    p.spawn({ x: 0, y: 0, z: 0, life: 12, size0: 1, size1: 1, color: [0, 0, 0], alpha0: 1, alpha1: 1, fadeIn: 0.2 });
+    p.spawn({ x: 1, y: 0, z: 0, life: 12, size0: 1, size1: 1, color: [0, 0, 0], alpha0: 1, alpha1: 1 });
+    const cam = new PerspectiveCamera();
+    p.update(0.1, new Vector3(), cam, false);
+    const C = () => p.mesh.geometry.getAttribute('iCol').array as Float32Array;
+    expect(C()[3]).toBeCloseTo(0.5, 2);
+    expect(C()[7]).toBeCloseTo(0.1, 2);
+    p.update(0.15, new Vector3(), cam, false);
+    expect(C()[3]).toBeCloseTo(1, 3);
+    expect(C()[7]).toBeCloseTo(0.25, 2);
+  });
 });
