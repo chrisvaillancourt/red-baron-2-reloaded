@@ -87,24 +87,25 @@ Median milliseconds per drawing, of six batches. The savings don't add up to the
 On the main thread, a moving fight at 60 fps takes 2.4 ms a frame. Drawing is 1.9 of it, and the simulation and AI together 0.14. With
 the thread slowed six times, to imitate a weak processor, it takes 15 ms, 12 of them drawing.
 
-Rough stand-ins for cheaper arrangements gave:
+Rough stand-ins for cheaper arrangements gave the following. Each preset ran at its own size: 1512×860 on Low, 1890×1075 on Medium, and
+2268×1290 on High and Ultra.
 
 | Today | Stand-in | Before → after, ms |
 |---|---|---|
 | The ground shader works out a largely fixed landscape (fields, woods, craters, trenches) from noise, for every pixel in every frame, on every preset | Five texture reads, same lighting | Fight: Low 2.2 → 1.6, Medium 3.1 → 1.6, High 4.4 → 2.3, Ultra 5.0 → 2.8. Arras from 800 m: 5.1 → 2.2 |
-| Every tree in range is drawn in every frame, even behind the camera. Broadleaf trees have 384 triangles each in cells within about 1.3 km. At the aerodrome, trees are 7.7 of the 8.1 million triangles | A batch for each kind of tree in each 500 m cell, so that three skips the cells out of view | Aerodrome 5.1 → 3.5 |
+| The trees in range are drawn in every frame, even those behind the camera. On High and Ultra, broadleaf trees have 384 triangles each in cells within about 1.3 km. At the aerodrome, trees are 7.7 of the 8.1 million triangles | A batch for each kind of tree in each 500 m cell, so that three skips the cells out of view | Aerodrome 5.1 → 3.5 |
 | Both of these | Both | Aerodrome 5.1 → 2.3; Arras 5.3 → 2.2; overcast 6.0 → 4.0 |
-| Aircraft have one level of detail. Twelve make 403 of the fight's 626 draw calls, shadow map included, and eight of them are over 600 m away, where a wingspan covers under 20 pixels | Aircraft beyond 600 m drawn as one piece | Mean main-thread drawing 1.8 → 1.3; slowed six times 12.9 → 9.1 |
-| About 1,900 objects have their transform worked out again in every frame, and about 900 of them are scenery | Rivers, roads and towns left alone | The same, 1.8 → 1.7; slowed 12.9 → 12.0 |
+| Aircraft have one level of detail. Twelve make 403 of the fight's 626 draw calls, shadow map included, and eight of them are over 600 m away, where a wingspan covers under 14 pixels | Aircraft beyond 600 m merged into three meshes each, without damage effects or spotting dots | Mean main-thread drawing 1.8 → 1.3; slowed six times 12.9 → 9.1 |
+| About 1,900 objects have their transform worked out again in every frame, and about 900 of them are scenery | The 645 in rivers, roads and towns left alone | The same, 1.8 → 1.7; slowed 12.9 → 12.0 |
 
 **The common thread, which is a judgment and not a measurement: the game repeats work whose answer hasn't changed, and draws detail the
-screen can't show.** Each layer decides alone what to draw, so no single place prevents this. Pauses fixed earlier had the same
+screen can't show.** Each layer decides alone what to draw, so no single place prevents this. Some pauses fixed earlier had the same
 cause: [layers that scanned the world again in every frame](world.md#renderer-srcrender).
 
 - **The new renderer gains a little too.** With the tree, aircraft and transform changes and plain materials, WebGPU went from 1.8–1.9 ms to 1.4–1.6, and
   the WebGL 2 fallback from 2.6–2.8 to 2.0–2.5. Today's renderer took 2.0. The tree uploads were already fixed in the "before" figures.
-- **Shadows need the tree change first.** With today's batches, letting trees cast shadows took the aerodrome from 5.2 to 7.8 ms. With a batch
-  for each cell it was 3.9 ms, or 5.2 with the shadow map stretched to 2 km across.
+- **Shadows need the tree change first.** With today's batches, letting trees cast shadows took the aerodrome from 5.2 to 7.8 ms. With the
+  smaller batches it was 3.9 ms, or 5.2 with the shadow map stretched to 2 km across.
 - **Anti-aliasing** costs 1.3 ms in the fight.
 - **Too cheap in this fight to be worth work:** the simulation and AI (a thread or language of their own would save almost nothing), the
   HUD, memory clean-up, and redrawing today's shadow map. Loading takes 1.4 s from the production build on this Mac.
@@ -119,7 +120,7 @@ and Ultra first. Low keeps today's look, so the sprite clouds and today's ground
 
 ### 1. Lighten the scene
 
-On today's renderer and on `main`. Only how the scene is arranged changes, not its shaders, so the work carries over to the new renderer. Nothing should
+On today's renderer and on `main`. Only how the scene is arranged changes, not its shaders, so the work should carry over to the new renderer. Nothing should
 look different.
 
 1. **`pnpm perf:layers`:** turn the measurement above into a tool, so that each later step shows what it costs. Add a low view
@@ -129,10 +130,10 @@ look different.
    once. Each view, whether the camera or a shadow map, then draws only the cells it can see, and distant cells use simpler shapes.
    Trees first, because they are the costly ones. Towns already work nearly this way and join when their shadows need it. The same batches
    will serve step 6's hedgerows.
-3. **A distant version of each aircraft:** one piece and a propeller, used when the aircraft is small on screen. Nearer aircraft stay as they are: their fixed
+3. **A distant version of each aircraft:** a few merged meshes, used when the aircraft is small on screen. Nearer aircraft stay as they are: their fixed
    parts are already merged. `AircraftVisual` has to learn how far away the camera is, which its callers don't tell it today.
    Charring, lost wings and the spotting dot must still show on the distant version.
-4. **Still scenery stays still:** rivers, roads and towns stop recalculating where they are. A small gain for a small change.
+4. **Still scenery stays still:** the fixed parts of rivers, roads and towns no longer have their transforms worked out in every frame. A small gain for a small change.
 
 Done when `perf:layers` shows the gains, and the fixed-camera pictures match.
 
@@ -170,7 +171,8 @@ The largest saving in most views measured. The ground pattern is painted into a 
 ground in less detail than the one inside it. Only the strips that come into range are painted as the aircraft moves. Each frame then reads the result and
 lights it. Lighting, cloud shadows and ripples on water stay live, and the small tiling texture still supplies the finest grain.
 
-It comes before the clouds because it probably frees more time than they cost: the stand-in saved 2 to 3 ms in four of the five views tried, and the cloud prototype added 0.2 to 1.4. If the iPhone trial shows that the ground is too slow there, it moves into step 2.
+It comes before the clouds because it probably frees more time than they cost: the stand-in saved about 2 to 3 ms in four of
+the five High views tried, and the half-resolution cloud prototype added 0.2 to 1.4. If the iPhone trial shows that the ground is too slow there, it moves into step 2.
 To settle: the cost of repainting in fast low flight, sharpness from 60 m and at shallow angles, seams between the squares, and memory on a phone. Done when the
 ground is as sharp as today's in the fixed-camera pictures, fast low flight shows no blur catching up, and `perf:layers` confirms the saving.
 
@@ -199,7 +201,7 @@ Thick smoke lit by the sun, fire that lights aircraft and ground, and larger, lo
 ### 8. Aircraft up close
 
 Finer models and cockpits, sunlight through fabric wings, oil and torn fabric. Step 1's distant version keeps the finer
-models from costing anything far away.
+models from being drawn far away.
 
 ### 9. Showing it off
 
