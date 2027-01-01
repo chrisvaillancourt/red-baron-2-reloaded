@@ -48,19 +48,21 @@ const scale = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
 
 /** Smoke albedos (linear): black oily smoke from petrol and oil, grey from a hot engine, pale steam, dust. */
 export const SMOKE = {
-  oil: [0.045, 0.04, 0.036] as RGB,
-  engine: [0.2, 0.19, 0.18] as RGB,
-  steam: [0.62, 0.62, 0.62] as RGB,
-  german: [0.05, 0.047, 0.044] as RGB,
-  british: [0.6, 0.59, 0.56] as RGB,
-  dust: [0.36, 0.31, 0.25] as RGB,
+  oil: [0.1, 0.09, 0.08] as RGB,
+  engine: [0.3, 0.29, 0.28] as RGB,
+  steam: [0.72, 0.72, 0.72] as RGB,
+  german: [0.11, 0.1, 0.095] as RGB,
+  british: [0.74, 0.73, 0.7] as RGB,
+  dust: [0.36, 0.33, 0.29] as RGB,
   chalk: [0.58, 0.55, 0.48] as RGB,
 };
 /** Flame radiance (linear): white-yellow core, orange tongues, red licks. */
-const FLAME_CORE: RGB = [5, 2.9, 1.1];
+const FLAME_CORE: RGB = [4.2, 2.2, 0.75];
 const FLAME: RGB = [2.6, 0.95, 0.2];
 const FLAME_LICK: RGB = [1.5, 0.42, 0.07];
 const FIRE_LIGHT: RGB = [1, 0.55, 0.22];
+/** Metres flown between the puffs of a damage trail: close enough for the smoke to read as one rope from 800 m. */
+export const TRAIL_SPACING = { fire: 2.4, smoke: 2.25 };
 
 /**
  * Where engine `e` exhausts, body frame (forward −Z): at a twin's nacelle, behind the crew
@@ -481,7 +483,7 @@ export class EffectsSystem {
     this.explosion(p, size, false);
     const lu = landUseAt(x, z, this.date);
     const chalk = lu === 'trench-zone' || lu === 'shell-cratered';
-    const earth: RGB = chalk ? [0.6, 0.56, 0.48] : [0.34, 0.28, 0.21];
+    const earth: RGB = chalk ? [0.6, 0.57, 0.5] : [0.3, 0.27, 0.23];
     const dust = chalk ? SMOKE.chalk : SMOKE.dust;
     // The earth fountain: a fan of soil, then clods raining back around the crater.
     for (let i = 0; i < 18; i++) {
@@ -882,7 +884,7 @@ export class EffectsSystem {
     const onGround = ac.state.onGround || ac.outcome === 'crashed';
     if (onGround && !d.onFire) return;
     if (d.onFire) this.fireLights.add(p.x, p.y + 0.5, p.z, 110, 45, FIRE_LIGHT, ac.id);
-    const spacing = d.onFire ? 2.4 : 4.5;
+    const spacing = d.onFire ? TRAIL_SPACING.fire : TRAIL_SPACING.smoke;
     let acc = (this.emitAcc.get(ac.id) ?? 0) + Math.max(moved, onGround ? dt * 6 : 0);
     const v = ac.state.velocity;
     // The rope twists round the flight path: a slow helix in the plane across it.
@@ -990,7 +992,7 @@ export class EffectsSystem {
           size0: 0.9,
           size1: 7 + Math.random() * 3,
           color: oily ? SMOKE.engine : SMOKE.steam,
-          alpha0: oily ? 0.7 : 0.45,
+          alpha0: oily ? 0.36 : 0.23,
           alpha1: 0,
           drag: 0.6,
           windFollow: 1,
@@ -1125,18 +1127,18 @@ export class EffectsSystem {
           x: f.x + rnd(f.size * 0.3),
           y: f.y + f.size,
           z: f.z + rnd(f.size * 0.3),
-          vy: 5 + f.size * 1.4,
+          vy: 8 + f.size * 2,
           vx: rnd(0.6),
           vz: rnd(0.6),
           life: 34 + Math.random() * 10,
           size0: f.size * 0.9,
-          size1: f.size * 12,
+          size1: f.size * 16,
           color: SMOKE.oil,
           alpha0: 0.6 * k + 0.12,
           alpha1: 0,
-          drag: 0.22,
+          drag: 0.08,
           windFollow: 1,
-          lift: 0.35,
+          lift: 0.5,
           spin: rnd(0.15),
           dens: 0.9,
         });

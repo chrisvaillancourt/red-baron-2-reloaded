@@ -5,7 +5,7 @@ import type { AircraftEntity, AircraftId } from '../../core/types';
 import { getAircraft } from '../../data/aircraft';
 import { createAircraftEntity } from '../../sim/entity';
 import { flatEnv } from '../../sim/testUtil';
-import { EffectsSystem, exhaustPoint } from './effectsSystem';
+import { EffectsSystem, TRAIL_SPACING, exhaustPoint } from './effectsSystem';
 
 function plane(id: AircraftId, x: number): AircraftEntity {
   const ac = createAircraftEntity({
@@ -69,7 +69,7 @@ describe('engine exhaust', () => {
   it('leaves a smoking aircraft to its damage trail', () => {
     const hit = plane('sopwith_camel', 0);
     hit.damage.smoking = true;
-    // One damage puff per 4.5 m over 40 m; exhaust would add a dozen more.
-    expect(fly(hit, 0)).toBeLessThanOrEqual(Math.ceil(40 / 4.5) + 1);
+    // One damage puff per TRAIL_SPACING.smoke over 40 m; exhaust would add a dozen more.
+    expect(fly(hit, 0)).toBeLessThanOrEqual(Math.ceil(40 / TRAIL_SPACING.smoke) + 1);
   });
 });

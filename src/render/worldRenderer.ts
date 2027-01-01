@@ -322,7 +322,10 @@ export class WorldRendererImpl implements WorldRenderer {
     this.effects.setFog(fog.density, new Color(lightK, lightK * (1 - 0.1 * warm), lightK * (1 - 0.2 * warm)));
     // Smoke is lit by the sun from its real direction, by the sky above and the ground below (effects/particles.ts).
     const h = hazeColor.value;
-    const sky = new Color(h.r * 0.72, h.g * 0.76, h.b * 0.85).multiplyScalar(this.scene.environmentIntensity);
+    const hg = (h.r + h.g + h.b) / 3;
+    const sky = new Color(hg + (h.r - hg) * 0.5, hg + (h.g - hg) * 0.5, hg + (h.b - hg) * 0.5)
+      .multiplyScalar(0.8)
+      .multiplyScalar(this.scene.environmentIntensity);
     const ground = new Color(h.r * 0.26, h.g * 0.24, h.b * 0.19).multiplyScalar(this.scene.environmentIntensity);
     this.effects.setLighting(this.sunDirection, this.sun.color.clone().multiplyScalar(this.sun.intensity * 0.34), sky, ground);
     if (this.post) Object.assign(this.post.grade, gradeFor(sun.elevationDeg, overcast, weather.visibilityM));

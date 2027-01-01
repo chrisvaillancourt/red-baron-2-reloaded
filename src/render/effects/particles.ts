@@ -223,8 +223,10 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
         const hard = fx.z.mul(float(1).sub(age).pow(2)).toVar();
         const dens = fx.w;
         // Eroded edge: the noise bites deeper as the billow ages; a fresh flak ball has a crisp rim.
-        const edge = r.add(nz.sub(0.5).mul(mix(0.6, 0.22, hard).add(age.mul(0.35)))).toVar();
-        a.assign(float(1).sub(smoothstep(mix(0.1, 0.6, hard), mix(0.92, 0.78, hard), edge)));
+        // A crisp ball gets a finer octave too: cauliflower lumps rather than a smooth disc.
+        const lumpy = simple ? nz : mix(nz, nz.mul(0.7).add(n2(q.mul(4.7).add(7.7)).mul(0.3)), hard);
+        const edge = r.add(lumpy.sub(0.5).mul(mix(0.6, 0.4, hard).add(age.mul(0.35)))).toVar();
+        a.assign(float(1).sub(smoothstep(mix(0.1, 0.5, hard), mix(0.92, 0.6, hard), edge)));
         a.assign(a.mul(a).mul(float(3).sub(a.mul(2))));
         a.mulAssign(smoothstep(0, 0.3, nz.add(0.5).sub(age.mul(0.5))));
         // A normal from the quad's sphere, bent by the noise's slope: lumps catch the light.
@@ -268,7 +270,8 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
         const heat = fx.x;
         If(heat.greaterThan(0.01), () => {
           const core = float(1).sub(smoothstep(0, 0.9, edge));
-          rgb.addAssign(fireRamp(heat.mul(core.mul(0.7).add(0.3)).mul(nz.mul(0.8).add(0.6))));
+          // Hot pockets in the lumps; the thin edges cool to smoke first.
+          rgb.addAssign(fireRamp(heat.mul(core.mul(0.8).add(0.2)).mul(smoothstep(0.25, 0.75, nz).mul(1.3).add(0.1))));
         });
       }
     }).Else(() => {
