@@ -1781,3 +1781,19 @@ On 2026-12-31 `pnpm audit` listed 13 advisories in development tools, one critic
 - **No auto-merge, and CI doesn't fail on advisories.** Every merge deploys, and an advisory in a test tool shouldn't hold
   up a fix to the game.
 - GitHub turns off scheduled workflows after 60 days without activity in a public repo.
+- D-132 adds a weekly security check, Blender and Ubuntu.
+
+## D-132 — Tools without alerts get a weekly check, and Blender is pinned
+
+D-131 left gaps: GitHub sends no alert for actions pinned by commit, Node or pnpm, and nothing held Blender to a version.
+
+- **The commit pins stay.** Version tags would bring alerts, but a tag can be moved to malicious code.
+- **Every Monday the reminder workflow checks those tools:** each action and pnpm in GitHub's advisory database, and Node's
+  list of security releases. A finding opens its own issue. The version comment beside each pin is what it looks up, so the
+  check fails if one is missing.
+- **Blender is pinned to an exact version** in `tools/blender/VERSION`, and the build scripts stop on any other. We follow
+  the long-term support releases ([models.md](docs/models.md#blender-version)).
+- **The monthly issue also lists Blender and the Ubuntu version of CI,** each against its newest long-term support release
+  from [endoflife.date](https://endoflife.date).
+- **Chrome stays unpinned.** It runs the browser tests, and players' browsers update themselves too.
+- A failed lookup fails the run, and GitHub emails about it, rather than leaving something out of the report.
