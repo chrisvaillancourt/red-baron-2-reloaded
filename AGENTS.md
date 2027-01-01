@@ -24,8 +24,10 @@ Shared project policy lives here. `CLAUDE.md` contains only an import of this fi
   on an unfinished stub. Name outstanding dependencies at handoff; the integration owner
   must replace scaffolding and verify the integrated path. Isolated test doubles are different.
 - Pure-logic modules (`sim`, `ai`, `world`, `campaign`) must not import `three` scene/renderer
-  code — only `three` math classes (Vector3, Quaternion, Matrix4, Euler, MathUtils).
-- Tests: Vitest, co-located as `*.test.ts`. `pnpm test`, `pnpm typecheck` must pass before commit.
+  code — only `three` math classes (Vector3, Quaternion, Matrix4, Euler, MathUtils). `pnpm lint`
+  checks this, and that they import nothing from `render`, `audio`, `ui` or `game`.
+- Tests: Vitest, co-located as `*.test.ts`. `pnpm test`, `pnpm typecheck` and `pnpm lint` must pass
+  before commit.
   DOM behaviour in `src/ui` (focus, Tab order, layout-based visibility, keyboard events) goes in
   `*.dom.test.ts`, which runs in headless installed Chrome (Vitest browser mode, D-120). It is
   not GPU work. Failure screenshots land in the ignored `.vitest/`.
