@@ -1,0 +1,195 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BoxGeometry,
+  Frustum,
+  InstancedMesh,
+  Matrix4,
+  MeshStandardMaterial,
+  OctahedronGeometry,
+  PerspectiveCamera,
+  Scene,
+  StaticDrawUsage,
+  Vector3,
+} from 'three';
+import { SceneryBatches, type SceneryCell } from './sceneryBatches';
+
+const SIZE = 500;
+
+/** A cell of `n` unit objects per kind scattered over its square, standing at height `y`. */
+function cell(ix: number, iz: number, counts: number[], y = 40): SceneryCell {
+  const kinds = counts.map((n, k) => {
+    const m = new Float32Array(n * 16);
+    const c = new Float32Array(n * 3).fill(0.5);
+    const t = new Matrix4();
+    for (let i = 0; i < n; i++) {
+      const x = ix * SIZE + ((i * 37 + k * 11) % SIZE);
+      const z = iz * SIZE + ((i * 91 + k * 7) % SIZE);
+      t.makeTranslation(x, y, z).toArray(m, i * 16);
+    }
+    return { m, c, n };
+  });
+  return { key: `${ix},${iz}`, cx: (ix + 0.5) * SIZE, cz: (iz + 0.5) * SIZE, kinds };
+}
+
+const NEAR = new BoxGeometry(1, 8, 1);
+const FAR = new OctahedronGeometry(4);
+const STUB = new BoxGeometry(0.5, 1, 0.5);
+
+function batches() {
+  return new SceneryBatches(new MeshStandardMaterial({ vertexColors: true }), {
+    nearDistance: 1300,
+    farBlock: 1000,
+    kinds: [
+      { near: { geometry: NEAR, receiveShadow: true }, far: { geometry: FAR, receiveShadow: false } },
+      { near: { geometry: STUB, receiveShadow: true }, far: null },
+    ],
+  });
+}
+
+const drawn = (b: SceneryBatches) =>
+  b.group.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh && o.visible && o.count > 0);
+
+describe('SceneryBatches', () => {
+  it('uploads a cell once and keeps using its own arrays, however often the camera moves', () => {
+    const b = batches();
+    const c = cell(0, 0, [50, 10]);
+    b.view({ x: 250, z: 250, lift: 0, drawRadius: 3000 });
+    b.add(c);
+    const first = drawn(b);
+    expect(first).toHaveLength(2);
+    for (let x = -4000; x <= 4000; x += 50) b.view({ x, z: 250, lift: 0, drawRadius: 3000 });
+    b.view({ x: 250, z: 250, lift: 0, drawRadius: 3000 });
+    const now = drawn(b);
+    expect(now).toEqual(first);
+    for (const m of now) {
+      expect(c.kinds.some((k) => k.m === m.instanceMatrix.array && k.c === m.instanceColor?.array)).toBe(true);
+      expect(m.instanceMatrix.usage).toBe(StaticDrawUsage);
+      expect(m.instanceMatrix.version).toBe(0);
+      expect(m.instanceColor!.version).toBe(0);
+    }
+  });
+
+  it('leaves a cell behind the camera out of the draw, by three’s own frustum test', () => {
+    const scene = new Scene();
+    const b = batches();
+    scene.add(b.group);
+    b.add(cell(0, 4, [50, 10])); // ahead: the camera looks toward +z
+    b.add(cell(0, -5, [50, 10])); // behind
+    b.view({ x: 250, z: 250, lift: 0, drawRadius: 5000 });
+    const cam = new PerspectiveCamera(60, 1.6, 0.2, 20_000);
+    cam.position.set(250, 60, 250);
+    cam.lookAt(250, 60, 5000);
+    scene.updateMatrixWorld();
+    cam.updateMatrixWorld();
+    const f = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    const ahead = drawn(b).filter((m) => m.boundingSphere!.center.z > 250);
+    const behind = drawn(b).filter((m) => m.boundingSphere!.center.z < 250);
+    expect(ahead.length).toBeGreaterThan(0);
+    expect(behind.length).toBeGreaterThan(0);
+    expect(ahead.every((m) => m.frustumCulled && f.intersectsObject(m))).toBe(true);
+    expect(behind.some((m) => !m.frustumCulled || f.intersectsObject(m))).toBe(false);
+  });
+
+  it('holds every object inside the cell’s bounding sphere', () => {
+    const b = batches();
+    const c = cell(3, -2, [80, 0], 120);
+    b.add(c);
+    const p = new Vector3();
+    for (const m of b.group.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh && o.count > 0)) {
+      const s = m.boundingSphere!;
+      for (let i = 0; i < m.count; i++) {
+        p.fromArray(m.instanceMatrix.array, i * 16 + 12);
+        expect(s.distanceToPoint(p)).toBeLessThanOrEqual(-4); // a whole far shape fits
+      }
+    }
+  });
+
+  it('switches to the far shape past the near distance, except for kinds without one', () => {
+    const b = batches();
+    b.add(cell(0, 0, [20, 20])); // centre (250, 250)
+    const shapes = () => drawn(b).map((m) => [m.geometry, m.receiveShadow]);
+    b.view({ x: 250 - 1299, z: 250, lift: 0, drawRadius: 3000 });
+    expect(shapes()).toEqual([
+      [NEAR, true],
+      [STUB, true],
+    ]);
+    b.view({ x: 250 - 1301, z: 250, lift: 0, drawRadius: 3000 });
+    expect(shapes()).toEqual([
+      [FAR, false],
+      [STUB, true],
+    ]);
+    // Height counts as distance.
+    b.view({ x: 250, z: 250, lift: 1301, drawRadius: 3000 });
+    expect(shapes()[0]).toEqual([FAR, false]);
+    // Beyond the draw radius, nothing.
+    b.view({ x: 250 + 3001, z: 250, lift: 0, drawRadius: 3000 });
+    expect(drawn(b)).toHaveLength(0);
+  });
+
+  it('draws far cells of one square together, and makes that mesh again only when they change', () => {
+    const b = batches();
+    const v = { x: -2000, z: 250, lift: 0, drawRadius: 5000 };
+    b.view(v);
+    for (const [ix, iz] of [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+      [1, 1],
+      [2, 0],
+    ])
+      b.add(cell(ix, iz, [10, 3]));
+    const far = () => drawn(b).filter((m) => m.name.startsWith('far'));
+    // Two squares, each with the far crown and the stub.
+    expect(far().map((m) => [m.geometry, m.count])).toEqual([
+      [FAR, 40],
+      [STUB, 12],
+      [FAR, 10],
+      [STUB, 3],
+    ]);
+    expect(drawn(b)).toHaveLength(4);
+    const first = far();
+    for (let i = 0; i < 20; i++) b.view({ ...v, x: v.x + i });
+    expect(far()).toEqual(first);
+    // A cell of the first square comes near: only that square is made again.
+    b.view({ ...v, x: 250 - 1200 });
+    const now = far();
+    expect(now).not.toContain(first[0]);
+    expect(now).toContain(first[2]);
+    expect(b.shownCount).toBe(5 * 13);
+  });
+
+  it('draws a newly added cell at once, in the shape the last view calls for', () => {
+    const b = batches();
+    b.view({ x: 0, z: 0, lift: 0, drawRadius: 3000 });
+    b.add(cell(4, 0, [5, 0]));
+    expect(drawn(b).map((m) => m.geometry)).toEqual([FAR]);
+    b.add(cell(9, 0, [5, 0]));
+    expect(drawn(b)).toHaveLength(1);
+  });
+
+  it('frees the GPU buffers of a cell taken away, and everything on dispose', () => {
+    const b = batches();
+    b.add(cell(0, 0, [5, 5]));
+    b.add(cell(1, 0, [5, 5]));
+    const freed: string[] = [];
+    for (const m of b.group.children) m.addEventListener('dispose', () => freed.push(m.name));
+    const gone = b.group.children.filter((m) => m.name.startsWith('0,0'));
+    b.remove('0,0');
+    expect(freed.sort()).toEqual(gone.map((m) => m.name).sort());
+    expect(gone.every((m) => m.parent === null)).toBe(true);
+    expect(b.has('0,0')).toBe(false);
+    b.dispose();
+    expect(b.group.children).toHaveLength(0);
+    expect(freed.length).toBeGreaterThan(gone.length + 1);
+  });
+
+  it('keeps a hidden, empty stand-in of every shape for shader warm-up', () => {
+    const b = batches();
+    const standIns = b.group.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh && !o.visible);
+    expect(standIns.map((m) => [m.geometry, m.receiveShadow, m.count, !!m.instanceColor])).toEqual([
+      [NEAR, true, 0, true],
+      [FAR, false, 0, true],
+      [STUB, true, 0, true],
+    ]);
+  });
+});

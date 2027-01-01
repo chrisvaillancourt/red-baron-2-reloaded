@@ -5,7 +5,7 @@
  * pending and assert invariants, not counts.
  */
 import { describe, expect, it } from 'vitest';
-import { Vector3 } from 'three';
+import { Vector3, type Object3D } from 'three';
 import { QUALITY } from './quality';
 import { TownLayer } from './towns';
 import { TreeLayer } from './trees';
@@ -39,12 +39,28 @@ describe('TreeLayer streaming', () => {
     const tr = new TreeLayer('1917-06-01', q);
     const cam = new Vector3();
     let peak = 0;
+    // Every batch that leaves the group must have freed its GPU buffers.
+    const disposed = new Set<Object3D>();
+    const seen = new Set<Object3D>();
+    const watch = () => {
+      for (const m of tr.group.children)
+        if (!seen.has(m)) {
+          seen.add(m);
+          m.addEventListener('dispose', () => disposed.add(m));
+        }
+    };
     for (let x = 0; x <= 120_000; x += 4000) {
       cam.set(x, 300, 0);
       settle(tr, cam);
+      watch();
       expect(tr.pendingCount).toBe(0);
       peak = Math.max(peak, tr.takePerf().cells);
     }
+    const kept = new Set(tr.group.children);
+    const left = [...seen].filter((m) => !kept.has(m));
+    expect(left.length).toBeGreaterThan(100);
+    expect(left.filter((m) => !disposed.has(m))).toEqual([]);
+    expect([...kept].filter((m) => disposed.has(m))).toEqual([]);
     // TreeLayer keeps at most 1200 cells once it starts evicting.
     expect(peak).toBeLessThanOrEqual(1200);
     expect(peak).toBeGreaterThan(600); // the path did fill the cache
