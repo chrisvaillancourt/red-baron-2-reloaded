@@ -7,6 +7,11 @@
  */
 import {
   BackSide,
+  type BufferAttribute,
+  type InstancedMesh,
+  type InterleavedBuffer,
+  InterleavedBufferAttribute,
+  type Object3D,
   DoubleSide,
   BufferGeometry,
   Color,
@@ -34,10 +39,12 @@ import {
   fract,
   fwidth,
   hash,
-  instanceIndex,
+  int,
   length,
   max,
+  modelWorldMatrix,
   mix,
+  nodeObject,
   normalFlat,
   normalLocal,
   normalViewGeometry,
@@ -53,13 +60,14 @@ import {
   specularColor,
   specularColorBlended,
   specularF90,
+  uint,
   uniform,
   uv,
   vec3,
   vec4,
   vec2,
 } from 'three/tsl';
-import { MeshStandardNodeMaterial, type Node, type NodeBuilder, type UniformNode } from 'three/webgpu';
+import { BufferAttributeNode, MeshStandardNodeMaterial, type Node, type NodeBuilder, type UniformNode } from 'three/webgpu';
 import { n2 } from './nodes/shared';
 import { settle } from './nodes/settled';
 import type { Season } from './treeCells';
@@ -663,42 +671,92 @@ const leafNoise = () => n2(uv().mul(LEAVES_ACROSS));
  */
 export const CARD_FADE = { edgeOn: 0.12, whole: 0.4 };
 
-/** A tree's own lean, height and bulges, from its instance: no two trees of a batch have the same outline. */
+/** A tree's own lean, height and bulges, from where it stands: no two trees of a batch have the same outline. */
 export const TREE_VARIETY = { lean: 0.05, height: 0.1, bulge: 0.7 };
 
 /**
- * Each tree of a batch bent a little its own way, in the vertex shader: leaning up to TREE_VARIETY.lean of its
- * height squared over 10 m (half a metre at the top of an oak), taller or shorter by up to `height`, and its crown
- * pushed out or in by up to `bulge` metres along its surface, by two crossed waves its number shifts, so the
- * clumps that stand out differ from tree to tree; less within 2.2 m of the trunk, so a poplar stays narrow. The base stays put. Seeded by the instance's number in its batch,
- * which a tree keeps while its cell is drawn; its shadow stand-in shares the number and bends with it.
+ * Column `offset` (0, 4, 8 or 12) of the instance matrix of the instanced mesh being drawn, bound for each mesh as three
+ * binds the matrix itself (its ReferenceAttributeNode): a column over the same buffer, so no vertex buffer is added.
+ */
+const ColumnBase = BufferAttributeNode as unknown as new (
+  value: null,
+  type: string,
+  stride: number,
+  offset: number,
+) => BufferAttributeNode<'vec4'>;
+
+class InstanceMatrixColumn extends ColumnBase {
+  private static readonly columns = new WeakMap<BufferAttribute, InterleavedBufferAttribute[]>();
+
+  constructor(private readonly column: number) {
+    super(null, 'vec4', 16, column);
+  }
+
+  override getObjectAttribute(object: Object3D): InterleavedBufferAttribute | null {
+    const m = (object as InstancedMesh).instanceMatrix;
+    if (!m) return null;
+    let cols = InstanceMatrixColumn.columns.get(m);
+    if (!cols) InstanceMatrixColumn.columns.set(m, (cols = []));
+    // An InterleavedBufferAttribute over the matrix attribute itself, as three makes its own columns.
+    return (cols[this.column] ??= new InterleavedBufferAttribute(m as unknown as InterleavedBuffer, 4, this.column));
+  }
+
+  override setup(builder: NodeBuilder): undefined {
+    this.attribute = this.getObjectAttribute(builder.object);
+  }
+}
+
+/** A tree's seed from where it stands: its instance's place in the world, to the metre (see `treeVariety`). */
+function placeSeed(builder: NodeBuilder): Node<'uint'> {
+  const instanced = (builder.object as InstancedMesh).isInstancedMesh === true;
+  const at = instanced ? (nodeObject(new InstanceMatrixColumn(12)) as unknown as Node<'vec4'>).xyz : vec3(0);
+  const place = modelWorldMatrix.mul(vec4(at, 1)).xyz;
+  return uint(int(floor(place.x)))
+    .mul(uint(73856093))
+    .bitXor(uint(int(floor(place.z))).mul(uint(19349663)));
+}
+
+/**
+ * Each tree bent a little its own way, in the vertex shader: leaning up to TREE_VARIETY.lean of its height squared
+ * over 10 m (half a metre at the top of an oak), taller or shorter by up to `height`, and its crown pushed out or in
+ * by up to `bulge` metres along its surface, by two crossed waves its seed shifts, so the clumps that stand out
+ * differ from tree to tree; less within 2.2 m of the trunk, so a poplar stays narrow. The base stays put.
+ *
+ * Seeded by where the tree stands (`placeSeed`), not by its number in its batch: a far block is built again whenever
+ * one of its cells comes, goes or changes shape, which renumbers the trees after it, and a tree that changed its number
+ * changed its shape. Its place is the same in every batch, near or far, and in the shadow maps, which draw with this
+ * position node. Lean and height have seeds of their own, so a tall tree doesn't also lean the most.
  */
 function treeVariety(): Node<'vec3'> {
-  const a = hash(instanceIndex);
-  const b = hash(instanceIndex.add(7919));
-  const c = hash(instanceIndex.add(104729));
-  const y = positionGeometry.y;
-  const turn = a.mul(Math.PI * 2);
-  const lean = vec3(cos(turn), 0, sin(turn)).mul(b.mul(TREE_VARIETY.lean).mul(y).mul(y).div(10));
-  const tall = vec3(
-    0,
-    b
-      .sub(0.5)
-      .mul(2 * TREE_VARIETY.height)
-      .mul(y),
-    0,
-  );
-  const crown = attribute<'float'>('crown', 'float');
-  const bulge = normalLocal.mul(
-    sin(dot(positionGeometry, vec3(0.26, 0.35, 0.2)).add(c.mul(6.283)))
-      .mul(sin(dot(positionGeometry, vec3(-0.3, 0.16, 0.28)).add(a.mul(6.283))))
-      .mul(TREE_VARIETY.bulge)
-      // Less near the trunk: a narrow crown (a poplar's, 1.5 m out) bulges a third as far as an oak's sides, or its
-      // flame swelled and pinched along its height like a stack of balls.
-      .mul(smoothstep(0.5, 2.2, length(positionGeometry.xz)))
-      .mul(crown),
-  );
-  return positionLocal.add(lean).add(tall).add(bulge);
+  return Fn((builder: NodeBuilder) => {
+    const s = placeSeed(builder);
+    const a = hash(s);
+    const b = hash(s.add(uint(7919)));
+    const c = hash(s.add(uint(104729)));
+    const d = hash(s.add(uint(1299709)));
+    const y = positionGeometry.y;
+    const turn = a.mul(Math.PI * 2);
+    const lean = vec3(cos(turn), 0, sin(turn)).mul(d.mul(TREE_VARIETY.lean).mul(y).mul(y).div(10));
+    const tall = vec3(
+      0,
+      b
+        .sub(0.5)
+        .mul(2 * TREE_VARIETY.height)
+        .mul(y),
+      0,
+    );
+    const crown = attribute<'float'>('crown', 'float');
+    const bulge = normalLocal.mul(
+      sin(dot(positionGeometry, vec3(0.26, 0.35, 0.2)).add(c.mul(6.283)))
+        .mul(sin(dot(positionGeometry, vec3(-0.3, 0.16, 0.28)).add(a.mul(6.283))))
+        .mul(TREE_VARIETY.bulge)
+        // Less near the trunk: a narrow crown (a poplar's, 1.5 m out) bulges a third as far as an oak's sides, or its
+        // flame swelled and pinched along its height like a stack of balls.
+        .mul(smoothstep(0.5, 2.2, length(positionGeometry.xz)))
+        .mul(crown),
+    );
+    return positionLocal.add(lean).add(tall).add(bulge);
+  })();
 }
 
 /** The tree material of High and Ultra: leaves keep their faint 4% reflection but lose the bright sheen at a grazing angle. */

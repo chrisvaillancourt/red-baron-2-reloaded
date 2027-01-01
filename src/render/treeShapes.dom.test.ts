@@ -343,8 +343,8 @@ describe('the round crowns of Low, Medium and phones', () => {
   it.each([true, false])('carry none of the leafy crowns in their shaders (multisampled: %s)', async (samples) => {
     const leafy = await shaders(true, samples);
     const round = await shaders(false, samples);
-    // The leaf mask's derivatives and noise, each tree's own bend (from its instance), and without samples the cutout.
-    const parts = ['fwidth', 'fxN2', 'gl_InstanceID', ...(samples ? [] : ['discard'])];
+    // The leaf mask's derivatives and noise, each tree's own bend (its seed from its place), and without samples the cutout.
+    const parts = ['fwidth', 'fxN2', '73856093', ...(samples ? [] : ['discard'])];
     for (const part of parts) {
       expect(leafy, part).toContain(part);
       expect(round, part).not.toContain(part);
