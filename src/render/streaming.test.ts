@@ -164,4 +164,41 @@ describe('HedgeLayer streaming', () => {
     expect(peak).toBeLessThan(260);
     h.dispose();
   });
+
+  it('starts no worker on Low, where there are no hedges, and carries on when its worker fails', async () => {
+    const made: FailingWorker[] = [];
+    class FailingWorker {
+      onmessage: ((e: MessageEvent) => void) | null = null;
+      onerror: ((e: Event) => void) | null = null;
+      onmessageerror: ((e: Event) => void) | null = null;
+      constructor() {
+        made.push(this);
+      }
+      postMessage(): void {
+        // The script never loads.
+        setTimeout(() => this.onerror?.(new Event('error')), 0);
+      }
+      terminate(): void {}
+    }
+    const real = globalThis.Worker;
+    const quiet = console.error;
+    globalThis.Worker = FailingWorker as unknown as typeof Worker;
+    console.error = () => {};
+    try {
+      new HedgeLayer('1917-06-01', { ...QUALITY.low }).update(over());
+      expect(made).toHaveLength(0);
+      const h = new HedgeLayer('1917-06-01', { ...QUALITY.medium });
+      expect(made).toHaveLength(1);
+      const cam = over();
+      h.update(cam);
+      await new Promise((r) => setTimeout(r, 10));
+      // Its cells come back unbuilt and are built here instead.
+      expect(settle(h, cam)).toBeLessThan(FRAME_CAP);
+      expect(cells(h)).toBeGreaterThan(5);
+      h.dispose();
+    } finally {
+      globalThis.Worker = real;
+      console.error = quiet;
+    }
+  });
 });

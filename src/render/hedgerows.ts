@@ -57,7 +57,8 @@ export class HedgeLayer {
     this.date = date;
     this.pool = new WorkerPool({
       name: 'hedges',
-      workers: 1,
+      // None on Low, which has no hedges.
+      workers: q.hedgeRadius > 0 ? 1 : 0,
       perWorker: 3,
       budgetMs: 4,
       spawn: () => new Worker(new URL('./hedgeWorker.ts', import.meta.url), { type: 'module' }),
