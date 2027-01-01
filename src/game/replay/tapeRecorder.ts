@@ -181,7 +181,8 @@ export class TapeRecorder {
     tape.flags[i] = flagsOf(ac, this.present[s] === 1);
     tape.outcome[i] = ac.outcome === null ? 0 : OUTCOMES.indexOf(ac.outcome) + 1;
     for (let k = 0; k < tape.stores; k++) tape.bombsAboard[i * tape.stores + k] = Math.min(255, ac.bombs?.[k] ?? 0);
-    for (let k = 0; k < tape.engines; k++) tape.engineDamage[i * tape.engines + k] = u8(ac.damage.engines?.[k] ?? 0);
+    // Until the combat system makes the list, each engine has the engine zone's damage (as it will).
+    for (let k = 0; k < tape.engines; k++) tape.engineDamage[i * tape.engines + k] = u8(ac.damage.engines?.[k] ?? ac.damage.zones.engine);
   }
 
   /** The first manned gun station's aim (the one a model swings), in world axes. */

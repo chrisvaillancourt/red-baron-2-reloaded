@@ -100,8 +100,13 @@ const BOMB_BYTES = 12 + 12 + 1 + 4 + 4 + 1 + 4;
 function storesOf(cast: TapeCast): number {
   return Math.max(0, ...cast.aircraft.map((a) => a.spec.bombs?.length ?? 0));
 }
+/** Engines kept apart: a twin's or more (the combat system makes `damage.engines` only once it fights). */
+export function engineSlots(a: AircraftEntity): number {
+  const n = a.spec.performance.engineCount ?? 1;
+  return n > 1 ? n : 0;
+}
 function enginesOf(cast: TapeCast): number {
-  return Math.max(0, ...cast.aircraft.map((a) => a.damage.engines?.length ?? 0));
+  return Math.max(0, ...cast.aircraft.map(engineSlots));
 }
 function aircraftBytes(cast: TapeCast): number {
   // pos 12, quat 8, vel 6, spin 6, rpm 2, speed 2, fuel 1, controls 4, guns 2, aim 3 + station 1, zones, flags 2, outcome 1.

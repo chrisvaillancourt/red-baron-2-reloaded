@@ -11,7 +11,7 @@ import { Quaternion, Vector3 } from 'three';
 import type { AircraftEntity, BalloonEntity, GroundTargetEntity } from '../../core/types';
 import { createControls, createDamageState, createGunStates } from '../../sim';
 import { decodeEvent, OUTCOMES, type EventFields, type RecordedEvent } from './eventCodec';
-import { DAMAGE_ZONE_KEYS, FLAG, type FlightTape } from './tape';
+import { DAMAGE_ZONE_KEYS, engineSlots, FLAG, type FlightTape } from './tape';
 import { SPIN_STEP, VEL_STEP } from './tapeRecorder';
 import { BombTrack, TracerTrack } from './tracks';
 
@@ -63,7 +63,7 @@ function viewOf(ac: AircraftEntity): AircraftEntity {
       stalled: false,
     },
     guns: createGunStates(ac.spec, true),
-    damage: { ...createDamageState(), engines: ac.damage.engines ? ac.damage.engines.map(() => 0) : undefined },
+    damage: { ...createDamageState(), engines: engineSlots(ac) ? new Array<number>(engineSlots(ac)).fill(0) : undefined },
     outcome: null,
     bombs: ac.bombs ? ac.bombs.map(() => 0) : undefined,
   };
