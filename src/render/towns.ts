@@ -19,6 +19,7 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { addFacades, addRoofTiles } from './facades';
 import type { QualityPreset } from './quality';
+import { StillGroup } from './stillGroup';
 import { buildTownTile, TILE, type InstanceSet, type TownTileData, type TownTileRequest } from './townTiles';
 import { WorkerPool } from './workerPool';
 
@@ -146,7 +147,7 @@ interface Tile {
 const RECHECK_M = 40;
 
 export class TownLayer {
-  readonly group = new Group();
+  readonly group = new StillGroup();
   private readonly tiles = new Map<string, Tile>();
   private readonly wallGeo = wallBox();
   private readonly roofGeo = gableRoof();
