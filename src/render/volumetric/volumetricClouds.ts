@@ -119,14 +119,19 @@ export class VolumetricClouds {
     // Placeholders until the worker answers: uncarved bodies.
     this.shape = volume(new Uint8Array(SHAPE_N * SHAPE_N * SHAPE_N).fill(128), SHAPE_N);
     this.detail = volume(new Uint8Array(DETAIL_N * DETAIL_N * DETAIL_N).fill(0), DETAIL_N);
-    this.marchMat = createMarchMaterial(this.u, { map: this.map.texture, shape: this.shape, detail: this.detail }, o, shadow);
+    this.marchMat = createMarchMaterial(
+      this.u,
+      { map: this.map.texture, relief: this.map.relief, shape: this.shape, detail: this.detail },
+      o,
+      shadow,
+    );
     this.quad = new QuadMesh(this.marchMat);
     this.acc = new CloudAccumulation(o.scale, hazeFor);
     this.shadowPass =
       shadows?.gpuTarget != null
         ? new CloudShadowPass(
             shadows.gpuTarget,
-            { map: this.map.texture, shape: this.shape, detail: this.detail },
+            { map: this.map.texture, relief: this.map.relief, shape: this.shape, detail: this.detail },
             this.u.rect,
             this.u.slab,
             shadows.uniforms.uCloudShadowRect.value as Vector4,

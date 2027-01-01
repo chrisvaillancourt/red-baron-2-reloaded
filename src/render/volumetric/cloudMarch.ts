@@ -37,6 +37,7 @@ import {
   screenUV,
   sqrt,
   struct,
+  texture,
   uniform,
   vec2,
   vec3,
@@ -44,11 +45,14 @@ import {
 } from 'three/tsl';
 import { NodeMaterial, type Node } from 'three/webgpu';
 import { hazeGround, hazeScaleHeight } from '../haze';
-import { EXTINCTION_GAIN, OPAQUE_PATH_M, cloudDensity, mapAt, type ShapeUniforms } from './cloudShape';
+import { EXTINCTION_GAIN, HEAP, OPAQUE_PATH_M, cloudDensity, mapAt, type ShapeUniforms } from './cloudShape';
 
 type F = Node<'float'>;
 const MarchOut = struct({ col: 'vec4', mom: 'vec4' });
 type V3 = Node<'vec3'>;
+
+/** How far sky light reaches down into a cloud, as a share of its extinction. */
+const SKY_REACH = 0.3;
 
 export interface MarchOptions {
   /** Most samples along one ray. */
@@ -124,17 +128,24 @@ function shaftLight(u: MarchUniforms, shadow: (xz: Node<'vec2'>) => F, dir: V3, 
 
 export function createMarchMaterial(
   u: MarchUniforms,
-  shape: { map: DataTexture; shape: Data3DTexture; detail: Data3DTexture },
+  shape: { map: DataTexture; relief: DataTexture; shape: Data3DTexture; detail: Data3DTexture },
   o: MarchOptions,
   shadow: ((xz: Node<'vec2'>) => F) | null,
 ): NodeMaterial {
-  const su: ShapeUniforms = { map: shape.map, rect: u.rect, shape: shape.shape, detail: shape.detail, slab: u.slab };
+  const su: ShapeUniforms = { map: shape.map, relief: shape.relief, rect: u.rect, shape: shape.shape, detail: shape.detail, slab: u.slab };
   const sigma = EXTINCTION_GAIN / OPAQUE_PATH_M;
   /** Density at a world point (drifting-frame lookups inside). */
-  const densFine = Fn(([p]: [V3]) => {
+  const densFine = Fn(([p, m]: [V3, Node<'vec4'>]) => {
     const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
-    return cloudDensity(su, q, mapAt(su, q.xz), true);
-  }).setLayout({ name: 'vcDensFine', type: 'float', inputs: [{ name: 'p', type: 'vec3' }] });
+    return cloudDensity(su, q, m, true);
+  }).setLayout({
+    name: 'vcDensFine',
+    type: 'float',
+    inputs: [
+      { name: 'p', type: 'vec3' },
+      { name: 'm', type: 'vec4' },
+    ],
+  });
   const densCoarse = Fn(([p]: [V3]) => {
     const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
     return cloudDensity(su, q, mapAt(su, q.xz), false);
@@ -152,13 +163,6 @@ export function createMarchMaterial(
     });
     return tau.mul(sigma);
   }).setLayout({ name: 'vcSunDepth', type: 'float', inputs: [{ name: 'p', type: 'vec3' }] });
-
-  /** Optical depth straight up from p, two steps: how much sky light reaches it. */
-  const upDepth = Fn(([p]: [V3]) => {
-    const a = densCoarse(p.add(vec3(0, 70, 0))).mul(140);
-    const b = densCoarse(p.add(vec3(0, 300, 0))).mul(320);
-    return a.add(b).mul(sigma);
-  }).setLayout({ name: 'vcUpDepth', type: 'float', inputs: [{ name: 'p', type: 'vec3' }] });
 
   const out = Fn(() => {
     const dir = viewRay(u, screenUV).toVar();
@@ -212,7 +216,7 @@ export function createMarchMaterial(
         ).Else(() => {
           const d = float(0).toVar();
           If(t.lessThan(o.detailM), () => {
-            d.assign(densFine(p));
+            d.assign(densFine(p, m));
           }).Else(() => {
             d.assign(densCoarse(p));
           });
@@ -230,12 +234,29 @@ export function createMarchMaterial(
               .sub(exp(st.mul(-160)))
               .mul(0.65)
               .add(0.35);
-            const dy = m.y.sub(p.y).div(m.z);
-            const height = dy.negate().mul(0.5).add(0.5).clamp(0, 1);
+            // Height in the heap (0 base, 1 top) or in the overcast slab, and the cloud above: the heap's top is
+            // in the map, so the sky light needs no march of its own.
+            // The heap's top here: the ellipsoid's, lifted by the relief of its domes.
+            const rel = texture(shape.relief, q.xz.sub(u.rect.xy).mul(u.rect.zw)).level(float(0)).x;
+            const heap = m.x.greaterThan(0).toFloat();
+            const top = m.y.add(m.z.mul(max(m.x, 0).sqrt())).add(rel.mul(HEAP.relief));
+            const bottom = m.y.sub(m.z.mul(0.9));
+            const hbH = p.y
+              .sub(bottom)
+              .div(max(top.sub(bottom), 40))
+              .clamp(0, 1);
+            const hbS = p.y
+              .sub(u.slab.x)
+              .div(max(u.slab.y.sub(u.slab.x), 40))
+              .clamp(0, 1);
+            const height = mix(hbS, hbH, heap).toVar();
+            const above = max(top.sub(p.y), 0)
+              .mul(heap)
+              .add(max(u.slab.y.sub(p.y), 0).mul(u.slab.z));
             // Sky light from above reaches deep into a cloud by many bounces: a soft, long falloff.
-            const skyVis = exp(upDepth(p).mul(-0.25));
-            const amb = mix(u.skyLow, u.skyTop, height)
-              .mul(skyVis.mul(0.75).add(0.25))
+            const skyVis = exp(above.mul(-SKY_REACH * sigma));
+            const amb = mix(u.skyLow, u.skyTop, height.mul(0.6).add(0.4))
+              .mul(skyVis.mul(0.8).add(0.2))
               .add(u.ground.mul(float(1).sub(height).mul(0.7).add(0.3)));
             // Sunlight scattered toward the eye: the phase integrates to 1 over the sphere, and a thick cloud
             // returns about as much as a white wall would (three's lights are irradiance), hence π rather than 4π.

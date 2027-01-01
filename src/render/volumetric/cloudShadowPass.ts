@@ -28,12 +28,12 @@ export class CloudShadowPass {
    */
   constructor(
     private readonly target: RenderTarget,
-    shape: { map: DataTexture; shape: Data3DTexture; detail: Data3DTexture },
+    shape: { map: DataTexture; relief: DataTexture; shape: Data3DTexture; detail: Data3DTexture },
     rect: Node<'vec4'>,
     slab: Node<'vec3'>,
     square: Vector4,
   ) {
-    const su: ShapeUniforms = { map: shape.map, rect, shape: shape.shape, detail: shape.detail, slab };
+    const su: ShapeUniforms = { map: shape.map, relief: shape.relief, rect, shape: shape.shape, detail: shape.detail, slab };
     this.u = { square: uniform(square), sunDir: uniform(this.sunXZ), sunY: this.sunYU, band: uniform(this.bandV) };
     const u = this.u;
     const sigma = EXTINCTION_GAIN / OPAQUE_PATH_M;
