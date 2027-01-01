@@ -187,7 +187,7 @@ build of each tile in the same run, Arras ~55 ms (~71 with the squares), Poperin
 
 **Hedgerows** (`hedgerows.ts`, placed by `hedgeCells.ts`). The field edges the terrain shader paints
 with a hedge get real ones: stretches 5.2–6.6 m long laid about 3–4 m apart, so that they overlap
-into one continuous hedge (`hedgeShapes.ts`: a 96-triangle body with smooth normals, a soft top and
+into one continuous hedge (`hedgeShapes.ts`: a 96-triangle body of clumps and hollows with
 drawn-in ends, dark at the foot and light on top, near the camera; a 14-triangle mound beyond 450 m).
 Height and thickness vary smoothly along the line, taller in Flanders, with gaps and gates. Now and
 then a tree stands in the hedge, at least 28 m from the next: mostly pollards, some tall oaks, the tree
