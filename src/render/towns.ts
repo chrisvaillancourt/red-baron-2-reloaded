@@ -25,6 +25,7 @@ import type { QualityPreset } from './quality';
 import { StillGroup } from './stillGroup';
 import { orchardTreeGeometry, treeMaterial } from './treeShapes';
 import { buildTownTile, TILE, type InstanceSet, type TownTileData, type TownTileRequest } from './townTiles';
+import { warmsWithStandIns } from './prewarm';
 import { WorkerPool } from './workerPool';
 import { terrainHeightAt } from '../world/terrain';
 
@@ -206,19 +207,31 @@ export class TownLayer {
     this.date = date;
     this.fruitLook.setSeason(seasonOf(date).name);
     this.group.name = 'towns';
-    // Hidden, empty stand-ins, so that warming up the shaders (prewarm.ts) finds the garden and lane materials before any tile has come.
-    for (const [geo, mat] of [
-      [this.hedgeGeo, this.greenMat],
-      [this.laneGeo, this.laneMat],
-      [this.fruitGeo, this.fruitLook.material],
+    // Hidden, empty stand-ins, one for each way addTile draws (geometry, material, shadows, colours): warming up the
+    // shaders (prewarm.ts) draws these instead of every tile, whose hidden gardens and lanes would be millions of
+    // triangles, and finds every program before any tile has come.
+    const standIns: InstancedMesh[] = [];
+    for (const [geo, mat, shadows, colors] of [
+      [this.wallGeo, this.wallMat, true, true],
+      [this.roofGeo, this.roofMat, true, true],
+      [this.ruinGeo, this.ruinMat, true, true],
+      [this.churchGeo, this.churchMat, false, false],
+      [this.ruinGeo, this.ruinMat, false, true],
+      [this.wallGeo, this.ruinMat, true, true],
+      [this.hedgeGeo, this.greenMat, true, true],
+      [this.fruitGeo, this.fruitLook.material, true, true],
+      [this.laneGeo, this.laneMat, true, true],
     ] as const) {
       const m = new InstancedMesh(geo, mat, 1);
-      m.setColorAt(0, new Color(1, 1, 1));
+      if (colors) m.setColorAt(0, new Color(1, 1, 1));
       m.count = 0;
       m.visible = false;
+      m.receiveShadow = shadows;
       m.name = 'stand-in';
       this.group.add(m);
+      standIns.push(m);
     }
+    warmsWithStandIns(this.group, standIns);
     addFacades(this.wallMat);
     addRoofTiles(this.roofMat);
     this.pool = new WorkerPool({
@@ -271,7 +284,7 @@ export class TownLayer {
           t = {
             key,
             group: new Group(),
-            detail: new Group(),
+            detail: Object.assign(new Group(), { name: 'detail' }),
             built: false,
             requested: false,
             cx: (ix + 0.5) * TILE,

@@ -1,6 +1,9 @@
-import { Vector3 } from 'three';
+import { Group, InstancedMesh, Scene, Vector3, type Material } from 'three';
 import { describe, expect, it } from 'vitest';
-import { gableRoof, spireGeometry } from './towns';
+import { TOWNS_WORLD } from '../world/landuse';
+import { drawEverythingOnce } from './prewarm';
+import { QUALITY } from './quality';
+import { gableRoof, spireGeometry, TownLayer } from './towns';
 
 describe('gableRoof', () => {
   it('faces every triangle outward, so the roof is visible from outside with front-face culling', () => {
@@ -38,5 +41,39 @@ describe('spireGeometry', () => {
       expect(n.dot(new Vector3(centroid.x, 0, centroid.z)), `triangle ${t}`).toBeGreaterThan(0);
       expect(n.y, `triangle ${t}`).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('TownLayer prewarm', () => {
+  it('warms every program of its tiles with its stand-ins, without revealing hidden gardens and streets', () => {
+    const layer = new TownLayer('1917-06-01', { ...QUALITY.high });
+    const arras = TOWNS_WORLD.find((t) => t.name === 'Arras')!;
+    // Far above, so every tile's gardens and lanes are hidden.
+    const cam = new Vector3(arras.x, 3000, arras.z);
+    for (let f = 0; f < 60 && (f === 0 || layer.nearPendingCount > 0); f++) layer.update(cam);
+    const meshes: InstancedMesh[] = [];
+    layer.group.traverse((o) => {
+      if (o instanceof InstancedMesh && o.name !== 'stand-in') meshes.push(o);
+    });
+    expect(meshes.length).toBeGreaterThan(5);
+    const key = (m: InstancedMesh) =>
+      `${m.geometry.uuid}/${(m.material as Material).uuid}/${m.receiveShadow}/${!!m.instanceColor}/${m.castShadow}`;
+    const scene = new Scene().add(layer.group);
+    const drawn = new Set<string>();
+    drawEverythingOnce(scene, new Group(), () =>
+      scene.traverseVisible((o) => {
+        if (!(o instanceof InstancedMesh)) return;
+        if (o.name === 'stand-in') drawn.add(key(o));
+      }),
+    );
+    for (const m of meshes) expect(drawn.has(key(m)), key(m)).toBe(true);
+    // And the tiles' gardens and lanes, hidden up here, stay hidden (traverseVisible does not enter a hidden group).
+    let revealed = 0;
+    drawEverythingOnce(scene, new Group(), () =>
+      layer.group.traverseVisible((o) => {
+        if (o instanceof InstancedMesh && o.parent?.name === 'detail') revealed++;
+      }),
+    );
+    expect(revealed).toBe(0);
   });
 });
