@@ -5,19 +5,15 @@ import { DEFAULT_SETTINGS } from '../core/settings';
 import { createGunStates } from '../sim/entity';
 import { buildHudView, pinToEdge } from './hudView';
 
-describe('ammunition counters', () => {
-  const guns = (unlimited: boolean) => {
+describe('ammunition', () => {
+  it('reaches the HUD as Infinity when it is unlimited', () => {
     const player = makeAircraft({ aircraftId: 'bristol_f2b', side: 'allied', x: 0, z: 0, alt: 1000, heading: 0 });
-    player.guns = createGunStates(player.spec, unlimited);
+    player.guns = createGunStates(player.spec, true);
     const view = buildHudView({
       player, world: new TestWorld(), camera: new PerspectiveCamera(), settings: DEFAULT_SETTINGS, timeScale: 1, cameraMode: 'cockpit',
       padlockId: null, padlockObstructed: false, targetId: null, aimDirection: null, waypointIndex: 0, wingmanOrders: new Map(), hint: null,
     });
-    return view.guns.map((g) => [g.roundsLeft, g.spares]);
-  };
-
-  it('read as a full load when ammunition is unlimited', () => {
-    expect(guns(true)).toEqual(guns(false));
+    expect(view.guns.map((g) => [g.roundsLeft, g.spares])).toEqual([[Infinity, Infinity], [Infinity, Infinity]]);
   });
 });
 

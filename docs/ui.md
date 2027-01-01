@@ -233,7 +233,8 @@ frame time still require the device acceptance in BACKLOG Q-12.
 See `src/ui/hud/types.ts` (fully documented). Units are SI; screen points are
 normalised 0..1 with `onScreen` + `edgeAngle` (radians, 0 = up, clockwise) for
 off-screen edge arrows. Key fields: airspeed/altitude/heading/rpm/throttle/fuel,
-`guns[]` (rounds, capacity, spares, jammed, jamClearProgress, reloading 0..1),
+`guns[]` (rounds, capacity, spares, jammed, jamClearProgress, reloading 0..1; unlimited rounds are
+`Infinity`, shown as ∞),
 `damage` (per zone 0..1 + fire/leak/engine/wounded flags), `target` (name, type,
 range, closure, screen point, optional lead point), `padlock`, `threats[]`,
 `wingmen[]`, `waypoint`, `gunReticle`, `timeCompression`, `missionTime`, `hint`,

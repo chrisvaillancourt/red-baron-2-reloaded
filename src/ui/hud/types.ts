@@ -71,6 +71,7 @@ export interface HudBombs {
 export interface HudGun {
   /** "Vickers L", "Lewis", "Spandau R"… */
   label: string;
+  /** Infinity when ammunition is unlimited (shown as ∞). */
   roundsLeft: number;
   /** Belt/drum capacity (for the fill bar). */
   capacity: number;
