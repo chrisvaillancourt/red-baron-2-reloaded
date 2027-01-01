@@ -576,7 +576,9 @@ once, so a frame allocates nothing (`tape.test.ts` counts the garbage collection
   guns fired since the last frame,
   each gun station's aim, damage by zone, fire and smoke, crew, engines, bombs
   aboard, outcome and whether it is in play; balloons' position and state; ground targets'
-  state; where the frame's bombs in flight are in the bomb ring.
+  state; where the frame's bombs in flight are in the bomb ring. Damage, health and fuel take a
+  byte each, with the ends exact: 255 only at 1 and above (an engine at 0.9999999999999999 is not
+  dead), 0 only at 0 and below.
 - Tracers: each as it left the gun, and the frame by which it had ended (within one frame).
 - Events: those that set off effects and sounds (`eventCodec.ts`), with their times. Radio,
   objectives and the mission's end are left out.
