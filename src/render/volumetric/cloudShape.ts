@@ -3,14 +3,14 @@
  *
  * The clouds are the AI's: each body is a heap of domes on a flat base (`CloudBody.domes`, src/world/clouds.ts).
  * `CloudMap` writes them into a 2D map in the drifting frame, one texel per ~150 m, with four numbers per texel: the
- * `q = 1 - ρ²/r²` of the dome whose column reaches highest there (negative outside it), the flat base, that dome's
+ * `q = 1 - ρ²/r²` of the dome whose surface reaches highest there (negative outside it), the flat base, that dome's
  * height and the heap's tallest crown. From those the envelope `DOME_GAIN (q - s⁴/h⁴)` is the AI's density for that
- * dome (`envelopeCpu`). A second, two-channel map (`aux`) holds the distance to the nearest cloud, the only number a
- * ray reads in empty air, and how far downwind in its body the texel is. Noise at three scales (billows, lobes, and
- * cells near the camera) then carves the surface, wisps thin the edges, more downwind, and the base stays flat. The
- * core stays at the AI's density, so a line of sight through a cloud is as opaque here as the AI thinks
- * (cloudShape.test.ts measures the difference). Heavy overcast adds the AI's stratus slab, shaped into a
- * stratocumulus sheet with a rolling base.
+ * dome (`envelopeCpu`). A second map (`aux`) holds the distance to the nearest cloud, the only number a ray reads in
+ * empty air, how far downwind in its body the texel is, and the dome's radius. The envelope becomes a signed distance
+ * in metres (`SURFACE`), which cauliflower bulges of rounded cellular noise move in and out by metres (`BULGES`),
+ * centred on zero, less at the base; the base is a second distance, meeting the sides in a rounded foot; the edge is
+ * crisp. So a line of sight through a cloud is about as opaque here as the AI thinks (cloudShape.test.ts measures the
+ * difference). Heavy overcast adds the AI's stratus slab, shaped into a stratocumulus sheet with a rolling base.
  *
  * `cloudDensity` (TSL) and `densityCpu` (its CPU twin, for the parity test) are the same arithmetic.
  */

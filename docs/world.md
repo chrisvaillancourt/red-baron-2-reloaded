@@ -136,28 +136,42 @@ overcast are ray-marched; Low keeps the sprite puffs and decks, the puffs roundi
   against 0.117, 0.200, 0.261, 0.105; slant lines blocked 0.195, 0.303, 0.372, 0.232 against 0.192, 0.301, 0.374, 0.230;
   level lines 1–4 % more; the hiding places at hiding height as large (median within 4 %) with 10–20 % more volume above
   density 0.3; `densityAt` 1.24–1.32 times the cost, a line of sight about 1.25 times.
-  when the camera has moved 3 km (a few ms): for each texel, the dome whose column reaches highest there (outside every dome,
-  the nearest), as its `q = 1 - ρ²/r²` (written out to q = -3 so the linear filter sees the true quadratic), the flat base,
-  the dome's height and the heap's tallest crown; a second, two-channel map (`aux`) holds the distance to the nearest cloud,
-  the one number a ray reads in empty air before it jumps, and how far downwind in its body the texel is. `envelopeCpu` and
-  `cloudDensity` then compute the AI's own dome density from those, so what hides an aircraft is the AI's shape and the noise
-  below only erodes it. Two octaves of a tiling Perlin–Worley volume push the surface in and out (more at the top), a cellular volume thins the
-  edge into wisps (more at the base, and twice as much on the downwind side, whose edge is also softer), and the base is cut
-  flat. The AI's density fades over the outer 40 % of a body, which drawn as it is looks like cotton wool, so the carved density
-  turns solid over a short distance near where the AI's line of sight stops seeing through. Heavy overcast adds the AI's
+* **The shape** (`cloudShape.ts`). `CloudMap` writes the AI's domes (`CloudField.bodiesInCell`) into a 512² half-float map
+  in the drifting frame, rebuilt when the camera has moved 3 km (a few ms): for each texel, the dome whose surface reaches highest there (outside every
+  surface, the nearest; chosen by its whole column, a tall dome too thin at a texel to reach the surface left a slit between
+  domes), as its `q = 1 - ρ²/r²` (written out to q = -3 so the linear filter sees the true quadratic), the flat base,
+  the dome's height and the heap's tallest crown; a second map (`aux`) holds the distance to the nearest cloud, the one
+  number a ray reads in empty air before it jumps, how far downwind in its body the texel is, and the dome's radius.
+  `envelopeCpu` and `cloudDensity` then compute the AI's own dome density e from those, so what hides an aircraft is the
+  AI's shape, and turn it into an approximate signed distance in metres (positive inside): e above `SURFACE.e0` over the
+  length of its gradient, which has a closed form for `DOME_GAIN (q - s⁴/h⁴)` given the radius. The surface is then moved by
+  metres, not by shares of the envelope (which on a 400 m dome was a swell of some tens of metres): three octaves of a
+  rounded cellular volume (`BULGES`, bulges about 320, 117 and 42 m across, 28, 12 and 5 m per spread), centred so the mean
+  push is zero, round outward with sharp creases between them, as cauliflower; a quarter of that at the base, growing over
+  160 m up the side. The largest octave is in the coarse density too, so bulges shade each other in the light toward the
+  sun and a cloud at any distance keeps its outline; the second is in the fine density (within 8 km on High), the third
+  within 1.8–3 km. The flat base is a second distance, 15 m below the floor, lifted ±10 m over kilometres and frayed by the
+  middle octave; side and base meet in a smooth minimum over 0.6 of the dome's height (at most 240 m), so the sides curve in
+  toward the base instead of standing like a drum's. The density rises from 0 to 1 over 18 m across the surface: a crisp
+  edge. Downwind the surface sinks 25 m and its edge is four times as soft (`WISP`). Heavy overcast adds the AI's
   stratus slab, its base and top rolling over kilometres and its water gathered into cells (`SLAB`): the AI's density d covers
   1.25·d of the sky with cells and leaves gaps between, so at cover 0.62 the slab is scattered cells among the cumulus and at
   0.9 a deck with rolls and thin places. `densityCpu` is the CPU twin.
-* **The noise** (`cloudNoise.ts`): a 96³ and a 32³ byte volume, built in a worker (`cloudNoise.worker.ts`, about 0.7 s) while
-  the loading screen waits (`whenReady`, `CloudLayer.pendingCount`).
+* **The noise** (`cloudNoise.ts`): a 96³ Perlin–Worley volume (the overcast's cells and rolls, and a slow swell of the
+  base) and a 32³ volume of three octaves of rounded cellular noise (1 - d², the bulges), bytes built in a worker
+  (`cloudNoise.worker.ts`, about 0.7 s) while the loading screen waits (`whenReady`, `CloudLayer.pendingCount`).
+  `NOISE_STATS` holds their mean and spread (tested), so a push can be centred and given in metres.
 * **The march** (`cloudMarch.ts`): one ray per pixel of a target at half (High, Ultra) or 0.4 (Medium) of the canvas's
   resolution, 96, 128 or 72 steps, fine detail out to 8, 12 or 5 km. The ray ignores the scene's depth: it runs from the camera
   through the cloud band to the clouds' far edge. Each sample is lit by the sun through the cloud toward it (six growing
-  steps of the coarse density, which skips the finer shape octave; three octaves of multiple scattering, a silver lining
+  steps of the coarse density, which has the largest bulges but not the finer ones; three octaves of multiple scattering, a silver lining
   toward the sun, dark cores with bright edges), by the sky from above dimmed by the cloud over it (half the column's own dome and half the heap's tallest crown, so a crease between crowns is in blue-grey shade; the heap's top comes from
   the maps, so this needs no samples of its own), by sunlight diffused down through the cloud above (about
-  1 / (1 + 0.11 τ) of it, brighter toward the sun's place; in the overcast the sample's own cell, half and half with the slab's mean, stands for the cloud above,
-  so dense cells have dark bellies and thin places glow), and by grey bounce light from the ground, in linear high dynamic
+  1 / (1 + 0.11 τ) of it, brighter toward the sun's place; in a heap only where there is cloud above, as under a base: on a top
+  or a side facing away from the sun it made the shade nearly as bright as the light; in the overcast the sample's own cell, half and half with the slab's mean, stands for the cloud above,
+  so dense cells have dark bellies and thin places glow), and by grey bounce light from the ground; in a crease between
+  bulges (where they push the surface in, by up to 45 m) the sky and bounce light drop to 45 %, so the creases are soft
+  grey-blue between bright bulges. In linear high dynamic
   range. The sun's light is the light above the clouds (the overcast's dimming of the ground's sun is the clouds' own doing);
   its colour and the sky's give the time of day. It writes premultiplied radiance and opacity, and the opacity-weighted mean and spread of the distance
   along the ray. It also works out the shafts (below).
@@ -177,13 +191,15 @@ overcast are ray-marched; Low keeps the sprite puffs and decks, the puffs roundi
   smoke behind fades by the cloud between. The spotting dot is drawn after the sheets too (`renderOrder` 19 while the volumetric
   clouds draw, `cloudVeilState`; 3 with Low's sprites, which cover it) and its opacity is multiplied by `cloudVeil` at its
   distance, so a dot in front of a cloud stays whole and one behind or inside fades as the aircraft does.
-* **Parity with the AI** (`cloudShape.test.ts`): along 489–1,515 sight lines per weather that graze and cross bodies, the
-  render's transmittance differs from `CloudField.transmittance` by 0.040–0.045 on average with cumulus (0.020 under
-  overcast), and the two agree on whether an aircraft is hidden (transmittance below `SIGHT_MIN_TRANSMITTANCE`) on 96.7 and
-  97.2 % of them with cumulus (cover 0.35 and 0.55) and 97.9 % under overcast; the render hides where the AI doesn't, and the
-  other way round, 6/10 and 13/9 times with cumulus and 21/11 under overcast. The map holds one dome per texel, the one whose
-  column reaches highest, so low in a heap under a taller crown it keeps the crown's density rather than the core's; that is
-  most of what is left. With the ellipsoids, whose domes the render could only lift onto the upper envelope, agreement was 93.2 %.
+* **Parity with the AI** (`cloudShape.test.ts`): along 504–1,516 sight lines per weather that graze and cross bodies, the
+  render's transmittance differs from `CloudField.transmittance` by 0.055–0.062 on average with cumulus (0.021 under
+  overcast), and the two agree on whether an aircraft is hidden (transmittance below `SIGHT_MIN_TRANSMITTANCE`) on 95.4 and
+  95.6 % of them with cumulus (cover 0.35 and 0.55) and 97.8 % under overcast; the render hides where the AI doesn't, and the
+  other way round, 12/11 and 16/20 times with cumulus and 20/14 under overcast. The bulges are what is left: a grazing line
+  through a bulge or a crease disagrees with the AI's smooth dome (with no bulges, in an earlier version, 98.1 and 96.9 %),
+  so their size is held to what keeps 95 %: a first octave of 38 m per spread fell to 92 %. With
+  the ellipsoids, whose domes the render could only lift onto the upper envelope, agreement was 93.2 %. `EXTINCTION_GAIN` is
+  1.0: the crisp surface is solid where the AI's edge is still thin.
 * **Cost**, measured 2027-01-01 on the M3 Max in headless Chrome, High at 2268×1290 and Medium at 1890×1075: median ms a
   drawing over seven bursts of 24, with the port's sprite clouds (`12e3373`) as "before", one run each. High, WebGPU: among
   cumulus 3.8 → 5.4, overcast at 500 m 6.5 → 6.5, above broken cloud at 3,300 m 3.9 → 5.4. High, WebGL 2 fallback: 4.9 → 7.0,
@@ -193,7 +209,8 @@ overcast are ray-marched; Low keeps the sprite puffs and decks, the puffs roundi
 * **Haze** (`haze.ts`, every preset): density falls by e every 1,100 m of height, and the amount is today's squared
   exponential over the distance times the mean density along the ray (`heightFactor`), so along the ground visibility means
   what the weather says, a level view at 2,000 m sees about six times as far and a view up clears. The white-out inside a cloud
-  (`hazeLocalDensity`) doesn't thin. The haze is brighter toward the sun (`hazeSunGlow`), and the sky dome's horizon fades
+  (`hazeLocalDensity`) doesn't thin. Under an overcast its colour loses up to 28 % of its brightness, being in the deck's shade
+  (the sky's horizon colour made a bright band under the deck). The haze is brighter toward the sun (`hazeSunGlow`), and the sky dome's horizon fades
   into the same colour. **Shafts** (Medium and up): twelve samples along each marched ray, out to the cloud or the ground,
   look up the ground shadow map under them along the sun, and the share in sunlight (`hazeShafts`) darkens the haze's light
   where cloud shades the air, more at low sun (`hazeShaftDepth`).
