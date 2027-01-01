@@ -80,7 +80,7 @@ its model and connection (USB or Bluetooth).
 - **iPhone, a build that isn't live yet:** on the Mac, in that build's checkout, run `pnpm preview:phone` and open the
   address it prints in Safari on the same Wi-Fi. It serves HTTPS, because Safari offers WebGPU only to secure pages; over plain
   HTTP the phone falls back to WebGL 2. Safari warns that it doesn't know the certificate: **Show Details**, then
-  **visit this website**. Control-C on the Mac stops it.
+  **visit this website**. Flight reports save by themselves to `playtests/inbox/` of that checkout. Control-C on the Mac stops it.
 - **Xbox pad on the Mac:** `pnpm dev` in the main checkout, so reports save to
   `playtests/inbox/` by themselves. Repeat a short run on the live build in Safari.
 

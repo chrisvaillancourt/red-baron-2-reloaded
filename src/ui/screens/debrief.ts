@@ -236,9 +236,11 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
   let note = '';
   // One timestamp per flight: every save of this debrief names the same file (D-084).
   const reportNow = new Date();
-  // Dev server only, and not under browser automation (e2e, replay shots), unless a test asks
-  // for it with ?reportSink=1.
-  const sinkOn = import.meta.env.DEV && (!navigator.webdriver || new URLSearchParams(location.search).has('reportSink'));
+  // Where a server saves them: `pnpm dev`, and the build that `pnpm preview:phone` makes (VITE_REPORT_SINK). Not under
+  // browser automation (e2e, replay shots), unless a test asks for it with ?reportSink=1.
+  const sinkOn =
+    (import.meta.env.DEV || import.meta.env.VITE_REPORT_SINK === '1') &&
+    (!navigator.webdriver || new URLSearchParams(location.search).has('reportSink'));
   let savedAs = '';
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   const savedLabel = h('span', { class: 'muted playtest-saved', 'data-testid': 'flight-report-saved', role: 'status' });
@@ -299,7 +301,7 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
     saveTimer = setTimeout(saveNow, 700);
   }
 
-  /** Send the report to the dev server's sink (vite.config.ts), which writes it to playtests/inbox/ (git-ignored). */
+  /** Send the report to the server's sink (vite.config.ts), which writes it to playtests/inbox/ (git-ignored). */
   function saveNow(): void {
     if (!sinkOn) return;
     clearTimeout(saveTimer);
