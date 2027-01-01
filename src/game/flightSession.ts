@@ -667,7 +667,9 @@ export class FlightSession {
 
   /** From the pause card: the flight stays paused, the HUD goes, and photo mode has the screen. */
   private openPhoto(): void {
-    if (this.finished || this.contextLost) return;
+    if (this.finished) return;
+    // No picture to take until the graphics are back, and the card closed when this was chosen: show it again.
+    if (this.contextLost) return this.setPaused(true);
     this.dropPhoto(); // one at most
     this.photo = openLivePhoto({
       root: this.root,
