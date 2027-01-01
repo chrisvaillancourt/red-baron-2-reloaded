@@ -1101,11 +1101,12 @@ function seasonGround(ctx: Ctx, m: V4, n: V3 | undefined): void {
       const sl = dot(n.xz, sunH.div(max(length(sunH), 1e-3)));
       cover.mulAssign(float(1).sub(smoothstep(0.02, 0.14, sl).mul(th.mul(0.55).add(0.35))));
     }
-    const show = clamp(float(1).sub(sn).mul(0.8).add(th.mul(0.45)), 0, 1);
+    // Even a full cover leaves the plow's ridges and the stubble a little grey; thin or thawing snow shows more.
+    const show = clamp(float(1).sub(sn).mul(0.6).add(th.mul(0.4)).add(0.35), 0, 1);
     cover.mulAssign(float(1).sub(ctx.exposed.mul(show).mul(0.9)));
     cover.mulAssign(float(1).sub(ctx.hedgeNear.mul(0.75)));
     cover.mulAssign(float(1).sub(ctx.trenchInk.mul(0.85)));
-    cover.mulAssign(float(1).sub(ctx.fw.mul(0.45)));
+    cover.mulAssign(float(1).sub(ctx.fw.mul(0.6)));
     cover.mulAssign(float(1).sub(river));
     cover.mulAssign(float(1).sub(clamp(ctx.water.mul(1.4), 0, 1).mul(0.8)));
     cover.mulAssign(float(1).sub(road.mul(0.2)).sub(ctx.churn.mul(fresh).mul(0.45)));
