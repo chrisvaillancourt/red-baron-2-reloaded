@@ -1743,3 +1743,19 @@ The last six saved human flights ran at a steady 30 fps and their reports could 
 - **Privacy:** the browser's name and version, not the full user agent. A career pilot's name is still
   the only field that names anyone.
 - Time in a hidden tab no longer counts as one very long frame.
+
+## D-130 — Refactors keep the game identical, and prove it
+
+Sixteen pull requests (#21–#23, #25–#37) split the largest files and made the hot paths cheaper.
+
+- **Rule:** a refactor of simulation, AI, missions or scenery must report `equal` against `main` from the
+  [exact probes](docs/ARCHITECTURE.md#exact-cpu-differential-probes). `flight-equivalence` flies whole missions.
+- **Draw calls, not simulation, cost frame time.** Parts that never move are merged into one mesh per
+  material (`src/render/objects/bakeStatic.ts`). Cockpit view on High: 1,009 calls to 605, and 8.3 ms to 7.0 ms for a
+  whole frame on the M3 Max at 1512×860 and pixel ratio 1.5.
+- **The HUD writes only what changed.** A live value ([ui](docs/ui.md)) must be the only writer of its property.
+- **Looked at and left alone:** the height cache, the order of a simulation step and of spawning, a spatial
+  index for aircraft (too few of them), the two values of g and the two Gaussian draws (results depend on
+  them), the sound engine, the teardown order of a flight (D-055), streaming budgets, shader prewarming and
+  splitting `core/types.ts`. Ground-target and balloon attacks are still inside the AI pilot.
+- Probable bugs found on the way: H-35 to H-42 in [DEFERRED-TODOS](docs/DEFERRED-TODOS.md).
