@@ -69,7 +69,7 @@ export async function settleView({ name, woods, timeoutMs }) {
 /**
  * With the game's own frames parked, draw the settled view in bursts and time them: "everything",
  * "everything again" (the same, as the noise floor) and "everything but one part", in an order
- * rotated from batch to batch so that no variant always follows the same one. Returns, for each
+ * rotated from batch to batch so that no variant always has the same place. Returns, for each
  * variant, ms per drawing in each batch at full size and at `tinyRatio`, main-thread ms of single
  * drawings, and what one drawing in the middle of a burst drew; and that drawing of "everything"
  * as `midBurst`, for the caller to check against a game frame (perf-summary.mjs partialDrawing).
