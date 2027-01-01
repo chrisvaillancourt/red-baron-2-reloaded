@@ -656,9 +656,12 @@ class AircraftVisualImpl implements AircraftVisual {
   /** Draw the detailed model or the distant version, by the wingspan on screen (called by three, see AircraftRoot). */
   private choose(camera: Camera): void {
     const span = this.spec.geometry.span;
-    const dist = _camAt.setFromMatrixPosition(camera.matrixWorld).distanceTo(_rootAt.setFromMatrixPosition(this.object.matrixWorld));
+    const at = _rootAt.setFromMatrixPosition(this.object.matrixWorld);
+    const dist = _camAt.setFromMatrixPosition(camera.matrixWorld).distanceTo(at);
     // Before the first picture, guess a common screen height; the next frame corrects it.
-    const px = spanPixels(span, dist, camera, this.drawnHeight() || 1080);
+    const px = spanPixels(span, at, camera, this.drawnHeight() || 1080);
+    // Out of view (NaN), nothing is drawn: keep what it has until it comes into view.
+    if (Number.isNaN(px) && !this.cockpit) return;
     const detailed = this.cockpit || dist < span || showDetailed(this.detailed.visible, px);
     if (detailed === this.detailed.visible) return;
     this.detailed.visible = detailed;

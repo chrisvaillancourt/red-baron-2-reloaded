@@ -8,6 +8,7 @@ import {
   OrthographicCamera,
   PerspectiveCamera,
   SRGBColorSpace,
+  Vector3,
   type Object3D,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -55,9 +56,16 @@ const material = new MeshStandardMaterial({ vertexColors: true });
 describe('when the distant version is drawn', () => {
   const camel = getAircraft('sopwith_camel').geometry.span;
   const camera = new PerspectiveCamera(70, 1.76, 1, 10000);
+  /** Straight ahead of the camera, which stays at the origin looking down -z. */
+  const ahead = (d: number) => new Vector3(0, 0, -d);
+  const look = (cam: PerspectiveCamera) => {
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+  };
 
   it('switches below 14 px of wingspan and back above 16, about 600 m for a Camel at 1290 px', () => {
-    const at = (d: number) => spanPixels(camel, d, camera, 1290);
+    look(camera);
+    const at = (d: number) => spanPixels(camel, ahead(d), camera, 1290);
     expect(at(600)).toBeGreaterThan(DISTANT_BELOW_PX - 2);
     expect(at(600)).toBeLessThan(DISTANT_BELOW_PX);
     expect(showDetailed(true, at(500))).toBe(true);
@@ -71,16 +79,58 @@ describe('when the distant version is drawn', () => {
 
   it('counts zoom, the field of view and the picture height', () => {
     const d = 700;
-    const plain = spanPixels(camel, d, camera, 1290);
+    look(camera);
+    const plain = spanPixels(camel, ahead(d), camera, 1290);
     camera.zoom = 2;
-    expect(spanPixels(camel, d, camera, 1290)).toBeCloseTo(plain * 2, 6);
+    look(camera);
+    expect(spanPixels(camel, ahead(d), camera, 1290)).toBeCloseTo(plain * 2, 6);
     camera.zoom = 1;
     camera.fov = 35;
-    expect(showDetailed(false, spanPixels(camel, d, camera, 1290))).toBe(true);
+    look(camera);
+    expect(showDetailed(false, spanPixels(camel, ahead(d), camera, 1290))).toBe(true);
     camera.fov = 70;
-    expect(spanPixels(camel, d, camera, 2580)).toBeCloseTo(plain * 2, 6);
+    look(camera);
+    expect(spanPixels(camel, ahead(d), camera, 2580)).toBeCloseTo(plain * 2, 6);
     const ortho = new OrthographicCamera(-10, 10, 10, -10);
-    expect(spanPixels(20, 1e6, ortho, 1000)).toBeCloseTo(1000, 6);
+    expect(spanPixels(20, ahead(1e6), ortho, 1000)).toBeCloseTo(1000, 6);
+  });
+
+  // Off the middle of the picture, perspective stretches what is drawn there (the reviewer's cases).
+  for (const [fov, w, h] of [
+    [70, 1280, 720],
+    [100, 1280, 720],
+    [100, 1920, 810],
+  ] as const) {
+    it(`counts the stretch off the middle of the picture: ${fov}°, ${w}×${h}`, () => {
+      const cam = new PerspectiveCamera(fov, w / h, 1, 20000);
+      look(cam);
+      const f = h / 2 / Math.tan((fov * Math.PI) / 360);
+      // 88% of the way to the right edge, as far as a centered Camel that covers 13 px.
+      const d = (camel * f) / 13;
+      const theta = Math.atan((0.88 * w) / 2 / f);
+      const at = new Vector3(Math.sin(theta) * d, 0, -Math.cos(theta) * d);
+      // The wingspan lying across the line of sight, on the screen's horizontal: its drawn length.
+      const across = new Vector3(Math.cos(theta), 0, Math.sin(theta)).multiplyScalar(camel / 2);
+      const tip = (s: number) => ((at.clone().addScaledVector(across, s).project(cam).x + 1) * w) / 2;
+      const drawn = tip(1) - tip(-1);
+      expect(drawn, 'the case is stretched').toBeGreaterThan(2 * 13);
+      const px = spanPixels(camel, at, cam, h);
+      expect(px).toBeGreaterThanOrEqual(drawn * 0.98);
+      expect(px).toBeLessThan(drawn * 1.05);
+      expect(showDetailed(true, px)).toBe(true);
+    });
+  }
+
+  it('says nothing for an aircraft behind or beside the camera, which is not drawn', () => {
+    look(camera);
+    expect(spanPixels(camel, new Vector3(0, 0, 2000), camera, 1290)).toBeNaN();
+    expect(spanPixels(camel, new Vector3(2000, 0, 0), camera, 1290)).toBeNaN();
+    expect(spanPixels(camel, new Vector3(2000, 0, -50), camera, 1290)).toBeNaN();
+    // Moving the camera moves what is ahead of it.
+    const moved = camera.clone();
+    moved.position.set(0, 0, 5000);
+    look(moved);
+    expect(spanPixels(camel, new Vector3(0, 0, 2000), moved, 1290)).toBeCloseTo(spanPixels(camel, ahead(3000), camera, 1290), 6);
   });
 });
 

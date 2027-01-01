@@ -30,6 +30,7 @@ async function setup(id: AircraftId) {
   const frame = (camAt: Vector3) => {
     camera.position.copy(camAt);
     camera.lookAt(root.position);
+    camera.updateMatrixWorld();
     scene.updateMatrixWorld();
     if (root.isLOD && root.autoUpdate) root.update(camera);
     dot.onBeforeRender(renderer, scene, camera, undefined as never, undefined as never, undefined as never);
@@ -56,6 +57,31 @@ describe('aircraft visual: distant version', () => {
     expect(detailed.visible).toBe(false);
     frame(at(17));
     expect([detailed.visible, distant.visible]).toEqual([true, false]);
+  });
+
+  it('counts the stretch toward the edge of the picture, and keeps its choice out of view', async () => {
+    const { spec, root, camera, detailed, distant } = await setup('sopwith_camel');
+    const f = HEIGHT / 2 / Math.tan((35 * Math.PI) / 180);
+    const width = HEIGHT * camera.aspect;
+    const theta = Math.atan((0.88 * width) / 2 / f);
+    /** One frame from a camera at the origin, looking down -z, with the aircraft at `at`. */
+    const frame = (at: Vector3) => {
+      root.position.copy(at);
+      camera.updateMatrixWorld();
+      root.updateMatrixWorld();
+      if (root.isLOD && root.autoUpdate) root.update(camera);
+    };
+    const toward = (d: number, angle: number) => new Vector3(Math.sin(angle) * d, 0, -Math.cos(angle) * d);
+    frame(toward(distFor(spec.geometry.span, 30), theta));
+    expect(detailed.visible).toBe(true);
+    // 13 px in the middle of the picture, but stretched to about twice that near its edge: still detailed.
+    frame(toward(distFor(spec.geometry.span, 13), theta));
+    expect(detailed.visible).toBe(true);
+    frame(toward(distFor(spec.geometry.span, 13), 0));
+    expect([detailed.visible, distant.visible]).toEqual([false, true]);
+    // Behind the camera, near enough to be detailed if it were seen: it is not drawn, so nothing changes.
+    frame(new Vector3(0, 0, distFor(spec.geometry.span, 30)));
+    expect([detailed.visible, distant.visible]).toEqual([false, true]);
   });
 
   it('counts zoom, and the aircraft the camera sits in stays detailed', async () => {

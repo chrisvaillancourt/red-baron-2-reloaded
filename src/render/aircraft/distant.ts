@@ -9,6 +9,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
+  Frustum,
   Matrix3,
   Matrix4,
   Mesh,
@@ -33,13 +34,33 @@ export function showDetailed(wasDetailed: boolean, spanPx: number): boolean {
   return wasDetailed ? spanPx >= DISTANT_BELOW_PX : spanPx > DETAILED_ABOVE_PX;
 }
 
-/** Wingspan (m) in device pixels, seen by `camera` from `dist` metres in a picture `heightPx` tall. Zoom counts. */
-export function spanPixels(span: number, dist: number, camera: Camera, heightPx: number): number {
+const _inView = new Vector3();
+const _viewProjection = new Matrix4();
+const _frustum = new Frustum();
+const _around = new Sphere();
+
+/**
+ * The most device pixels a wingspan (m) at world position `at` can cover in `camera`'s picture, `heightPx`
+ * tall: zoom counts, and so does the stretch off the middle of the picture. Drawn `r` metres away and `z`
+ * along the view, a length across the line of sight covers up to `span × focal × r / z²` pixels, the
+ * straight-line figure in the middle and more towards the edges. NaN where nothing within a wingspan of
+ * `at` is in view (behind or beside the camera): nothing of the aircraft is drawn there. The camera's
+ * matrices must be current, as they are while three collects what to draw.
+ */
+export function spanPixels(span: number, at: Vector3, camera: Camera, heightPx: number): number {
   const persp = camera as PerspectiveCamera;
   if (persp.isPerspectiveCamera) {
-    if (dist <= 0) return Infinity;
-    const pxPerRad = ((heightPx / 2) * persp.zoom) / Math.tan((persp.fov * Math.PI) / 360);
-    return (span / dist) * pxPerRad;
+    _viewProjection.multiplyMatrices(persp.projectionMatrix, persp.matrixWorldInverse);
+    if (!_frustum.setFromProjectionMatrix(_viewProjection).intersectsSphere(_around.set(at, span))) return NaN;
+    const p = _inView.copy(at).applyMatrix4(persp.matrixWorldInverse);
+    const z = -p.z;
+    if (z <= 0) return Infinity; // Level with the camera, and in view: it is close.
+    const tanV = Math.tan((persp.fov * Math.PI) / 360) / persp.zoom;
+    const tanH = tanV * persp.aspect;
+    // Off the picture's corner (its centre out of view, a wing in it), count it as at the corner.
+    const stretch = Math.min(p.length() / z, Math.sqrt(1 + tanV * tanV + tanH * tanH));
+    const focal = heightPx / 2 / tanV;
+    return ((span * focal) / z) * stretch;
   }
   const ortho = camera as OrthographicCamera;
   if (ortho.isOrthographicCamera) return (span * heightPx * ortho.zoom) / (ortho.top - ortho.bottom);

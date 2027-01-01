@@ -278,7 +278,11 @@ v.dispose();
   triangle, plus its propeller discs and the spotting dot, instead of about thirty meshes. It comes
   back above 16 px. The visual's root is marked `isLOD`, so three calls its `update(camera)` while it
   collects what to draw, with that frame's camera; zoom and field of view count, the picture's height
-  is the one the spotting dot last saw, and the aircraft the camera sits in stays detailed. The model
+  is the one the spotting dot last saw, and the aircraft the camera sits in stays detailed. Toward the
+  edge of the picture, perspective stretches what is drawn there: the size counted is the most a
+  wingspan can cover at that place, `span × focal × r / z²` (`r` the distance, `z` the depth along the
+  view), so an aircraft near the edge of a wide view stays detailed much farther out. Out of view it
+  keeps what it has. The model
   lives under a `Detailed` group beside `DistantVersion`; a hidden group skips its matrix updates,
   and is brought up to date the moment it is shown. The shape is built once per type from the
   template, leaving out the cockpit, gauges, coaming, wires, guns, crew, bombs and blades; each
