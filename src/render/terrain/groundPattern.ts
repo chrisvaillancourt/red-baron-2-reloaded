@@ -1048,9 +1048,16 @@ function fieldsRich(ctx: Ctx): void {
 function seasonGround(ctx: Ctx, m: V4, n: V3 | undefined): void {
   const { p, px } = ctx;
   const S = ctx.u.state;
-  const road = smoothstep(0.4, 0.85, m.y).toVar();
+  // The mask's strokes are wider than the roads and rivers, to cover them from afar: near the camera the ribbons
+  // draw the real ones, so the mask fades in with distance as in waterAndRoads, and a field beside a road or a river
+  // keeps its snow and has no puddles.
+  const road = smoothstep(0.4, 0.85, m.y)
+    .mul(smoothstep(1.2, 3, px))
+    .toVar();
   const aero = smoothstep(0.3, 0.7, m.z).toVar();
-  const river = smoothstep(0.3, 0.7, m.x).toVar();
+  const river = smoothstep(0.3, 0.7, m.x)
+    .mul(smoothstep(0.9, 3.5, px))
+    .toVar();
   const soil = max(max(ctx.soil, ctx.churnRaw), max(road, ctx.tw.mul(0.5))).toVar();
   const fresh = clamp(ctx.vFresh.div(max(ctx.crater, 0.05)), 0, 1).toVar();
 
