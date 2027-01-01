@@ -120,6 +120,34 @@ room for, and every job it takes ends exactly once.
 * A change of date or season abandons what is in flight, but it keeps its place until the
   worker has answered, so the first new requests wait for the last old ones.
 
+**Villages and towns** (`townTiles.ts`, drawn by `towns.ts`). A place is laid out as the villages of
+Artois, Picardy and Flanders stood in 1917. The roads of `roadNetwork` that meet there are its
+streets, and where fewer than three do, lanes are added. The church stands beside a small square where
+they meet, nave east to west. Houses stand in rows along both sides of every street, fronting it behind
+a small setback with the ridge mostly along it: shoulder to shoulder at the centre, with gaps farther
+out. Brick walls are commoner to the north and limewash and thatch to the south. Side lanes branch off
+the streets. Behind the houses lie gardens with low hedges and fruit trees. Courtyard farms (house
+at the back, a plain-walled barn on the street, stables at the sides, or an L with the barn apart)
+stand at the ends of the streets and on the old 1.4 km grid in the fields, each linked to the nearest
+road by a track. Towns and cities get a main square and a grid of blocks of tall brick row houses,
+aligned with their first road, with faubourgs along the roads beyond. Every building is checked
+against the others, the streets and the water before it is placed (`Ground`), and one that doesn't fit
+is left out; `townTiles.test.ts` checks the result independently. Ruins follow the shelling history
+as before, and gardens by ruined houses are left out. Lanes, town streets and squares are flat quads
+laid on the ground in the tile (`lanes`); the network's roads stay with `roadRibbons.ts`. Lanes,
+garden hedges and fruit trees are drawn only within 3 km of a tile and below 2,500 m
+(`DETAIL_DISTANCE`). Barns share the ruins' plain wall material. Houses are counted as before: about 150
+buildings in a village tile, 1,600 in Arras's, 7,400 in Lille's (10,100 before).
+
+Town tile build times, one worker, M3 Max, Node 26 under Vitest, first build of each tile:
+
+| Tile | before ms | after ms |
+|---|---|---|
+| Arras | ~16 | ~25 |
+| Poperinghe | ~4 | ~19 |
+| Lille | ~16 | ~60 |
+| a village (Beaumetz, Corbie) | ~1–3 | ~2–4 |
+
 **Field materials** (`terrain/terrainMaterial.ts`). Neighboring crop colours are
 pulled toward the seasonal local average to reduce the quilt effect. Broad soil
 moisture variation crosses parcel boundaries, with stronger patchy growth inside

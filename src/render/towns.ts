@@ -13,15 +13,18 @@ import {
   InstancedBufferAttribute,
   InstancedMesh,
   MeshStandardMaterial,
+  PlaneGeometry,
   Vector3,
   type Material,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { addFacades, addRoofTiles } from './facades';
+import { fruitTreeGeometry, hedgeGeometry } from './hedgeShapes';
 import type { QualityPreset } from './quality';
 import { StillGroup } from './stillGroup';
 import { buildTownTile, TILE, type InstanceSet, type TownTileData, type TownTileRequest } from './townTiles';
 import { WorkerPool } from './workerPool';
+import { terrainHeightAt } from '../world/terrain';
 
 function rng(seed: number): () => number {
   let s = seed >>> 0 || 1;
@@ -136,6 +139,8 @@ function churchGeometry(): BufferGeometry {
 interface Tile {
   key: string;
   group: Group;
+  /** Lanes, garden hedges and fruit trees: drawn only near the camera. */
+  detail: Group;
   built: boolean;
   /** The pool is building it. */
   requested: boolean;
@@ -145,6 +150,8 @@ interface Tile {
 
 /** Tiles in range are looked at again once the camera has moved this far, m. */
 const RECHECK_M = 40;
+/** Lanes and gardens are drawn while the camera is this near a tile's edge, m, and below 2,500 m. */
+export const DETAIL_DISTANCE = 3000;
 
 export class TownLayer {
   readonly group = new StillGroup();
@@ -158,10 +165,22 @@ export class TownLayer {
   private readonly churchMat = new MeshStandardMaterial({ roughness: 0.9, vertexColors: true });
   /** Ruins share the wall look without windows (their walls are broken stubs). */
   private readonly ruinMat = new MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
+  private readonly hedgeGeo = hedgeGeometry();
+  private readonly fruitGeo = fruitTreeGeometry();
+  private readonly laneGeo = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2).deleteAttribute('uv');
+  /** Hedges and fruit trees: shaded by their vertex colours, toned by the instance colour. */
+  private readonly greenMat = new MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: true });
+  private readonly laneMat = new MeshStandardMaterial({
+    roughness: 0.95,
+    metalness: 0,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
 
   /** Lit materials, for renderer-wide shading such as cloud shadows. */
   litMaterials(): Material[] {
-    return [this.wallMat, this.roofMat, this.churchMat, this.ruinMat];
+    return [this.wallMat, this.roofMat, this.churchMat, this.ruinMat, this.greenMat, this.laneMat];
   }
   private date: string;
   /** Tile placement runs in a worker: a city tile takes longer than a frame has to spare. */
@@ -179,6 +198,18 @@ export class TownLayer {
   ) {
     this.date = date;
     this.group.name = 'towns';
+    // Hidden, empty stand-ins, so that warming up the shaders (prewarm.ts) finds the garden and lane materials before any tile has come.
+    for (const [geo, mat] of [
+      [this.hedgeGeo, this.greenMat],
+      [this.laneGeo, this.laneMat],
+    ] as const) {
+      const m = new InstancedMesh(geo, mat, 1);
+      m.setColorAt(0, new Color(1, 1, 1));
+      m.count = 0;
+      m.visible = false;
+      m.name = 'stand-in';
+      this.group.add(m);
+    }
     addFacades(this.wallMat);
     addRoofTiles(this.roofMat);
     this.pool = new WorkerPool({
@@ -227,7 +258,15 @@ export class TownLayer {
         const key = `${ix},${iz}`;
         let t = this.tiles.get(key);
         if (!t) {
-          t = { key, group: new Group(), built: false, requested: false, cx: (ix + 0.5) * TILE, cz: (iz + 0.5) * TILE };
+          t = {
+            key,
+            group: new Group(),
+            detail: new Group(),
+            built: false,
+            requested: false,
+            cx: (ix + 0.5) * TILE,
+            cz: (iz + 0.5) * TILE,
+          };
           this.tiles.set(key, t);
         }
         wanted.push(t);
@@ -240,6 +279,7 @@ export class TownLayer {
     // Release tiles left behind. Wanted tiles have centres within R + TILE/2 of
     // the camera on each axis; the extra margin stops edge tiles thrashing.
     const keep = R + TILE * 2;
+    const agl = cam.y - terrainHeightAt(cam.x, cam.z);
     for (const [key, t] of this.tiles) {
       if (Math.max(Math.abs(t.cx - cam.x), Math.abs(t.cz - cam.z)) > keep) {
         // A late result finds no tile and is dropped (see onTile).
@@ -249,6 +289,7 @@ export class TownLayer {
       }
       const d = Math.max(0, Math.hypot(t.cx - cam.x, t.cz - cam.z) - TILE * 0.71);
       t.group.visible = t.built && d < R;
+      t.detail.visible = d < DETAIL_DISTANCE && agl < 2500;
     }
   }
 
@@ -264,20 +305,27 @@ export class TownLayer {
 
   private addTile(t: Tile, d: TownTileData): void {
     t.built = true;
-    const add = (geo: BufferGeometry, mat: MeshStandardMaterial, s: InstanceSet, shadows: boolean) => {
+    const add = (geo: BufferGeometry, mat: MeshStandardMaterial, s: InstanceSet, shadows: boolean, into = t.group) => {
       if (!s.n) return;
       const im = new InstancedMesh(geo, mat, s.n);
       im.instanceMatrix.array.set(s.m);
       if (s.c) im.instanceColor = new InstancedBufferAttribute(s.c, 3);
       im.computeBoundingSphere();
       im.receiveShadow = shadows;
-      t.group.add(im);
+      into.add(im);
     };
     add(this.wallGeo, this.wallMat, d.walls, true);
     add(this.roofGeo, this.roofMat, d.roofs, true);
     add(this.ruinGeo, this.ruinMat, d.ruins, true);
     add(this.churchGeo, this.churchMat, d.churches, false);
     add(this.ruinGeo, this.ruinMat, d.ruinedChurches, false);
+    // Barns and sheds have plain walls, like the ruins.
+    add(this.wallGeo, this.ruinMat, d.barns, true);
+    add(this.hedgeGeo, this.greenMat, d.hedges, true, t.detail);
+    add(this.fruitGeo, this.greenMat, d.gardenTrees, true, t.detail);
+    add(this.laneGeo, this.laneMat, d.lanes, true, t.detail);
+    t.detail.visible = false;
+    t.group.add(t.detail);
     this.group.add(t.group);
   }
 

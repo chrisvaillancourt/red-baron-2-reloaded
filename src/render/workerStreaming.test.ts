@@ -57,11 +57,17 @@ vi.mock('./townTiles', async (original) => ({
       ruins: none(),
       churches: none(),
       ruinedChurches: none(),
+      barns: none(),
+      hedges: none(),
+      gardenTrees: none(),
+      lanes: none(),
     };
   },
 }));
 
 const DATE = '1917-06-01';
+/** A town layer's tiles, without its hidden shader stand-ins. */
+const tileGroups = (t: TownLayer) => t.group.children.filter((o) => o.name !== 'stand-in');
 const LATER = '1918-04-10';
 
 beforeEach(() => void vi.spyOn(console, 'error').mockImplementation(() => {})); // Failed workers are reported there.
@@ -356,7 +362,7 @@ describe('town tiles from a worker', () => {
       () => towns.update(cam),
       () => worker.answer(),
     );
-    expect(towns.group.children).toHaveLength(pending);
+    expect(tileGroups(towns)).toHaveLength(pending);
     towns.dispose();
     expect(worker.terminated).toBe(true);
   });
@@ -379,11 +385,11 @@ describe('town tiles from a worker', () => {
     // The worker is still busy with the old date.
     expect(workers[0].inbox.map((r) => r.date)).toEqual([DATE, DATE]);
     workers[0].answer();
-    expect(towns.group.children).toHaveLength(0);
+    expect(tileGroups(towns)).toHaveLength(0);
     towns.update(cam);
     expect(workers[0].inbox.map((r) => r.date)).toEqual([LATER, LATER]);
     workers[0].answer();
-    expect(towns.group.children).toHaveLength(2);
+    expect(tileGroups(towns)).toHaveLength(2);
   });
 
   it('builds on the main thread, one tile a frame, once the worker has failed', async () => {
@@ -395,7 +401,7 @@ describe('town tiles from a worker', () => {
     expect(workers[0].terminated).toBe(true);
     for (let built = 1; built <= pending; built++) {
       towns.update(cam);
-      expect(towns.group.children).toHaveLength(built);
+      expect(tileGroups(towns)).toHaveLength(built);
     }
     expect(towns.pendingCount).toBe(0);
   });
