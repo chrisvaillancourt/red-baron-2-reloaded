@@ -1761,14 +1761,17 @@ class Aircraft:
     def gun_sight(self, mb, muzzles):
         """The sight on the centre line ahead of the pilot: an Aldis tube on British types, a ring
         and bead on the others, each on posts down to the decking."""
-        # Both sights sit on the line of aim (`aim_z`), which must stay clear: the Aldis is an open
-        # tube the pilot looks through, and the bead's top stops just under the line.
+        # The line of aim (`aim_z`) must stay clear, and so must the sky round it, where the enemy is: the
+        # Aldis lies 1.5 degrees under the line (on it, as pilots had it, its dark wall hid a fighter at
+        # 200 m), and the bead's top stops just under it.
         y0 = self.cpY + 0.5
         y1 = min(m[1] for m in muzzles) - 0.12
         post = lambda y, zz: slab(mb, (0, y, zz), (0, y, self.skin_z(y, 0.0) - 0.01), (1, 0, 0), 0.012, 0.01)
         if self.spec['nation'] == 'britain':
             ya, yb = y0 + 0.05, min(y1, y0 + 0.7)
-            a, b = Vector((0, ya, self.aim_z(ya))), Vector((0, yb, self.aim_z(yb)))
+            under = lambda y: max(self.aim_z(y) - 0.027 - (y - self.pilot_eye()[1]) * math.tan(math.radians(1.5)),
+                                  self.skin_z(y, 0.0) + 0.03)
+            a, b = Vector((0, ya, under(ya))), Vector((0, yb, under(yb)))
             d = (b - a).normalized()
             e1 = Vector((1, 0, 0))
             e2 = d.cross(e1)

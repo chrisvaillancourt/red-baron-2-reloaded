@@ -26,7 +26,8 @@ const seeThrough = (o: Object3D, m: Material): boolean => {
 
 // The HUD puts the guns' convergence 150 m ahead of the centre of gravity (hudView.ts), and the cockpit
 // camera sits at EyePoint: the line between them is where the player aims, and nothing opaque may cover it.
-// Only pilots with a fixed gun aim along it; the others fly while a gunner shoots.
+// Only pilots with a fixed gun aim along it; the others fly while a gunner shoots. Around the line, an enemy at 200 m is
+// about 2.5 degrees wide, so a sight may not hide much of that either.
 describe('the line of aim from the cockpit', () => {
   for (const spec of AIRCRAFT_LIST.filter((s) => s.flyable && s.guns.some((g) => g.mount.startsWith('fixed')))) {
     it(`${spec.id}: nothing opaque between the eye and the convergence point`, async () => {
@@ -38,6 +39,18 @@ describe('the line of aim from the cockpit', () => {
       const dir = aim.clone().sub(eye).normalize();
       const side = new Vector3(1, 0, 0),
         up = new Vector3().crossVectors(side, dir).normalize();
+      const around: Vector3[] = []; // spread evenly over a disc of 2.5 degrees
+      for (let i = 0; i < 400; i++) {
+        const r = Math.tan((2.5 * Math.PI) / 180) * Math.sqrt((i + 0.5) / 400);
+        const a = i * 2.399963; // the golden angle
+        around.push(
+          dir
+            .clone()
+            .addScaledVector(side, r * Math.cos(a))
+            .addScaledVector(up, r * Math.sin(a))
+            .normalize(),
+        );
+      }
       const rays = [new Vector3(0, 0, 0), side, side.clone().negate(), up, up.clone().negate()].map((o) =>
         dir
           .clone()
@@ -52,16 +65,17 @@ describe('the line of aim from the cockpit', () => {
         for (const mat of mats) mat.side = DoubleSide;
         meshes.push(m);
       });
-      const hits: string[] = [];
-      for (const d of rays) {
-        for (const h of new Raycaster(eye, d, 0.05, 20).intersectObjects(meshes, false)) {
+      const blocking = (d: Vector3): string[] =>
+        new Raycaster(eye, d, 0.05, 20).intersectObjects(meshes, false).flatMap((h) => {
           const mesh = h.object as Mesh;
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           const mat = mats[h.face?.materialIndex ?? 0] ?? mats[0];
-          if (!seeThrough(mesh, mat)) hits.push(`${mesh.name} (${mat.name}) at ${h.distance.toFixed(2)} m`);
-        }
-      }
-      expect([...new Set(hits)]).toEqual([]);
+          return seeThrough(mesh, mat) ? [] : [`${mesh.name} (${mat.name}) at ${h.distance.toFixed(2)} m`];
+        });
+      expect([...new Set(rays.flatMap(blocking))]).toEqual([]);
+      const hidden = around.filter((d) => blocking(d).length > 0).length / around.length;
+      // Before the sights, 0 to 21%, most of it a high engine. A sight the pilot had to look through hid about 60%.
+      expect(hidden).toBeLessThan(0.35);
     });
   }
 });
