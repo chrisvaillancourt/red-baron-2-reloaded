@@ -2072,12 +2072,21 @@ Step 6 of the [visuals plan](docs/visuals.md#6-ground).
 - **Medium and up draw each crop kind with its own procedural texture** in the painted ground pattern (`fieldsRich` in
   `src/render/terrain/groundPattern.ts`): grain, roots, hay, plow, stubble and grazed pasture. The field layout is
   unchanged (`fieldLayout`, tested against `src/world/fields.ts`).
-- **Every feature is box-filtered or faded by footprint,** so from above it turns into its mean instead of shimmering.
+- **A texture varies around the field's color and never shifts it:** every feature has a mean of nothing, and one
+  that covers part of a field (a soil row, a swath) is weighed against its mean coverage, so from above a field has
+  the color Low gives it (`cropMean.dom.test.ts`, every kind within 3%). The first version mixed soil, chalk and
+  weeds into the crop, which left roots 19% less green and hay 45% bluer, the summer ground greyer than before.
+- **Every feature is box-filtered or faded by footprint,** so from above it turns into its mean instead of shimmering;
+  beyond a 20 m footprint the crop textures are skipped, since their mean is nothing.
 - **Low keeps the earlier pattern,** chosen when the shader is built, and is pixel-identical.
 - **The day's snow, thaw, frost, wetness and standing water come from `groundStateFor(date, timeOfDay, weather)`**
   (`src/render/groundState.ts`): the war's known cold spells, a week's thaw after each, frost on clear winter mornings,
   and wetness from the month and the overcast. Only the renderer reads it. A thaw takes the snow field by field, dark
-  plowed soil first and pasture last, lingering in furrows, along hedges and on slopes away from the sun.
+  plowed soil first and pasture last. Wet ground darkens, and water stands only in the bottoms of shell holes and in
+  the trench cuts.
+- **Cut after the pictures:** snow kept along hedges, in furrows and on slopes in a thaw (white outlines), ponds in
+  damp hollows (blue floods in a thaw, a pale stain in a wet field at a low sun), flat pools over the churned belt
+  (hard-edged pale shapes) and water in furrows: each looked worse than the ground without it.
 - **Stepped crater walls (H-32):** the painted relief near the camera is lit from its slope in the world instead of
   screen derivatives, read from level 0 only and fading out as level 1 comes in, weighting the relief's derivative
   rather than its height, so no line of dots marks where one level gives way to the next.

@@ -205,10 +205,11 @@ together with step 6, in the scenery batches.
 field edges that the ground already showed.
 
 **Done: crops, snow and wet ground** (D-153). On Medium and up every crop kind has its own procedural texture in the
-painted ground, the day's snow, thaw, frost and wetness come from the date and the weather, and the painted relief near
-the camera is lit from its world slope (H-32). Procedural, not texture assets: D-029 stands.
+painted ground, varying around the field's color without shifting it; the day's snow, thaw, frost and wetness come
+from the date and the weather, and the painted relief near the camera is lit from its world slope (H-32). Procedural,
+not texture assets: D-029 stands.
 
-Still to do: real tree shapes; snow on hedges, roads and streets, and pools that sit in the shell holes (H-75).
+Still to do: real tree shapes; snow on hedges, roads and streets, and a muddy rim round the water in shell holes (H-75).
 
 ### 7. Fire and smoke
 
