@@ -62,9 +62,9 @@ export interface HedgePlan {
 }
 
 export const HEDGE_TONES: Record<Season, string[]> = {
-  spring: ['#3a5a2a', '#44632e', '#34502a', '#4b6a32'],
-  summer: ['#2e4526', '#35502a', '#2a4023', '#3a5229'],
-  autumn: ['#4d4a28', '#5a5230', '#48472a', '#55472a'],
+  spring: ['#44663a', '#4e7036', '#3e5c32', '#55763c'],
+  summer: ['#3a5630', '#425f33', '#35502d', '#466234'],
+  autumn: ['#585430', '#645c36', '#524f31', '#5f5131'],
   // Bare hawthorn and hazel: brown-grey twigs.
   winter: ['#4f473a', '#5a5040', '#47423a', '#554b3c'],
 };
@@ -72,7 +72,7 @@ const TREE_TONES: Record<Season, string[]> = {
   spring: ['#5f8a3a', '#6d9442', '#557f35'],
   summer: ['#3f5f2b', '#4a6a30', '#355426'],
   autumn: ['#6c6a3a', '#7b6439', '#5c6634'],
-  winter: ['#5d5550', '#655b52', '#554e49'],
+  winter: ['#4a433d', '#514840', '#453f3a'],
 };
 
 function hash(x: number, z: number, k: number): number {
