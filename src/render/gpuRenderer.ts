@@ -60,18 +60,18 @@ export async function createGpuRenderer(canvas: HTMLCanvasElement, opts: GpuRend
   try {
     await renderer.init();
   } catch (e) {
-    void renderer.dispose();
+    releaseRenderer(renderer);
     throw e;
   }
   if (backend === 'webgpu' && backendOf(renderer) !== 'webgpu') {
-    void renderer.dispose();
+    releaseRenderer(renderer);
     throw new Error('WebGPU was asked for (?renderer=webgpu) but no WebGPU adapter was available.');
   }
   // Every preset draws its scene into half-float targets, and the painted ground writes a half-float layer: a WebGL 2
   // that can't render into floating-point color would show a black picture, so it is refused in words instead.
   const gl = (renderer.backend as { gl?: WebGL2RenderingContext }).gl;
   if (gl && !gl.getExtension('EXT_color_buffer_half_float') && !gl.getExtension('EXT_color_buffer_float')) {
-    void renderer.dispose();
+    releaseRenderer(renderer);
     throw new Error(
       "This browser's WebGL 2 can't draw into floating-point color buffers, which the game needs. A browser with WebGPU, or another graphics driver, should work.",
     );
