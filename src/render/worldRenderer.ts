@@ -392,7 +392,8 @@ export class WorldRendererImpl implements WorldRenderer {
     for (const b of world.balloons) {
       const v = this.balloonVisuals.get(b.id);
       if (!v) continue;
-      syncBalloonVisual(v, b, this.time, world.groundHeightAt(b.anchor.x, b.anchor.z));
+      // Mission time: a replay jumps back in it, and a burning balloon or a parachute must follow.
+      syncBalloonVisual(v, b, world.time, world.groundHeightAt(b.anchor.x, b.anchor.z));
       const burn = balloonBurnState(v);
       if (burn && v.visible) this.effects.balloonFire(burn.pos, burn.intensity, dt);
     }

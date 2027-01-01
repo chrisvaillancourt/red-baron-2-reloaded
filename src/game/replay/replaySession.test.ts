@@ -105,6 +105,16 @@ describe('replay session', () => {
     expect(Reflect.get(s, 'done')).toBe(true);
   });
 
+  it('a jump while playing stops the sounds of the time it leaves, then sounds on', async () => {
+    const { s, frame, sounds } = session();
+    for (let i = 0; i < 90; i++) frame();
+    const before = { ...sounds };
+    await Reflect.get(s, 'seek').call(s, 0.5);
+    expect(sounds.stop).toBe(before.stop + 1);
+    frame();
+    expect(sounds.update).toBe(before.update + 1);
+  });
+
   it('is the flight in progress, so error recovery ends it', async () => {
     const { s } = session();
     vi.spyOn(console, 'error').mockImplementation(() => {});

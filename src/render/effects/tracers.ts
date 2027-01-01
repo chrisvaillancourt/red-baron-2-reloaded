@@ -131,6 +131,8 @@ export class Tracers {
     const S = this.aStart.array as Float32Array;
     const E = this.aEnd.array as Float32Array;
     const H = this.aHeat.array as Float32Array;
+    // What the eye saw before the camera was moved by hand must not smear when time runs again.
+    if (cameraMoved) this.hist.length = 0;
     if (camera) this.recordCamera(camera, dt);
     let n = 0;
     for (const b of bullets) {

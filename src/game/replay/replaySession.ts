@@ -259,6 +259,7 @@ export class ReplaySession {
       this.pendingSeek = t;
       return;
     }
+    this.silence(); // or a burst on its way is heard at the new time, even before it happens
     const back = t < this.player.time;
     this.player.seek(t);
     if (!back) return;

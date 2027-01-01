@@ -218,5 +218,8 @@ describe('flight tape limits', () => {
     expect(raid.recorder.tape.engines).toBe(2);
     // Enough samples that 80 bytes each (the engine loop once did) would fill the young generation.
     expect(scavengesWhileSampling(raid, 100_000, 400_000)).toBe(0);
+    // Nor once engines are hit: a damaged one took 16 bytes a sample.
+    for (const ac of raid.core.world.aircraft) ac.damage.engines = [0.1, 0.3];
+    expect(scavengesWhileSampling(raid, 100_000, 400_000)).toBe(0);
   });
 });

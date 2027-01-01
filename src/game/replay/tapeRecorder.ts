@@ -49,11 +49,15 @@ const clampI16 = (v: number) => Math.max(-32767, Math.min(32767, Math.round(v)))
 /** In DAMAGE_ZONE_KEYS order. Named reads: a keyed read of a number field allocates a box for it. */
 /**
  * Each engine's damage. Until the combat system makes the list, each engine has the engine zone's
- * damage (as it will). Its own function: inline in writeAircraft it allocated on every twin's sample.
+ * damage (as it will). Its own function, and a branch for each case: inline in writeAircraft, or with
+ * `list?.[k] ?? zone`, it allocated on every twin's sample.
  */
 function writeEngines(out: Uint8Array, at: number, engines: number, damage: AircraftEntity['damage']): void {
   const list = damage.engines;
-  for (let k = 0; k < engines; k++) out[at + k] = u8(list?.[k] ?? damage.zones.engine);
+  for (let k = 0; k < engines; k++) {
+    if (list && k < list.length) out[at + k] = u8(list[k]);
+    else out[at + k] = u8(damage.zones.engine);
+  }
 }
 
 function writeZones(out: Uint8Array, at: number, z: AircraftEntity['damage']['zones']): void {

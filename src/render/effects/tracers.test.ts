@@ -52,3 +52,17 @@ it('an ordinary pause leaves the streaks exactly as the last frame flown drew th
   tr.update([shot], camera, 0);
   expect(tailOf().distanceTo(flying)).toBeLessThan(1e-9);
 });
+
+it('a camera moved during a pause leaves no beam when time runs again (a paused replay)', () => {
+  const camera = new PerspectiveCamera(70, 16 / 9, 0.2, 60000);
+  const tr = new Tracers();
+  const shot = { position: new Vector3(0, 0, -400), velocity: new Vector3(0, 0, -600), tracer: true, side: 'allied', age: 0.8 } as const;
+  for (let i = 0; i < 10; i++) tr.update([shot], camera, 1 / 60);
+  const flying = streak(tr, shot.position);
+  camera.rotateY(0.39); // less than a camera cut
+  tr.update([shot], camera, 0, true);
+  for (let i = 0; i < 5; i++) {
+    tr.update([shot], camera, 1 / 60);
+    expect(streak(tr, shot.position)).toBeLessThan(flying * 1.1);
+  }
+});
