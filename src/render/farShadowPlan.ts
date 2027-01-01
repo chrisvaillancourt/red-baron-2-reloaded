@@ -122,3 +122,16 @@ export function farDrawn(s: FarPlanState, x: number, z: number): void {
   s.sinceDraw = 0;
   s.stale = false;
 }
+
+/** Meters up the sun's ray from the camera that the near map's shadow camera sits (sunShadows.ts). */
+export const LIGHT_BACK = 2000;
+
+/**
+ * The near map's far plane for a camera `camY` above sea level and a sun `sunY` high (its direction's y): far enough
+ * to reach the ground along the sun's ray from the camera, with room to spare. With a reversed depth buffer, ground
+ * beyond the far plane reads as shadowed. The ray is taken down to 400 m below sea level, past any ground, and the
+ * sun no lower than 1.7 degrees, below the game's dawn and dusk (3.25 at the lowest): at 7,000 m that is about 133 km.
+ */
+export function nearShadowFar(camY: number, sunY: number): number {
+  return Math.max(4000, LIGHT_BACK + 400 + (Math.max(0, camY) + 400) / Math.max(0.03, sunY));
+}

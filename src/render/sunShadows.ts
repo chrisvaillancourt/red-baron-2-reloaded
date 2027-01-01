@@ -27,6 +27,7 @@ import {
   farDrawn,
   farNeedsRedraw,
   farTick,
+  LIGHT_BACK,
   lightAxes,
   newFarPlan,
   snapToTexels,
@@ -251,7 +252,7 @@ export class SunShadows {
     const sc = this.sun.shadow.camera;
     const texel = (sc.right - sc.left) / this.sun.shadow.mapSize.x;
     const c = snapToTexels(cam, this.axes, texel, texel, tmpCentre);
-    this.sun.position.copy(c).addScaledVector(this.axes.sun, 2000);
+    this.sun.position.copy(c).addScaledVector(this.axes.sun, LIGHT_BACK);
     this.sun.target.position.copy(c);
     this.sun.target.updateMatrixWorld();
     this.nearU.centre.value.copy(c);

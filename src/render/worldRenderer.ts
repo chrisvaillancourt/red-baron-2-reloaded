@@ -57,6 +57,7 @@ import { PALETTES } from './terrain/terrainMaterial';
 import { createTerrainNodeMaterial, type TerrainNodeMaterial } from './terrain/terrainNodeMaterial';
 import { createDetailTexture } from './terrain/detailTexture';
 import { TerrainSystem } from './terrain/terrainSystem';
+import { LIGHT_BACK, nearShadowFar } from './farShadowPlan';
 import { goldenLight, SunShadows } from './sunShadows';
 import { TownLayer } from './towns';
 import { HedgeLayer } from './hedgerows';
@@ -415,15 +416,14 @@ export class WorldRendererImpl implements WorldRenderer {
     const groundY = Math.max(0, terrainHeightAt(cam.x, cam.z));
     if (this.sunShadows) this.sunShadows.update(cam, groundY);
     else {
-      this.sun.position.copy(cam).addScaledVector(this.sunDirection, 2000);
+      this.sun.position.copy(cam).addScaledVector(this.sunDirection, LIGHT_BACK);
       this.sun.target.position.copy(cam);
       this.sun.target.updateMatrixWorld();
     }
-    // The shadow box must reach the ground below the camera: with a reversed depth
+    // The shadow box must reach the ground down the sun's ray from the camera: with a reversed depth
     // buffer, fragments beyond the shadow camera's far plane read as shadowed.
     {
-      const agl = Math.max(0, cam.y - groundY);
-      const far = Math.min(40_000, Math.max(4000, 2000 + (agl + 400) / Math.max(0.12, this.sunDirection.y) + 400));
+      const far = nearShadowFar(cam.y, this.sunDirection.y);
       const sc = this.sun.shadow.camera;
       if (Math.abs(sc.far - far) > far * 0.08) {
         sc.far = far;
