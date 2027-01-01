@@ -213,9 +213,9 @@ together with step 6, in the scenery batches.
 field edges that the ground already showed.
 
 **Done: tree shapes** (D-151). On High and Ultra every kind of tree has its own leafy crown of cut-out leaf cards over dark
-cores, lit as one rounded body: small leaves with sky between them, limbs showing through, no card seen edge-on, a saturated
-yellow-green glow with the sun behind it, and no two trees of a batch with the same outline. A wood is as bright as the old round
-crowns. Low and Medium keep solid crowns.
+cores, lit as one rounded body: small leaves with sky between them, limbs showing through, no card seen edge-on, a dark crown with a thin, warm rim against a low sun,
+Lombardy poplars as single tall flames, and no two trees of a batch with the same outline. A wood is as bright as the old round
+crowns. Low, Medium and phones keep solid crowns; `?trees=leafy` draws the leafy ones on a phone, to measure them there.
 
 Still to do: field and soil textures, snow and wet ground, and woods with a ragged edge of shrubs (H-60).
 Textures come from our own Blender pipeline, which ends D-029's "no texture assets". Also fixes the stepped crater walls (H-32).

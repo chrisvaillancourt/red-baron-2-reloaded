@@ -93,7 +93,7 @@ world.render(camera);
   * **Low sun** (`goldenLight`): below 14 degrees the sun gets up to 3.5 times stronger and the sky light up to 23% dimmer, or flat ground is lit by the sky alone and long shadows vanish. Only where the preset has shadows.
   * **Near:** `sun.shadow`, 440 m square in light space, drawn in every frame with every caster: anything with `castShadow` (aircraft, balloons, targets, hangars) and the registered still layers. It follows the camera in whole texels, so edges don't crawl. An aircraft's own shadow is always in it, at any height up to the highest ceiling (7,000 m) under any sun the game has: the map is square across the sun's rays and centred on the camera, so the ground where the ray through the camera lands reads it, and its depth reaches the ground down that ray (`nearShadowFar` in `farShadowPlan.ts`: past sea level, with the sun no lower than 1.7 degrees; the game's lowest is 3.25). From 300 m it shows as a small dark cross; by 1,000 m it is about a pixel (scenes `shadow-own-*`). Other aircraft cast only while within about 180 m of the camera across the rays.
   * **Far** (High: 4096² over 8 km, about 2 m a texel; Ultra: 10 km; none on Low and Medium): the still layers only, registered with `sunShadows.addStill(group, 'all' | 'flagged')`: woods and hedgerows (every mesh casts), and the towns and aerodromes (only meshes with `castShadow`: houses, barns, churches, ruins and the stand-ins of garden hedges and fruit trees; not lanes and garden plots, which lie flat). It is drawn once and kept (`shadow.autoUpdate = false`), and drawn again when the camera is 30 % of its reach from its centre, or when a still layer's `StillGroup.version` changed (a tree cell or town tile came or went) and has since been still for 30 frames, or keeps changing and the last drawing is 150 frames old. Frames, not seconds: the picture tools hold the clock still while a scene loads. `whenReady()` and `prewarm` draw it too. Its centre snaps to whole texels, so each drawing lands on the same grid. Its box is square on the ground: at a low sun its light-space height shrinks with sin(elevation), or most texels would lie far beyond the trees along the sun's bearing. What is hidden is not drawn into it: the tree cells beyond the draw radius, and far cells in their simple shape.
-  * **Simpler casters for near trees and hedges:** a near tree or hedge cell casts a stand-in in both maps, not its detailed shapes (`BatchKind.shadow` in `sceneryBatches.ts`, the tree shapes in `treeShapes.ts` `treeShadowGeometry`, the hedge's in `hedgeShapes.ts`): on High a leafy broadleaf casts 96 triangles for its 350, a poplar 116 for 328 (a twenty-sided ball for each mass of leaves, about the size of the mass and inside the clumps around it, on a four-sided trunk), on Medium a poplar 36 for 104, a hedge stretch 14 for 96 (the far mound, drawn in). Hedgerow pollards and oaks and the towns' fruit trees and garden hedges do the same; a town tile adds the stand-in as a second mesh beside its garden mesh (`towns.ts`). The stand-in fits inside the drawn tree, so no sunlit surface lies in its own shadow, and keeps the trunk, so the shadow stays joined to it; the far shape has no trunk. It is a second `InstancedMesh` drawn from the cell's own instance buffers, on `SHADOW_ONLY_LAYER`, which only the two shadow cameras add to their layers (three then uses their mask, not the main camera's); the near mesh is marked `userData.castsThroughProxy`, which both maps' object filters leave out. Only where the preset has shadows.
+  * **Simpler casters for near trees and hedges:** a near tree or hedge cell casts a stand-in in both maps, not its detailed shapes (`BatchKind.shadow` in `sceneryBatches.ts`, the tree shapes in `treeShapes.ts` `treeShadowGeometry`, the hedge's in `hedgeShapes.ts`): on High a leafy broadleaf casts 96 triangles for its 350, a poplar 36 for 320 (a twenty-sided ball for each mass of leaves, about the size of the mass and inside the clumps around it, on a four-sided trunk), on Medium a poplar 36 for 104, a hedge stretch 14 for 96 (the far mound, drawn in). Hedgerow pollards and oaks and the towns' fruit trees and garden hedges do the same; a town tile adds the stand-in as a second mesh beside its garden mesh (`towns.ts`). The stand-in fits inside the drawn tree, so no sunlit surface lies in its own shadow, and keeps the trunk, so the shadow stays joined to it; the far shape has no trunk. It is a second `InstancedMesh` drawn from the cell's own instance buffers, on `SHADOW_ONLY_LAYER`, which only the two shadow cameras add to their layers (three then uses their mask, not the main camera's); the near mesh is marked `userData.castsThroughProxy`, which both maps' object filters leave out. Only where the preset has shadows.
   * **Bare winter crowns** cast BARE_SHADOW (30 %) of their texels, in an interleaved-gradient dither over 25 cm cells across the sun's rays (`bareShadowMask`, the tree material's `maskShadowNode`), so they cast a thin, dappled shadow. The map's filter softens the dither. The cells belong to the ground, not to the map, which moves with the camera, so the pattern holds still. Set only in winter (`treeMaterial().setSeason`, so woods, hedgerow trees and fruit trees all get it), since a discard in every tree's shadow shader would cost the rest of the year.
   * **Joining:** a surface reads the near map, then blends to the far one across the outer fifth of the near map (in light space, the near map's own axes), so no edge shows; the far map fades to sunlit over its own outer fifth. `prewarm` draws the far map in its first frame, to build its pipelines, and again after hiding what it revealed.
   * The maps' placement uniforms (centre, axes, size) are in `renderGroup`, as three's own shadow uniforms are, so settled materials see them change (`sunShadows.dom.test.ts`). Under overcast both maps' `shadow.intensity` fades, to 0.15 under full cover.
@@ -298,21 +298,23 @@ the simpler distant crowns retain their original faceted normals.
 
 **Tree shapes** (`treeShapes.ts`, D-151). On Low and Medium trees keep their simple solid
 crowns: a broadleaf is a jittered ball or two on a trunk, a poplar a jittered cone. On High and
-Ultra (`leafyTrees` in `quality.ts`) each kind has its own leafy shape (`leafyTreeGeometry`):
+Ultra (`leafyTrees` in `quality.ts`; phones keep the simple crowns unless the URL has
+`?trees=leafy`, see `presetFor`) each kind has its own leafy shape (`leafyTreeGeometry`):
 an oak or elm of the woods and hedges (four masses of leaves on three limbs, 350 triangles), a
-Lombardy poplar (five masses of tall, narrow, upright cards from 1.4 m to the tip, a closed
-flame, 328), a hedge's pollard willow (a thick bole with a head of upright shoots, 212) and an
+Lombardy poplar (one tall mass of tall, narrow, upright cards drawn in as a flame, widest low
+down and narrowing to a point, from 1.5 m to the tip, 320), a hedge's pollard willow (a thick bole with a head of upright shoots, 212) and an
 apple tree (two low, wide masses on two limbs, 180). A mass of leaves is a dark core, a
-twenty-sided ball (0.62 of its size, a poplar's 0.78), inside a cluster of leaf clumps spread
+twenty-sided ball (0.62 of its size; a poplar's an eighty-sided one of 0.88), inside a cluster of leaf clumps spread
 over its surface, most a little inside it, a few deeper. A clump is three quads crossed at 60°,
-about 1.5 to 2 m across, cut out by `leafMask` in the material: a ragged round clump eaten at its
+about 1.4 to 1.8 m across, cut out by `leafMask` in the material: a ragged round clump eaten at its
 edge by two scales of noise, with single leaves of about 15 cm inside it (LEAVES_ACROSS, 11 to a
-card) and sky between them; a third noise lightens and darkens single leaves. Each edge is a
+card) and sky between them; the second, leaf-sized noise also makes the holes and lightens and
+darkens single leaves, so the cutout reads two noises a pixel. Each edge is a
 pixel wide, and alpha-to-coverage turns it into partly covered samples (no discard where there
 are samples; a discard on a target without them). Where a leaf shrinks under about a pixel the
 leaves give way to their mean cover (LEAF_COVER), so a far card keeps its share of sky and
 doesn't sparkle. A card fades out as it turns edge-on to the eye, from its own face in screen
-space, and within 1.5 to 4 m of the eye (CARD_FADE), so no flat plate is seen from its side.
+space (CARD_FADE), so no flat plate is seen from its side.
 
 Cards are drawn from both sides and lit by the crown's normal, half from the whole crown's
 ellipsoid and half from the card's mass, on both sides (the material's `normalNode` is the
@@ -320,10 +322,12 @@ geometry normal, which three would otherwise turn over for back faces), so a cro
 rounded body with a few bulges. Leaves keep their 4% reflection but not its rise toward white at
 a grazing angle (`LeafyTreeMaterial`). Vertex colors darken toward the inside and the underside
 (CROWN_SHADE). Leaves glow where the eye looks toward the sun through them (`LEAF_GLOW`, from
-`setTreeSun`, which the world renderer calls with the sun's direction and light), in the leaf's
-own color with most of its blue gone, so never pale. Each tree of a batch is bent its own way in
+`setTreeSun`, which the world renderer calls with the sun's direction and light), most at the
+crown's outline, where its normal turns from the eye (GLOW_EDGE), so a crown against a low sun is
+dark with a thin, warm rim; in the leaf's own color with most of its blue gone, so never pale. Each tree of a batch is bent its own way in
 the vertex shader, from its instance number: a lean, a height and bulges of its crown
-(TREE_VARIETY: two crossed waves its number shifts); its shadow stand-in shares the number. Solid parts have uv (0.5, 0.5), where the
+(TREE_VARIETY: two crossed waves its number shifts, less within 2.2 m of the trunk, so a poplar
+stays narrow); its shadow stand-in shares the number. Solid parts have uv (0.5, 0.5), where the
 mask is 1. The shapes are made once at start-up, in about 10 ms for all of them.
 
 Every crown fills the box of the simpler shape it replaces, which the far trees and the shadow

@@ -608,7 +608,7 @@ export function setTreeSun(towardSun: Vector3, light: Color): void {
   sunLight.value.copy(light);
 }
 
-/** Single leaves across a card's uv square: 11 to a card of 1.5 to 2 m, so leaves of about 14 to 18 cm. */
+/** Single leaves across a card's uv square: 11 to a card of 1.4 to 1.8 m, so leaves of about 13 to 16 cm. */
 export const LEAVES_ACROSS = 11;
 /** The share of a card's inside that its leaves cover; the holes between them are sky. */
 export const LEAF_COVER = 0.74;
