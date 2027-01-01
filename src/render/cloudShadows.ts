@@ -20,6 +20,7 @@ import {
   DataTexture,
   LinearFilter,
   RedFormat,
+  RGBAFormat,
   UnsignedByteType,
   Vector2,
   Vector3,
@@ -60,7 +61,7 @@ export class CloudShadows {
     this.gpuTarget = new RenderTarget(size, size, {
       depthBuffer: false,
       type: HalfFloatType,
-      format: RedFormat,
+      format: RGBAFormat,
       minFilter: LinearFilter,
       magFilter: LinearFilter,
     });

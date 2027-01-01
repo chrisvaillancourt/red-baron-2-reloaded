@@ -129,7 +129,8 @@ export class CloudMap {
                   v[k * 4 + 1] = mid;
                   v[k * 4 + 2] = hh;
                 }
-                if (c > -0.3) dist[k] = 0;
+                // Billows push the surface out to about c = -0.7 (cloudShape BILLOW): the jump must stop short of that.
+                if (c > -1.2) dist[k] = 0;
               }
             }
           }
