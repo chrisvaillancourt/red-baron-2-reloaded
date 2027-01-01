@@ -74,6 +74,13 @@ const FLAME_LENGTH = 17;
 const SMOKE_TAKEOVER = 20;
 /** How much wider a burning aircraft's flame is drawn at 400 m and beyond than up close (flameSheet). */
 const FLAME_FAR_GROWTH = 1.7;
+/**
+ * Meters an aircraft covers in a second of the effects' time at most: a dive at some 90 m/s under the flight's top time
+ * compression (8x, game/timeCompression.ts), which moves aircraft faster than the effects' own dt. A step longer than
+ * this in a frame (plus a meter) is a jump,
+ * not flight (EffectsSystem.update).
+ */
+const JUMP_SPEED = 800;
 
 /**
  * Where engine `e` exhausts, body frame (forward −Z): at a twin's nacelle, behind the crew
@@ -1121,8 +1128,16 @@ export class EffectsSystem {
       }
       const moved = last.distanceTo(p);
       last.copy(p);
-      if (!(d.smoking || d.onFire || d.engineDead) && moved <= 200) this.exhaust(ac, moved);
-      if (!(d.smoking || d.onFire || d.engineDead) || moved > 200) continue;
+      if (moved > JUMP_SPEED * dt + 1) {
+        // Farther than it can fly in the frame (a replay's jump, a respawn): not flight, so nothing is laid over
+        // the distance, and the emitters start again from here.
+        this.emitAcc.delete(ac.id);
+        this.flameAcc.delete(ac.id);
+        this.exhaustAcc.delete(ac.id);
+        continue;
+      }
+      if (!(d.smoking || d.onFire || d.engineDead)) this.exhaust(ac, moved);
+      if (!(d.smoking || d.onFire || d.engineDead)) continue;
       this.damageTrail(ac, moved, dt);
     }
     // Burning balloons are driven by the renderer from each visual's burn state (balloonFire).
