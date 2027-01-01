@@ -75,7 +75,7 @@ export class TreeLayer {
     });
     // Near cells get detailed trees that receive shadows; far ones one simple crown (on High a tall, narrow one for poplars,
     // so a row along a road stays a row). Stumps are small and cheap: they keep their shape at every distance.
-    const far = { geometry: farTreeGeometry(), receiveShadow: false };
+    const far = { geometry: farTreeGeometry(q.leafyTrees), receiveShadow: false };
     const near = (geometry: BufferGeometry) => ({ geometry, receiveShadow: true });
     // In the shadow maps near trees cast a simpler shape: the near map holds every tree within 220 m, and the
     // detailed ones were most of its triangles. The far shape has no trunk, so its shadow would come loose from it.

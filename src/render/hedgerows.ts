@@ -105,7 +105,7 @@ export class HedgeLayer {
         },
         {
           near: { geometry: q.leafyTrees ? leafyTreeGeometry('broadleaf') : broadleafGeometry(true), receiveShadow: true, material: tree },
-          far: { geometry: farTreeGeometry(), receiveShadow: false, material: tree },
+          far: { geometry: farTreeGeometry(q.leafyTrees), receiveShadow: false, material: tree },
           shadow: cast(q.leafyTrees ? leafyShadowGeometry('broadleaf') : treeShadowGeometry('broadleaf'), tree),
         },
       ],

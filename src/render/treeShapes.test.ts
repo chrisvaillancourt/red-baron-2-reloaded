@@ -81,7 +81,7 @@ describe('leafy tree shapes', () => {
     expect(leafyShadowGeometry(kind).getAttribute('position').count / 3).toBeLessThanOrEqual(TRIANGLE_BUDGET[kind].shadow);
   });
 
-  it('the far tree agrees with the near broadleaf at the switch in height, width and mean shade', () => {
+  it('the far tree agrees with the near broadleaf at the switch in height and width (brightness: treeShapes.dom.test.ts)', () => {
     const far = measureCrown(farTreeGeometry());
     for (const style of STYLES) {
       const near = measureCrown(leafyTreeGeometry('broadleaf', style));
@@ -89,8 +89,6 @@ describe('leafy tree shapes', () => {
       expect(far.box.max.y / near.box.max.y, style).toBeLessThan(1.1);
       expect(widthOf(far.box) / widthOf(near.box), style).toBeGreaterThan(0.8);
       expect(widthOf(far.box) / widthOf(near.box), style).toBeLessThan(1.15);
-      expect(far.shade / near.shade, style).toBeGreaterThan(0.9);
-      expect(far.shade / near.shade, style).toBeLessThan(1.1);
     }
   });
 
@@ -179,8 +177,6 @@ describe('far trees', () => {
     expect(far.box.max.y / near.box.max.y).toBeLessThan(1.1);
     expect(widthOf(far.box) / widthOf(near.box)).toBeGreaterThan(0.7);
     expect(widthOf(far.box) / widthOf(near.box)).toBeLessThan(1.15);
-    expect(far.shade / near.shade).toBeGreaterThan(0.9);
-    expect(far.shade / near.shade).toBeLessThan(1.12);
     expect(far.triangles).toBeLessThanOrEqual(8);
   });
 });

@@ -1,0 +1,220 @@
+// In headless Chrome, on three's WebGL 2 fallback: how a leafy crown looks in the sun, drawn as the game draws it on High
+// (the tree material, a multisampled target, a sun and a sky light), against the round crown of Low and Medium.
+import {
+  AmbientLight,
+  Color,
+  DataUtils,
+  DirectionalLight,
+  Float32BufferAttribute,
+  HalfFloatType,
+  InstancedBufferAttribute,
+  InstancedMesh,
+  Matrix4,
+  PerspectiveCamera,
+  PlaneGeometry,
+  RenderTarget,
+  Scene,
+  Vector3,
+  type BufferGeometry,
+} from 'three';
+import { WebGPURenderer } from 'three/webgpu';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { broadleafGeometry, farPoplarGeometry, farTreeGeometry, leafyTreeGeometry, setTreeSun, treeMaterial } from './treeShapes';
+
+const SIZE = 256;
+/** A summer leaf tone of the woods (treeCells.ts). */
+const LEAF = new Color('#4a6a30');
+/** The game's sun at dawn (4 degrees up: warm and weak) and at midday (worldRenderer.ts), and a sky light. */
+const DAWN = { el: 4, color: new Color(1, 0.75, 0.5), intensity: 1.6 };
+const NOON = { el: 55, color: new Color(1, 1, 1), intensity: 2.6 };
+const SKY = new Color(0.45, 0.55, 0.75);
+
+let renderer: WebGPURenderer;
+const target = new RenderTarget(SIZE, SIZE, { samples: 4, type: HalfFloatType });
+
+beforeAll(async () => {
+  renderer = new WebGPURenderer({
+    canvas: Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE }),
+    forceWebGL: true,
+  });
+  await renderer.init();
+});
+afterAll(async () => {
+  target.dispose();
+  await renderer.dispose();
+});
+
+interface Shot {
+  geometry: BufferGeometry;
+  leafy: boolean;
+  sun: typeof DAWN;
+  /** The sun's bearing, degrees about y (0 = toward -z, away from a camera on +z). */
+  sunYaw?: number;
+  /** Where the camera stands and what it looks at. */
+  eye: Vector3;
+  at?: Vector3;
+  fov?: number;
+}
+
+/** Linear RGB of every pixel (rows from the bottom), drawn over black. */
+async function shoot(s: Shot): Promise<Float32Array> {
+  const scene = new Scene();
+  scene.background = new Color(0, 0, 0);
+  const look = treeMaterial(s.leafy);
+  const mesh = new InstancedMesh(s.geometry, look.material, 1);
+  mesh.instanceMatrix = new InstancedBufferAttribute(new Float32Array(new Matrix4().toArray()), 16);
+  mesh.instanceColor = new InstancedBufferAttribute(new Float32Array([LEAF.r, LEAF.g, LEAF.b]), 3);
+  const el = (s.sun.el * Math.PI) / 180;
+  const yaw = ((s.sunYaw ?? 0) * Math.PI) / 180;
+  const toward = new Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), -Math.cos(yaw) * Math.cos(el));
+  const sun = new DirectionalLight(s.sun.color, s.sun.intensity);
+  sun.position.copy(toward).multiplyScalar(100);
+  setTreeSun(toward, s.sun.color.clone().multiplyScalar(s.sun.intensity));
+  scene.add(mesh, sun, sun.target, new AmbientLight(SKY, 0.6));
+  const camera = new PerspectiveCamera(s.fov ?? 14, 1, 0.2, 2000);
+  camera.position.copy(s.eye);
+  camera.lookAt(s.at ?? new Vector3(0, 5, 0));
+  renderer.setRenderTarget(target);
+  renderer.render(scene, camera);
+  renderer.setRenderTarget(null);
+  const half = (await renderer.readRenderTargetPixelsAsync(target, 0, 0, SIZE, SIZE)) as Uint16Array;
+  const out = new Float32Array(SIZE * SIZE * 3);
+  for (let i = 0, j = 0; i < half.length; i += 4, j += 3)
+    for (let k = 0; k < 3; k++) out[j + k] = Math.max(0, DataUtils.fromHalfFloat(half[i + k]));
+  look.material.dispose();
+  return out;
+}
+
+const lum = (px: Float32Array, j: number) => 0.2126 * px[j] + 0.7152 * px[j + 1] + 0.0722 * px[j + 2];
+
+/** The tree's pixels (anything over the black), their mean brightness and green share, and the mean of a band of rows. */
+function measure(px: Float32Array, rows?: [number, number]) {
+  let n = 0,
+    l = 0,
+    g = 0,
+    sum = 0;
+  for (let j = 0; j < px.length; j += 3) {
+    const y = Math.floor(j / 3 / SIZE) / SIZE;
+    if (rows && (y < rows[0] || y >= rows[1])) continue;
+    const s = px[j] + px[j + 1] + px[j + 2];
+    if (s < 1e-4) continue;
+    n++;
+    l += lum(px, j);
+    g += px[j + 1] / s;
+    sum += s;
+  }
+  return { n, mean: l / Math.max(1, n), green: g / Math.max(1, n), sum };
+}
+
+const far = (d: number, down = 20) => {
+  const a = (down * Math.PI) / 180;
+  return new Vector3(0, 5 + d * Math.sin(a), d * Math.cos(a));
+};
+
+describe('a leafy crown in the sun', () => {
+  it.each([60, 300])('at midday from %i m is as bright and as green as the round crown it replaces', async (d) => {
+    const view = { sun: NOON, sunYaw: 120, eye: far(d), fov: d > 100 ? 3 : 14 };
+    const old = measure(await shoot({ ...view, geometry: broadleafGeometry(true), leafy: false }));
+    const now = measure(await shoot({ ...view, geometry: leafyTreeGeometry('broadleaf'), leafy: true }));
+    // The crown may let some sky through, but no more than a fifth of what the round crown covers.
+    expect(now.n, `pixels ${now.n} against ${old.n}`).toBeGreaterThan(old.n * 0.8);
+    // In a wood the sky between one crown's clumps is another crown: its brightness is its pixels' mean.
+    const bright = now.mean / old.mean;
+    const said = `mean light ${now.mean.toFixed(4)} against ${old.mean.toFixed(4)}`;
+    expect(bright, said).toBeGreaterThan(0.93);
+    expect(bright, said).toBeLessThan(1.07);
+    expect(now.green / old.green, `green share ${now.green.toFixed(3)} against ${old.green.toFixed(3)}`).toBeGreaterThan(0.95);
+    expect(now.green / old.green).toBeLessThan(1.06);
+  });
+
+  it.each([
+    ['broadleaf', farTreeGeometry],
+    ['poplar', farPoplarGeometry],
+  ] as const)('a %s at the switch to its far shape, 1.3 km off, keeps its brightness', async (kind, farShape) => {
+    const view = { sun: NOON, sunYaw: 120, eye: far(1300, 5), fov: 1.2, leafy: true };
+    const near = measure(await shoot({ ...view, geometry: leafyTreeGeometry(kind) }));
+    const farOne = measure(await shoot({ ...view, geometry: farShape() }));
+    const said = `far ${farOne.mean.toFixed(4)} against near ${near.mean.toFixed(4)}`;
+    expect(farOne.mean / near.mean, said).toBeGreaterThan(0.88);
+    expect(farOne.mean / near.mean, said).toBeLessThan(1.12);
+  });
+
+  it('seen against a low sun, no leaf turns near-white: they stay a saturated green', async () => {
+    const px = await shoot({
+      geometry: leafyTreeGeometry('broadleaf'),
+      leafy: true,
+      sun: DAWN,
+      sunYaw: 0,
+      eye: new Vector3(0, 4, 30),
+      fov: 30,
+    });
+    const m = measure(px);
+    let pale = 0,
+      brightest = 0;
+    for (let j = 0; j < px.length; j += 3) {
+      const hi = Math.max(px[j], px[j + 1], px[j + 2]);
+      const lo = Math.min(px[j], px[j + 1], px[j + 2]);
+      brightest = Math.max(brightest, lum(px, j));
+      if (hi > 0.12 && lo > 0.5 * hi) pale++;
+    }
+    expect(m.n).toBeGreaterThan(2000);
+    expect(pale / m.n, `pale share (brightest ${brightest.toFixed(2)})`).toBeLessThan(0.003);
+  });
+
+  it('with the sun behind the eye, the top of a crown catches the light and its underside is darker', async () => {
+    const px = await shoot({
+      geometry: leafyTreeGeometry('broadleaf'),
+      leafy: true,
+      sun: DAWN,
+      sunYaw: 180,
+      eye: new Vector3(0, 4, 30),
+      fov: 30,
+    });
+    const top = measure(px, [0.58, 0.72]);
+    const low = measure(px, [0.36, 0.5]);
+    expect(top.mean, `top ${top.mean.toFixed(3)} against low ${low.mean.toFixed(3)}`).toBeGreaterThan(low.mean * 1.3);
+    // Warm: the low sun's light shows in the red of the top.
+    expect(top.green).toBeLessThan(0.62);
+  });
+});
+
+describe('a leaf card', () => {
+  /** One card of leaves 4 m square, facing +z, as `leafyTreeGeometry` makes them (uv in a leaf square, crown 1). */
+  const card = () => {
+    const g = new PlaneGeometry(4, 4).toNonIndexed().translate(0, 5, 0);
+    const uv = g.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) + 3, uv.getY(i) + 2);
+    const n = g.getAttribute('position').count;
+    g.setAttribute('color', new Float32BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+    g.setAttribute('crown', new Float32BufferAttribute(new Float32Array(n).fill(1), 1));
+    return g;
+  };
+  const seen = async (deg: number) => {
+    const a = (deg * Math.PI) / 180;
+    const px = await shoot({ geometry: card(), leafy: true, sun: NOON, eye: new Vector3(Math.sin(a) * 20, 5, Math.cos(a) * 20), fov: 20 });
+    return measure(px).n;
+  };
+
+  it('fades out as it turns edge-on to the eye, so no flat plate is seen from its side', async () => {
+    const face = await seen(0);
+    expect(face).toBeGreaterThan(3000);
+    // A plate would keep cos(angle) of its face-on area.
+    expect(await seen(40), 'at 40 degrees').toBeGreaterThan(face * Math.cos((40 * Math.PI) / 180) * 0.6);
+    expect(await seen(82), 'at 82 degrees').toBeLessThan(face * Math.cos((82 * Math.PI) / 180) * 0.3);
+  });
+
+  it('is full of small leaves with sky between them, not one solid plate', async () => {
+    const px = await shoot({ geometry: card(), leafy: true, sun: NOON, eye: new Vector3(0, 5, 8), fov: 30 });
+    // Inside the middle half of the card, where the old mask was solid, a good share is holes between leaves.
+    let holes = 0,
+      all = 0;
+    for (let y = SIZE * 0.35; y < SIZE * 0.65; y++)
+      for (let x = SIZE * 0.35; x < SIZE * 0.65; x++) {
+        const j = (Math.floor(y) * SIZE + Math.floor(x)) * 3;
+        all++;
+        if (px[j] + px[j + 1] + px[j + 2] < 1e-4) holes++;
+      }
+    expect(holes / all).toBeGreaterThan(0.12);
+    expect(holes / all).toBeLessThan(0.5);
+  });
+});
