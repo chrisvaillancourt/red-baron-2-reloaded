@@ -28,10 +28,10 @@ export const BREAKING_PARTS = {
 } as const;
 export type BreakingPart = keyof typeof BREAKING_PARTS;
 
-/** Whether bullet holes may be put on a mesh. */
+/** Whether bullet holes may be put on a mesh. Not on the guns: a hole is larger than a gunsight and would hide the target. */
 export function takesHoles(mesh: Mesh): boolean {
   return (
-    !/^(Aileron|Elevator|Rudder|Propeller|PropBlades|RotaryEngine|Bombs_|Gun_|Fixed_)/.test(mesh.name) &&
+    !/^(Aileron|Elevator|Rudder|Propeller|PropBlades|RotaryEngine|Bombs_|Guns|Gun_|Fixed_)/.test(mesh.name) &&
     !/Gauge|Pilot|Gunner|Cockpit|Detail/.test(mesh.name)
   );
 }

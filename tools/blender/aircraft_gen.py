@@ -2235,8 +2235,10 @@ class Aircraft:
                 a = TAU * (k + 0.5) / 4
                 cylinder(mb, (x + (r + 0.0095) * math.sin(a), fy - 0.0008, z + (r + 0.0095) * math.cos(a)), (0, 1, 0), 0.0032, 0.0016, sides=6, mat=FIT, r2=0.0021)
             pz = z - r - 0.026
-            clear = all(math.hypot(x - ox, pz - oz) > orr + 0.035 for ox, oz, orr, _ in gauges if (ox, oz) != (x, z))
-            if name in FIT_DIALS and pz > pbot + 0.03 and clear:
+            clear = lambda pz: all(math.hypot(x - ox, pz - oz) > orr + 0.035 for ox, oz, orr, _ in gauges if (ox, oz) != (x, z))
+            if not clear(pz):  # the altimeter has the compass right under it: its plate goes above
+                pz = z + r + 0.026
+            if name in FIT_DIALS and pbot + 0.03 < pz < ptop - 0.012 and clear(pz):
                 u0, v0, u1, v1 = fit_plate_uv(nation, name)
                 w, h, py = 0.06, 0.015, face - 0.0018
                 front = [mb.vert(p) for p in ((x - w / 2, py, pz - h / 2), (x + w / 2, py, pz - h / 2), (x + w / 2, py, pz + h / 2), (x - w / 2, py, pz + h / 2))]

@@ -121,3 +121,21 @@ describe('close-up detail of the finer models', () => {
       }
     });
 });
+
+describe('bullet holes', () => {
+  for (const id of ['sopwith_camel', 'albatros_dv', 'fokker_dri'] as const)
+    it(`${id}: none on the guns, whose sights the pilot looks past at his target`, async () => {
+      const root = await model(id);
+      const guns: string[] = [];
+      root.traverse((o) => {
+        if (!(o as Mesh).isMesh) return;
+        for (let p: Object3D | null = o; p; p = p.parent)
+          if (p.name === 'Guns') {
+            guns.push(o.name);
+            expect(takesHoles(o as Mesh), o.name).toBe(false);
+            break;
+          }
+      });
+      expect(guns.length).toBeGreaterThan(0);
+    });
+});
