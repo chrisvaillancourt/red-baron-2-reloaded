@@ -13,6 +13,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash # Adds pipefail, so a failed download stops the job.
+
 jobs:
   remind:
     runs-on: ubuntu-26.04
@@ -26,12 +30,12 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Write the report
         run: |
-          # pnpm outdated exits 1 when something is outdated, so check for its JSON instead.
-          pnpm outdated --format json > outdated.json || jq -e 'type == "object"' outdated.json > /dev/null
+          # Both commands exit 1 for a finding and for a failure, which prints {"error": …}. Stop on a failure.
+          pnpm outdated --format json > outdated.json || jq -e 'type == "object" and (has("error") | not)' outdated.json > /dev/null
           pnpm audit --json > audit.json || jq -e '.metadata.vulnerabilities' audit.json > /dev/null
           node_now=$(jq -r '.devEngines.runtime.version' package.json)
           node_new=$(curl -fsS https://nodejs.org/dist/index.json |
-            jq -r --arg major "v${node_now%%.*}." '[.[] | select(.version | startswith($major))][0].version | ltrimstr("v")')
+            jq -r '[.[] | select(.lts) | .version | ltrimstr("v") | split(".") | map(tonumber)] | max | map(tostring) | join(".")')
           pnpm_now=$(jq -r '.packageManager | ltrimstr("pnpm@")' package.json)
           pnpm_new=$(pnpm view pnpm version)
           {
@@ -52,7 +56,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TITLE: Monthly dependency update
         run: |
-          open=$(gh issue list --state open --author 'app/github-actions' --json number,title |
+          open=$(gh issue list --state open --author 'github-actions[bot]' --json number,title |
             jq -r --arg title "$TITLE" '[.[] | select(.title == $title)][0].number // empty')
           if [ -n "$open" ]; then
             gh issue edit "$open" --body-file report.md
