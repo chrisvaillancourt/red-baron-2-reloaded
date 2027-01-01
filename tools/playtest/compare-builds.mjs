@@ -381,7 +381,8 @@ async function openScene(browser, server, scene, errors) {
       .join('\n'),
   );
   if (scene.page === 'hangar')
-    // three.js announces each scene it makes to its dev tools: keep the first, the page's own.
+    // three.js announces each scene it makes to its dev tools: keep the first, the page's own in a build from before
+    // three/webgpu, which makes one of its own first (newer pages offer theirs as window.__hangar.scene).
     await context.addInitScript(() => {
       const devtools = new EventTarget();
       devtools.addEventListener('observe', (e) => {

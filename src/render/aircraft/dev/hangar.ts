@@ -44,6 +44,8 @@ renderer.shadowMap.type = PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new Scene();
+// Offered by name (window.__hangar.scene): three/webgpu makes scenes of its own before this one.
+scene.name = 'Hangar';
 scene.background = new Color(0x9fb7cf);
 scene.fog = new Fog(0x9fb7cf, 60, 400);
 const pmrem = new PMREMGenerator(renderer);
@@ -374,6 +376,7 @@ declare global {
   }
 }
 window.__hangar = {
+  scene,
   async show(id: AircraftId, livery = 'Default', opts: Partial<typeof state> = {}) {
     state.id = id;
     state.livery = livery;
