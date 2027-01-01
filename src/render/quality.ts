@@ -131,8 +131,8 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
   },
 };
 
-/** Metres around the camera the painted ground covers; beyond, the ground pattern is computed as before. */
-export const PAINTED_REACH_M = 30_000;
+/** Metres around the camera the painted ground covers at least; beyond, in the haze, its edge goes on. */
+export const PAINTED_REACH_M = 60_000;
 
 /** What the URL asks the ground to be: `?ground=computed` computes the pattern for every pixel, as before step 3. */
 export function requestedGround(search: string = globalThis.location?.search ?? ''): 'computed' | 'painted' {

@@ -76,6 +76,37 @@ async function ofOurs(options: Partial<TerrainNodeOptions>): Promise<string[]> {
   return (await objectUniforms(options)).filter((n) => !theirs.has(n)).map((n) => n.nodeType ?? '?');
 }
 
+/** The shader that draws a small mesh of this material. */
+async function fragmentShader(options: Partial<TerrainNodeOptions>): Promise<string> {
+  const canvas = Object.assign(document.createElement('canvas'), { width: 8, height: 8 });
+  const renderer = await createGpuRenderer(canvas, { antialias: false, backend: 'webgl' });
+  made.push(() => releaseRenderer(renderer));
+  const pixel = () => Object.assign(new DataTexture(new Uint8Array(4), 1, 1), { needsUpdate: true });
+  const { material } = createTerrainNodeMaterial({ mask: pixel(), maskRect: new Vector4(0, 0, 1, 1), grain: pixel(), ...options });
+  const geometry = new PlaneGeometry(4, 4);
+  const n = geometry.attributes.position.count;
+  geometry.setAttribute('aLand', new BufferAttribute(new Float32Array(n * 4), 4));
+  geometry.setAttribute('aFront', new BufferAttribute(new Float32Array(n * 2), 2));
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  camera.position.z = 1;
+  const mesh = new Mesh(geometry, material);
+  const { fragmentShader } = await renderer.debug.getShaderAsync(new Scene().add(mesh, new DirectionalLight()), camera, mesh);
+  return fragmentShader!;
+}
+
+describe('the painted ground', () => {
+  // A phone pays for all the code of a shader, run or not: with the pattern in it, the ground took an iPhone 28 ms
+  // a frame instead of 2.
+  it('is drawn without the pattern in its shader', async () => {
+    const painted = await fragmentShader({ ground: 'painted', painted: { size: 64, levels: 3 } });
+    const computed = await fragmentShader({ ground: 'computed' });
+    for (const part of ['fturn', 'tvoronoi', 'tfbm']) {
+      expect(computed).toContain(part); // functions of the pattern
+      expect(painted).not.toContain(part);
+    }
+  });
+});
+
 describe('the terrain material, settled', () => {
   it('reads nothing of ours from objectGroup when it computes the ground', async () => {
     expect(await ofOurs({ ground: 'computed' })).toEqual([]);

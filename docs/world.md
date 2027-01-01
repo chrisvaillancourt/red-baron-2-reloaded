@@ -253,8 +253,7 @@ from the ends of its rows (`ends`), so hedges still stand on the painted edges.
   each varies around the plain field color of `fields` with a mean of nothing: a feature that covers part of a field,
   such as a soil row, is weighed against its mean coverage. So a field has the same color from above on every
   preset (`cropMean.dom.test.ts`: every kind within 3% of it; before, roots were 19% less green and hay 45% bluer).
-  Past a 20 m footprint the crop textures are skipped (`coarseKind`), and the terrain material's own fallback past
-  the painted levels is built without them (`GroundInput.coarse`), so the shader every ground pixel runs stays small.
+  Past a 20 m footprint the crop textures are skipped (`coarseKind`).
 * The day's ground (`groundStateFor(date, timeOfDay, weather)`, pure, tested): snow lies on the war's known cold spells
   (late February 1916, the Ancre's first snow of 17–21 November 1916, the great frost of 19 January to 15 February
   1917, the Arras snowstorms of 8–11 April 1917, 12 December 1917 to 14 January 1918): 30 to 43 days of the war's
@@ -283,8 +282,8 @@ URL draws the computed pattern for every pixel instead, for comparison (`request
 checks take `--ground`, compare:builds `--before-ground` and `--after-ground`).
 * Levels: `size` × `size` texels each, a 2D array render target; level k's texel is 0.25 m · 2^k, so each covers twice
   the ground of the one inside it. `quality.ts` `paintedSize`: 2048 on Ultra, 1536 on High and Medium, 1024 on Low and
-  on phones (a coarse main pointer with touch), with as many levels as reach 30 km (`paintedGroundFor`): 8 levels of
-  2048 (201 MB), 9 of 1536 (127 MB), 9 of 1024 (57 MB). A texel holds the colour (square root, 8 bits a channel) with
+  on phones (a coarse main pointer with touch), with as many levels as reach 60 km (`paintedGroundFor`): 9 levels of
+  2048 (226 MB), 10 of 1536 (142 MB), 10 of 1024 (63 MB). A texel holds the colour (square root, 8 bits a channel) with
   the wetness in alpha, and the relief (16-bit float) in a second attachment: 6 bytes.
   World texel (i, j) lives at texture texel (i mod size, j mod size), so a level that follows the camera keeps what it
   has and paints only the new strips. It moves in steps of size/128 texels, whole texels, so nothing swims; when several levels would move in one frame,
@@ -296,8 +295,7 @@ checks take `--ground`, compare:builds `--before-ground` and `--after-ground`).
   level whose new strips exceed a quarter of it, or would take a frame past 180 k texels of strips (`stripCap`, half
   the recovery budget: a fly-by cut of 260 m once painted 1.17 million at once), stops being read and is repainted in rows,
   coarsest first, with the stale land it kept, within 360 k texels a frame (`recoveryBudget`, about 1 ms on an M3 Max). Until then a pixel that wants a level not yet
-  painted gets the computed pattern (`whileMissing: 'computed'`, as costly as before for the second a cut takes to
-  repaint); `'coarser'` reads the next painted level instead, which is cheaper but visibly blurred meanwhile.
+  painted reads the next coarser one that is, so the ground close by is soft for a moment after a cut.
 * Stale land use, while the old picture stays readable: a chunk that appears marks its square stale in blocks of
   size/16 texels, only in the levels it can be read in (the finest from the camera's pixel angle and its distance, the
   coarsest from the grazing footprint at its far corner and the camera's height, two levels more for a camera that comes
@@ -308,7 +306,8 @@ checks take `--ground`, compare:builds `--before-ground` and `--after-ground`).
   marks every block stale; `reset()` and `setMask()` (a new date) forget everything.
 * Reading: the level of the pixel's footprint (the same `px` as the computed pattern) less half a level, so that thin
   lines at shallow angles stay as crisp as computed, but never finer than a level covers, blended with the next level
-  so no edge shows. Beyond the coarsest level, or before any is painted, the pattern is computed as before.
+  so no edge shows. Beyond the coarsest level, deep in the haze, its edge goes on. The pattern is never in this
+  material's shader, not even in a branch: a phone pays for all of a shader's code (D-145), and a test guards it.
 * Relief lighting (H-32, Medium and up): where a pixel's footprint is under 0.4 m and it reads level 0, the slope of
   the painted relief comes from four reads of level 0 one texel either side (`reliefGrad`); over bilinear texels that
   slope is continuous, so crater walls and furrows no longer light in 2×2 pixel steps as they did from the screen
@@ -321,9 +320,8 @@ checks take `--ground`, compare:builds `--before-ground` and `--after-ground`).
   camera behind the loading screen, so the paint pipeline is built there, and `dispose()` frees the levels. A new world
   renderer after a lost device builds its own. Airfield Defense draws through the same world renderer. The terrain
   group must sit at the origin.
-* On the trial page: `ground=painted`, `pg=<size>,<levels>`, `missing=coarser`, and `debug=levels` to draw which pixels read a level
-  coarser than their footprint asks for (red: beyond a finer level's reach; green: the finer level isn't painted yet;
-  blue: the computed pattern). `__trial.step` returns the painting's GPU-inclusive and main-thread time of one frame.
+* On the trial page: `ground=painted`, `pg=<size>,<levels>` and `debug=levels` to draw which pixels read a level
+  coarser than their footprint asks for (red: beyond a finer level's reach; green: the finer level isn't painted yet). `__trial.step` returns the painting's GPU-inclusive and main-thread time of one frame.
 
 **Canopy lighting** (`trees.ts`). Detailed tree crowns retain their smooth radial
 normals when their silhouette vertices are jittered. Recomputing normals on the

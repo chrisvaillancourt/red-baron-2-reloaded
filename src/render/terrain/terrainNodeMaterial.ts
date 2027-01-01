@@ -111,16 +111,20 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
     // Pixel footprint in metres (for detail fade / anti-aliasing). Floored by distance x pixel angle: on vertical
     // chunk skirts, p barely changes across a pixel, which would otherwise draw full-detail trenches in LOD seams.
     const px = max(length(fwidth(p)), distance(positionWorld, cameraPosition).mul(pxAngle)).add(1e-3);
-    const m = mask.sample(p.sub(maskRect.xy).mul(maskRect.zw));
     const d1 = grain.sample(p.div(2.6));
     const d2 = grain.sample(p.div(21).add(0.31));
-    // With painted levels, the pattern computed here is read past the coarsest (a footprint of tens of metres) or before
-    // any is painted: without the crop textures, which are their mean there, the shader every ground pixel runs is smaller.
-    const coarse = painted !== null && (o.rich ?? false);
-    const pattern = () => groundPattern(u, { p, land, front, px, mask: m, normal: attribute('normal', 'vec3'), coarse });
-    let base = painted ? null : pattern();
-    if (painted) {
-      const r = painted.read(p, px, pattern, worldGrad ? 0.4 : undefined);
+    let base;
+    if (!painted)
+      base = groundPattern(u, {
+        p,
+        land,
+        front,
+        px,
+        mask: mask.sample(p.sub(maskRect.xy).mul(maskRect.zw)),
+        normal: attribute('normal', 'vec3'),
+      });
+    else {
+      const r = painted.read(p, px, worldGrad ? 0.4 : undefined);
       base = r;
       if (worldGrad) {
         tGrad.assign(r.grad);
@@ -128,7 +132,7 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
         tRelief.assign(r.bump);
       }
       // Red: held coarser than the footprint by the levels' reach; green: coarser than wanted because the finer
-      // level isn't painted yet; blue: the computed pattern.
+      // level isn't painted yet.
       debugOut.assign(
         vec3(
           r.wanted
@@ -136,11 +140,11 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
             .greaterThan(0.01)
             .select(float(1), float(0)),
           r.level.sub(r.wanted).greaterThan(0.01).select(float(1), float(0)),
-          r.level.greaterThan(painted.levels - 1).select(float(1), float(0)),
+          0,
         ),
       );
     }
-    const g = groundGrain(u, base!, d1, d2);
+    const g = groundGrain(u, base, d1, d2);
     tBump.assign(g.bump);
     tWater.assign(g.water);
     return g.color;
