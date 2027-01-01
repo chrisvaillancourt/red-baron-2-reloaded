@@ -511,6 +511,8 @@ export class FlightSession {
 
   /** Pause/resume the simulation; `menu` shows the HUD pause card while paused, with the `reason` if the player didn't ask for it. */
   private setPaused(p: boolean, menu = true, reason?: string): void {
+    // Anything that pauses again or resumes (focus lost, the pause key, the card) ends photo mode.
+    this.dropPhoto();
     this.cancelInputs();
     this.paused = p;
     if (p && document.pointerLockElement) document.exitPointerLock?.();
@@ -541,6 +543,8 @@ export class FlightSession {
 
   /** From the pause card: the flight stays paused, the HUD goes, and photo mode has the screen. */
   private openPhoto(): void {
+    if (this.finished) return;
+    this.dropPhoto(); // one at most
     this.photo = openLivePhoto({
       root: this.root,
       canvas: this.canvas,
@@ -558,13 +562,21 @@ export class FlightSession {
     if (vis) vis.object.visible = true;
     this.hud.setVisible(false);
     this.touch?.update({ active: false, blocked: true, throttle: 0, stationLabel: '', hasCrew: false, hasBombs: false });
+    // The world stands still, and so does its sound (the pause card's frames bring it back).
+    this.audio.pause();
   }
 
+  /** Back from photo mode to the pause card, at the same moment. */
   private closePhoto(): void {
-    this.photo?.dispose();
-    this.photo = null;
+    this.dropPhoto();
     this.lastT = performance.now();
     this.setPaused(true);
+  }
+
+  private dropPhoto(): void {
+    const photo = this.photo;
+    this.photo = null;
+    photo?.dispose();
   }
 
   private photoFrame(now: number): void {
