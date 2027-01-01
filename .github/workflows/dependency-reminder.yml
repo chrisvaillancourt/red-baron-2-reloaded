@@ -1,0 +1,61 @@
+# Once a month, open an issue that lists outdated packages (DECISIONS D-131).
+# It reads the lockfile and installs nothing, so no package code runs beside the issue token.
+# A pull request that changes this file prints the report without opening an issue.
+name: Dependency reminder
+
+on:
+  schedule:
+    - cron: '0 15 1 * *'
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/dependency-reminder.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  remind:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Write the report
+        run: |
+          # pnpm outdated exits 1 when something is outdated, so check for its JSON instead.
+          pnpm outdated --format json > outdated.json || jq -e 'type == "object"' outdated.json > /dev/null
+          pnpm audit --json > audit.json || jq -e '.metadata.vulnerabilities' audit.json > /dev/null
+          node_now=$(jq -r '.devEngines.runtime.version' package.json)
+          node_new=$(curl -fsS https://nodejs.org/dist/index.json |
+            jq -r --arg major "v${node_now%%.*}." '[.[] | select(.version | startswith($major))][0].version | ltrimstr("v")')
+          pnpm_now=$(jq -r '.packageManager | ltrimstr("pnpm@")' package.json)
+          pnpm_new=$(pnpm view pnpm version)
+          {
+            echo '| | Now | Latest |'
+            echo '|---|---|---|'
+            jq -r 'to_entries[] | "| \(.key) | \(.value.current) | \(.value.latest) |"' outdated.json
+            if [ "$node_now" != "$node_new" ]; then echo "| Node | $node_now | $node_new |"; fi
+            if [ "$pnpm_now" != "$pnpm_new" ]; then echo "| pnpm | $pnpm_now | $pnpm_new |"; fi
+            echo
+            echo "Known vulnerabilities: $(jq '[.metadata.vulnerabilities[]] | add' audit.json)."
+            echo
+            echo "How to do the update: [D-131]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/DECISIONS.md#d-131--dependencies-are-updated-monthly-by-hand-on-a-reminder)."
+          } > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Open the issue, or refresh the one still open
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Monthly dependency update
+        run: |
+          open=$(gh issue list --state open --author 'app/github-actions' --json number,title |
+            jq -r --arg title "$TITLE" '[.[] | select(.title == $title)][0].number // empty')
+          if [ -n "$open" ]; then
+            gh issue edit "$open" --body-file report.md
+          else
+            gh issue create --title "$TITLE" --body-file report.md --assignee "$GITHUB_REPOSITORY_OWNER"
+          fi
