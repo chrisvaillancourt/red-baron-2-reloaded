@@ -1724,8 +1724,8 @@ The owner wants to use Claude Code cloud sessions without configuring an environ
 - **Setup lives in the repo:** a SessionStart hook (`tools/cloud/session-start.sh`) that exits at
   once outside the cloud. User-level instructions and settings don't reach a cloud VM.
 - **Pull requests only:** the hook installs a pre-push guard against `main`, because a push
-  there deploys the site. It stops mistakes, not a determined bypass; `main` has no branch
-  protection, since the owner pushes to it directly from the Mac.
+  there deploys the site. It stops mistakes, not a determined bypass; `main` had no branch
+  protection then, since the owner pushed to it directly from the Mac (D-134 changed that).
 - **What the VM is good for** (measured 2026-12-29): logic, unit and DOM tests, menus and still
   pictures. Flights run at 1–2 fps, so frame times, stutter and the full e2e suite stay on the Mac.
 - Rules for those sessions: [docs/CLOUD.md](docs/CLOUD.md).
@@ -1813,3 +1813,16 @@ and still break the game.
 - **A deploy doesn't wait for it.** It runs before the merge, and every push to `main` still has to pass the unit tests.
 - **Real time stays** where the thing itself runs on it: sound, speed measurements, the streaming limits behind the
   loading screen, and how long a message stays on the HUD, because that is time to read it.
+
+## D-134 — `main` takes only what has passed CI
+
+On 2026-12-31 pull request #47 was merged while its CI was red. Nothing broke, but every change to `main` deploys the public
+site, and only a habit stood in the way.
+
+- **The rule:** the repository ruleset "main needs a passing build" refuses any change to `main` until the `build` check
+  (`deploy.yml`) has passed on that commit. Nobody is exempt, so direct pushes stop and every change goes through a pull request.
+- **The browser tests aren't required.** They skip pull requests that change only Markdown, and a required check that never runs
+  blocks the merge for good. Read their result before merging anything else.
+- **In an emergency,** the owner can switch the rule off in the repository settings under Rules, and on again afterwards.
+- **GitHub deletes a branch when its pull request merges,** so merged branches no longer pile up. Local branches and worktrees
+  still need removing by hand (`tools/dev/worktrees.mjs`).
