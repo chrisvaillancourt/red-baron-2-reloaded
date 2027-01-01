@@ -15,7 +15,7 @@ export function createEventBus(): EventBus {
       if (!set) byType.set(type, (set = new Set()));
       const h = handler as (e: GameEvent) => void;
       set.add(h);
-      return () => set!.delete(h);
+      return () => set.delete(h);
     },
     onAny(handler) {
       any.add(handler);

@@ -306,7 +306,7 @@ function planBalloonAttack(ctx: GenCtx, s: Sortie): MissionPlan {
   addObjective(ctx, { kind: 'destroy-balloons', description: 'Flame at least one enemy observation balloon.', targetIds: ids, count: 1, primary: true });
   addObjective(ctx, { kind: 'destroy-balloons', description: `Destroy all ${ids.length} balloons.`, targetIds: ids, count: ids.length, primary: false });
   const where = describeLocation(c);
-  const orders = `The enemy\'s observation balloons ${where} are directing his guns onto our trenches. Go in fast and low, flame them, and get out. Expect heavy fire from the ground: the balloon lines are ringed with anti-aircraft guns and machine guns.`;
+  const orders = `The enemy's observation balloons ${where} are directing his guns onto our trenches. Go in fast and low, flame them, and get out. Expect heavy fire from the ground: the balloon lines are ringed with anti-aircraft guns and machine guns.`;
   return {
     title: `${s.name} ${where}`, orders, start, altitude: alt, task: 'balloon-attack',
     waypoints: [wp(ingress, alt, 'fly', { label: 'The lines' }), wp(c, terrainHeightAt(c.x, c.z) + 1000, 'attack-balloon', { targetIds: ids, label: 'Balloon line' }), wp(ingress, 800, 'fly', { label: 'Home side' }), home],
@@ -350,7 +350,7 @@ function planAirfieldAttack(ctx: GenCtx, s: Sortie): MissionPlan | undefined {
   for (let k = 0; k < 2; k++) addGround(ctx, 'aa-gun', enemySide, jitter(ctx, add(field, perp, -250), 200));
   fighterFlight(ctx, { role: 'enemy', near: field, count: enemyCount(ctx, 2), start: field, altitude: terrainHeightAt(field.x, field.z) + 600, waypoints: [wp(field, 1200, 'patrol', { duration: 600, label: field.name })], task: 'defend', spawnDelay: meetDelay(ctx, [start, ingress], field, field, -60, [-20, 20]), aceChance: 0.2 });
   addObjective(ctx, { kind: 'destroy-ground', description: `Destroy at least two hangars at ${field.name}.`, targetIds: hangarIds, count: 2, primary: true });
-  const orders = `The enemy\'s aerodrome at ${field.name} is to be attacked. Cross the lines at ${fmtAlt(ctx, alt)}, then dive on the sheds and machines on the ground. His scouts will be taking off to meet you - hit hard and leave fast.`;
+  const orders = `The enemy's aerodrome at ${field.name} is to be attacked. Cross the lines at ${fmtAlt(ctx, alt)}, then dive on the sheds and machines on the ground. His scouts will be taking off to meet you - hit hard and leave fast.`;
   return {
     title: `${s.name}: ${field.name}`, orders, start, altitude: alt, task: 'ground-attack',
     waypoints: [wp(ingress, alt, 'fly', { label: 'The lines' }), wp(field, terrainHeightAt(field.x, field.z) + 300, 'attack-ground', { targetIds: hangarIds, label: field.name }), wp(ingress, 1200, 'fly', { label: 'Home side' }), home],
@@ -379,7 +379,7 @@ function planGroundAttack(ctx: GenCtx, s: Sortie): MissionPlan {
   addObjective(ctx, { kind: 'destroy-ground', description: `Destroy at least ${Math.ceil(ids.length / 3)} targets: machine-gun posts, batteries and transport.`, targetIds: ids, count: Math.ceil(ids.length / 3), primary: true });
   addObjective(ctx, { kind: 'destroy-ground', description: 'Destroy every target.', targetIds: ids, count: ids.length, primary: false });
   const where = describeLocation(c);
-  const orders = `Go down and strafe the enemy\'s forward positions ${where}: machine-gun posts in the front line, a battery behind it, and transport on the roads. Keep moving and do not linger over the trenches - every rifle in the line will be firing at you.`;
+  const orders = `Go down and strafe the enemy's forward positions ${where}: machine-gun posts in the front line, a battery behind it, and transport on the roads. Keep moving and do not linger over the trenches - every rifle in the line will be firing at you.`;
   return {
     title: `${s.name} ${where}`, orders, start, altitude: Math.min(alt, 2000), task: 'ground-attack',
     waypoints: [wp(ingress, 1500, 'fly', { label: 'The lines' }), wp(c, terrainHeightAt(c.x, c.z) + 300, 'attack-ground', { targetIds: ids, label: 'Targets' }), wp(ingress, 1000, 'fly', { label: 'Home side' }), home],

@@ -26,9 +26,9 @@ function isTexture(v: unknown): v is Texture {
 function collectTextures(values: Iterable<unknown>, out: Set<Disposable>): void {
   for (const v of values) {
     if (isTexture(v)) out.add(v);
-    else if (v && typeof v === 'object' && 'value' in (v as object)) {
+    else if (v && typeof v === 'object' && 'value' in v) {
       // Uniform: { value: Texture | Texture[] }
-      const u = (v as { value: unknown }).value;
+      const u = v.value;
       if (isTexture(u)) out.add(u);
       else if (Array.isArray(u)) for (const t of u) if (isTexture(t)) out.add(t);
     }

@@ -26,7 +26,7 @@ function mount(): HTMLElement {
   const layer = document.createElement('div');
   layer.className = 'rb-ui';
   layer.style.cssText = 'position:fixed;inset:0';
-  layer.append(titleScreen(ctx, {} as never).el);
+  layer.append(titleScreen(ctx, {}).el);
   document.body.replaceChildren(layer);
   return layer;
 }
@@ -42,7 +42,7 @@ it.each(SIZES)('every title plaque contains its label and subtitle at %ix%i', as
   // System font stacks only (docs/ui.md), so nothing downloads; wait anyway so widths are final.
   await document.fonts.ready;
   const plaques = [...layer.querySelectorAll<HTMLButtonElement>('.title-menu .plaque')];
-  expect(plaques.some((p) => p.textContent!.includes('Airfield Defense'))).toBe(true);
+  expect(plaques.some((p) => p.textContent.includes('Airfield Defense'))).toBe(true);
   expect(getComputedStyle(plaques[0].querySelector('.sub')!).fontFamily).toContain('American Typewriter');
 
   const problems: string[] = [];

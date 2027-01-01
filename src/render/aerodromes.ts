@@ -93,7 +93,7 @@ function hut(): BufferGeometry {
   const r = new BoxGeometry(6.6, 0.2, 12.6).translate(0, 2.7, 0);
   b.deleteAttribute('uv');
   r.deleteAttribute('uv');
-  return mergeGeometries([b, r])!;
+  return mergeGeometries([b, r]);
 }
 
 function tent(): BufferGeometry {

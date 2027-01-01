@@ -91,7 +91,7 @@ function visible(host: HTMLElement, selector: string): Element[] {
 }
 /** The text of each visible element, with runs of white space as one space. */
 function texts(host: HTMLElement, selector: string): string[] {
-  return visible(host, selector).map((e) => e.textContent!.replace(/\s+/g, ' ').trim());
+  return visible(host, selector).map((e) => e.textContent.replace(/\s+/g, ' ').trim());
 }
 /** Where a marker's mark is centred, in whole px of the host; null when it isn't shown. */
 function centre(host: HTMLElement, selector: string): [number, number] | null {

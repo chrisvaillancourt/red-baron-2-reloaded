@@ -94,7 +94,7 @@ test('reports each worktree state and names only merged, clean, unlocked, non-ma
   });
   const before = await snapshot();
 
-  const { code, report, stderr } = await runCli(paths.dirty, ['--json'], tmp);
+  const { code, report, stderr } = runCli(paths.dirty, ['--json'], tmp);
   assert.equal(code, 0, stderr);
   const rows = byPath(report);
   assert.equal(report.worktrees.length, 10);
@@ -125,7 +125,7 @@ test('reports each worktree state and names only merged, clean, unlocked, non-ma
 
 test('the table ends with the candidate summary and says nothing was removed', async (t) => {
   const { root, tmp, paths } = await fixture(t);
-  const { code, stdout } = await runCli(root, [], tmp);
+  const { code, stdout } = runCli(root, [], tmp);
   assert.equal(code, 0);
   assert.match(stdout, /^path\s+branch\s+merged/);
   assert.match(stdout, /\(detached [0-9a-f]{10}\)/);
@@ -137,7 +137,7 @@ test('the table ends with the candidate summary and says nothing was removed', a
 
 test('--base changes the merge target; bad arguments exit 2', async (t) => {
   const { root, tmp, paths } = await fixture(t);
-  const { report } = await runCli(root, ['--json', '--base', 'ahead'], tmp);
+  const { report } = runCli(root, ['--json', '--base', 'ahead'], tmp);
   assert.equal(byPath(report)[paths.ahead].merged, true);
   assert.equal(byPath(report)[paths.ahead].ahead, 0);
   for (const args of [['--base'], ['--base', 'no-such-ref'], ['--bogus']]) {

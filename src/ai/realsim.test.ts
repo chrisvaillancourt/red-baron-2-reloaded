@@ -163,6 +163,7 @@ describe('AI on the real flight model', { timeout: 60_000 }, () => {
             died = t;
             return true;
           }
+          return false;
         },
       });
       return died;
@@ -224,8 +225,12 @@ describe('AI on the real flight model', { timeout: 60_000 }, () => {
       const enemy = world.addAircraft({ aircraftId: 'albatros_dv', side: 'central', x: 8600, z: 0, alt: 1500, heading: Math.PI / 2, controller: 'none' });
       enemy.controls.throttle = 0.7;
       const ctl = world.addAI(ac, 'regular');
-      if (setup === 'ammo') for (const g of ac.guns) (g.roundsLeft = 0), (g.sparesLeft = 0);
-      else ac.damage.zones.engine = 0.6;
+      if (setup === 'ammo') {
+        for (const g of ac.guns) {
+          g.roundsLeft = 0;
+          g.sparesLeft = 0;
+        }
+      } else ac.damage.zones.engine = 0.6;
       runSim(world, 300, { onStep: () => world.sideOfFrontAt(ac.state.position.x, ac.state.position.z) === "allied" && ac.state.position.x < 1500 });
       expect(ctl.phase, setup).toBe('rtb');
       expect(ac.outcome, setup).toBeNull();

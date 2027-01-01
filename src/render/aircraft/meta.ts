@@ -29,7 +29,7 @@ export interface AircraftMeta {
 
 export function metaFromUserData(ud: Record<string, unknown>, g: AircraftGeometry): AircraftMeta {
   const d = estimateMeta(g);
-  const num = (k: keyof AircraftMeta) => (typeof ud[k] === 'number' ? (ud[k] as number) : d[k]);
+  const num = (k: keyof AircraftMeta) => (typeof ud[k] === 'number' ? ud[k] : d[k]);
   return {
     uv_fuselage_len: num('uv_fuselage_len'),
     uv_fuselage_perim: num('uv_fuselage_perim'),

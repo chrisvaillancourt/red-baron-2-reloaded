@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { AircraftSpec } from '../core/types';
 import { AIRCRAFT_LIST } from '../data/aircraft';
 import { aircraftPool, fliesType } from './squadronUtil';
 
@@ -17,7 +16,7 @@ describe('AI aircraft pools', () => {
   it('do not depend on which types the player may fly', () => {
     // Player availability must not change any AI role or date pool.
     const before = allPools();
-    const original = AIRCRAFT_LIST.map((spec) => [spec as AircraftSpec, spec.flyable] as const);
+    const original = AIRCRAFT_LIST.map((spec) => [spec, spec.flyable] as const);
     try {
       for (const [spec, flyable] of original) spec.flyable = !flyable;
       expect(allPools()).toEqual(before);

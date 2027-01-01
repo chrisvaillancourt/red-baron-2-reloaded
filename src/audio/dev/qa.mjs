@@ -91,7 +91,7 @@ await page.evaluate(() => window.__bench.setListenerPreset('flight'));
 
 // Live engine: exercise everything and sample the master tap.
 const live = await page.evaluate(async () => {
-  const { audio, tap, params, emit, spawnBullets } = window.__bench;
+  const { audio, tap, params, spawnBullets } = window.__bench;
   const peaks = {};
   const sample = async (label, ms = 600) => {
     let peak = 0;

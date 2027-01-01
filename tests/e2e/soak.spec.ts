@@ -97,7 +97,7 @@ async function sample(page: Page, cdp: CDPSession, flight: number): Promise<Samp
   await cdp.send('HeapProfiler.collectGarbage');
   await page.waitForTimeout(300);
   await cdp.send('HeapProfiler.collectGarbage');
-  const { metrics } = (await cdp.send('Performance.getMetrics')) as { metrics: { name: string; value: number }[] };
+  const { metrics } = await cdp.send('Performance.getMetrics');
   const m = (n: string) => metrics.find((x) => x.name === n)?.value ?? NaN;
   const probe = await page.evaluate(async () => {
     const p = (window as unknown as Win).__probe;

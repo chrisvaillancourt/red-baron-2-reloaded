@@ -305,7 +305,7 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
       ctx.toast('Flight report copied. Paste it into the chat or save it under playtests/.');
     } catch {
       // Refused (permissions, an insecure origin): show it for copying by hand.
-      const box = h('textarea', { class: 'flight-report-text', readonly: '', rows: '14', 'aria-label': 'Flight report', spellcheck: 'false' }, text) as HTMLTextAreaElement;
+      const box = h('textarea', { class: 'flight-report-text', readonly: '', rows: '14', 'aria-label': 'Flight report', spellcheck: 'false' }, text);
       requestAnimationFrame(() => box.select());
       ctx.toast('The clipboard refused the report: copy it from the box.');
       await ctx.confirm({ title: 'Flight report', body: box, infoOnly: true, confirmLabel: 'Done', className: 'wide' });
@@ -322,7 +322,7 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
           { class: 'newspaper' },
           h('div', { class: 'masthead' }, MASTHEAD[nation]),
           h('div', { class: 'dateline' }, h('span', null, formatDate(mission.date)), h('span', null, 'Special War Edition'), h('span', null, PRICE[nation])),
-          h('div', { class: 'headline' }, report.newspaperHeadline!),
+          h('div', { class: 'headline' }, report.newspaperHeadline),
           h(
             'div',
             { class: 'cols' },
@@ -412,7 +412,7 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
     }
     // Telegram and newspaper have no in-page button: add one below.
     if (page.kind === 'telegram') stage.append(h('div', { style: 'margin-top:1.4em' }, continueBtn(true)));
-    requestAnimationFrame(() => (stage.querySelector('[data-autofocus]') as HTMLElement | null)?.focus());
+    requestAnimationFrame(() => stage.querySelector<HTMLElement>('[data-autofocus]')?.focus());
   }
 
   function finish(): void {

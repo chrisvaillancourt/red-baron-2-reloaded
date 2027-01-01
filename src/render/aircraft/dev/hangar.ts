@@ -203,9 +203,9 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 $<HTMLSelectElement>('ac').value = state.id;
 $<HTMLSelectElement>('liv').value = state.livery;
 $<HTMLSelectElement>('quality').value = state.quality;
-$<HTMLSelectElement>('ac').onchange = (e) => { state.id = (e.target as HTMLSelectElement).value as AircraftId; load(); };
-$<HTMLSelectElement>('liv').onchange = (e) => { state.livery = (e.target as HTMLSelectElement).value; load(); };
-$<HTMLSelectElement>('quality').onchange = (e) => { state.quality = (e.target as HTMLSelectElement).value as GraphicsQuality; load(); };
+$<HTMLSelectElement>('ac').onchange = (e) => { state.id = (e.target as HTMLSelectElement).value as AircraftId; void load(); };
+$<HTMLSelectElement>('liv').onchange = (e) => { state.livery = (e.target as HTMLSelectElement).value; void load(); };
+$<HTMLSelectElement>('quality').onchange = (e) => { state.quality = (e.target as HTMLSelectElement).value as GraphicsQuality; void load(); };
 $<HTMLInputElement>('rpm').oninput = (e) => { state.rpm = +(e.target as HTMLInputElement).value; };
 $<HTMLInputElement>('wig').onchange = (e) => { state.wiggle = (e.target as HTMLInputElement).checked; };
 $<HTMLInputElement>('fire').onchange = (e) => { state.firing = (e.target as HTMLInputElement).checked; };
@@ -354,4 +354,4 @@ window.__hangar = {
     }));
   },
 };
-load();
+void load();

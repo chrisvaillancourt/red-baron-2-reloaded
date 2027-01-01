@@ -1826,3 +1826,34 @@ site, and only a habit stood in the way.
 - **In an emergency,** the owner can switch the rule off in the repository settings under Rules, and on again afterwards.
 - **GitHub deletes a branch when its pull request merges,** so merged branches no longer pile up. Local branches and worktrees
   still need removing by hand (`tools/dev/worktrees.mjs`).
+
+## D-135 — A linter for mistakes, not for style
+
+The owner asked which quality tools the project needs, without rules for their own sake. The candidates were run on the
+code on 2026-12-31, and a rule was kept only for what it found or protects.
+
+- **Oxlint, with type information** (`.oxlintrc.json`, `pnpm lint`, in `pnpm check` and CI). It takes under a second. It
+  found 87 things worth fixing, none of them a bug a player could see: casts that do nothing, unused code in the `.mjs` tools
+  (which `tsc` doesn't read), and `void x` lines that hid unused values. One hid that `getLiveryTextures` ignored its date.
+- **It also holds rules that were only written down:** pure modules stay free of scene code, nothing imports a test file, and
+  sim, AI and world take chance from a seeded `Rng`. All three already held.
+- **Four compiler flags** that the code already met, or nearly: `noImplicitReturns`, `noImplicitOverride`,
+  `verbatimModuleSyntax` and `allowUnreachableCode: false`.
+- **Why Oxlint:** `typescript-eslint` supports TypeScript below 6.1, and we are on 7.1, so ESLint would need a second
+  TypeScript; it was not run. Biome found the same six unhandled promises, but marks those rules experimental. `tsrs`, a newer
+  engine for the same Oxlint rules, gave the same 87 findings and was no faster here.
+- **`--fix` did no harm with these rules.** Run on the code before the clean-up, it gave the same built game. It turns `void x` into a
+  bare `x`, which then fails the lint. One rule is left out because its fix was wrong (see the comment in the config).
+- **`oxlint-tsgolint` carries its own TypeScript.** Its version names it (7.1.2000 is 7.1.2), so update the two together.
+- **Tried and left out:**
+  - `noUncheckedIndexedAccess`: about 1,700 errors, mostly in loops over typed arrays, where the fix is a `!` that checks nothing.
+  - `exactOptionalPropertyTypes`: 92 errors, all about writing `undefined` to an optional field.
+  - Limits on file length, and rules on naming and order: taste.
+  - Knip (unused files and packages), jscpd (copied code) and import cycles: nothing unused, 0.16% copied, no cycles. The
+    linter keeps the last one; run the others by hand before a cleanup.
+  - Git hooks: every worktree shares them, and CI runs the same checks.
+- **Complexity is measured, not limited yet.** Of 1,710 functions outside tests, 96 score over 15, 16 over 40 and 3 over 100:
+  `stepOnce` (flight model), `fly` (autopilot) and `applyResult` (career debrief). A limit of 15 would flag long but plain
+  sequences of physics, and few commits marked as fixes touched the worst 22 (three at most, for `steerMission`).
+- **Formatting waits for a quiet moment.** Oxfmt would rewrite about 350 files. In a trial the built game came out identical,
+  so the only cost is conflicts with open branches. Do it in one commit when no pull request is open.

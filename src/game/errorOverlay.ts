@@ -80,7 +80,7 @@ function card(id: string, title: string, body: string, err: unknown, buttons: { 
   root.append(panel);
   document.body.append(root);
   activeError = root;
-  (panel.querySelector('button') as HTMLButtonElement | null)?.focus();
+  panel.querySelector('button')?.focus();
   return root;
 }
 

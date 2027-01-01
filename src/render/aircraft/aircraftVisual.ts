@@ -685,7 +685,7 @@ class AircraftVisualImpl implements AircraftVisual {
     const meshes = this.zoneMeshes.get(zone);
     if (!meshes || meshes.length === 0) return;
     const mesh = meshes[Math.floor(Math.random() * meshes.length)];
-    const geo = mesh.geometry as BufferGeometry;
+    const geo = mesh.geometry;
     const pos = geo.getAttribute('position');
     const index = geo.getIndex();
     const triCount = index ? index.count / 3 : pos.count / 3;
@@ -818,4 +818,5 @@ export async function createAircraftVisual(spec: AircraftSpec, livery: Livery, q
 
 // Compile-time check that the factory satisfies the shared contract.
 const _factoryCheck: AircraftVisualFactory = createAircraftVisual;
+// oxlint-disable-next-line typescript/no-meaningless-void-operator -- the check is its type, so nothing uses the value.
 void _factoryCheck;

@@ -99,7 +99,7 @@ function ruinGeometry(): BufferGeometry {
   const g = mergeGeometries(parts.map((p) => {
     p.deleteAttribute('uv');
     return p;
-  }))!;
+  }));
   return g;
 }
 
@@ -122,7 +122,7 @@ function churchGeometry(): BufferGeometry {
   const spire = spireGeometry().translate(0, 0, 16);
   colored(spire, slate);
   [nave, tower].forEach((g) => g.deleteAttribute('uv'));
-  return mergeGeometries([nave, naveRoof, tower, spire].map((g) => (g.index ? g.toNonIndexed() : g)))!;
+  return mergeGeometries([nave, naveRoof, tower, spire].map((g) => (g.index ? g.toNonIndexed() : g)));
 }
 
 

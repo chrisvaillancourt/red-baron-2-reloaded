@@ -12,7 +12,7 @@ const MODELS = fileURLToPath(new URL('../../../public/models/', import.meta.url)
 async function model(id: string): Promise<Object3D> {
   const buf = readFileSync(`${MODELS}${id}.glb`);
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-  const gltf = await new GLTFLoader().parseAsync(ab as ArrayBuffer, '');
+  const gltf = await new GLTFLoader().parseAsync(ab, '');
   return gltf.scene.getObjectByName(`Aircraft_${id}`)!;
 }
 
@@ -24,7 +24,7 @@ function meshes(root: Object3D, drawn: boolean): Mesh[] {
   return out;
 }
 
-const name = (m: Mesh) => (Array.isArray(m.material) ? m.material[0] : m.material).name as string;
+const name = (m: Mesh) => (Array.isArray(m.material) ? m.material[0] : m.material).name;
 
 /** The corners of the meshes' triangles in turn, in the model's frame. */
 function corners(root: Object3D, list: Mesh[]): Vector3[] {

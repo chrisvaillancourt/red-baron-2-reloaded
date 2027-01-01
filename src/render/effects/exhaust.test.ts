@@ -1,11 +1,10 @@
-import { PerspectiveCamera } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { WorldQuery } from '../../core/interfaces';
 import type { AircraftEntity, AircraftId } from '../../core/types';
 import { getAircraft } from '../../data/aircraft';
 import { createAircraftEntity } from '../../sim/entity';
 import { flatEnv } from '../../sim/testUtil';
-import { Vector3 } from 'three';
 import { EffectsSystem, exhaustPoint } from './effectsSystem';
 
 function plane(id: AircraftId, x: number): AircraftEntity {

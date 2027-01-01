@@ -151,7 +151,7 @@ export default async function aiEquivalence({ load, input }) {
         world.addAI(dv, 'veteran', { role: 'enemy', task: 'defend', seed: c.seed * 100 + dv.id });
       }
       const tap = harnessTap(tr);
-      runSim(world, c.seconds, { onStep: () => void tap(world) });
+      runSim(world, c.seconds, { onStep: () => tap(world) });
     } else {
       // The integrated game path: production mission build, SimCore stepping, event bus.
       const mission = c.kind === 'quick'

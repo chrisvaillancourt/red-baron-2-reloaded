@@ -90,9 +90,9 @@ function broadleaf(detail: boolean): BufferGeometry {
   const crown = paintCrown(jitterSphere(new IcosahedronGeometry(1, detail ? 1 : 0), 0.35, 11).scale(3.2, 3.6, 3.2).translate(0, 5.6, 0));
   if (detail) {
     const c2 = paintCrown(jitterSphere(new IcosahedronGeometry(1, 1), 0.4, 23).scale(2.2, 2.4, 2.2).translate(1.4, 4.4, 0.6));
-    return mergeGeometries([ni(trunk), ni(crown), ni(c2)])!;
+    return mergeGeometries([ni(trunk), ni(crown), ni(c2)]);
   }
-  return mergeGeometries([ni(trunk), ni(crown)])!;
+  return mergeGeometries([ni(trunk), ni(crown)]);
 }
 
 /** Four overlapping growth masses, with branches visible through crown gaps. */
@@ -113,19 +113,19 @@ function clusteredBroadleaf(): BufferGeometry {
     parts.push(paintCrown(jitterSphere(new IcosahedronGeometry(1, 1), 0.45, seed)
       .scale(sx, sy, sz).translate(x, y, z)));
   }
-  return mergeGeometries(parts.map(ni))!;
+  return mergeGeometries(parts.map(ni));
 }
 
 function poplar(detail: boolean): BufferGeometry {
   const trunk = paint(new CylinderGeometry(0.15, 0.25, 2.5, detail ? 6 : 4).translate(0, 1.25, 0), BARK);
   const crown = paintCrown(jitterSphere(new IcosahedronGeometry(1, detail ? 1 : 0), 0.25, 5).scale(1.5, 7, 1.5).translate(0, 8.5, 0));
-  return mergeGeometries([ni(trunk), ni(crown)])!;
+  return mergeGeometries([ni(trunk), ni(crown)]);
 }
 
 function stump(): BufferGeometry {
   const t = paint(new CylinderGeometry(0.07, 0.2, 1, 5).translate(0, 0.5, 0), new Color('#6e655a'));
   const b = paint(new CylinderGeometry(0.02, 0.07, 0.8, 3).rotateZ(0.7).translate(0.25, 0.75, 0), new Color('#5b5248'));
-  return mergeGeometries([ni(t), ni(b)])!;
+  return mergeGeometries([ni(t), ni(b)]);
 }
 
 function farTree(): BufferGeometry {

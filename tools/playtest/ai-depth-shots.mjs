@@ -178,7 +178,6 @@ for (const [name, sc] of Object.entries(SCENES)) {
       }
     };
   });
-  let prev = 0;
   const [from, to, step] = (process.env.SHOTS ?? '').split(':').map(Number);
   const shots = step > 0 ? Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step) : sc.shots;
   // WHEN=<regex>: poll every half second (to SHOTS' end, default 120 s) and shoot only while
@@ -222,9 +221,7 @@ for (const [name, sc] of Object.entries(SCENES)) {
       if (hide) await page.evaluate(() => window.__rb2.session.command('toggleHud'));
       console.log(`${file}  ${info}`);
     }
-    prev = t;
   }
-  void prev;
   console.log(name, errors.length ? `errors: ${errors.join(' | ')}` : 'no console errors');
   await page.close();
 }

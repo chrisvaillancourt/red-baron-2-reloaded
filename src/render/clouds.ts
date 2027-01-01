@@ -7,7 +7,6 @@
  * which the AI also reads, so both see the same clouds at the same mission time.
  */
 import {
-  AdditiveBlending,
   Color,
   DoubleSide,
   DynamicDrawUsage,
@@ -245,7 +244,6 @@ export class CloudLayer {
     };
     this.deckBase = mkDeck(false);
     this.deckTop = mkDeck(true);
-    void AdditiveBlending;
   }
 
   setWeather(w: Weather, sunDir: Vector3, fogDisplay: Color, overcast: number): void {
