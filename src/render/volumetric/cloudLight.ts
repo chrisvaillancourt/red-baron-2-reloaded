@@ -23,7 +23,7 @@ export const CREASE_SHADE = 0.45;
  * cloud of droplets scattering forward with g ≈ 0.85 lets through about 1 / (1 + 0.75 (1 - g) τ) of the light, leaving
  * it about evenly in all directions (radiance irradiance × T / π). `DIFFUSE_GAIN` is that 1/π, tuned by eye.
  */
-export const DIFFUSE_GAIN = 0.26;
+export const DIFFUSE_GAIN = 0.22;
 /** Share of the view that faces the sun enough to see the light through the cloud and its bright rims: (c⁺)⁴. */
 export const FORWARD_POWER = 4;
 /** `forward(c)` and `diffused(tauS)`, as the march has them. */

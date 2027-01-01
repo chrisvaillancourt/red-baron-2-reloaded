@@ -38,7 +38,7 @@ export interface Atmosphere {
  * at these visibilities has almost no haze in it (the weather's haze is haze.ts's low layer), yet its horizon is bright;
  * with the air as it is, a cloud at 25 km against a dawn sky kept a quarter of its contrast. Tuned by eye.
  */
-export const AIR_GAIN = 1.7;
+export const AIR_GAIN = 2.4;
 
 /** Preetham's sea-level extinction (1/m) of the sky dome's parameters, green channel (sky.ts has the same constants), times AIR_GAIN. */
 export function airExtinction(p: SkyParams): { rayleigh: number; mie: number } {
