@@ -24,7 +24,83 @@ import type { Weather } from '../core/types';
 import { aerodromesActiveOn, type AerodromeWorld } from '../data/aerodromes';
 import { terrainHeightAt } from '../world/terrain';
 import { bakeStatic } from './objects/bakeStatic';
-import { aerodromeGrassMaterial } from './port/aerodromes';
+import { MeshStandardNodeMaterial, type Node } from 'three/webgpu';
+import {
+  Fn,
+  abs,
+  clamp,
+  dot,
+  exp,
+  float,
+  floor,
+  fract,
+  materialColor,
+  materialOpacity,
+  min,
+  mix,
+  smoothstep,
+  uv,
+  vec2,
+  vec3,
+  vec4,
+} from 'three/tsl';
+
+type F = Node<'float'>;
+type V2 = Node<'vec2'>;
+type V3 = Node<'vec3'>;
+
+// Value noise for the worn grass, the same arithmetic as the GLSL it replaces, so the bare patches stay put.
+const aeroHash = Fn(([p]: [V2]) => {
+  const p3 = fract(vec3(p.x, p.y, p.x).mul(0.1031)).toVar();
+  p3.addAssign(dot(p3, p3.yzx.add(33.33)));
+  return fract(p3.x.add(p3.y).mul(p3.z));
+}).setLayout({ name: 'aeroHash', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] });
+
+const aeroNoise = Fn(([p]: [V2]) => {
+  const i = floor(p);
+  const f = fract(p);
+  const u = f.mul(f).mul(vec2(3).sub(f.mul(2)));
+  return mix(mix(aeroHash(i), aeroHash(i.add(vec2(1, 0))), u.x), mix(aeroHash(i.add(vec2(0, 1))), aeroHash(i.add(vec2(1, 1))), u.x), u.y);
+}).setLayout({ name: 'aeroNoise', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] });
+
+const LUMA = vec3(0.3, 0.55, 0.15);
+
+/**
+ * The landing ground's pattern on the 560 m × (runway + 120 m) decal, from its uv: the grass colour (map ×
+ * colour) made a little greyer with patchy growth, worn toward dry earth along the landing lane by the T and on
+ * the apron before the hangars, and the alpha of a ragged, feathered edge about 25 m wide into the fields.
+ */
+export function wornGrass(grass: V3, p: V2): { color: V3; alpha: F } {
+  const x = p.x.mul(560).sub(280); // metres across the field
+  const n1 = aeroNoise(p.mul(vec2(14, 22)))
+    .mul(0.65)
+    .add(aeroNoise(p.mul(vec2(37, 55)).add(3)).mul(0.35));
+  const n2 = aeroNoise(p.mul(vec2(90, 140)).add(7));
+  // Less golf course: a little greyer, with patchy growth.
+  const c = mix(vec3(dot(grass, LUMA)), grass, 0.8).mul(n1.mul(0.26).add(0.86));
+  // The landing lane near the T, worn toward dry earth, heaviest at the touchdown ends.
+  const lt = x.add(30).add(n1.sub(0.5).mul(40)).div(55);
+  const lane = exp(lt.mul(lt).negate());
+  const ends = smoothstep(0.18, 0.42, abs(p.y.sub(0.5)))
+    .mul(0.45)
+    .add(0.55);
+  const apron = smoothstep(70, 110, x)
+    .mul(float(1).sub(smoothstep(190, 230, x)))
+    .mul(float(1).sub(smoothstep(0.12, 0.2, abs(p.y.sub(0.5)))));
+  const wear = clamp(
+    lane
+      .mul(ends)
+      .mul(n1.mul(0.6).add(0.3))
+      .add(apron.mul(n1.mul(0.5).add(0.35))),
+    0,
+    1,
+  );
+  // Dry, trampled earth at the grass's own brightness, a little darker (never frosty).
+  const worn = vec3(1.12, 0.98, 0.7).mul(dot(c, LUMA)).mul(n2.mul(0.16).add(0.82));
+  // Ragged, feathered edge (about 25 m) into the surrounding ground.
+  const e = min(min(p.x, float(1).sub(p.x)).mul(560), min(p.y, float(1).sub(p.y)).mul(700));
+  return { color: mix(c, worn, wear.mul(0.7)), alpha: smoothstep(0, 24, e.add(n1.sub(0.5).mul(22))) };
+}
 
 /** Mown-grass stripes (tileable greyscale, tinted by material colour). */
 function mownTexture(): CanvasTexture {
@@ -114,7 +190,7 @@ export class AerodromeLayer {
   private readonly tentMat = new MeshStandardMaterial({ color: 0xc4b894, roughness: 0.95 });
   private readonly whiteMat = new MeshStandardMaterial({ color: 0xe8e4d8, roughness: 0.9 });
   private readonly sockMat = new MeshStandardMaterial({ color: 0xe0dcd0, roughness: 0.8, side: DoubleSide });
-  private readonly grassMat = new MeshStandardMaterial({
+  private readonly grassMat = new MeshStandardNodeMaterial({
     map: mownTexture(),
     roughness: 0.95,
     polygonOffset: true,
@@ -238,50 +314,15 @@ export class AerodromeLayer {
    * apron in front of the hangars, and a feathered, ragged edge into the fields
    * around it instead of a hard-edged carpet.
    */
+  /** The landing ground blends into the fields at its edge: transparent, drawn before other transparents, no depth write. */
   private wearGrass(): void {
     const m = this.grassMat;
+    m.name = 'aerodrome-grass';
     m.transparent = true;
     m.depthWrite = false;
-    m.onBeforeCompile = (sh) => {
-      sh.vertexShader =
-        'varying vec2 vAeroUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvAeroUv = uv;');
-      sh.fragmentShader =
-        `varying vec2 vAeroUv;
-        float aeroHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-        float aeroNoise(vec2 p) {
-          vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
-          return mix(mix(aeroHash(i), aeroHash(i + vec2(1, 0)), u.x), mix(aeroHash(i + vec2(0, 1)), aeroHash(i + vec2(1, 1)), u.x), u.y);
-        }\n` +
-        sh.fragmentShader.replace(
-          '#include <color_fragment>',
-          `#include <color_fragment>
-          {
-            vec2 uv = vAeroUv;
-            float x = uv.x * 560.0 - 280.0;                 // metres across the field
-            float n1 = aeroNoise(uv * vec2(14.0, 22.0)) * 0.65 + aeroNoise(uv * vec2(37.0, 55.0) + 3.0) * 0.35;
-            float n2 = aeroNoise(uv * vec2(90.0, 140.0) + 7.0);
-            vec3 c = diffuseColor.rgb;
-            // Less golf course: a little greyer, with patchy growth.
-            c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 0.8) * (0.86 + 0.26 * n1);
-            // The landing lane near the T, worn toward dry earth, heaviest at the touchdown ends.
-            float lt = (x + 30.0 + (n1 - 0.5) * 40.0) / 55.0;
-            float lane = exp(-lt * lt);
-            float ends = 0.55 + 0.45 * smoothstep(0.18, 0.42, abs(uv.y - 0.5));
-            float apron = smoothstep(70.0, 110.0, x) * (1.0 - smoothstep(190.0, 230.0, x)) * (1.0 - smoothstep(0.12, 0.2, abs(uv.y - 0.5)));
-            float wear = clamp(lane * ends * (0.3 + 0.6 * n1) + apron * (0.35 + 0.5 * n1), 0.0, 1.0);
-            // Dry, trampled earth at the grass's own brightness, a little darker (never frosty).
-            float lum = dot(c, vec3(0.3, 0.55, 0.15));
-            vec3 worn = vec3(1.12, 0.98, 0.7) * lum * (0.82 + 0.16 * n2);
-            diffuseColor.rgb = mix(c, worn, wear * 0.7);
-            // Ragged, feathered edge (about 25 m) into the surrounding ground.
-            float e = min(min(uv.x, 1.0 - uv.x) * 560.0, min(uv.y, 1.0 - uv.y) * 700.0);
-            diffuseColor.a *= smoothstep(0.0, 24.0, e + (n1 - 0.5) * 22.0);
-          }`,
-        );
-    };
-    m.customProgramCacheKey = () => 'rb2-aero-grass-v1';
-    // PORT: WebGPURenderer ignores the hook above; this draws the plain grass.
-    aerodromeGrassMaterial(m);
+    const worn = wornGrass(materialColor.rgb, uv());
+    m.colorNode = vec4(worn.color, 1);
+    m.opacityNode = materialOpacity.mul(worn.alpha);
   }
 
   /** Tint the mown grass to the season palette. */
