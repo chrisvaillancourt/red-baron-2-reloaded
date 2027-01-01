@@ -3,8 +3,8 @@
  * what covers the player's view of a damaged target stays about as it was. This measures the smoke between a chase
  * camera and the aircraft it follows, as the sum of each particle's opacity times how much of its disc the sight
  * line crosses, and compares it with the same measure of the trail before step 7 (recorded from 12e3373).
- * Flames are left out: they share the pool but are not smoke, and the flames before step 7 sat in the same place,
- * added to the picture.
+ * Flames are left out. They sit where the old ones did, but cover what is behind them, where the old ones only
+ * brightened it: that is meant (D-149), and only an aircraft that is already burning has them.
  */
 import { PerspectiveCamera, Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';

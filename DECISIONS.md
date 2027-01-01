@@ -2082,8 +2082,9 @@ Part of step 7 of the [visuals plan](docs/visuals.md#7-fire-and-smoke). Added fl
   so no see-through gap lies between flame and smoke.
 - **A burning aircraft's flame grows with distance,** up to 1.7 times as wide and a third longer at 400 m, so a burning target reads as
   burning at 200 to 400 m.
-- **Flames hide what is behind them,** so the smoke-cover check (`smokeCover.test.ts`) leaves them out: the old flames sat in the same
-  place, added. The trail's smoke is a little thinner than before, to pay for the smoke that now starts right behind the flame, so the
+- **Flames hide what is behind them,** where the old ones only brightened it. So a burning aircraft is covered a little more from straight
+  behind; an aircraft that isn't burning trails no flame, and the AI sees neither. The smoke-cover check (`smokeCover.test.ts`) measures
+  smoke alone. The trail's smoke is a little thinner than before, to pay for the smoke that now starts right behind the flame, so the
   check measures 3% more than before step 7, within its 15%.
 - **A burning aircraft's fire light sits 7 m behind it and a little low, at power 50.** At 5 m back and 0.8 m up, at power 100, its
   1/d² falloff bleached the upper wing white from 15 m.

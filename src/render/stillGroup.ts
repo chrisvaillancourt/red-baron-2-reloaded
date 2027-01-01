@@ -36,8 +36,13 @@ function freeze(o: Object3D): void {
 export class StillGroup extends Group {
   /** Set until the first frame has placed the group and all it holds. */
   private unplaced = true;
-  /** Counts every add and remove: what it holds changed (the far shadow map redraws on it, `sunShadows.ts`). */
+  /** Counts every add and remove, and `changed`: what it shows is different (the far shadow map redraws on it, `sunShadows.ts`). */
   version = 0;
+
+  /** Say that something inside was shown or hidden. */
+  changed(): void {
+    this.version++;
+  }
 
   constructor(name = '') {
     super();

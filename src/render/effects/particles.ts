@@ -548,7 +548,7 @@ export class ParticlePool {
     // Back-to-front order for alpha pools, every frame: a flame and the smoke round it swap places as the camera
     // moves and as puffs are born and die, and an order kept from an earlier frame (the old rule sorted every third
     // frame, and reused that order only while the count held) pops. Each key is the distance in centimeters above
-    // the particle's index, so the typed array's own numeric sort (no comparator, no garbage) orders them, nearest
+    // the particle's index, so the typed array's own numeric sort (no comparator, no copies) orders them, nearest
     // first; the loop below reads them from the far end.
     const keys = sort && this.n > 1 ? this.keys.subarray(0, this.n) : null;
     if (keys) {
@@ -600,6 +600,7 @@ export class ParticlePool {
       X[o * 4 + 3] = this.fxs[i * 4 + 3];
     }
     this.geo.instanceCount = this.n;
+    if (this.n === 0) return; // nothing to upload, and WebGL takes a range of length 0 as the whole buffer
     for (const a of [this.aPos, this.aCol, this.aMisc, this.aVel, this.aFx]) {
       a.clearUpdateRanges();
       a.addUpdateRange(0, this.n * a.itemSize);

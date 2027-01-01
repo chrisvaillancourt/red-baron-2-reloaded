@@ -25,6 +25,7 @@ import {
   abs,
   attribute,
   cameraPosition,
+  cameraViewMatrix,
   cos,
   diffuseColor,
   dot,
@@ -48,7 +49,6 @@ import {
   pow,
   renderGroup,
   saturate,
-  screenCoordinate,
   sin,
   smoothstep,
   specularColor,
@@ -522,19 +522,25 @@ export function leafyShadowGeometry(kind: TreeKind): BufferGeometry {
 
 /** The share of a bare winter crown's texels that cast a shadow. */
 export const BARE_SHADOW = 0.3;
+/** The size of the specks of sunlight in a bare crown's shadow, m. */
+const SHADOW_CELL_M = 0.25;
 
 /** Interleaved gradient noise (Jimenez 2014): an even, fine dither in [0, 1) from a pixel's coordinate. */
 const dither = (p: Node<'vec2'>) => fract(float(52.9829189).mul(fract(dot(floor(p), vec2(0.06711056, 0.00583715)))));
 
 /**
  * For the tree material's `maskShadowNode` in winter: a bare crown keeps BARE_SHADOW of its texels in the shadow
- * maps, in a fixed dither, so it casts a thin, dappled shadow, not a solid one. The maps land on whole texels, so the
- * pattern holds still on the ground. Only in winter: a discard in every tree's shadow shader would cost the rest
+ * maps, so it casts a thin, dappled shadow, not a solid one. The dither follows the sun's rays over the ground, in
+ * cells of SHADOW_CELL_M: a map moves with the camera, so one that followed the map's own texels changed in every
+ * frame of a flight. Every leaf along one ray gets the same answer, so a crown's front and back don't add up. Only in winter: a discard in every tree's shadow shader would cost the rest
  * of the year for nothing.
  */
 export function bareShadowMask(bare: UniformNode<'float', number>): Node<'bool'> {
   const keep = mix(float(1), float(BARE_SHADOW), bare.mul(attribute<'float'>('crown', 'float')));
-  return dither(screenCoordinate.xy).lessThan(keep);
+  // The view of a shadow camera, without its place: metres across the sun's rays, from the world's origin. Wrapped,
+  // because the dither's fractions run out of digits far from the origin.
+  const cell = floor(cameraViewMatrix.mul(vec4(positionWorld, 0)).xy.div(SHADOW_CELL_M));
+  return dither(cell.sub(floor(cell.div(1024)).mul(1024))).lessThan(keep);
 }
 
 /** The tree material, with its winter look: crowns see-through twigs (alpha-to-coverage, no sorting). */

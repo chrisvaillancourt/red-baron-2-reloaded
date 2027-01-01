@@ -329,7 +329,10 @@ export class TownLayer {
       const d = Math.max(0, Math.hypot(t.cx - cam.x, t.cz - cam.z) - TILE * 0.71);
       t.group.visible = t.built && d < R;
       // Lanes and gardens: near the tile (by preset) and below 2,500 m.
-      t.detail.visible = d < this.q.townDetailDistance && agl < 2500;
+      const near = d < this.q.townDetailDistance && agl < 2500;
+      if (near === t.detail.visible) continue;
+      t.detail.visible = near;
+      if (t.built) this.group.changed(); // garden trees and hedges cast into the far shadow map
     }
   }
 
