@@ -315,6 +315,26 @@ describe('PaintPlan', () => {
     expect(plan.finestReady).toBe(0);
   });
 
+  it('a partial jump still repaints stale land in the part of the window it keeps', () => {
+    const { plan, painted, run } = recordPlan(64, 1, 4);
+    run(0, 0);
+    // Stale land near the camera, then a move of 20 texels: more than a quarter of the window is new, the rest is kept.
+    plan.invalidate(-4, -4, 4, 4);
+    painted.length = 0;
+    run(20, 0, 64 * 8);
+    for (let i = 0; i < 50 && !plan.idle; i++) run(20, 0, 64 * 8);
+    expect(plan.idle).toBe(true);
+    const w = plan.window(0);
+    expect(w.x).toBeLessThanOrEqual(-4); // the stale land is still in the window
+    const covered = (x: number, z: number) => painted.some((t) => t.rect.x0 <= x && t.rect.x1 > x && t.rect.z0 <= z && t.rect.z1 > z);
+    for (const [x, z] of [
+      [-4, -4],
+      [3, 3],
+      [0, 0],
+    ])
+      expect(covered(x, z), `texel ${x}, ${z}`).toBe(true);
+  });
+
   it('invalidateAll keeps the old picture readable until the repaint is done', () => {
     const { plan, run } = recordPlan();
     run(0, 0);

@@ -221,6 +221,17 @@ export class PaintPlan {
     }
   }
 
+  /** Not readable until repainted: stale land in the part of the window kept is painted with the new strips. */
+  private staleToPending(l: Level): void {
+    const B = this.block;
+    for (const key of l.stale) {
+      const { bx, bz } = blockOf(key);
+      const c = clip({ x0: bx * B, z0: bz * B, x1: bx * B + B, z1: bz * B + B }, l.at!, this.size);
+      if (c) l.pending.push(c);
+    }
+    l.stale.clear();
+  }
+
   /**
    * Follow the camera at (x, z) metres and return what to paint this frame (`recovery`: the budget while a level is
    * not readable, default `budget`). New strips of a readable level are
@@ -266,7 +277,7 @@ export class PaintPlan {
       else {
         if (a > (n * n) / 4) {
           l.ready = false;
-          l.stale.clear();
+          this.staleToPending(l);
         }
         l.pending.push(...strips);
       }
