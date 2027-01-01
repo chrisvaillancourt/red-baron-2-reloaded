@@ -50,6 +50,7 @@ export interface UiCatalog {
 const BLACK = '#161412';
 const WHITE = '#f2ede0';
 
+// prettier-ignore
 const DEFAULT_MEDALS: Record<string, MedalDisplay> = {
   'iron-cross-2': { name: 'Iron Cross, 2nd Class', nation: 'germany', ribbon: [[BLACK, 2], [WHITE, 1], [BLACK, 4], [WHITE, 1], [BLACK, 2]], shape: 'cross-patee', metal: '#c8c8c0', enamel: BLACK, precedence: 10 },
   'iron-cross-1': { name: 'Iron Cross, 1st Class', nation: 'germany', ribbon: [[BLACK, 2], [WHITE, 1], [BLACK, 4], [WHITE, 1], [BLACK, 2]], shape: 'cross-patee', metal: '#d8d8d0', enamel: BLACK, precedence: 20 },
@@ -66,6 +67,7 @@ const DEFAULT_MEDALS: Record<string, MedalDisplay> = {
   'medal-of-honor': { name: 'Medal of Honor', nation: 'usa', ribbon: [['#4a7fc0', 1]], shape: 'star', metal: '#d4b25a', precedence: 100 },
 };
 
+// prettier-ignore
 const DEFAULT_RANKS: Record<string, RankDisplay> = {
   // German
   'flieger': { title: 'Flieger', abbrev: 'Flg.' },
@@ -92,6 +94,7 @@ const DEFAULT_RANKS: Record<string, RankDisplay> = {
   'first-lieutenant': { title: 'First Lieutenant', abbrev: '1st Lt.' },
 };
 
+// prettier-ignore
 const DEFAULT_ACES: AceDisplay[] = [
   { id: 'richthofen', name: 'Manfred von Richthofen', nation: 'germany', victories: 80, epithet: 'The Red Baron', aircraft: 'Fokker Dr.I' },
   { id: 'udet', name: 'Ernst Udet', nation: 'germany', victories: 62, aircraft: 'Fokker D.VII' },
@@ -224,6 +227,7 @@ export function warPeriodFor(date: string): (typeof WAR_PERIODS)[number] {
   return p;
 }
 
+// prettier-ignore
 export const FIRST_NAMES: Record<Nation, string[]> = {
   germany: ['Karl', 'Otto', 'Hans', 'Friedrich', 'Wilhelm', 'Ernst', 'Kurt', 'Heinrich', 'Walter', 'Paul', 'Erich', 'Fritz'],
   britain: ['Arthur', 'Cecil', 'Harold', 'Reginald', 'William', 'Albert', 'George', 'Edward', 'Thomas', 'Frederick', 'Leonard', 'Percy'],
@@ -231,6 +235,7 @@ export const FIRST_NAMES: Record<Nation, string[]> = {
   usa: ['Eddie', 'Frank', 'Douglas', 'Elliott', 'Reed', 'James', 'Harold', 'Lawrence', 'Raoul', 'Hamilton', 'David', 'Walter'],
 };
 
+// prettier-ignore
 export const LAST_NAMES: Record<Nation, string[]> = {
   germany: ['Hartmann', 'Weber', 'von Lindau', 'Krüger', 'Schäfer', 'Brandt', 'von Arnim', 'Neumann', 'Vogel', 'Keller', 'Baumer', 'Lorenz'],
   britain: ['Ashworth', 'Bellamy', 'Carrington', 'Fairfax', 'Hawkins', 'Pemberton', 'Thornton', 'Whitcombe', 'Harrow', 'Leighton', 'Marsh', 'Tennant'],

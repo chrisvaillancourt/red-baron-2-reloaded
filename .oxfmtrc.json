@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 140,
+  "singleQuote": true,
+  "sortPackageJson": false,
+  "ignorePatterns": [
+    // Prose, settings and captured data keep the layout they were written with.
+    "**/*.{md,html,json,jsonc,yml,yaml}",
+    "tools/dev/fixtures/**",
+    // Tables, which are easier to check with one row to a line. For a table inside other code, put
+    // `// prettier-ignore` above it instead.
+    "src/data/{aces,aerodromes,aircraft,airfieldDefense,geography,liveries,medals,ranks,squadrons}.ts",
+    "src/world/frontline.ts"
+  ]
+}

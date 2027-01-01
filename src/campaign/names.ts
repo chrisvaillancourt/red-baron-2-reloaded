@@ -8,6 +8,7 @@ import type { CareerDifficulty } from '../core/campaignTypes';
 import { ranksFor } from '../data/ranks';
 import { Rng, seedFrom } from './rng';
 
+// prettier-ignore
 const FIRST: Record<Nation, string[]> = {
   germany: ['Hans', 'Karl', 'Otto', 'Friedrich', 'Wilhelm', 'Ernst', 'Heinrich', 'Walter', 'Kurt', 'Paul', 'Fritz', 'Josef', 'Hermann', 'Werner', 'Erich', 'Rudolf', 'Georg', 'Ludwig', 'Max', 'Franz'],
   britain: ['William', 'John', 'Arthur', 'Harold', 'Frederick', 'George', 'Thomas', 'Charles', 'Edward', 'Albert', 'Henry', 'Reginald', 'Cecil', 'Geoffrey', 'Hugh', 'Ronald', 'Leonard', 'Stanley', 'Percy', 'Alan'],
@@ -15,6 +16,7 @@ const FIRST: Record<Nation, string[]> = {
   usa: ['James', 'John', 'Robert', 'Charles', 'George', 'Frank', 'Harold', 'Walter', 'Joseph', 'Edward', 'Thomas', 'William', 'Harry', 'Lawrence', 'Samuel', 'Paul', 'Howard', 'Ralph', 'Lloyd', 'Everett'],
 };
 
+// prettier-ignore
 const LAST: Record<Nation, string[]> = {
   germany: ['Müller', 'Schmidt', 'Schneider', 'Fischer', 'Weber', 'Wagner', 'Becker', 'Hoffmann', 'Schäfer', 'Koch', 'Richter', 'Klein', 'Wolf', 'Neumann', 'Schwarz', 'Zimmermann', 'Braun', 'Krüger', 'Hartmann', 'Lange', 'Werner', 'Krause', 'Lehmann', 'Köhler', 'von Stein', 'von Arnim', 'Brandt', 'Vogel'],
   britain: ['Smith', 'Jones', 'Taylor', 'Brown', 'Williams', 'Wilson', 'Evans', 'Thomas', 'Roberts', 'Walker', 'Wright', 'Robinson', 'Thompson', 'White', 'Hughes', 'Edwards', 'Green', 'Hall', 'Wood', 'Harris', 'Clarke', 'Jackson', 'Fletcher', 'Barker', 'Maxwell', 'Fraser', 'Campbell', 'Stewart'],
@@ -27,6 +29,7 @@ export interface RosterPilot {
   skill: SkillLevel;
 }
 
+// prettier-ignore
 const SKILL_TABLE: Record<CareerDifficulty, readonly (readonly [SkillLevel, number])[]> = {
   recruit: [['regular', 3], ['veteran', 5], ['ace', 2]],
   pilot: [['novice', 2], ['regular', 5], ['veteran', 3]],
