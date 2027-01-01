@@ -461,6 +461,20 @@ export const SCENES = [
     query: { town: 'Vert Galand', alt: 60, pitch: -10, yaw: 45, date: '1917-01-20', tod: 'midday', cover: 0.1, back: 700 },
   },
   {
+    name: 'shadow-town-dawn-300',
+    tags: ['shadows'],
+    title: 'A town at dawn, Cassel from 300 m: houses, gardens and hedges in long shadows',
+    page: 'world',
+    query: { town: 'Cassel', alt: 300, pitch: -18, date: '1917-07-01', tod: 'dawn', cover: 0.1, back: 900 },
+  },
+  {
+    name: 'shadow-hedges-dawn-60',
+    tags: ['shadows'],
+    title: 'Hedged fields at dawn, near Doullens from 60 m',
+    page: 'world',
+    query: { town: 'Doullens', alt: 60, pitch: -9, date: '1917-07-01', tod: 'dawn', cover: 0.1, back: 900 },
+  },
+  {
     name: 'film-shadow-pass',
     tags: ['films', 'shadows'],
     filmOnly: true,
@@ -670,6 +684,19 @@ function fireSmokeScenes() {
       title: 'A burning aircraft’s flames from 15 m, midday',
       page: 'world',
       query: { ...place, tod: 'midday' },
+      act: (a) => {
+        window.__harness.spawnDemo();
+        window.besideDemo(a);
+      },
+      actArg: { i: 1, d: 15 },
+      seconds: 7,
+    },
+    {
+      name: 'fs-flames-close-dusk',
+      tags: ['fire-smoke', 'fs-close'],
+      title: 'A burning aircraft’s flames from 15 m, dusk',
+      page: 'world',
+      query: { ...place, tod: 'dusk' },
       act: (a) => {
         window.__harness.spawnDemo();
         window.besideDemo(a);
