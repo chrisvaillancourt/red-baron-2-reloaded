@@ -29,15 +29,13 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 |---|---|---|
 | Stutter | live | The pauses fixed in D-127 are gone, and the rare 100 ms gap between frames is not the game's: headless Chrome sat idle through it ([Q-16](BACKLOG-ARCHIVE.md#q-16--rare-100-ms-gap-between-frames)). Ten flights in a visible window at 1280×720 kept up with the 120 Hz screen without a late frame. At a real window size High ran at about 120 fps with no late frame, and the steady 30 fps in older human flights was almost certainly the browser's Energy Saver ([Q-17](BACKLOG-ARCHIVE.md#q-17--frame-rate-in-real-play)). |
 | Refactors | live | Owner flies it. `pnpm demo:damage` sets off bullet holes, a fire, a lost wing, the red flash and a gunner following an enemy. Also to look at: messages, sound, the map in flight, and the briefing map while the window is resized. For the game before the refactors, make a worktree of `264b127` with `git worktree add --detach ../rb2r-refactor-main 264b127`, run `sfw pnpm install` there, and add `--port 5175 --root ../rb2r-refactor-main` to the demo. Speed, still pictures and whole missions already match or beat that version ([D-130](../DECISIONS.md)). |
+| Visuals | `feat/visuals-ambition` and a branch for each step | The owner said on 2027-01-01 to work through the [visuals plan](visuals.md): nine steps to a much better-looking game, starting with step 1. Each step gets a pull request with before and after examples. The move to WebGPU also waits for the owner's iPhone check. |
 | — | — | Waiting on the owner's iPhone and Xbox playtest, which now includes a graphics check of the visuals pass ([checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)) and the Q-07 and Q-09 decisions. |
 
 ## Next
 
 Each waits for the owner's word:
 
-- **Visuals:** nine steps to a much better-looking game. First lighten the scene, then move to WebGPU with the same picture, paint the
-  ground once instead of in every frame, then volumetric clouds and lit haze. Prototypes show the look and the speed: [visuals plan](visuals.md).
-  Asked on 2027-01-01: may step 1 and the WebGPU trial in step 2 start, with the results shown before the full move?
 - **Defer:** the bugs found during and after the refactors, H-35, H-37 and H-39 to H-42, each until its trigger.
 - **Defer:** a near miss can slightly heal a wounded pilot (H-46). Fixing it changes every fight a little.
 
