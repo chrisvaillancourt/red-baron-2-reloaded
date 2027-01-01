@@ -416,6 +416,8 @@ export class ParticlePool {
   private readonly aVel: InstancedBufferAttribute;
   private readonly aFx: InstancedBufferAttribute;
   private readonly geo: InstancedBufferGeometry;
+  private readonly attrs: readonly InstancedBufferAttribute[];
+  private readonly ranges: { start: number; count: number }[];
   readonly material: ParticleMaterial;
 
   constructor(capacity: number, additive: boolean, opts: ParticleOptions = {}) {
@@ -449,6 +451,8 @@ export class ParticlePool {
     this.geo.setAttribute('iMisc', this.aMisc);
     this.geo.setAttribute('iVel', this.aVel);
     this.geo.setAttribute('iFx', this.aFx);
+    this.attrs = [this.aPos, this.aCol, this.aMisc, this.aVel, this.aFx];
+    this.ranges = this.attrs.map(() => ({ start: 0, count: 0 }));
     this.geo.instanceCount = 0;
     this.material = createParticleMaterial(additive, opts);
     this.mesh = new Mesh(this.geo, this.material);
@@ -623,9 +627,13 @@ export class ParticlePool {
     }
     this.geo.instanceCount = this.n;
     if (this.n === 0) return; // nothing to upload, and WebGL takes a range of length 0 as the whole buffer
-    for (const a of [this.aPos, this.aCol, this.aMisc, this.aVel, this.aFx]) {
-      a.clearUpdateRanges();
-      a.addUpdateRange(0, this.n * a.itemSize);
+    // One range object per attribute, kept: addUpdateRange would make a new one each frame.
+    for (let k = 0; k < this.attrs.length; k++) {
+      const a = this.attrs[k];
+      const range = this.ranges[k];
+      range.count = this.n * a.itemSize;
+      a.updateRanges.length = 0;
+      a.updateRanges.push(range);
       a.needsUpdate = true;
     }
   }
