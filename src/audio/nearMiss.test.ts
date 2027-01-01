@@ -34,6 +34,16 @@ describe('NearMisses', () => {
     expect(passes([bullet(13), bullet(5, 'allied')], 60)).toEqual([]);
   });
 
+  it('hears nothing when the camera jumps across a bullet far from both places', () => {
+    const near = new NearMisses();
+    const b = bullet(5);
+    const heard: number[] = [];
+    const look = (z: number) => near.update([b], 'allied', new Vector3(0, 0, z), (_from, distance) => heard.push(distance));
+    look(0); // the bullet is 200 m off on one side
+    look(-400); // and now on the other
+    expect(heard).toEqual([]);
+  });
+
   it('does not join the path of a spent bullet to that of a new one in the same object', () => {
     const near = new NearMisses();
     const b = bullet(5);
