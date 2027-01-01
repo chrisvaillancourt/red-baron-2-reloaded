@@ -7,7 +7,8 @@
 import { Vector3 } from 'three';
 import type { AircraftOutcome, DamageZone, GameEvent, GunType } from '../../core/types';
 
-const TYPES = [
+/** The event types the tape keeps. */
+export const RECORDED_EVENT_TYPES = [
   'gun-fired',
   'bullet-hit',
   'bullet-impact-ground',
@@ -30,6 +31,7 @@ const TYPES = [
   'flak-burst',
   'collision',
 ] as const satisfies readonly GameEvent['type'][];
+const TYPES = RECORDED_EVENT_TYPES;
 
 export type RecordedEventType = (typeof TYPES)[number];
 export type RecordedEvent = Extract<GameEvent, { type: RecordedEventType }>;
