@@ -184,12 +184,16 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
     return normal;
   })() as unknown as V3;
 
+  let palette: TerrainPalette | null = null;
   return {
     material,
     uniforms: u,
     painted,
     setPalette: (pal) => {
+      if (pal === palette) return;
+      palette = pal;
       u.setPalette(pal);
+      // Repainted while the old picture is read (setEnvironment sets the palette again for every mission).
       painted?.invalidateAll();
     },
     setMask: (m, rect) => {
