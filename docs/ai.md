@@ -51,6 +51,9 @@ fights, and hands the rest to parts that each keep their own state:
 | Part | Owns |
 |---|---|
 | `Formation` (`formation.ts`) | Who leads him, his slot and landing lane, whether he holds formation under attack. |
+| `Guns` (`guns.ts`) | Where he points the nose to hit, how he misjudges the lead, his bursts, and clearing jams. |
+| `BoomZoom` (`boomZoom.ts`) | The dive-and-zoom cycle against one target, for pilots who would be out-turned. Off by default. |
+| `TargetAttack` (`targetAttack.ts`) | His passes at a balloon or a ground target. |
 | `BombRun` (`bombRun.ts`) | The run over a target and the release, his own or on his leader's signal. |
 | `Takeoff`, `Landing` (`airfield.ts`) | The roll and climb-out; the circuit, approach and landing. |
 | `GoingHome` (`goingHome.ts`) | Why he goes home, the way there, and the cloud he hides in. |

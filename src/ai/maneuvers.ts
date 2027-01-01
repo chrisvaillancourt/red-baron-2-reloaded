@@ -169,7 +169,19 @@ const _r = new Vector3();
 const _rel = new Vector3();
 const _v = new Vector3();
 
-// oxlint-disable-next-line eslint/complexity -- over the limit when it was set
+/** How long a manoeuvre is flown, s. The others last 3 to 5. */
+const DURATION_S: Partial<Record<ManeuverKind, number>> = {
+  'split-s': 6,
+  extend: 8,
+  jink: 5,
+  'brake-turn': 4,
+  scissors: 6,
+  'dive-zoom': 12,
+  reversal: 2.5,
+};
+
+const opposite = (side: 1 | -1): 1 | -1 => (side === 1 ? -1 : 1);
+
 export function chooseDefensive(
   self: AircraftEntity,
   attacker: AircraftEntity | undefined,
@@ -185,95 +197,81 @@ export function chooseDefensive(
   escalation?: Escalation,
 ): Maneuver {
   const f = forwardOf(self.state.orientation, _f);
-  const r = _r.set(-f.z, 0, f.x).normalize();
   let side: 1 | -1 = rng() < 0.5 ? 1 : -1;
   let range = Infinity;
   if (attacker) {
     _rel.copy(attacker.state.position).sub(self.state.position);
     range = _rel.length();
     // Turn toward the attacker's side to maximise angle-off and force an overshoot.
-    side = _rel.dot(r) >= 0 ? 1 : -1;
+    side = _rel.dot(_r.set(-f.z, 0, f.x).normalize()) >= 0 ? 1 : -1;
   }
   // Camel/Dr.I-style torque: rotary types break right more readily.
   if (self.spec.performance.engineType === 'rotary' && rng() < 0.3) side = 1;
-  const t = profile.t;
   const roll = rng();
-  const low = agl < LOW_AGL;
-  let kind: ManeuverKind;
-  // Closing speed of the attacker (m/s, positive = closing).
-  const closing =
-    attacker && range < Infinity ? -_rel.dot(_v.copy(attacker.state.velocity).sub(self.state.velocity)) / Math.max(range, 1) : 0;
-  const skilled = !!escalation && t >= 0.25 && !traits.isTwoSeater && !!attacker;
+  const skilled = !!escalation && profile.t >= 0.25 && !traits.isTwoSeater && !!attacker;
   const ladder = skilled && escalation.mode === 'ladder';
-  if (ladder && escalation.level >= 1) {
+  let kind: ManeuverKind;
+  if (!skilled || escalation.level < 1) {
+    kind = firstManeuver(self, attacker, traits, profile.t, agl, range, roll, homeDir !== undefined, meetBounce);
+  } else if (ladder) {
     kind = ladderStep(self, attacker, traits, profile, agl, range, homeDir);
     // A reversal is the point of the ladder: turn away from the attacker's side.
-    if (kind === 'scissors') side = side === 1 ? -1 : 1;
-  } else if (skilled && escalation.level >= 1) {
+    if (kind === 'scissors') side = opposite(side);
+  } else {
+    // Closing speed of the attacker (m/s, positive = closing).
+    const closing = -_rel.dot(_v.copy(attacker.state.velocity).sub(self.state.velocity)) / Math.max(range, 1);
     kind = escalate(profile, agl, range, closing, escalation, lagging(self, attacker));
     // Reverse the turn he was in, so the attacker's lead is suddenly wrong (after the rotary
     // torque bias above, which must not turn a reversal back into the same break).
-    if (kind === 'reversal') {
-      const last = escalation.lastSide ?? side;
-      side = last === 1 ? -1 : 1;
-    }
-  } else if (low) {
-    // Extending only works with a lead: a pursuer inside ~450 m just follows and shoots.
-    const faster = !attacker || self.state.airspeed >= attacker.state.airspeed - 2;
-    const canExtend = homeDir !== undefined && faster && range > 450;
-    if (traits.isTwoSeater) kind = canExtend && roll < 0.4 ? 'extend' : roll < 0.7 ? 'jink' : 'break';
-    else if (t < 0.25) kind = roll < 0.6 ? 'break' : 'jink';
-    else if (canExtend && traits.style === 'energy' && roll < 0.45) kind = 'extend';
-    else kind = 'break';
-  } else if (
-    meetBounce &&
-    attacker &&
-    t > 0.6 &&
-    !traits.isTwoSeater &&
-    attacker.state.position.y > self.state.position.y + 150 &&
-    range < 1000
-  ) {
-    // Dicta Boelcke: "if your opponent dives on you, do not try to evade his onslaught,
-    // but fly to meet it": a climbing turn into a bounce from above (often out of the sun).
-    kind = 'climbing-turn';
-  } else if (traits.isTwoSeater) kind = roll < 0.6 ? 'jink' : 'break';
-  else if (t < 0.25) kind = roll < 0.45 ? 'break' : roll < 0.75 ? 'jink' : 'extend';
-  else if (traits.style === 'energy' && agl > 700 && roll < 0.45) kind = 'spiral';
-  else if (agl > 1000 && t > 0.6 && roll < 0.2) kind = 'split-s';
-  else if (roll < 0.65) kind = 'break';
-  else if (roll < 0.85) kind = 'climbing-turn';
-  else kind = 'jink';
+    if (kind === 'reversal') side = opposite(escalation.lastSide ?? side);
+  }
   // A jink with a man close behind keeps the aircraft nearly straight: the worst defence
   // measured. Pilots above novice turn instead when escalation is on.
   if (skilled && !ladder && kind === 'jink' && range < NO_JINK_RANGE_M) kind = agl > SPIRAL_AGL ? 'spiral' : 'break';
-  const duration =
-    kind === 'split-s'
-      ? 6
-      : kind === 'extend'
-        ? 8
-        : kind === 'jink'
-          ? 5
-          : kind === 'brake-turn'
-            ? 4
-            : kind === 'scissors'
-              ? 6
-              : kind === 'dive-zoom'
-                ? 12
-                : kind === 'reversal'
-                  ? 2.5
-                  : 3 + 2 * rng();
   return {
     kind,
     side,
     start: now,
-    until: now + duration,
+    until: now + (DURATION_S[kind] ?? 3 + 2 * rng()),
     heading0: headingOf(f),
     nextReverse: now + 1 + rng(),
-    low,
+    low: agl < LOW_AGL,
     homeDir: homeDir ? homeDir.clone().setY(0).normalize() : undefined,
     ...(kind === 'brake-turn' ? { brakeSpeed: traits.stallSpeed * 1.45 } : {}),
     ...(kind === 'dive-zoom' ? { zoomAt: Math.min(traits.maxSafeDiveSpeed * 0.95, self.state.airspeed + 25) } : {}),
   };
+}
+
+/** His answer to an attacker he hasn't tried to shake yet, by skill `t`, height, airframe and a `roll` of the dice. */
+function firstManeuver(
+  self: AircraftEntity,
+  attacker: AircraftEntity | undefined,
+  traits: AircraftTraits,
+  t: number,
+  agl: number,
+  range: number,
+  roll: number,
+  knowsHome: boolean,
+  meetBounce: boolean,
+): ManeuverKind {
+  const energy = traits.style === 'energy';
+  if (agl < LOW_AGL) {
+    // Extending only works with a lead: a pursuer inside ~450 m just follows and shoots.
+    const faster = !attacker || self.state.airspeed >= attacker.state.airspeed - 2;
+    const canExtend = knowsHome && faster && range > 450;
+    if (traits.isTwoSeater) return canExtend && roll < 0.4 ? 'extend' : roll < 0.7 ? 'jink' : 'break';
+    if (t < 0.25) return roll < 0.6 ? 'break' : 'jink';
+    return canExtend && energy && roll < 0.45 ? 'extend' : 'break';
+  }
+  if (traits.isTwoSeater) return roll < 0.6 ? 'jink' : 'break';
+  // Dicta Boelcke: "if your opponent dives on you, do not try to evade his onslaught,
+  // but fly to meet it": a climbing turn into a bounce from above (often out of the sun).
+  const bounced = attacker && range < 1000 && attacker.state.position.y > self.state.position.y + 150;
+  if (meetBounce && bounced && t > 0.6) return 'climbing-turn';
+  if (t < 0.25) return roll < 0.45 ? 'break' : roll < 0.75 ? 'jink' : 'extend';
+  if (energy && agl > 700 && roll < 0.45) return 'spiral';
+  if (agl > 1000 && t > 0.6 && roll < 0.2) return 'split-s';
+  return roll < 0.65 ? 'break' : roll < 0.85 ? 'climbing-turn' : 'jink';
 }
 
 /** Is `attacker` in lag, his nose pointing more than LAG_RAD behind us (no shot)? */

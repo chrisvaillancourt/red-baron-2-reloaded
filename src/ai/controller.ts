@@ -10,23 +10,24 @@
  */
 import { Vector3 } from 'three';
 import type { AIController, WingmanCommand, WorldQuery } from '../core/interfaces';
-import type { AircraftEntity, BalloonEntity, GroundTargetEntity, Waypoint } from '../core/types';
+import type { AircraftEntity, Waypoint } from '../core/types';
 import { Landing, Takeoff } from './airfield';
 import { Autopilot, type SteerCommand } from './autopilot';
 import { Formation } from './formation';
 import { GoingHome, reasonToGoHome } from './goingHome';
 import { GunnerTargets } from './gunnerTargets';
-import { angularRadius, leadSolution, type LeadSolution } from './gunnery';
+import { Guns } from './guns';
 import { avoidCollisions, breakDirection, BREAK_LEAD_S } from './collisionAvoidance';
 import { damageSum, fixedAmmoFraction } from './condition';
-import { angleBetween, clamp, DEG, forwardOf, makeRng, upOf, rightOf } from './math';
+import { angleBetween, clamp, DEG, forwardOf, lerp, makeRng } from './math';
 import { HumanAim } from './humanAim';
 import { chooseDefensive, DefenceStreak, LOW_AGL, maneuverSteer, type DefenceMode, type Maneuver } from './maneuvers';
 import {
   formationOffset,
   formationSteer,
   homeDirection,
-  limitTurnDemand,
+  interceptSteer,
+  levelOffAtDiveLimit,
   nearestFriendlyAerodrome,
   orbitSteer,
   toPointSteer,
@@ -46,13 +47,12 @@ import {
 } from './pilot';
 import { makeSkillProfile, skillValue, type SkillProfile } from './skill';
 import { traitsFor, type AircraftTraits } from './traits';
-import { aceTactics, attackSetupPoint, outTurnedBy, TACTICS_FLAGS, tacticsProfile, type TacticsProfile } from './tactics';
+import { TargetAttack } from './targetAttack';
+import { aceTactics, attackSetupPoint, TACTICS_FLAGS, tacticsProfile, type TacticsProfile } from './tactics';
 import { getCoefficients } from '../sim/coefficients';
 import { blindSpot, canBomb, isBomber } from './bombing';
 import { BombRun } from './bombRun';
-
-/** Boom-and-zoom cycle against one target: set up above, dive through, zoom away. */
-type BoomZoomStage = 'position' | 'attack' | 'zoom';
+import { BoomZoom } from './boomZoom';
 
 /** Seconds of full-g break away from the merge before the extension. */
 const BREAK_S = 0.8;
@@ -63,8 +63,6 @@ const BOMBER_FORMATION_SPEED = 0.72;
 function defenceMode(): DefenceMode {
   return TACTICS_FLAGS.defenceLadder ? 'ladder' : 'brake';
 }
-
-type AttackStage = 'approach' | 'run' | 'pullout';
 
 const _tmp = new Vector3();
 const _tmp2 = new Vector3();
@@ -89,8 +87,9 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
   targetId: number | null = null;
 
   private readonly perception: Perception;
-  /** Human-like aim (opts.human), else null. */
-  private readonly human: HumanAim | null;
+  private readonly guns: Guns;
+  private readonly attack: TargetAttack;
+  private readonly boomZoom: BoomZoom;
   private order: WingmanCommand | 'default' = 'default';
   private orderTargetId: number | null = null;
 
@@ -104,31 +103,14 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
   private threatSince = -1;
   private threatId: number | null = null;
   private fixatedUntil = 0;
-  private burstUntil = 0;
-  private burstNext = 0;
-  private nextJamPress = 0;
   private lastDamage = 0;
   private extendUntil = 0;
   private readonly goingHome = new GoingHome(this, this.landing);
   /** RTB reason to resume after fighting off an attacker on the way home. */
   private resumeRtb: RtbReason | null = null;
-  private attackStage: AttackStage = 'approach';
-  /** Strafing / balloon passes made at the current attack waypoint. */
-  private attackPasses = 0;
   private breakDir = new Vector3(0, 1, 0);
   private breakUntil = -1;
-  private attackStageUntil = 0;
-  /** +1 / -1: which way a balloon pull-out breaks. */
-  private pulloutSide = 1;
-  private attackObjId: number | null = null;
-  private attackPhaseStarted = -1;
-  private leadScale = 1;
-  private noise = new Vector3();
-  private prevTargetVel = new Vector3();
-  private prevTargetId: number | null = null;
-  private targetAcc = new Vector3();
   private missionDone = false;
-  private bz: { stage: BoomZoomStage; since: number; targetId: number } | null = null;
   /** Setting up an unseen attack on this target since this time. */
   private stalk: { targetId: number; since: number } | null = null;
   /** Defensive manoeuvres flown in a row against one attacker (escalation). */
@@ -138,8 +120,6 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
   /** Picks the gunners' targets; null without a flexible gun, or a sim to pass them to. */
   private readonly gunners: GunnerTargets | null;
   private readonly steer: SteerCommand = { dir: new Vector3(0, 0, -1), speed: Infinity };
-  private readonly lead: LeadSolution = { dir: new Vector3(), tof: 0, point: new Vector3() };
-  private readonly trueLead: LeadSolution = { dir: new Vector3(), tof: 0, point: new Vector3() };
 
   constructor(ac: AircraftEntity, opts: AIControllerOptions) {
     this.entityId = ac.id;
@@ -150,7 +130,10 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     this.tactics = tacticsProfile(this.profile.t, opts.tactics ?? aceTactics(opts.aceId));
     this.rng = makeRng(opts.seed ?? ac.id * 7919 + 13);
     // Its own stream, so the pilot's decisions draw the same numbers either way.
-    this.human = opts.human ? new HumanAim(opts.human, makeRng((opts.seed ?? ac.id * 7919 + 13) ^ 0x5eed)) : null;
+    const human = opts.human ? new HumanAim(opts.human, makeRng((opts.seed ?? ac.id * 7919 + 13) ^ 0x5eed)) : null;
+    this.guns = new Guns(this, this.perception, human);
+    this.attack = new TargetAttack(this, this.guns);
+    this.boomZoom = new BoomZoom(this, this.guns);
     this.gunners = opts.setGunnerTarget && this.traits.hasFlexibleGun ? new GunnerTargets(opts.setGunnerTarget) : null;
     this.autopilot = new Autopilot(
       this.traits,
@@ -224,14 +207,14 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     steer.maxPerformance = false;
     steer.landing = false;
     steer.speed = Infinity;
-    this.computeSteer(self, world, dt, steer);
+    this.computeSteer(self, world, steer);
     // A bomber leading a formation flies slower than a lone machine, so his formation can keep station.
     if (this.opts.task === 'bomb' && this.phase !== 'landing' && this.phase !== 'defend' && this.formation.leads(self, world))
       steer.speed = Math.min(steer.speed, this.traits.maxSpeed * BOMBER_FORMATION_SPEED);
     if (this.opts.avoidCollisions !== false) avoidCollisions(this, self, world, steer);
     this.autopilot.fly(self, steer, world, dt);
 
-    this.weapons(self, world, dt);
+    this.guns.work(self, world, this.targetId, this.attack.divingOn(world));
     this.gunners?.update(self, world);
     this.bombRun.release(self, world);
     if (this.phase === 'defend') this.stats.defendTime += dt;
@@ -278,96 +261,19 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     this.targetId = null;
   }
 
-  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
   private decide(self: AircraftEntity, world: WorldQuery): void {
-    const p = this.profile;
     const known = this.perception.knownEnemies(world);
-
-    // ---- threat & defence ------------------------------------------------
-    let maxThreat = 0;
-    let attacker: AircraftEntity | undefined;
-    for (const e of known) {
-      const t = threatLevel(self, e);
-      if (t > maxThreat) {
-        maxThreat = t;
-        attacker = e;
-      }
-    }
-    if (this.now - this.hitAt < 1.5 && this.threatId != null) {
-      const e = world.getEntity(this.threatId);
-      if (e && e.kind === 'aircraft' && isAlive(e)) {
-        maxThreat = 1;
-        attacker = e;
-      }
-    }
-    // Target fixation: novices sometimes ignore what's behind them while attacking.
-    if (this.phase === 'engage' && this.now >= this.fixatedUntil && this.rng() < p.fixation * 0.05) this.fixatedUntil = this.now + 2.5;
-    let fixated = this.now < this.fixatedUntil && this.now - this.hitAt > 1.5;
-    // Experienced pilots press home a good attack unless the threat is right on them.
-    if (
-      !fixated &&
-      this.phase === 'engage' &&
-      this.targetId != null &&
-      attacker &&
-      attacker.id !== this.targetId &&
-      this.now - this.hitAt > 1.5
-    ) {
-      const tgt = world.getEntity(this.targetId);
-      if (tgt && tgt.kind === 'aircraft') {
-        _rel.copy(tgt.state.position).sub(self.state.position);
-        const onTarget = _rel.length() < 350 && angleBetween(forwardOf(self.state.orientation, _tmp), _rel) < 20 * DEG;
-        const attDist = attacker.state.position.distanceTo(self.state.position);
-        if (onTarget && attDist > lerpN(250, 450, 1 - p.t)) fixated = true;
-      }
-    }
-
+    const { attacker, threat } = this.worstThreat(self, world, known);
+    const pressingOn = this.pressesOn(self, world, attacker);
     const steady = this.formation.holds(self, world);
     if (steady && this.phase === 'defend') {
       this.maneuver = null;
       this.phase = 'mission';
     }
-    if (maxThreat >= p.defensiveThreshold && !fixated && !steady) {
+    if (threat >= this.profile.defensiveThreshold && !pressingOn && !steady) {
       if (this.threatSince < 0) this.threatSince = this.now;
-      if (this.now - this.threatSince >= p.reactionDelay) {
-        const expired = !this.maneuver || this.now >= this.maneuver.until;
-        // A new manoeuvre when the last has run out, or at once on turning to defend. On the
-        // way home the phase stays 'rtb', so there only an expired manoeuvre is replaced.
-        if (expired || (this.phase !== 'defend' && this.phase !== 'rtb')) {
-          // Aces reverse onto an attacker that has overshot.
-          if (attacker && p.t > 0.6 && this.phase === 'defend' && this.overshot(self, attacker)) {
-            this.maneuver = null;
-            this.threatSince = -1;
-            this.targetId = attacker.id;
-            this.phase = this.phase === 'defend' ? 'engage' : this.phase;
-            return;
-          }
-          const agl = self.state.heightAboveGround;
-          // Count manoeuvres in a row against the same attacker: one that is still behind us
-          // after a break gets something else (TACTICS_FLAGS.escalateDefence).
-          const st = this.defenceStreak;
-          const level = st.level(attacker?.id, this.now);
-          // Not on the way home: a hurt pilot's job is to get there (or into cloud), and an
-          // escalated spiral would drop him out of the bottom of a refuge cloud.
-          const escalation =
-            TACTICS_FLAGS.escalateDefence && this.phase !== 'rtb'
-              ? { level, lastKind: st.lastKind, lastSide: st.lastSide, mode: defenceMode(), reversal: TACTICS_FLAGS.defenceReversal }
-              : undefined;
-          this.maneuver = chooseDefensive(
-            self,
-            attacker,
-            this.traits,
-            p,
-            agl,
-            this.now,
-            this.rng,
-            agl < LOW_AGL ? homeDirection(self, world) : undefined,
-            TACTICS_FLAGS.meetBounce,
-            escalation,
-          );
-          st.started(attacker?.id, this.maneuver, level);
-          if (this.phase !== 'rtb') this.phase = 'defend';
-          this.threatId = attacker?.id ?? null;
-        }
+      if (this.now - this.threatSince >= this.profile.reactionDelay) {
+        this.defend(self, world, attacker);
         return;
       }
     } else {
@@ -382,43 +288,125 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     }
 
     if (this.phase === 'landing') return;
-    if (this.phase === 'rtb') {
-      // Going home because the job is done (or ordered home) is no reason not to fight
-      // back: a healthy fighter with ammunition turns on a scout that is attacking it or
-      // its flight, instead of being shot in the back all the way to the lines.
-      if (!isVoluntaryRtb(this.goingHome.reason) || !this.canFightBack(self)) return;
-      const leader = this.formation.leader(self, world);
-      const threat = known.find(
-        (e) =>
-          e.spec.role === 'fighter' &&
-          e.state.position.distanceTo(self.state.position) < 1200 &&
-          (isAttacking(e, self, 1000) || (leader !== null && isAttacking(e, leader, 1000))),
-      );
-      if (!threat) return;
-      this.resumeRtb = this.goingHome.reason;
-      this.goingHome.reason = null;
-      this.targetId = threat.id;
-      this.phase = 'engage';
-      return;
-    }
+    if (this.phase === 'rtb') this.turnOnPursuer(self, world, known);
+    else if (this.phase !== 'extend' || this.now >= this.extendUntil) this.engage(self, world, known);
+  }
 
-    // ---- engagement ------------------------------------------------------
-    if (this.phase === 'extend' && this.now < this.extendUntil) return;
-    const target = this.chooseTarget(self, world, known);
-    if (target) {
-      this.targetId = target.id;
+  /** The enemy who threatens him most. A man who has just hit him counts as the worst there is. */
+  private worstThreat(self: AircraftEntity, world: WorldQuery, known: AircraftEntity[]): { attacker?: AircraftEntity; threat: number } {
+    if (this.now - this.hitAt < 1.5 && this.threatId != null) {
+      const e = world.getEntity(this.threatId);
+      if (e?.kind === 'aircraft' && isAlive(e)) return { attacker: e, threat: 1 };
+    }
+    let threat = 0;
+    let attacker: AircraftEntity | undefined;
+    for (const e of known) {
+      const t = threatLevel(self, e);
+      if (t > threat) {
+        threat = t;
+        attacker = e;
+      }
+    }
+    return { attacker, threat };
+  }
+
+  /** Does he carry on attacking with an enemy behind him? Not once he has been hit. */
+  private pressesOn(self: AircraftEntity, world: WorldQuery, attacker: AircraftEntity | undefined): boolean {
+    const p = this.profile;
+    const engaged = this.phase === 'engage';
+    const hit = this.now - this.hitAt <= 1.5;
+    // Target fixation: novices sometimes ignore what's behind them while attacking.
+    if (engaged && this.now >= this.fixatedUntil && this.rng() < p.fixation * 0.05) this.fixatedUntil = this.now + 2.5;
+    if (hit) return false;
+    if (this.now < this.fixatedUntil) return true;
+    // Experienced pilots press home a good attack unless the threat is right on them.
+    if (!engaged || this.targetId == null || !attacker || attacker.id === this.targetId) return false;
+    const tgt = world.getEntity(this.targetId);
+    if (tgt?.kind !== 'aircraft') return false;
+    _rel.copy(tgt.state.position).sub(self.state.position);
+    const onTarget = _rel.length() < 350 && angleBetween(forwardOf(self.state.orientation, _tmp), _rel) < 20 * DEG;
+    return onTarget && attacker.state.position.distanceTo(self.state.position) > lerp(250, 450, 1 - p.t);
+  }
+
+  /** Under attack, and he has reacted: pick a manoeuvre, or keep flying the one he is in. */
+  private defend(self: AircraftEntity, world: WorldQuery, attacker: AircraftEntity | undefined): void {
+    const goingHome = this.phase === 'rtb';
+    const expired = !this.maneuver || this.now >= this.maneuver.until;
+    // A new manoeuvre when the last has run out, or at once on turning to defend. On the
+    // way home the phase stays 'rtb', so there only an expired manoeuvre is replaced.
+    if (!expired && (this.phase === 'defend' || goingHome)) return;
+    // Aces reverse onto an attacker that has overshot.
+    if (attacker && this.profile.t > 0.6 && this.phase === 'defend' && this.overshot(self, attacker)) {
+      this.maneuver = null;
+      this.threatSince = -1;
+      this.targetId = attacker.id;
       this.phase = 'engage';
       return;
     }
-    this.targetId = null;
-    if (this.phase === 'engage' || this.phase === 'extend') {
-      this.phase = 'mission';
-      // Fought off an attacker on the way home: carry on home.
-      if (this.resumeRtb !== null) {
-        const reason = this.resumeRtb;
-        this.resumeRtb = null;
-        this.startRtb(reason);
-      }
+    const agl = self.state.heightAboveGround;
+    // Count manoeuvres in a row against the same attacker: one that is still behind us
+    // after a break gets something else (TACTICS_FLAGS.escalateDefence).
+    const st = this.defenceStreak;
+    const level = st.level(attacker?.id, this.now);
+    // Not on the way home: a hurt pilot's job is to get there (or into cloud), and an
+    // escalated spiral would drop him out of the bottom of a refuge cloud.
+    const escalation =
+      TACTICS_FLAGS.escalateDefence && !goingHome
+        ? { level, lastKind: st.lastKind, lastSide: st.lastSide, mode: defenceMode(), reversal: TACTICS_FLAGS.defenceReversal }
+        : undefined;
+    this.maneuver = chooseDefensive(
+      self,
+      attacker,
+      this.traits,
+      this.profile,
+      agl,
+      this.now,
+      this.rng,
+      agl < LOW_AGL ? homeDirection(self, world) : undefined,
+      TACTICS_FLAGS.meetBounce,
+      escalation,
+    );
+    st.started(attacker?.id, this.maneuver, level);
+    if (!goingHome) this.phase = 'defend';
+    this.threatId = attacker?.id ?? null;
+  }
+
+  /**
+   * Going home because the job is done (or ordered home) is no reason not to fight back: a
+   * healthy fighter with ammunition turns on a scout that is attacking it or its flight,
+   * instead of being shot in the back all the way to the lines.
+   */
+  private turnOnPursuer(self: AircraftEntity, world: WorldQuery, known: AircraftEntity[]): void {
+    if (!isVoluntaryRtb(this.goingHome.reason) || !this.canFightBack(self)) return;
+    const leader = this.formation.leader(self, world);
+    const threat = known.find(
+      (e) =>
+        e.spec.role === 'fighter' &&
+        e.state.position.distanceTo(self.state.position) < 1200 &&
+        (isAttacking(e, self, 1000) || (leader !== null && isAttacking(e, leader, 1000))),
+    );
+    if (!threat) return;
+    this.resumeRtb = this.goingHome.reason;
+    this.goingHome.reason = null;
+    this.targetId = threat.id;
+    this.phase = 'engage';
+  }
+
+  /** Take on the best target there is, or go back to what he was doing. */
+  private engage(self: AircraftEntity, world: WorldQuery, known: AircraftEntity[]): void {
+    const target = this.chooseTarget(self, world, known);
+    this.targetId = target?.id ?? null;
+    if (target) {
+      this.phase = 'engage';
+      return;
+    }
+    if (this.phase !== 'engage' && this.phase !== 'extend') return;
+    this.phase = 'mission';
+    // Fought off an attacker on the way home: carry on home.
+    if (this.resumeRtb !== null) {
+      const reason = this.resumeRtb;
+      this.resumeRtb = null;
+      this.startRtb(reason);
     }
   }
 
@@ -442,108 +430,113 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     return _rel.length() < 600 && angleBetween(f, _rel) < 70 * DEG;
   }
 
-  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
   private chooseTarget(self: AircraftEntity, world: WorldQuery, known: AircraftEntity[]): AircraftEntity | null {
     if (!this.canEngage()) return null;
-    const task = this.opts.task;
     const leader = this.formation.leader(self, world);
-    // Ordered target.
-    if (this.order === 'attack-my-target' && this.orderTargetId != null) {
-      const e = world.getEntity(this.orderTargetId);
-      if (e && e.kind === 'aircraft' && isAlive(e)) {
-        this.perception.notice(e.id, this.now, e);
-        return e;
-      }
-      this.order = 'engage-at-will';
-    }
-    if (known.length === 0) return null;
-    // Balloon/ground-attack flights ignore distant scouts, but break off a low-level run to fight
-    // any that close in: strafing with a scout on your tail is how balloon-busters died.
-    if ((task === 'balloon-attack' || task === 'ground-attack') && this.phase !== 'engage') {
-      // Committed to a run and nearly there: press it home unless someone is right on us.
-      const committed = this.attackStage === 'run' && (this.phase === 'attack-balloon' || this.phase === 'attack-ground');
-      const close = known.find((e) => {
-        const r = e.state.position.distanceTo(self.state.position);
-        if (committed) return r < 500 && isAttacking(e, self, 600);
-        return (e.spec.role === 'fighter' && r < 1500) || (r < 1000 && isAttacking(e, self, 1000));
-      });
-      if (!close) return null;
-    }
+    const ordered = this.orderedTarget(world);
+    if (ordered) return ordered;
+    if (known.length === 0 || this.keepsToHisRun(self, known)) return null;
 
-    // Engagement radius depends on role and orders.
-    let radius = this.profile.spotRange;
-    let anchor: Vector3 = self.state.position;
-    const leaderCtl = leader ? pilotOf(leader) : undefined;
-    if (leader && this.order === 'default') {
-      // Wingmen join in when the leader engages or enemies close on the flight.
-      if (leaderCtl && leaderCtl.phase === 'engage') radius = this.profile.spotRange;
-      else radius = 1800;
-      anchor = leader.state.position;
-    }
-    let escortees: AircraftEntity[] = [];
-    if (task === 'escort') {
-      escortees = this.escortees(self, world);
-      if (escortees.length) radius = 1800;
-    }
-    // Bombers' escorts stay with them (docs/ai.md "Bombers"): they go for a scout coming at
-    // the bombers or at themselves, and let one that runs off, or only shadows, go.
-    const guardsBombers = escortees.length > 0 && world.getFlight(escortees[0].flightId)?.task === 'bomb';
-
+    const beat = this.beat(self, world, leader);
     let best: AircraftEntity | null = null;
     let bestScore = -Infinity;
     for (const e of known) {
-      const r = e.state.position.distanceTo(self.state.position);
-      let inScope = e.state.position.distanceTo(anchor) < radius || r < 900;
-      if (escortees.length) inScope = escortees.some((m) => m.state.position.distanceTo(e.state.position) < radius) || r < 700;
-      if (guardsBombers)
-        inScope =
-          escortees.some(
-            (m) => isAttacking(e, m, 1500) || (e.id === this.targetId && m.state.position.distanceTo(e.state.position) < 1200),
-          ) ||
-          (r < 700 && isAttacking(e, self, 700));
-      if (this.order === 'cover-me' && leader) inScope = isAttacking(e, leader, 1000) || (r < 500 && isAttacking(e, self, 600));
-      if (!inScope) continue;
-      let s = 1 / (1 + r / 800);
-      if (leader && isAttacking(e, leader)) s += 0.6;
-      for (const m of escortees) if (isAttacking(e, m, 900)) s += 0.7;
-      if (isAttacking(e, self)) s += 0.4;
-      if (damageSum(e) > 0.3 || e.damage.smoking) s += 0.25;
-      if (task === 'defend' && e.spec.role !== 'fighter') s += isBomber(e) ? 0.9 : 0.5;
-      // Interceptors are sent for the bombers: their escort, if it isn't attacking us or ours, can wait.
-      if (
-        task === 'defend' &&
-        e.spec.role === 'fighter' &&
-        this.escortsBombers(e, world) &&
-        !isAttacking(e, self) &&
-        !(leader && isAttacking(e, leader)) &&
-        !world.aircraft.some((m) => m !== self && m.side === self.side && m.flightId === self.flightId && isAttacking(e, m))
-      )
-        s -= 0.3;
-      if (this.traits.style === 'energy' && e.state.position.y > self.state.position.y + 500) s -= 0.2;
-      // Signatures: stragglers (nobody of his own within 800 m) and two-seaters.
-      if (this.tactics.twoSeaterBias && e.spec.geometry.crew >= 2) s += this.tactics.twoSeaterBias;
-      if (
-        this.tactics.stragglerBias &&
-        !world.aircraft.some(
-          (o) => o !== e && o.side === e.side && isAlive(o) && o.state.position.distanceToSquared(e.state.position) < 800 * 800,
-        )
-      )
-        s += this.tactics.stragglerBias;
-      // Spread targets across the flight.
-      for (const a of world.aircraft) {
-        if (a === self || a.side !== self.side) continue;
-        const ctl = pilotOf(a);
-        // Strongly prefer an unengaged enemy: a whole flight piling onto the leader
-        // is how a patrol leader dies in the first minute.
-        if (ctl && ctl.targetId === e.id) s -= 0.35;
-      }
-      if (e.id === this.targetId) s *= 1.4;
+      if (!this.isOurs(self, e, leader, beat)) continue;
+      const s = this.targetScore(self, world, e, leader, beat.escortees);
       if (s > bestScore) {
         bestScore = s;
         best = e;
       }
     }
     return best;
+  }
+
+  private orderedTarget(world: WorldQuery): AircraftEntity | null {
+    if (this.order !== 'attack-my-target' || this.orderTargetId == null) return null;
+    const e = world.getEntity(this.orderTargetId);
+    if (e?.kind === 'aircraft' && isAlive(e)) {
+      this.perception.notice(e.id, this.now, e);
+      return e;
+    }
+    this.order = 'engage-at-will';
+    return null;
+  }
+
+  /**
+   * Balloon/ground-attack flights ignore distant scouts, but break off a low-level run to fight
+   * any that close in: strafing with a scout on your tail is how balloon-busters died.
+   */
+  private keepsToHisRun(self: AircraftEntity, known: AircraftEntity[]): boolean {
+    const task = this.opts.task;
+    if ((task !== 'balloon-attack' && task !== 'ground-attack') || this.phase === 'engage') return false;
+    return !known.some((e) => {
+      const r = e.state.position.distanceTo(self.state.position);
+      // Nearly there: press it home unless someone is right on us.
+      if (this.attack.committed) return r < 500 && isAttacking(e, self, 600);
+      return (e.spec.role === 'fighter' && r < 1500) || (r < 1000 && isAttacking(e, self, 1000));
+    });
+  }
+
+  /** Where he looks for a fight, and whom he guards: by his task, his orders and what his leader does. */
+  private beat(self: AircraftEntity, world: WorldQuery, leader: AircraftEntity | null): Beat {
+    const escortees = this.opts.task === 'escort' ? this.escortees(self, world) : [];
+    const follows = leader !== null && this.order === 'default';
+    // Wingmen join in when the leader engages or enemies close on the flight.
+    const waits = follows && pilotOf(leader)?.phase !== 'engage';
+    return {
+      anchor: follows ? leader.state.position : self.state.position,
+      radius: waits || escortees.length ? 1800 : this.profile.spotRange,
+      escortees,
+      guardsBombers: escortees.length > 0 && world.getFlight(escortees[0].flightId)?.task === 'bomb',
+    };
+  }
+
+  /** Is `e` his to fight, going by his beat? */
+  private isOurs(self: AircraftEntity, e: AircraftEntity, leader: AircraftEntity | null, beat: Beat): boolean {
+    const { escortees, radius } = beat;
+    const at = e.state.position;
+    const r = at.distanceTo(self.state.position);
+    if (this.order === 'cover-me' && leader) return isAttacking(e, leader, 1000) || (r < 500 && isAttacking(e, self, 600));
+    // Bombers' escorts stay with them (docs/ai.md "Bombers"): they go for a scout coming at
+    // the bombers or at themselves, and let one that runs off, or only shadows, go.
+    if (beat.guardsBombers)
+      return (
+        escortees.some((m) => isAttacking(e, m, 1500) || (e.id === this.targetId && m.state.position.distanceTo(at) < 1200)) ||
+        (r < 700 && isAttacking(e, self, 700))
+      );
+    if (escortees.length) return r < 700 || escortees.some((m) => m.state.position.distanceTo(at) < radius);
+    return r < 900 || at.distanceTo(beat.anchor) < radius;
+  }
+
+  /** How good a target `e` is: near, a danger to us or ours, hurt, to his taste, and not already taken. */
+  private targetScore(
+    self: AircraftEntity,
+    world: WorldQuery,
+    e: AircraftEntity,
+    leader: AircraftEntity | null,
+    escortees: AircraftEntity[],
+  ): number {
+    const attacksLeader = leader !== null && isAttacking(e, leader);
+    const attacksMe = isAttacking(e, self);
+    let s = 1 / (1 + e.state.position.distanceTo(self.state.position) / 800);
+    if (attacksLeader) s += 0.6;
+    for (const m of escortees) if (isAttacking(e, m, 900)) s += 0.7;
+    if (attacksMe) s += 0.4;
+    if (damageSum(e) > 0.3 || e.damage.smoking) s += 0.25;
+    if (this.opts.task === 'defend') {
+      if (e.spec.role !== 'fighter') s += isBomber(e) ? 0.9 : 0.5;
+      // Interceptors are sent for the bombers: their escort, if it isn't attacking us or ours, can wait.
+      else if (!attacksMe && !attacksLeader && this.escortsBombers(e, world) && !attacksFlightOf(self, e, world)) s -= 0.3;
+    }
+    if (this.traits.style === 'energy' && e.state.position.y > self.state.position.y + 500) s -= 0.2;
+    // Signatures: stragglers (nobody of his own within 800 m) and two-seaters.
+    const { twoSeaterBias, stragglerBias } = this.tactics;
+    if (twoSeaterBias && e.spec.geometry.crew >= 2) s += twoSeaterBias;
+    if (stragglerBias && isAlone(e, world)) s += stragglerBias;
+    // Spread targets across the flight. Strongly prefer an unengaged enemy: a whole flight
+    // piling onto the leader is how a patrol leader dies in the first minute.
+    for (const a of world.aircraft) if (a !== self && a.side === self.side && pilotOf(a)?.targetId === e.id) s -= 0.35;
+    return e.id === this.targetId ? s * 1.4 : s;
   }
 
   /** Is `e` flying escort to a bomber flight? */
@@ -563,7 +556,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
   // Steering
   // =====================================================================
 
-  private computeSteer(self: AircraftEntity, world: WorldQuery, dt: number, steer: SteerCommand): void {
+  private computeSteer(self: AircraftEntity, world: WorldQuery, steer: SteerCommand): void {
     switch (this.phase) {
       case 'defend': {
         const att = this.threatId != null ? (world.getEntity(this.threatId) as AircraftEntity | undefined) : undefined;
@@ -572,7 +565,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       }
       case 'engage':
       case 'extend':
-        if (this.steerAttack(self, world, dt, steer)) return;
+        if (this.steerAttack(self, world, steer)) return;
         this.phase = 'mission';
         break;
       case 'rtb':
@@ -670,9 +663,9 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       case 'attack-balloon':
       case 'attack-ground':
         if (dist < 5000) {
-          if (this.attackPhaseStarted < 0) this.attackPhaseStarted = this.now;
-          if (this.steerTargetAttack(self, world, wp, steer)) return;
-          return this.nextWaypoint();
+          if (!this.attack.steer(self, world, wp, steer)) return this.nextWaypoint();
+          this.targetId = null;
+          return;
         }
         break;
       case 'bomb':
@@ -728,15 +721,11 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     this.wpIndex++;
     this.bombRun.leave();
     this.patrolUntil = -1;
-    this.attackPhaseStarted = -1;
-    this.attackObjId = null;
-    this.attackStage = 'approach';
-    this.attackPasses = 0;
+    this.attack.leave();
   }
 
   /** Pursuit & gunnery against the current air target. Returns false if no target. */
-  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
-  private steerAttack(self: AircraftEntity, world: WorldQuery, dt: number, steer: SteerCommand): boolean {
+  private steerAttack(self: AircraftEntity, world: WorldQuery, steer: SteerCommand): boolean {
     const tgt = this.targetId != null ? world.getEntity(this.targetId) : undefined;
     if (!tgt || tgt.kind !== 'aircraft' || !isAlive(tgt)) {
       this.targetId = null;
@@ -744,7 +733,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     }
     const s = self.state;
     const ts = tgt.state;
-    this.updateTargetAccel(tgt, dt);
+    this.guns.watch(tgt);
     _rel.copy(ts.position).sub(s.position);
     const r = _rel.length();
     const f = forwardOf(s.orientation, _tmp);
@@ -756,14 +745,7 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     // Boom-and-zoom extension after a firing pass.
     if (this.phase === 'extend') {
       if (this.now < this.extendUntil) {
-        // First the break away from the merge, at full g; then extend level-ish.
-        if (this.now < this.breakUntil) {
-          steer.dir.copy(this.breakDir).addScaledVector(f, 0.35);
-          return true;
-        }
-        const fh = _tmp2.set(f.x, 0, f.z).normalize();
-        steer.dir.copy(fh).add(new Vector3(0, 0.35, 0));
-        steer.maxG = 3;
+        this.extendAway(f, steer);
         return true;
       }
       this.phase = 'engage';
@@ -783,30 +765,12 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       steer.dir.copy(this.breakDir).addScaledVector(f, 0.35);
       return true;
     }
-    // Lost him at a distance (cloud, glare): fly to where he was heading, not where he is.
-    // Close in, a pilot who loses sight under the nose or behind the wing still knows where
-    // a man he was just fighting is, so the ordinary pursuit (and its collision care) runs,
-    // unless it is cloud that hides him: then there is nothing to follow even at 100 m. The
-    // head-on break above still uses the true geometry, so this can't fly him into a ram.
-    const seen = this.perception.contact(tgt.id);
-    if (
-      TACTICS_FLAGS.memoryPursuit &&
-      seen &&
-      !seen.visible &&
-      this.now - this.hitAt > 1.5 &&
-      (seen.position.distanceTo(s.position) > 350 || cloudHides(s.position, ts.position, world))
-    ) {
-      const age = Math.min(this.now - seen.lastSeen, 8);
-      steer.dir.copy(seen.position).addScaledVector(seen.velocity, age).sub(s.position);
-      steer.maxG = Math.min(p.maxG, 3.5);
-      steer.minAgl = p.groundMargin * 0.6;
+    if (this.followMemory(self, tgt, world, steer)) return true;
+    if (this.boomZoom.suits(self, tgt)) {
+      this.boomZoom.steer(self, tgt, world, steer);
       return true;
     }
-    if (this.useBoomZoom(self, tgt)) {
-      this.steerBoomZoom(self, tgt, world, steer, r, f, dt);
-      return true;
-    }
-    this.bz = null;
+    this.boomZoom.stop();
     // Energy fighters extend after a pass instead of turning.
     if (this.traits.style === 'energy' && p.t > 0.3 && passed && s.velocity.length() > tSpeed + 5 && angleOff > 60 * DEG) {
       this.startExtend(5 + 3 * this.rng());
@@ -829,9 +793,8 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       return true;
     }
 
-    const mv = this.traits.fixedMuzzleVelocity || 800;
     if (r < 800) {
-      this.aimAt(self, tgt, mv, dt, steer.dir);
+      this.guns.aimAt(self, tgt, steer.dir);
       steer.aim = true;
       // Overshoot guard: lag pursuit and throttle back when closing fast at high angle-off.
       // The lag point is a fraction of the range behind the target, so the nose stays on
@@ -848,21 +811,41 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       if (r < 450 && angleOff < 70 * DEG) steer.speed = Math.max(tSpeed + clamp((r - 110) * 0.2, -15, 40), this.traits.stallSpeed * 1.45);
       // Rear gunner caution: approach two-seaters from below.
       if (tgt.spec.geometry.crew >= 2 && r > 250 && p.t > 0.5) steer.dir.y -= 0.06;
-    } else {
-      // Intercept: aim at the predicted position.
-      const vc = Math.max(20, closure);
-      const tIntercept = clamp(r / vc, 0, 30);
-      steer.dir
-        .copy(ts.position)
-        .addScaledVector(ts.velocity, tIntercept * 0.6)
-        .sub(s.position);
-    }
-    // Fragile types don't dive past their limit.
-    if (s.velocity.length() > this.traits.maxSafeDiveSpeed * 0.95 && steer.dir.y < 0) {
-      steer.dir.normalize();
-      steer.dir.y = Math.max(steer.dir.y, 0);
-    }
+    } else interceptSteer(self, tgt, steer.dir);
+    levelOffAtDiveLimit(self, this.traits.maxSafeDiveSpeed, steer.dir);
     steer.minAgl = p.groundMargin * 0.6;
+    return true;
+  }
+
+  /** First the break away from the merge, at full g; then extend level-ish. */
+  private extendAway(f: Vector3, steer: SteerCommand): void {
+    if (this.now < this.breakUntil) {
+      steer.dir.copy(this.breakDir).addScaledVector(f, 0.35);
+      return;
+    }
+    steer.dir
+      .set(f.x, 0, f.z)
+      .normalize()
+      .add(new Vector3(0, 0.35, 0));
+    steer.maxG = 3;
+  }
+
+  /**
+   * Lost him at a distance (cloud, glare): fly to where he was heading, not where he is.
+   * Close in, a pilot who loses sight under the nose or behind the wing still knows where
+   * a man he was just fighting is, so the ordinary pursuit (and its collision care) runs,
+   * unless it is cloud that hides him: then there is nothing to follow even at 100 m. The
+   * head-on break above still uses the true geometry, so this can't fly him into a ram.
+   */
+  private followMemory(self: AircraftEntity, tgt: AircraftEntity, world: WorldQuery, steer: SteerCommand): boolean {
+    const seen = this.perception.contact(tgt.id);
+    if (!TACTICS_FLAGS.memoryPursuit || !seen || seen.visible || this.now - this.hitAt <= 1.5) return false;
+    const from = self.state.position;
+    if (seen.position.distanceTo(from) <= 350 && !cloudHides(from, tgt.state.position, world)) return false;
+    const age = Math.min(this.now - seen.lastSeen, 8);
+    steer.dir.copy(seen.position).addScaledVector(seen.velocity, age).sub(from);
+    steer.maxG = Math.min(this.profile.maxG, 3.5);
+    steer.minAgl = this.profile.groundMargin * 0.6;
     return true;
   }
 
@@ -965,119 +948,6 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     return true;
   }
 
-  /** Out-turned pilots (and, later, energy types) fly boom-and-zoom rather than turn. */
-  private useBoomZoom(self: AircraftEntity, tgt: AircraftEntity): boolean {
-    if (this.profile.t < 0.3 || this.tactics.commitment >= 1 || tgt.spec.role !== 'fighter') return false;
-    const want =
-      (TACTICS_FLAGS.boomZoomEnergy && this.traits.style === 'energy') || (TACTICS_FLAGS.boomZoomOutTurned && outTurnedBy(self, tgt));
-    if (!want) return false;
-    if (!TACTICS_FLAGS.boomZoomHighOnly) return true;
-    // Only with the height already in hand: keep diving and zooming while the cycle lasts,
-    // but never climb for position with him close; that just hands him the shot.
-    if (this.bz && this.bz.targetId === tgt.id && this.bz.stage !== 'position') return true;
-    return self.state.position.y - tgt.state.position.y > this.tactics.heightAdv * 0.6;
-  }
-
-  /**
-   * Boom-and-zoom (DECISIONS "Out-turned pilots fly boom-and-zoom"): climb to a setup point
-   * above (and up-sun of) the target, dive through with one burst, zoom back up along the
-   * pass instead of turning after him, and set up again.
-   */
-  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
-  private steerBoomZoom(
-    self: AircraftEntity,
-    tgt: AircraftEntity,
-    world: WorldQuery,
-    steer: SteerCommand,
-    r: number,
-    f: Vector3,
-    dt: number,
-  ): void {
-    const s = self.state;
-    const ts = tgt.state;
-    const p = this.profile;
-    const tp = this.tactics;
-    const dh = s.position.y - ts.position.y;
-    if (!this.bz || this.bz.targetId !== tgt.id)
-      this.bz = { stage: dh > tp.heightAdv * 0.6 ? 'attack' : 'position', since: this.now, targetId: tgt.id };
-    const bz = this.bz;
-    const go = (stage: BoomZoomStage) => {
-      bz.stage = stage;
-      bz.since = this.now;
-    };
-    _rel.copy(ts.position).sub(s.position);
-    const off = angleBetween(f, _rel);
-    const vs = this.traits.stallSpeed;
-    const chased = r < 900 && isAttacking(tgt, self, 900) && off > 90 * DEG;
-    if (bz.stage === 'position') {
-      const high = dh >= tp.heightAdv * 0.8 && r < 1800;
-      const impatient = this.now - bz.since > tp.patience && dh > 60;
-      const gift = off < 20 * DEG && r < 500 && dh > -50;
-      // Coming at us head-on: meet him with the guns rather than climb slowly into the merge.
-      const headOn = off < 35 * DEG && r < 1500 && isAttacking(tgt, self, 1500);
-      if (high || impatient || gift || headOn) go('attack');
-    } else if (bz.stage === 'attack') {
-      const passed = _rel.dot(f) < 0 && r < 300;
-      const below = dh < -40 && off > 15 * DEG;
-      const outTurned = off > 60 * DEG && r < 600;
-      if (passed || r < 90 || below || outTurned || this.now - bz.since > 15) go('zoom');
-    } else if (this.now - bz.since > 7 || (this.now - bz.since > 2 && s.airspeed < vs * 1.5)) {
-      go('position');
-      // High-only: the zoom is over; attack again only if it left us above him.
-      if (TACTICS_FLAGS.boomZoomHighOnly && dh > tp.heightAdv * 0.6) go('attack');
-    }
-
-    steer.minAgl = p.groundMargin * 0.6;
-    if (bz.stage === 'position') {
-      if (chased && s.position.y - world.groundHeightAt(s.position.x, s.position.z) > LOW_AGL + 200) {
-        // He is on our tail and we can't out-turn him: dive away (the heavier machine
-        // gains on him going down), then zoom once there is room.
-        const away = _tmp2.copy(s.position).sub(ts.position).setY(0).normalize();
-        steer.dir.copy(away).add(new Vector3(0, -0.4, 0));
-        steer.speed = Infinity;
-      } else {
-        attackSetupPoint(tgt, world, tp.heightAdv + 60, tp.sunUse, steer.dir).sub(s.position);
-        const hd = Math.hypot(steer.dir.x, steer.dir.z);
-        if (steer.dir.y > hd * 0.3) steer.dir.y = hd * 0.3;
-        // Keep the speed up: a slow climber is a sitting duck at the merge.
-        steer.speed = Math.max(this.traits.bestClimbSpeed * 1.3, this.traits.cruiseSpeed * 0.8);
-      }
-      steer.maxG = Math.min(p.maxG, 3.5);
-      return;
-    }
-    if (bz.stage === 'zoom') {
-      const fh = _tmp2.set(s.velocity.x, 0, s.velocity.z);
-      if (fh.lengthSq() < 1) fh.set(f.x, 0, f.z);
-      fh.normalize();
-      const away = new Vector3(s.position.x - ts.position.x, 0, s.position.z - ts.position.z).normalize();
-      steer.dir
-        .copy(fh)
-        .addScaledVector(away, 0.3)
-        .add(new Vector3(0, 0.9, 0));
-      steer.speed = Infinity;
-      steer.maxG = Math.min(p.maxG, 3.5);
-      return;
-    }
-    // Attack: dive through on the lead, no range hold, no lag pursuit.
-    const mv = this.traits.fixedMuzzleVelocity || 800;
-    steer.speed = Infinity;
-    steer.maxG = p.maxG;
-    if (r < 800) {
-      this.aimAt(self, tgt, mv, dt, steer.dir);
-      steer.aim = true;
-    } else {
-      const closure = Math.max(20, -_rel.dot(_tmp2.copy(ts.velocity).sub(s.velocity)) / Math.max(r, 1));
-      steer.dir
-        .copy(ts.position)
-        .addScaledVector(ts.velocity, clamp(r / closure, 0, 30) * 0.6)
-        .sub(s.position);
-    }
-    if (s.velocity.length() > this.traits.maxSafeDiveSpeed * 0.95 && steer.dir.y < 0) {
-      steer.dir.normalize();
-      steer.dir.y = Math.max(steer.dir.y, 0);
-    }
-  }
-
   private startExtend(seconds: number): void {
     this.phase = 'extend';
     this.extendUntil = this.now + seconds;
@@ -1087,309 +957,6 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
   private startBreak(self: AircraftEntity, other: AircraftEntity, seconds: number): void {
     breakDirection(self, other, this.breakDir);
     this.breakUntil = this.now + seconds;
-  }
-
-  private updateTargetAccel(tgt: AircraftEntity, dt: number): void {
-    if (this.prevTargetId !== tgt.id) {
-      this.prevTargetId = tgt.id;
-      this.prevTargetVel.copy(tgt.state.velocity);
-      this.targetAcc.set(0, 0, 0);
-      this.leadScale = 1 - this.profile.leadError * (0.5 + this.rng());
-      return;
-    }
-    if (dt > 0) {
-      _tmp2.copy(tgt.state.velocity).sub(this.prevTargetVel).divideScalar(dt);
-      // Better pilots read the target's turn; novices ignore it.
-      this.targetAcc.lerp(_tmp2, 0.3);
-    }
-    this.prevTargetVel.copy(tgt.state.velocity);
-    if (this.profile.t < 0.3) this.targetAcc.multiplyScalar(0.3);
-  }
-
-  /** Nose direction for a guns pass on `tgt`: the skill's lead and aim wander, or the human's aim. */
-  private aimAt(self: AircraftEntity, tgt: AircraftEntity, mv: number, dt: number, out: Vector3): void {
-    const s = self.state;
-    if (this.human) {
-      this.human.track(self, tgt.id, tgt.state.position, tgt.state.velocity, mv, this.now, dt, out);
-      return;
-    }
-    leadSolution(s.position, s.velocity, tgt.state.position, tgt.state.velocity, this.targetAcc, mv, this.leadScale, this.lead);
-    out.copy(this.lead.dir);
-    this.applyAimNoise(self, out, dt);
-  }
-
-  /** Ornstein-Uhlenbeck aim wander, rotating dir by small angles. */
-  private applyAimNoise(self: AircraftEntity, dir: Vector3, dt: number): void {
-    // A wounded pilot's aim wanders more.
-    const sigma = this.profile.aimNoiseRad * (1 + 1.5 * self.damage.zones.pilot);
-    const theta = 0.5;
-    const k = Math.sqrt(2 * theta * dt) * sigma;
-    this.noise.x += -theta * this.noise.x * dt + k * gauss(this.rng);
-    this.noise.y += -theta * this.noise.y * dt + k * gauss(this.rng);
-    const r = rightOf(self.state.orientation, _tmp2);
-    const u = upOf(self.state.orientation, new Vector3());
-    const len = dir.length();
-    dir.normalize().addScaledVector(r, this.noise.x).addScaledVector(u, this.noise.y).normalize().multiplyScalar(len);
-  }
-
-  /** Balloon / ground-target attack runs near a waypoint. Returns false when finished. */
-  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
-  private steerTargetAttack(self: AircraftEntity, world: WorldQuery, wp: Waypoint, steer: SteerCommand): boolean {
-    const balloon = wp.action === 'attack-balloon';
-    if (this.attackPhaseStarted > 0 && this.now - this.attackPhaseStarted > 300) return false;
-    // A few passes, then leave with ammunition for the fight home: strafers that shoot
-    // themselves dry over the lines are helpless when the defending scouts arrive.
-    if (this.attackPasses >= (balloon ? 4 : 3) || fixedAmmoFraction(self) < (balloon ? 0.2 : 0.45)) return false;
-    // Enemy scouts coming (between runs, with at least one pass made): leave for home at
-    // speed rather than zoom up for another slow pass in front of them.
-    if (this.attackStage !== 'run' && this.attackPasses > 0) {
-      for (const e of world.aircraft) {
-        if (e.side === self.side || !isAlive(e) || e.spec.role !== 'fighter') continue;
-        if (e.state.position.distanceTo(self.state.position) < 3500) return false;
-      }
-    }
-    let obj: BalloonEntity | GroundTargetEntity | undefined;
-    if (this.attackObjId != null) {
-      const e = world.getEntity(this.attackObjId);
-      if (e && (e.kind === 'balloon' ? !e.destroyed && !e.burning : e.kind === 'ground' && !e.destroyed))
-        obj = e as BalloonEntity | GroundTargetEntity;
-    }
-    if (!obj) {
-      const list: (BalloonEntity | GroundTargetEntity)[] = balloon
-        ? world.balloons.filter((b) => !b.destroyed && !b.burning)
-        : world.groundTargets.filter((g) => !g.destroyed);
-      let bd = 9000;
-      for (const o of list) {
-        if (o.side === self.side) continue;
-        // Flak positions are there to defend the target, not to be the target: strafe them
-        // only when nothing else is left (they are never a mission objective).
-        const d = Math.hypot(o.position.x - wp.x, o.position.z - wp.z) + (o.kind === 'ground' && o.type === 'aa-gun' ? 4000 : 0);
-        if (d < bd) {
-          bd = d;
-          obj = o;
-        }
-      }
-      this.attackObjId = obj ? obj.id : null;
-      this.attackStage = 'approach';
-    }
-    if (!obj) return false;
-    this.phase = balloon ? 'attack-balloon' : 'attack-ground';
-    this.targetId = null;
-    const s = self.state;
-    const tp = obj.position;
-    _rel.copy(tp).sub(s.position);
-    const r = _rel.length();
-    const horiz = Math.hypot(_rel.x, _rel.z);
-    const gy = world.groundHeightAt(tp.x, tp.z);
-    const setupAlt = balloon ? tp.y + 350 : gy + 250;
-    const diveStart = balloon ? 1500 : 1300;
-    steer.speed = Infinity;
-    // Never pull harder than the wing can give at this speed (80% of the accelerated-stall
-    // load, (V/Vs)^2): a strafer that stalls in the turn-in is a sitting duck.
-    const gAvail = 0.8 * (s.airspeed / Math.max(1, this.traits.stallSpeed)) ** 2;
-    const gCap = clamp(gAvail, 1.3, 4.5);
-    steer.maxG = Math.min(3.5, gCap);
-    if (this.attackStage === 'pullout') {
-      if (this.now < this.attackStageUntil) {
-        if (balloon) {
-          // Break sideways and up past the envelope (turning back into it is what kills).
-          const side = this.pulloutSide;
-          // A level-ish break keeps the speed: a steep zoom at 4 g stalls and leaves the
-          // aircraft hanging helpless over the balloon's guns.
-          const perp = _tmp2.set(-_rel.z * side, 0, _rel.x * side).normalize();
-          steer.dir.copy(perp).add(new Vector3(0, 0.15, 0));
-          steer.maxG = Math.min(3.8, gCap);
-          steer.minSpeed = this.traits.stallSpeed * 1.4;
-        } else {
-          // Climbing turn away, but not so steep that the aircraft hangs stalled over the guns.
-          const side = this.pulloutSide;
-          const away = _tmp2.set(-_rel.x, 0, -_rel.z).normalize();
-          const perp = new Vector3(-_rel.z * side, 0, _rel.x * side).normalize();
-          steer.dir
-            .copy(away)
-            .add(perp)
-            .normalize()
-            .add(new Vector3(0, 0.25, 0));
-          steer.maxG = Math.min(3.5, gCap);
-          // Keep fighting speed between passes: the defending scouts arrive mid-attack.
-          steer.minSpeed = this.traits.stallSpeed * 1.6;
-        }
-        steer.lowLevel = true;
-        return true;
-      }
-      this.attackStage = 'approach';
-    }
-    if (this.attackStage === 'approach') {
-      // Re-position for the next run without bleeding off speed: a low, slow strafer is the
-      // easiest kill there is. Climb only as steeply as the airspeed margin allows.
-      steer.minSpeed = this.traits.stallSpeed * (balloon ? 1.5 : 1.7);
-      // Low-level terrain rules, as in the run: the normal ground margin (90-160 m) would force
-      // a steep climb out of every pull-out and stall the aircraft.
-      steer.lowLevel = true;
-      steer.minAgl = 50;
-      const margin = clamp((s.airspeed - this.traits.stallSpeed * (balloon ? 1.4 : 1.6)) / (this.traits.stallSpeed * 0.6), 0, 1);
-      const maxClimb = 0.02 + 0.16 * margin;
-      if (horiz < diveStart * 0.8) {
-        // Too close to start a run: open the distance.
-        const away = _tmp2.set(-_rel.x, 0, -_rel.z).normalize();
-        steer.dir.copy(away);
-        steer.dir.y = clamp((setupAlt - s.position.y) / 400, -0.3, maxClimb);
-        return true;
-      }
-      steer.dir.copy(toPointSteer(self, tp.x, setupAlt, tp.z));
-      // Reverse back onto the target with a banked turn, not a loop: asked to fly straight
-      // behind itself, the autopilot pulls through the vertical and stalls at the top.
-      limitTurnDemand(self, steer.dir, 40 * DEG);
-      const h = Math.hypot(steer.dir.x, steer.dir.z);
-      if (h > 1e-6 && steer.dir.y > maxClimb * h) steer.dir.y = maxClimb * h;
-      const facing = angleBetween(forwardOf(s.orientation, _tmp), _tmp2.set(_rel.x, 0, _rel.z));
-      if (horiz < diveStart && facing < 25 * DEG) this.attackStage = 'run';
-      return true;
-    }
-    // Attack run: dive on the target, guns solution for a static target.
-    if (this.human && this.attackObjId != null)
-      this.human.track(self, this.attackObjId, tp, ZERO, this.traits.fixedMuzzleVelocity || 800, this.now, this.dt, steer.dir);
-    else {
-      leadSolution(s.position, s.velocity, tp, ZERO, null, this.traits.fixedMuzzleVelocity || 800, 1, this.lead);
-      steer.dir.copy(this.lead.dir);
-    }
-    steer.aim = r < 700;
-    steer.lowLevel = true;
-    steer.minAgl = 30;
-    const agl = s.position.y - world.groundHeightAt(s.position.x, s.position.z);
-    // Break off with room to turn: at 60 m/s and 4 g the turn radius is ~90 m and a sideways
-    // break clears the envelope within ~60 m, so a balloon run ends at ~160 m.
-    if (r < (balloon ? 160 : 140) || agl < 45 || _rel.dot(forwardOf(s.orientation, _tmp)) < 0) {
-      this.attackStage = 'pullout';
-      this.attackStageUntil = this.now + (balloon ? 5 : 5);
-      this.attackPasses++;
-      // Pull out toward whichever side the nose already points, so the turn starts at once.
-      const rgt = rightOf(s.orientation, _tmp);
-      this.pulloutSide = rgt.x * _rel.x + rgt.z * _rel.z > 0 ? -1 : 1;
-    }
-    return true;
-  }
-
-  // =====================================================================
-  // Weapons
-  // =====================================================================
-
-  // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
-  private weapons(self: AircraftEntity, world: WorldQuery, dt: number): void {
-    const c = self.controls;
-    c.fireGuns = false;
-    c.clearJam = false;
-    const fixedMounts = self.spec.guns.map((g, i) => ({ g, i })).filter((m) => m.g.mount !== 'flexible');
-    if (!fixedMounts.length) return;
-    // Hammer at jammed guns.
-    const jammed = self.guns.some((gs) => gs.jammed && self.spec.guns[gs.mountIndex]?.mount !== 'flexible');
-    if (jammed && this.now >= this.nextJamPress) {
-      c.clearJam = true;
-      this.nextJamPress = this.now + 1 / this.profile.jamClearRate;
-    }
-    const usable = self.guns.some(
-      (gs) => self.spec.guns[gs.mountIndex]?.mount !== 'flexible' && !gs.jammed && (gs.roundsLeft > 0 || gs.sparesLeft > 0),
-    );
-    if (!usable) return;
-    const s = self.state;
-    const f = forwardOf(s.orientation, new Vector3());
-    const mv = this.traits.fixedMuzzleVelocity || 800;
-    const p = this.profile;
-
-    let want = false;
-    // Air target (current, or opportunistic snap shot at anything in the cone).
-    const candidates: AircraftEntity[] = [];
-    const cur = this.targetId != null ? world.getEntity(this.targetId) : undefined;
-    if (cur && cur.kind === 'aircraft' && isAlive(cur)) candidates.push(cur);
-    for (const id of this.perception.contacts.keys()) {
-      const e = world.getEntity(id);
-      if (e && e.kind === 'aircraft' && e !== cur && isAlive(e)) candidates.push(e);
-    }
-    for (const e of candidates) {
-      const r = e.state.position.distanceTo(s.position);
-      if (r > 600) continue;
-      // No shooting at a remembered target that cloud hides (glare alone doesn't stop a
-      // burst at a man he was just fighting: D-074 "Not kept").
-      if (!this.perception.contact(e.id)?.visible && cloudHides(s.position, e.state.position, world)) continue;
-      leadSolution(s.position, s.velocity, e.state.position, e.state.velocity, e === cur ? this.targetAcc : null, mv, 1, this.trueLead);
-      const trueErr = angleBetween(f, this.trueLead.dir);
-      const size = angularRadius(Math.max(3, e.spec.geometry.span * 0.4), r);
-      if (e === cur && trueErr < size + 0.5 * DEG && r < 400) this.stats.gunsSolutionTime += dt;
-      if (this.human) {
-        // A human shoots at the man he is tracking, where he believes the lead is.
-        if (e === cur && this.human.wantsFire(this.human.believedError(f, e.id, this.now), size, r, this.now)) {
-          want = true;
-          break;
-        }
-        continue;
-      }
-      // Perceived error: the pilot's own (imperfect) solution.
-      leadSolution(
-        s.position,
-        s.velocity,
-        e.state.position,
-        e.state.velocity,
-        e === cur ? this.targetAcc : null,
-        mv,
-        this.leadScale,
-        this.lead,
-      );
-      const err = angleBetween(f, this.lead.dir) + Math.abs(gauss(this.rng)) * p.aimNoiseRad * 0.5;
-      const range = (e === cur ? p.fireRange : p.fireRange * 0.7) * this.tactics.fireRangeScale;
-      if ((r < range && err < size + p.fireConeRad) || (r < range * 1.6 && err < size + p.fireConeRad * 0.3)) {
-        want = true;
-        break;
-      }
-      // Burst in progress: keep firing while roughly on target.
-      if (this.now < this.burstUntil && r < range * 1.3 && err < size + p.fireConeRad * 2.5) {
-        want = true;
-        break;
-      }
-    }
-    // Ground/balloon run.
-    if (
-      !want &&
-      (this.phase === 'attack-balloon' || this.phase === 'attack-ground') &&
-      this.attackStage === 'run' &&
-      this.attackObjId != null
-    ) {
-      const o = world.getEntity(this.attackObjId);
-      if (o && o.kind !== 'aircraft') {
-        const r = o.position.distanceTo(s.position);
-        const size = angularRadius(o.kind === 'balloon' ? 9 : 4, r);
-        const range = o.kind === 'balloon' ? 480 : 450;
-        if (this.human) want = this.human.wantsFire(this.human.believedError(f, o.id, this.now), size, r, this.now, range);
-        else {
-          leadSolution(s.position, s.velocity, o.position, ZERO, null, mv, 1, this.lead);
-          if (r < range && angleBetween(f, this.lead.dir) < size + p.fireConeRad) want = true;
-        }
-      }
-    }
-    if (want && !this.lineOfFireClear(self, world, f)) want = false;
-
-    if (want && this.human) {
-      this.human.pull(this.now);
-      c.fireGuns = true;
-    } else if (want) {
-      if (this.now >= this.burstUntil && this.now >= this.burstNext) {
-        this.burstUntil = this.now + p.burstLength * this.tactics.burstScale * (0.7 + 0.6 * this.rng());
-        this.burstNext = this.burstUntil + p.burstPause * (0.7 + 0.6 * this.rng());
-        this.leadScale = 1 - p.leadError * (0.5 + this.rng());
-      }
-      if (this.now < this.burstUntil) c.fireGuns = true;
-    }
-    if (c.fireGuns) this.stats.firingTime += dt;
-  }
-
-  private lineOfFireClear(self: AircraftEntity, world: WorldQuery, f: Vector3): boolean {
-    for (const a of world.aircraft) {
-      if (a === self || a.side !== self.side || !isAlive(a)) continue;
-      const rel = _tmp2.copy(a.state.position).sub(self.state.position);
-      const r = rel.length();
-      if (r > 700) continue;
-      if (angleBetween(f, rel) < angularRadius(12, r) + 2 * DEG) return false;
-    }
-    return true;
   }
 
   get homeReason(): RtbReason | null {
@@ -1405,16 +972,23 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
   }
 }
 
-const ZERO = new Vector3();
-
-function lerpN(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
+/** Where a pilot looks for a fight, and the aircraft he guards. */
+interface Beat {
+  anchor: Vector3;
+  radius: number;
+  escortees: AircraftEntity[];
+  guardsBombers: boolean;
 }
 
-function gauss(rng: () => number): number {
-  const u = Math.max(rng(), 1e-9);
-  const v = rng();
-  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+function attacksFlightOf(self: AircraftEntity, e: AircraftEntity, world: WorldQuery): boolean {
+  return world.aircraft.some((m) => m !== self && m.side === self.side && m.flightId === self.flightId && isAttacking(e, m));
+}
+
+/** Nobody of his own side within 800 m. */
+function isAlone(e: AircraftEntity, world: WorldQuery): boolean {
+  return !world.aircraft.some(
+    (o) => o !== e && o.side === e.side && isAlive(o) && o.state.position.distanceToSquared(e.state.position) < 800 * 800,
+  );
 }
 
 export function createAIController(ac: AircraftEntity, opts: AIControllerOptions): AIPilot {

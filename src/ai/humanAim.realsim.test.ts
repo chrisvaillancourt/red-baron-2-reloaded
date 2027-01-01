@@ -26,7 +26,7 @@ function run(blocked: boolean) {
     const friend = w.addAircraft({ aircraftId: 'se5a', side: 'allied', x: 0, z: -120, alt: 1800, heading: 0, controller: 'player' });
     scripted.set(friend.id, straight);
   }
-  const human = (ctl as unknown as { human: HumanAim }).human;
+  const { human } = (ctl as unknown as { guns: { human: HumanAim } }).guns;
   let fired = false;
   let tracked = false;
   runSim(w, 4, {
