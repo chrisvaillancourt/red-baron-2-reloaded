@@ -35,8 +35,8 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 
 Each waits for the owner's word:
 
-- **Visuals:** seven steps to a much better-looking game. First a move to WebGPU with the same picture, then volumetric clouds and lit
-  haze. Prototypes show the look and the speed: [visuals plan](visuals.md).
+- **Visuals:** nine steps to a much better-looking game. First lighten the scene, then move to WebGPU with the same picture, paint the
+  ground once instead of in every frame, then volumetric clouds and lit haze. Prototypes show the look and the speed: [visuals plan](visuals.md).
 - **Defer:** the bugs found during and after the refactors, H-35, H-37 and H-39 to H-42, each until its trigger.
 - **Defer:** a near miss can slightly heal a wounded pilot (H-46). Fixing it changes every fight a little.
 

@@ -67,12 +67,68 @@ with plain materials, our sprite batches hidden and the frame rate uncapped. Two
 - **Converting shaders inside today's renderer first won't work for the whole game.** Three's adapter for that can't share instanced shapes, which
   our towns do. So the port happens on the new renderer, on a branch.
 
+### Where a frame's time goes
+
+Measured on 2027-01-01 to see what the new effects can afford. **The game isn't slow on this Mac:** High takes 4 to 6 ms a frame, and
+60 fps allows 16.7. The findings matter for phones and weaker machines, none of them measured yet, and because
+every effect planned here costs more.
+
+Method: one frozen scene on High at 2268×1290 in headless Chrome, drawn again and again without pause, with one part left out at a time.
+Medians in milliseconds. The savings don't add up to the whole.
+
+| View | Whole frame | Without ground | Without trees | Without clouds | Without glow and grade |
+|---|---|---|---|---|---|
+| Twelve-aircraft fight at 1,500 m | 4.4 | 1.7 | 4.3 | 3.8 | 4.2 |
+| The same fight's place, seen from 60 m | 4.4 | 1.5 | 4.3 | 4.0 | 4.2 |
+| Aerodrome beside woods, from 60 m | 5.3 | 4.1 | 2.9 | 5.1 | 4.8 |
+| Under cloud, 700 m | 4.7 | 2.8 | 3.9 | 4.0 | 4.1 |
+| Overcast, 500 m | 6.1 | 3.4 | 5.7 | 4.2 | 5.4 |
+
+On the main thread, a moving fight at 60 fps takes 2.4 ms a frame. Drawing is 1.9 of it, and the simulation and AI together 0.14. With
+the thread slowed six times, to imitate a weak processor, it takes 15 ms, 12 of them drawing.
+
+**One cause is behind most of it: the game repeats work whose answer hasn't changed, and draws detail the screen can't show.** Each
+layer decides alone what to draw, so no single place prevents this. Stand-ins for a better arrangement gave:
+
+| Repeated work | Stand-in | Before → after, ms |
+|---|---|---|
+| The field pattern is calculated from noise for every pixel in every frame, though it only changes with the date | Five texture reads, same lighting | Fight 4.4 → 2.3; Arras from 800 m 5.1 → 2.2; fight on Low, at its own size, 2.2 → 1.6 |
+| Every tree in range is sent every frame, even behind the camera, and the 384-triangle tree is used out to 1.3 km: 8.1 million triangles at the aerodrome | One batch for each 500 m cell, so that three skips the cells out of view | Aerodrome 5.1 → 3.5 |
+| Both of these | Both | Aerodrome 5.1 → 2.3; Arras 5.3 → 2.2; overcast 6.0 → 4.0 |
+| Aircraft are drawn part by part at any distance: twelve make 403 of the fight's 626 draw calls, shadow map included, and eight of the twelve are over 600 m away. About 1,900 objects have their position recalculated every frame, and about 900 of them are scenery | Fixed parts merged, aircraft beyond 600 m in one piece, still scenery left alone | Main-thread drawing 1.9 → 1.2, and slowed six times 12.3 → 6.7 |
+
+- **The new renderer gains too.** With the tree batches, the aircraft row's changes and plain materials, WebGPU went from 1.8–2.1 ms to 1.4, and the WebGL 2
+  fallback from 2.7–2.8 to 1.9, about today's renderer's 2.0–2.1. Both already had the tree uploads fixed.
+- **Shadows need this first.** With today's batches, letting trees cast shadows took the aerodrome from 5.2 to 7.8 ms. With a batch
+  for each cell it was 3.9 ms, or 5.2 with the shadow map stretched to 2 km.
+- **Anti-aliasing** costs 1.3 ms in the fight.
+- **Not worth work now:** the simulation and AI (a thread or language of their own would save almost nothing), the HUD, memory
+  clean-up, today's shadow map, and loading (1.4 s from the production build on this Mac).
+
+The stand-ins show cost, not finished pictures. The scripts and logs are on the local branch `prototype/perf-study`, never to be merged.
+
 ## Steps
 
-Each step ships by itself, with before and after pictures from the same cameras. After step 1, each new look arrives on High
+Each step ships by itself, with before and after pictures from the same cameras. After the move to WebGPU, each new look arrives on High
 and Ultra first. Low keeps today's look, so the sprite clouds and the simple ground are ported once and stay as its version.
 
-### 1. Move to WebGPU, same picture
+### 1. Lighten the scene
+
+On today's renderer and on `main`. It contains no shader work, so nothing is written twice, and it makes the move to WebGPU safer. Nothing should look different.
+
+1. **`pnpm perf:layers`:** turn the measurement above into a tool, so that each later step shows what it costs. Add a low view
+   beside woods to `perf:counts`, whose five cameras all miss the heavy case.
+2. **Scenery batches:** one shared way to draw anything placed in large numbers. A layer hands over a cell of trees once. The batch uploads
+   it once, and each view, whether the camera or a shadow map, draws only the cells it can see, in the detail their size on screen deserves.
+   Trees first, because they are the costly ones. Towns already work nearly this way and join when their shadows need it; hedgerows start here.
+3. **Aircraft detail levels,** inside `AircraftVisual`, so callers don't change: full detail up close, one merged piece with a propeller far
+   away. Up close, fixed parts are merged, and the charring of a damaged part no longer needs a material of its own.
+   Bullet holes and parts that break off must still work.
+4. **Still scenery stays still:** rivers, roads, aerodromes and towns keep their positions instead of recalculating them.
+
+Done when `perf:layers` shows the gains, and the fixed-camera pictures match.
+
+### 2. Move to WebGPU, same picture
 
 Nothing here should look different. It is the riskiest step.
 
@@ -80,11 +136,13 @@ Nothing here should look different. It is the riskiest step.
    new renderer counts draw calls in a different field. Fix these before relying on them, on `main`.
 2. **Trial, before any large rewrite.** Build a small scene on the new renderer with what could sink the port: real trees and towns, a
    piece of terrain, shadows, a see-through batch, high dynamic range with tone mapping at the end, and depth from the cockpit to
-   the horizon. Run it on WebGPU, on the fallback, and on the owner's iPhone.
+   the horizon. Run it on WebGPU, on the fallback, and on the owner's iPhone. Draw the terrain both ways, calculated for every pixel and read
+   from textures, so that a cost step 3 removes can't sink the move.
    **Stop here if** either path can't draw it correctly or has no time left for the rest of a frame. Then the game stays on WebGL and the
    clouds are built there, still only once.
-3. **Port on a branch,** one kind of material at a time, comparing each with today's game on both paths. Three's own glow replaces
-   ours. Color grade, vignette and grain stay. Changes that also suit today's renderer go to `main` as they are ready.
+3. **Port on a branch,** one kind of material at a time, comparing each with today's game on both paths. The ground pattern becomes one
+   function that returns color, relief and wetness, apart from the lighting, so that step 3 can reuse it unchanged. Three's own glow replaces
+   ours. Color grade, vignette and grain stay. Choose the anti-aliasing by measuring it.
 4. **Change what surrounds the renderer.** It starts and shuts down asynchronously, in flights and in Airfield Defense, including when a
    launch is canceled or the graphics card is lost. Distant aircraft need a new dot: the new renderer draws points only one
    pixel wide, which would make them harder to spot. The pixel sampler, shader warm-up, memory release and development
@@ -97,38 +155,56 @@ Nothing here should look different. It is the riskiest step.
    - Desktop Safari works, and the owner completes the [iPhone checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller)
      on the candidate build, not the live site, at 30 fps or better (Q-12).
 
-### 2. Sky and air
+### 3. Paint the ground once
+
+The largest saving, on every preset. The ground pattern is painted into a few square textures around the camera, each covering more
+ground in less detail than the one inside it. Only the strips that come into range are painted as the aircraft moves. Each frame then reads the result and
+lights it. Lighting, cloud shadows and ripples on water stay live, and the small tiling texture still supplies the finest grain.
+
+It comes before the clouds because in most views it frees more time than they cost. If the iPhone trial shows that the ground is too slow there, it moves into step 2.
+To settle: sharpness from 60 m and at shallow angles, seams between the squares, and memory on a phone. Done when the
+ground is as sharp as today's in the fixed-camera pictures, fast low flight shows no blur catching up, and `perf:layers` confirms the saving.
+
+### 4. Sky and air
 
 Volumetric clouds, haze that thins with height, shafts of sunlight and high thin cloud. The prototype's method carries over, not its
 code. Done when fast turns, camera cuts and weather changes show no smearing, wires and distant dots stay clean against cloud, the
-clouds hide an aircraft where `CloudField.transmittance` says they do, and the dogfight still meets step 1's limit.
+clouds hide an aircraft where `CloudField.transmittance` says they do, and the dogfight still meets step 2's limit.
 
-### 3. Shadows and shading
+### 5. Shadows and shading
 
 Trees, houses and aircraft cast shadows out to several kilometers, with soft contact shading. Cloud shadows fall on aircraft
-(H-33) and dim only sunlight, so that firelight in step 5 still works. Which trees and houses are drawn, and how far, is decided
-together with step 4.
+(H-33) and dim only sunlight, so that firelight in step 7 still works. Which trees and houses are drawn, and how far, is decided
+together with step 6, in the scenery batches.
 
-### 4. Ground
+### 6. Ground
 
 Hedgerows and tree lines, real tree shapes, field and soil textures, villages built around streets, and snow and wet ground.
 Textures come from our own Blender pipeline, which ends D-029's "no texture assets". Also fixes the stepped crater walls (H-32).
+Because the ground is painted once, a richer pattern costs little per frame.
 
-### 5. Fire and smoke
+### 7. Fire and smoke
 
 Thick smoke lit by the sun, fire that lights aircraft and ground, and larger, longer explosions.
 
-### 6. Aircraft up close
+### 8. Aircraft up close
 
-Finer models and cockpits, sunlight through fabric wings, oil and torn fabric.
+Finer models and cockpits, sunlight through fabric wings, oil and torn fabric. They use the detail levels from step 1, so the finer
+models are drawn only up close.
 
-### 7. Showing it off
+### 9. Showing it off
 
 A photo mode, a replay camera, and the live world behind the menus. A replay needs the flight to be recorded: today's replay
 tools rerun the mission and don't reproduce the player's flight.
+
+### Only if the iPhone needs it
+
+Lowering the resolution automatically when frames run late. Q-17 dropped it because High keeps up on the Mac, and a phone hasn't been measured.
 
 ## Reviews
 
 On 2027-01-01 GPT-6.3 Astra checked the facts here and, in a separate session, whether the plan would work. Its design review
 replaced "convert everything inside today's renderer, then swap" with the early trial, and identified the repeated tree uploads,
 whose effect on speed was then tested above.
+
+The performance findings and the steps they added (1 and 3) came later the same day.
