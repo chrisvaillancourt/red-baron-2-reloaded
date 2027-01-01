@@ -244,7 +244,8 @@ range, closure, screen point, optional lead point), `padlock`, `threats[]`,
 Crew stations (docs/bombers.md, docs/game.md "Crew stations"): `view` adds `'gunner'` and
 `'bombsight'`. `seat` (label, index/count, `aiFlying`) is the seat plate, bottom centre above
 the readout, amber while the AI pilot flies. At a gunner's station `guns[]` holds only that
-station's guns, undimmed. `gunnerSight` (ring point, `limited`, `arcEdges` screen polylines)
+station's guns, undimmed. Guns of one type are named after their station, their side or both
+("Parabellum tunnel", "Vickers L", "Lewis rear R": `gunLabel` in `src/game/hudView.ts`). `gunnerSight` (ring point, `limited`, `arcEdges` screen polylines)
 draws a ring-and-bead sight and the field of fire's edge, dashed amber, red at the limit.
 `bombsight` (impact point, drift, projected `wire`, `cue` run-in/release/past/none,
 `timeToRelease`, `crossM`, target point, release key) draws the drift wire with ticks, the

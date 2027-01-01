@@ -9,7 +9,9 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 - Every merge to `main` deploys, so the newest successful
   [deploy run on `main`](https://github.com/chrisvaillancourt/red-baron-2-reloaded/actions/workflows/deploy.yml?query=branch%3Amain+event%3Apush+is%3Asuccess)
   is the live version, and this list can be one merge behind.
-- `2c72ea3`: CI on Ubuntu 26.04 (#44) and the dependency reminder (#45); live `prodcheck` OK (2026-12-31). Before it,
+- `91dad8c`: three.js r188 (#48), what a fresh clone needs (#49), bomb targets that stay together (#50), and Blender pinned
+  with a weekly check for vulnerable tools (#47); live `prodcheck` OK (2026-12-31). Before it,
+  `2c72ea3`: CI on Ubuntu 26.04 (#44) and the dependency reminder (#45),
   `f839bec`: development tools updated (#43), `f215aca`: unlimited ammunition
   shown as ∞ (#42), `b12113c`: the damage demo and a fixed ammunition counter (#41), and `bb00af7`: the refactors (#21–#23, #25–#37, [D-130](../DECISIONS.md)) and flight reports that say what limits the
   frame rate (#39, D-129). Previous: `ba1f81a` (joystick, terrain cliffs, stutter).
@@ -27,7 +29,7 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 
 Each waits for the owner's word:
 
-- **Defer:** the bugs found during and after the refactors, H-35 to H-42, H-44 and H-45, each until its trigger.
+- **Defer:** the bugs found during and after the refactors, H-35 to H-37 and H-39 to H-42, each until its trigger.
 
 Other open contracts: [BACKLOG](BACKLOG.md). Visual follow-ups from the visuals pass are parked as H-32 to H-34 in
 [DEFERRED-TODOS](DEFERRED-TODOS.md#historical-conditional-ideas-preserve-individually-do-not-redispatch).

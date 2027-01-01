@@ -4,8 +4,9 @@
  */
 import { Vector3, type PerspectiveCamera } from 'three';
 import type { WorldQuery } from '../core/interfaces';
-import type { AircraftEntity, Entity, GameSettings, GunType } from '../core/types';
+import type { AircraftEntity, AircraftSpec, Entity, GameSettings, GunType } from '../core/types';
 import { GUNS } from '../data/aircraft';
+import { stationForGun } from '../data/crew';
 import { getCoefficients } from '../sim';
 import { sunGlareStrength } from '../ai/perception';
 import type { HudCameraView, HudGun, HudScreenPoint, HudTarget, HudThreat, HudView, HudWingman, WingmanStatus } from '../ui/hud/types';
@@ -15,6 +16,20 @@ import type { CrewHudFields } from './playerCrew';
 
 const tmp = new Vector3();
 const tmp2 = new Vector3();
+
+/**
+ * A gun's name on the HUD. Guns of one type are told apart by the station they are worked from
+ * ("Nose gunner", "Tunnel gun"), and the two of a pair by their side.
+ */
+export function gunLabel(spec: AircraftSpec, mountIndex: number): string {
+  const mount = spec.guns[mountIndex];
+  const same = spec.guns.map((_, i) => i).filter((i) => spec.guns[i].type === mount.type);
+  const station = stationForGun(spec, mountIndex);
+  const atStation = same.filter((i) => stationForGun(spec, i) === station);
+  const where = station && atStation.length < same.length ? ` ${station.label.replace(/ gun(ner)?$/, '').toLowerCase()}` : '';
+  const side = atStation.length > 1 ? (mount.position[0] < 0 ? ' L' : ' R') : '';
+  return `${GUN_NAMES[mount.type]}${where}${side}`;
+}
 
 /** Project a world point to normalised screen coords (0..1 from top-left) with an edge angle when off-screen. */
 export function toScreen(camera: PerspectiveCamera, world: Vector3): HudScreenPoint {
@@ -218,10 +233,8 @@ export function buildHudView(i: HudBuildInput): HudView {
   const shown = stationGuns ? player.guns.filter((g) => stationGuns.includes(g.mountIndex)) : player.guns;
   const guns: HudGun[] = shown.map((g) => {
     const mount = spec.guns[g.mountIndex];
-    const sameType = spec.guns.filter((m) => m.type === mount.type).length;
-    const side = sameType > 1 ? (mount.position[0] < 0 ? ' L' : ' R') : '';
     return {
-      label: `${GUN_NAMES[mount.type]}${side}`,
+      label: gunLabel(spec, g.mountIndex),
       roundsLeft: g.roundsLeft,
       capacity: mount.rounds,
       spares: g.sparesLeft,
