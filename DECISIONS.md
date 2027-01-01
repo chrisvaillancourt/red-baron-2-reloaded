@@ -1913,6 +1913,8 @@ drawing every frame, and 77 s drawing on demand.
 - **A broken shader still fails a test,** because three.js compiles shaders either way: an undeclared variable put in the sky
   shader failed a crew test that draws nothing. A bad draw call never failed one; Chrome logs it as a warning, and the specs read errors.
 - **Draws into a texture stay on,** because the game does those once and keeps the result (the sky's reflections).
+  Since D-144 the scene itself goes into a texture for the post effects, so a target with a depth buffer is skipped too once it has been
+  drawn in three frames. Without that, eleven tests took 718 s instead of 222 s, and one ran out of time.
 - **Airfield Defense takes a picture now,** or CI would never draw that scene.
 - **GitHub's Macs run the suite only when started by hand,** for a change to rendering, three.js or Vite (`browser-tests.yml`
   says how). They have a real GPU and are free for a public repository. Five ran the whole suite in 4.1 minutes, drawing every
