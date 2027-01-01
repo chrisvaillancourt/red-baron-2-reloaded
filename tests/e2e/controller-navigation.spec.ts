@@ -119,7 +119,7 @@ test('same-element tab rebuild discards held A and the rest of an A/B chord', as
     await waitFrames(page, 10, 650);
     await expect(options).toBeVisible();
     await expect(options.getByRole('tab', { name: 'Graphics', exact: true })).toHaveAttribute('aria-selected', 'true');
-    expect(await root!.evaluate(el => el === document.querySelector('[data-screen="options"]:not(.leaving)'))).toBe(true);
+    expect(await root.evaluate(el => el === document.querySelector('[data-screen="options"]:not(.leaving)'))).toBe(true);
     expect(await options.locator('.tab-panel').evaluate(panel => panel.contains(document.activeElement))).toBe(true);
     await hold(page, [0, 1], false);
     await tap(page, 1);

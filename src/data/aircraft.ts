@@ -237,7 +237,7 @@ const SPECS: AircraftSpec[] = [
     description: 'The bomber that raided London by day and night. Two pusher Mercedes behind the wings leave the nose gunner a clear field ahead; the rear gunner works a dorsal gun and the "Gotha tunnel", a gun firing down and aft through the floor at fighters hiding under the tail.',
     geometry: geom({ layout: 'biplane', span: 23.7, lowerSpan: 22.9, length: 12.36, chord: 2.0, lowerChord: 1.9, gap: 2.4, stagger: 0, height: 4.3, dihedralDeg: 1.5, crew: 3, tailShape: 'squared', fuselageWidth: 1.1, wheelTrack: 4.8, nacelleOffsetX: 2.4,
       nacelle: { centerY: 0.2553462117660487, centerZ: 0.215, length: 3.0, radius: 0.46, pusher: true },
-      gearContacts: { main: [2.4, -1.9146537882339513, -0.835], tail: [0, -0.181170195, 8.183] } }),
+      gearContacts: { main: [2.4, -1.9146537882339514, -0.835], tail: [0, -0.181170195, 8.183] } }),
     performance: perf({ massLoaded: 3975, massEmpty: 2740, wingArea: 89.5, enginePowerHp: 520, engineCount: 2, engineType: 'inline', engineName: 'Mercedes D.IVa', maxSpeedKmh: 140, maxSpeedAltM: 0, ceilingM: 4650, climbTo3000mMin: 28, enduranceHours: 5, rollRate: 0.15, pitchRate: 0.25, structuralStrength: 0.75, fuelCapacityL: 840 }),
     guns: [flex('parabellum', [0, 0.84, -3.15]), flex('parabellum', [0, 0.96, 2.3]), flex('parabellum', [0, -0.72, 3.0])],
     crewStations: [

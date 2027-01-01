@@ -26,12 +26,12 @@ export function joystickOptions(ctx: Pick<UiContext, 'settings' | 'updateSetting
   const status = h('p', { class: 'typed joystick-status', role: 'status' });
   const rows = DEFAULT_STICK_BUTTONS.map((_, i) => {
     const name = i === 0 ? 'Trigger' : i === 1 ? '2 (thumb)' : stickButtonName(i);
-    const select = h(
+    const select: HTMLSelectElement = h(
       'select',
       { class: 'input', 'aria-label': `Joystick button ${name}`, onChange: () => choose(i, select.value as StickAction), onBlur: () => (editing = null) },
       h('option', { value: 'none' }, stickActionLabel('none')),
       ...STICK_ACTION_CHOICES.map((c) => h('optgroup', { label: c.group }, ...c.actions.map((a) => h('option', { value: a }, stickActionLabel(a))))),
-    ) as HTMLSelectElement;
+    );
     const note = h('td', { class: 'muted joystick-note' });
     return { select, note, row: h('tr', { dataset: { stickButton: String(i + 1) } }, h('td', null, name), h('td', null, select), note) };
   });

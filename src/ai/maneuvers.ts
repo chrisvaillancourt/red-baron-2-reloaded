@@ -192,17 +192,17 @@ export function chooseDefensive(
   // Closing speed of the attacker (m/s, positive = closing).
   const closing = attacker && range < Infinity ? -_rel.dot(_v.copy(attacker.state.velocity).sub(self.state.velocity)) / Math.max(range, 1) : 0;
   const skilled = !!escalation && t >= 0.25 && !traits.isTwoSeater && !!attacker;
-  const ladder = skilled && escalation!.mode === 'ladder';
-  if (ladder && escalation!.level >= 1) {
-    kind = ladderStep(self, attacker!, traits, profile, agl, range, homeDir);
+  const ladder = skilled && escalation.mode === 'ladder';
+  if (ladder && escalation.level >= 1) {
+    kind = ladderStep(self, attacker, traits, profile, agl, range, homeDir);
     // A reversal is the point of the ladder: turn away from the attacker's side.
     if (kind === 'scissors') side = side === 1 ? -1 : 1;
-  } else if (skilled && escalation!.level >= 1) {
-    kind = escalate(profile, agl, range, closing, escalation!, lagging(self, attacker!));
+  } else if (skilled && escalation.level >= 1) {
+    kind = escalate(profile, agl, range, closing, escalation, lagging(self, attacker));
     // Reverse the turn he was in, so the attacker's lead is suddenly wrong (after the rotary
     // torque bias above, which must not turn a reversal back into the same break).
     if (kind === 'reversal') {
-      const last = escalation!.lastSide ?? side;
+      const last = escalation.lastSide ?? side;
       side = last === 1 ? -1 : 1;
     }
   } else if (low) {

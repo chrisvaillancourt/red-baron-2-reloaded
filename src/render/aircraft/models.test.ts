@@ -1,6 +1,6 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { Box3, Mesh, Object3D, Vector3 } from 'three';
+import { Box3, Mesh, Object3D, Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT_LIST } from '../../data/aircraft';
@@ -9,7 +9,6 @@ import { controlSurfaceAngles, insigniaSlots, metaFromUserData, roundelRings, ru
 import { headingDeg } from './gauges';
 import { buildFallbackModel } from './fallbackModel';
 import { propSpinSign } from './propSpin';
-import { Quaternion } from 'three';
 
 const MODELS = fileURLToPath(new URL('../../../public/models/', import.meta.url));
 /** Mirrors of the generator's tables (tools/blender/aircraft_gen.py). */
@@ -19,7 +18,7 @@ const PUSHER_NACELLES = new Set<string>(['gotha_gv']); // propellers behind the 
 function parse(file: string): Promise<Object3D> {
   const buf = readFileSync(file);
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-  return new Promise((res, rej) => new GLTFLoader().parse(ab as ArrayBuffer, '', (g) => res(g.scene), rej));
+  return new Promise((res, rej) => new GLTFLoader().parse(ab, '', (g) => res(g.scene), rej));
 }
 
 describe('aircraft GLB models', () => {

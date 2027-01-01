@@ -46,12 +46,11 @@ describe.skipIf(!SOAK.includes('track'))('probe tracking', () => {
           const ctl = world.addAI(ac, skill);
           const ap = new SimAutopilot();
           const bank = (bankDeg * Math.PI) / 180;
-          let solT = 0, n = 0, errSum = 0, inRange = 0;
+          let solT = 0, errSum = 0, inRange = 0;
           const f = new Vector3(), rel = new Vector3();
           runSim(world, 60, {
             scripted: new Map([[tgt.id, (a, dt) => void ap.update(a, { altitude: 1500, bank, throttle: 1 }, dt)]]),
             onStep: () => {
-              n++;
               rel.copy(tgt.state.position).sub(ac.state.position);
               const r = rel.length();
               f.set(0, 0, -1).applyQuaternion(ac.state.orientation);
@@ -147,7 +146,7 @@ describe.skipIf(!SOAK.includes('mission'))('probe full mission', () => {
       const wing = world.addAircraft({ aircraftId: id, side, x: home.x + Math.sin(hdg + 1.57) * 25, z: home.z - Math.cos(hdg + 1.57) * 25, alt: 50, heading: hdg, flightId: 'f', onGround: true });
       const cl = world.addAI(lead, 'regular', { homeAerodromeId: home.id });
       const cw = world.addAI(wing, 'regular', { homeAerodromeId: home.id });
-      let airborne = [-1, -1];
+      const airborne = [-1, -1];
       const phases = new Set<string>();
       let formErr = 0, formN = 0;
       const traceS = process.env.AI_TRACE ? finiteEnv('AI_TRACE', process.env.AI_TRACE, 0) : undefined;

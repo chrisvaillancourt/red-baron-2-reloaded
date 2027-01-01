@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CareerPilot } from '../core/campaignTypes';
-import type { AircraftId, MissionDefinition, MissionResult, PilotFate, VictoryClaim } from '../core/types';
+import type { MissionDefinition, MissionResult, PilotFate, VictoryClaim } from '../core/types';
 import { SECTOR_BOUNDS } from '../core/geo';
 import { AIRCRAFT } from '../data/aircraft';
 import { AERODROMES, getAerodrome } from '../data/aerodromes';
@@ -284,7 +284,10 @@ describe('mission generator', () => {
     const p = s.createPilot({ firstName: 'A', lastName: 'B', nation: 'usa', startDate: '1918-06-10', squadronId: 'us94', difficulty: 'pilot' });
     const mateNames = (m: MissionDefinition) => m.flights[0].members.filter((x) => !x.isPlayer && !x.aceId).map((x) => x.pilotName!);
     let m = s.generateMission(p);
-    for (let i = 0; i < 4 && mateNames(m).length < 2; i++) (p.missionsFlown += 1), (m = s.generateMission(p));
+    for (let i = 0; i < 4 && mateNames(m).length < 2; i++) {
+      p.missionsFlown += 1;
+      m = s.generateMission(p);
+    }
     const [dead, prisoner] = mateNames(m);
     expect(dead).toBeDefined();
     const r = { ...randomResult(m, new Rng(5), 'returned'), claims: [], friendlyLosses: [{ name: dead, fate: 'killed' as const }, ...(prisoner ? [{ name: prisoner, fate: 'captured' as const }] : [])] };
@@ -357,7 +360,7 @@ describe('debrief rules', () => {
 
   it('witnessed kills over our own lines are likelier to be confirmed', () => {
     const p = base();
-    const claim: VictoryClaim = { time: 0, victimAircraftId: 'sopwith_pup' as AircraftId, victimName: '', victimSide: 'allied', x: 30000, z: 0, witnessed: true, shared: false };
+    const claim: VictoryClaim = { time: 0, victimAircraftId: 'sopwith_pup', victimName: '', victimSide: 'allied', x: 30000, z: 0, witnessed: true, shared: false };
     const good = confirmationChance(p, claim, p.date);
     const bad = confirmationChance(p, { ...claim, witnessed: false, x: -40000 }, p.date);
     expect(good).toBeGreaterThan(bad + 0.2);

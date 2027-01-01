@@ -47,7 +47,7 @@ function mappedBox(sx: number, sy: number, sz: number, uv: (x: number, y: number
 }
 
 /** Lofted fuselage: rectangular-ish sections tapering to the sternpost. Body frame (fwd -Z). */
-function fuselageGeometry(spec: AircraftSpec, noseZ: number, postZ: number, W: number, H: number): BufferGeometry {
+function fuselageGeometry(noseZ: number, postZ: number, W: number, H: number): BufferGeometry {
   const N = 16;
   const stations = 12;
   const pos: number[] = [];
@@ -82,7 +82,6 @@ function fuselageGeometry(spec: AircraftSpec, noseZ: number, postZ: number, W: n
   g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
-  void spec;
   return g;
 }
 
@@ -101,7 +100,7 @@ export function buildFallbackModel(spec: AircraftSpec): Object3D {
   const upperLE = -0.3 * chord; // body frame: forward is -Z
   const noseZ = upperLE - 0.18 * g.length;
   const postZ = noseZ + meta.uv_fuselage_len;
-  ext.add(mesh('Fuselage', fuselageGeometry(spec, noseZ, postZ, W, H), 'Livery_Fuselage'));
+  ext.add(mesh('Fuselage', fuselageGeometry(noseZ, postZ, W, H), 'Livery_Fuselage'));
 
   const mono = g.layout === 'monoplane' || g.layout === 'parasol';
   const wings: { name: string; y: number; span: number; chord: number; le: number }[] = [];

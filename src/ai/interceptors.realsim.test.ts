@@ -53,6 +53,7 @@ function blindShare(on: boolean) {
             close++;
             if (!inGunnersArcs(b, dv.state.position)) blind++;
           }
+          return false;
         },
       });
       for (const e of world.eventsOf('bullet-hit')) {

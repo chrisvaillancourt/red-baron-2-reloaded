@@ -67,7 +67,7 @@ class BatterySession implements DefenseDebug {
   private reject!: (error: unknown) => void;
   private readonly events = new AbortController();
   private observer: ResizeObserver | null = null;
-  private readonly canvas = h('canvas', { class: 'defense-canvas', tabIndex: 0, 'aria-label': 'Airfield defense gun station. Mouse or left stick turns gun, left button or RT fires, right button or LT focuses.' }) as HTMLCanvasElement;
+  private readonly canvas = h('canvas', { class: 'defense-canvas', tabIndex: 0, 'aria-label': 'Airfield defense gun station. Mouse or left stick turns gun, left button or RT fires, right button or LT focuses.' });
   private readonly headline = h('strong');
   private readonly score = h('span');
   private readonly targetInfo = h('span', { class: 'defense-target-info' });
@@ -94,7 +94,7 @@ class BatterySession implements DefenseDebug {
     const assets = h('div', { class: 'defense-objectives' });
     for (const asset of this.state.assets) {
       const label = h('span');
-      const meter = h('meter', { min: 0, max: asset.maxHealth, value: asset.health, 'aria-label': `${asset.name} condition` }) as HTMLMeterElement;
+      const meter = h('meter', { min: 0, max: asset.maxHealth, value: asset.health, 'aria-label': `${asset.name} condition` });
       assets.append(h('div', null, label, meter));
       this.assetViews.push({ label, meter });
     }
@@ -102,8 +102,8 @@ class BatterySession implements DefenseDebug {
     WEAPONS.forEach((id, index) => {
       const gun = this.state.weapons[id];
       const status = h('span', { class: 'defense-weapon-status' });
-      const meter = h('meter', { min: 0, max: 1, value: 0, 'aria-label': `${gun.name} barrel heat` }) as HTMLMeterElement;
-      const button = h('button', { class: 'defense-station', type: 'button', 'aria-pressed': 'false', onClick: () => this.select(id) }, h('strong', null, `${index + 1} · ${gun.name}`), status, meter) as HTMLButtonElement;
+      const meter = h('meter', { min: 0, max: 1, value: 0, 'aria-label': `${gun.name} barrel heat` });
+      const button = h('button', { class: 'defense-station', type: 'button', 'aria-pressed': 'false', onClick: () => this.select(id) }, h('strong', null, `${index + 1} · ${gun.name}`), status, meter);
       stations.append(button);
       this.weaponViews.push({ button, status, meter });
     });
@@ -319,7 +319,7 @@ class BatterySession implements DefenseDebug {
     this.overlay.hidden = false;
     if (this.lastOverlay === message) return;
     this.lastOverlay = message;
-    this.controllerResume = h('button', { class: 'btn', type: 'button', disabled: preparing || !this.gamepad.frame.connected, onClick: () => this.resume(true) }, 'Use controller') as HTMLButtonElement;
+    this.controllerResume = h('button', { class: 'btn', type: 'button', disabled: preparing || !this.gamepad.frame.connected, onClick: () => this.resume(true) }, 'Use controller');
     const resume = h('button', { class: 'btn primary', type: 'button', disabled: preparing, onClick: () => this.resume() }, 'Return to the guns');
     const keyboard = h('button', { class: 'btn', type: 'button', disabled: preparing, onClick: () => this.resume(true) }, 'Use keyboard controls');
     const leave = h('button', { class: 'btn', type: 'button', onClick: () => { this.simulation.abort(); this.finish(); } }, 'Abandon defense');

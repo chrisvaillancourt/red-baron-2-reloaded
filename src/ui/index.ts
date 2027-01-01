@@ -115,7 +115,7 @@ export function createUi(root: HTMLElement, services: GameServices, opts: UiOpti
     onBack: () => {
       if (getErrorOverlay()) return;
       if (modals.length) {
-        (modals[modals.length - 1].querySelector('[data-cancel]') as HTMLElement | null)?.click();
+        modals[modals.length - 1].querySelector<HTMLElement>('[data-cancel]')?.click();
         return;
       }
       if (screen?.onBack?.()) return;

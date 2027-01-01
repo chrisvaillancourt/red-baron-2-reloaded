@@ -3,7 +3,6 @@
 // It reaches into the running session, whose fields are private to TypeScript only.
 const query = new URLSearchParams(location.search);
 const until = async (get) => { for (;;) { const v = get(); if (v) return v; await new Promise(requestAnimationFrame); } };
-const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 const panel = document.createElement('div');
 panel.style.cssText = 'position:fixed;left:12px;top:26%;z-index:2000;font:13px/1.5 system-ui;color:#f4ead2;background:#14120ed0;border:1px solid #b99a5b;border-radius:6px;padding:8px 10px;user-select:none';

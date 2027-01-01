@@ -174,7 +174,6 @@ for (const [name, sc] of Object.entries(SCENARIOS)) {
   // Spectator camera library, installed in the page.
   await page.evaluate(() => {
     const T = window.__rb2render;
-    const V = (x, y, z) => ({ x, y, z });
     window.__cam = { mode: 'none', seed: 1 };
     // Frame-interval log for hitch analysis.
     window.__frames = [];
@@ -190,8 +189,6 @@ for (const [name, sc] of Object.entries(SCENARIOS)) {
       const live = w.aircraft.filter((a) => !a.outcome);
       const P = cam.position.constructor;
       const dist = (a, b) => a.state.position.distanceTo(b.state.position);
-      let subject = null, other = null;
-      const enemies = live.filter((a) => player && a.side !== player.side);
       const pairs = [];
       for (const a of live) for (const b of live) if (a.side !== b.side) pairs.push([a, b, dist(a, b)]);
       pairs.sort((p, q) => p[2] - q[2]);

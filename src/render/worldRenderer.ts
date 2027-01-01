@@ -131,7 +131,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.quality = QUALITY[opts.quality];
     this.far = this.quality.farPlane;
     this.date = opts.date;
-    this.craterGrids.ensure(this.date);
+    void this.craterGrids.ensure(this.date); // whenReady() waits for it.
     const reversed = supportsClipControl();
     this.renderer = new WebGLRenderer({
       canvas,
@@ -268,7 +268,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.aerodromes.setGrassColor(PALETTES[seasonOf(date).name].pasture);
 
     if (dateChanged) {
-      this.craterGrids.ensure(date);
+      void this.craterGrids.ensure(date);
       this.terrain.setDate(date);
       this.mask.texture.dispose();
       this.mask = buildFeatureMask(date, this.quality.maskResolution);
@@ -300,7 +300,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.sky.position.set(0, 0, 0);
     const prev = this.envTarget;
     this.envTarget = this.pmrem.fromScene(envScene, 0, 1, 3000);
-    this.scene.environment = this.envTarget.texture as Texture;
+    this.scene.environment = this.envTarget.texture;
     prev?.dispose();
     u.sunDisc.value = 1;
     (u.hazeColor.value as Color).copy(prevHaze);

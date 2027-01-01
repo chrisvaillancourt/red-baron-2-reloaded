@@ -5,7 +5,7 @@
  * Exposes window.__harness for Playwright.
  */
 import { BoxGeometry, Euler, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, Vector3 } from 'three';
-import type { BulletView, WorldQuery } from '../../core/interfaces';
+import type { WorldQuery } from '../../core/interfaces';
 import type { AircraftEntity, BalloonEntity, GraphicsQuality, GroundTargetEntity, GroundTargetType, TimeOfDay, Weather } from '../../core/types';
 import { AERODROMES } from '../../data/aerodromes';
 import { AIRCRAFT } from '../../data/aircraft';
@@ -326,7 +326,7 @@ function frame(now: number) {
   }
   camera.updateMatrixWorld();
   stepHarnessBombs(dt);
-  world.update(dt, camera, worldQuery, bullets as BulletView[], harnessBombs);
+  world.update(dt, camera, worldQuery, bullets, harnessBombs);
   world.render(camera);
   const s = world.stats();
   $('stats').textContent =

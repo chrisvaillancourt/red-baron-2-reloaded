@@ -271,7 +271,7 @@ function ribTapes(ctx: Ctx, x: number, y: number, w: number, h: number, spacingP
 // Painters per atlas
 // ---------------------------------------------------------------------------
 
-function paintWing(spec: AircraftSpec, liv: Livery, meta: AircraftMeta, top: boolean, date: string, seed: number): HTMLCanvasElement {
+function paintWing(liv: Livery, meta: AircraftMeta, top: boolean, seed: number): HTMLCanvasElement {
   const [c, ctx] = canvas(WING_W, WING_H);
   const base = top ? liv.wingTop : liv.wingBottom;
   const pattern = liv.pattern ?? 'plain';
@@ -296,8 +296,6 @@ function paintWing(spec: AircraftSpec, liv: Livery, meta: AircraftMeta, top: boo
   const german = liv.insignia === 'iron-cross-patee' || liv.insignia === 'balkenkreuz';
   const size = german ? Math.min(chord * 0.92, 1.6) : Math.min(chord * 0.88, 1.5);
   const xOff = halfSpan - size * 0.5 - Math.min(0.9, halfSpan * 0.14);
-  void date;
-  void spec;
   for (const s of [-1, 1]) {
     stamp(ctx, WING_W / 2 + s * xOff * pxU, cy, size, pxU, pxV, (k) => drawInsignia(k, liv.insignia));
   }
@@ -472,7 +470,7 @@ export function liveryKey(spec: AircraftSpec, liv: Livery): string {
 }
 
 /** Paint (or fetch cached) livery textures for an aircraft type + livery. */
-export function getLiveryTextures(spec: AircraftSpec, liv: Livery, meta: AircraftMeta, date = '1917-06-01'): LiveryTextures {
+export function getLiveryTextures(spec: AircraftSpec, liv: Livery, meta: AircraftMeta): LiveryTextures {
   const key = liveryKey(spec, liv);
   const hit = cache.get(key);
   if (hit) {
@@ -484,8 +482,8 @@ export function getLiveryTextures(spec: AircraftSpec, liv: Livery, meta: Aircraf
   const seed = hashString(key);
   const t: LiveryTextures = {
     fuselage: tex(paintFuselage(spec, liv, meta, seed)),
-    wingTop: tex(paintWing(spec, liv, meta, true, date, seed)),
-    wingBottom: tex(paintWing(spec, liv, meta, false, date, seed)),
+    wingTop: tex(paintWing(liv, meta, true, seed)),
+    wingBottom: tex(paintWing(liv, meta, false, seed)),
     tail: tex(paintTail(liv, meta, seed)),
     cowling: tex(paintCowling(liv)),
   };

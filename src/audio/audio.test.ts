@@ -190,8 +190,8 @@ describe('music notation & scores', () => {
 
   it('every score track has exactly the declared length', () => {
     for (const [cue, score] of Object.entries(SCORES)) {
-      for (const t of score!.tracks) {
-        expect(trackLength(t.notes), `${cue}/${t.instrument}`).toBeCloseTo(score!.lengthBeats, 6);
+      for (const t of score.tracks) {
+        expect(trackLength(t.notes), `${cue}/${t.instrument}`).toBeCloseTo(score.lengthBeats, 6);
         expect(() => parseTrack(t.notes)).not.toThrow();
       }
     }
