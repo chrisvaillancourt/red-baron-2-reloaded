@@ -291,39 +291,38 @@ export class CloudLayer {
     if (list) return list;
     list = [];
     for (const body of this.field.bodiesInCell(ix, iz)) {
-      const { c, cx, cz, size, rx, rz, base, top } = body;
+      const { c, size, floor, crown, domes } = body;
       const puffs: Puff[] = [];
+      // As many puffs as the old heap had, shared among the AI's domes by their footprint (world/clouds.ts).
       const count = Math.round(8 + 22 * Math.min(1, size / 1600));
-      for (let p = 0; p < count; p++) {
-        const a = hash(ix * 31 + c, iz * 17 + p, 80) * Math.PI * 2;
-        const rr = Math.sqrt(hash(ix * 31 + c, iz * 17 + p, 81));
-        const hx = Math.cos(a) * rr * rx * 0.8;
-        const hz = Math.sin(a) * rr * rz * 0.8;
-        // Dome: taller in the middle.
-        const domeH = (top - base) * (1 - rr * rr * 0.75);
-        const hy = hash(ix * 31 + c, iz * 17 + p, 82) * domeH;
-        const r = (0.22 + 0.2 * hash(ix * 31 + c, iz * 17 + p, 83)) * Math.min(rx, rz) * (1 - 0.35 * (hy / Math.max(1, top - base)));
-        puffs.push({
-          x: cx + hx,
-          y: base + Math.max(r * 0.45, hy),
-          z: cz + hz,
-          r,
-          shade: hy / Math.max(1, top - base),
-          seed: hash(p, c, 84),
-        });
-      }
-      // Flat, darker base layer.
-      for (let p = 0; p < 5; p++) {
-        const a = (p / 5) * Math.PI * 2;
-        puffs.push({
-          x: cx + Math.cos(a) * rx * 0.35,
-          y: base + size * 0.12,
-          z: cz + Math.sin(a) * rz * 0.35,
-          r: size * 0.42,
-          shade: 0,
-          seed: hash(p, c, 85),
-        });
-      }
+      const heapH = Math.max(1, crown - floor);
+      let area = 0;
+      for (const d of domes) area += d.r * d.r;
+      domes.forEach((d, k) => {
+        const n = Math.max(1, Math.min(4, Math.round((count * d.r * d.r) / area)));
+        for (let p = 0; p < n; p++) {
+          const s = hash(ix * 31 + c, iz * 17 + k * 5 + p, 80);
+          const a = hash(ix * 31 + c, iz * 17 + k * 5 + p, 81) * Math.PI * 2;
+          const rr = n === 1 ? 0 : 0.25 + 0.3 * s;
+          // A puff rounds the dome: centred partway up it, as wide as the dome is tall or wide, whichever is less.
+          const r = Math.min(d.r * 0.8, d.h * 0.75) * (0.8 + 0.3 * hash(ix * 31 + c, iz * 17 + k * 5 + p, 83));
+          const hy = Math.max(r * 0.45, d.h * (0.3 + 0.25 * s) * Math.sqrt(1 - rr * rr));
+          puffs.push({
+            x: d.x + Math.cos(a) * rr * d.r,
+            y: floor + hy,
+            z: d.z + Math.sin(a) * rr * d.r,
+            r,
+            shade: Math.min(1, (hy + r * 0.5) / heapH),
+            seed: hash(p, c * 31 + k, 84),
+          });
+        }
+      });
+      // The flat, darker base under the largest domes.
+      const byArea = [...domes].sort((a, b) => b.r - a.r).slice(0, 5);
+      byArea.forEach((d, p) => {
+        const r = d.r * 0.85;
+        puffs.push({ x: d.x, y: floor + Math.min(r * 0.3, d.h * 0.3), z: d.z, r, shade: 0, seed: hash(p, c, 85) });
+      });
       list.push({ ...body, puffs });
     }
     this.cells.set(key, list);

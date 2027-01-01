@@ -28,7 +28,7 @@ import {
   type IUniform,
 } from 'three';
 import type { Weather } from '../core/types';
-import { CLOUD_CELL, CloudField, cloudDrift, cloudHash } from '../world/clouds';
+import { CLOUD_CELL, CloudField, cloudDrift } from '../world/clouds';
 
 const SIZE = 256;
 /** Side of the covered square, metres. Beyond ~20 km the haze hides ground detail anyway. */
@@ -140,15 +140,11 @@ export class CloudShadows {
     for (let i = i0; i <= i1; i++)
       for (let j = j0; j <= j1; j++)
         for (const c of field.bodiesInCell(i, j)) {
-          const h = (c.base + c.top) / 2;
-          const depth = Math.min(1, 0.55 + (c.top - c.base) / 1400);
-          // A heap of lobes, like the puffs above it, rather than one ellipse.
-          const lobes = 3 + Math.floor(cloudHash(c.ix, c.iz, 400 + c.c) * 3);
-          for (let l = 0; l < lobes; l++) {
-            const a = cloudHash(c.ix, c.iz, 410 + c.c * 8 + l) * Math.PI * 2;
-            const r = l === 0 ? 0 : 0.25 + 0.3 * cloudHash(c.ix, c.iz, 420 + c.c * 8 + l);
-            const k = l === 0 ? 0.8 : 0.45 + 0.25 * cloudHash(c.ix, c.iz, 430 + c.c * 8 + l);
-            this.splat(c.cx + ox * h + Math.cos(a) * r * c.rx, c.cz + oz * h + Math.sin(a) * r * c.rz, c.rx * k, c.rz * k, depth, x0, z0);
+          // One soft blob per dome of the heap (world/clouds.ts), darker under the taller ones.
+          for (const d of c.domes) {
+            const h = c.floor + d.h * 0.4;
+            const depth = Math.min(1, 0.55 + d.h / 1400);
+            this.splat(d.x + ox * h, d.z + oz * h, d.r * 0.95, d.r * 0.95, depth, x0, z0);
           }
         }
     this.texture.needsUpdate = true;
