@@ -217,6 +217,7 @@ export function createHudCards(root: HTMLElement, settings: GameSettings): HudCa
         'div',
         { class: 'hud-card', role: 'dialog', 'aria-label': 'Paused' },
         h('h2', null, 'Paused'),
+        cb.reason ? h('p', null, cb.reason) : null,
         h(
           'div',
           { class: 'menu' },

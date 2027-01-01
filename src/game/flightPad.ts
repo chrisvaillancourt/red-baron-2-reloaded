@@ -36,6 +36,8 @@ export class FlightPad {
   private _used = false;
   private armed = false;
   private lost = false;
+  /** The pad that was flying when it was lost: back again, it takes over from one that has done nothing since. */
+  private dropped: PadOwner | null = null;
   /** The bomb button was held when its meaning changed: it waits for release. */
   private bombLatched = false;
   private wasEnabled: boolean | null = null;
@@ -71,7 +73,7 @@ export class FlightPad {
 
   onConnected(pad: Gamepad): void {
     if (!this.getControls().gamepadEnabled || !isFlightPad(pad) || !pad.connected) return;
-    if (!this._owner) this.adopt(pad);
+    if (!this._owner || this.canReturn(pad)) this.adopt(pad);
     else if (this.owns(pad)) {
       this.armed = false;
       this.remember(pad);
@@ -82,7 +84,7 @@ export class FlightPad {
     if (this.owns(pad)) this.lose();
   }
 
-  /** True once after the owner was lost. */
+  /** True once after an owner that had been used was lost. An idle one may switch itself off unnoticed. */
   consumeLoss(): boolean {
     const { lost } = this;
     this.lost = false;
@@ -121,7 +123,7 @@ export class FlightPad {
     }
     this.wasEnabled = cs.gamepadEnabled;
     if (!cs.gamepadEnabled || typeof navigator === 'undefined' || !navigator.getGamepads) return null;
-    const pad = this.current() ?? this.findNew();
+    const pad = this.returning() ?? this.current() ?? this.findNew();
     if (!pad) return null;
 
     const stick = this._scheme === 'stick';
@@ -150,6 +152,7 @@ export class FlightPad {
   }
 
   private adopt(pad: Gamepad): void {
+    if (this.canReturn(pad)) this.dropped = null;
     this._owner = Object.freeze({ index: pad.index, id: pad.id });
     this._scheme = isFlightStick(pad) ? 'stick' : 'pad';
     this.stickCentre = new StickCentre();
@@ -159,8 +162,26 @@ export class FlightPad {
   }
 
   private lose(): void {
-    if (this._owner) this.lost = true;
+    if (this._used) {
+      this.lost = true;
+      this.dropped = this._owner;
+    }
     this.forget();
+  }
+
+  private canReturn(pad: Gamepad): boolean {
+    return !this._used && pad.index === this.dropped?.index && pad.id === this.dropped.id;
+  }
+
+  /** The dropped pad if it is back: the flight is its own again. */
+  private returning(): Gamepad | null {
+    if (!this.dropped || this._used) return null;
+    for (const pad of navigator.getGamepads()) {
+      if (!pad?.connected || !isFlightPad(pad) || !this.canReturn(pad)) continue;
+      this.adopt(pad);
+      return pad;
+    }
+    return null;
   }
 
   /** The owner is gone, if there was one: take the first pad or stick that can fly. */

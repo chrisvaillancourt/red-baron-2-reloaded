@@ -35,7 +35,7 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 
 Each waits for the owner's word:
 
-- **Defer:** the bugs found during and after the refactors, H-35, H-37 and H-39 to H-42, each until its trigger.
+- **Defer:** the bugs found during and after the refactors, H-35 and H-39 to H-42, each until its trigger.
 - **Defer:** a near miss can slightly heal a wounded pilot (H-46). Fixing it changes every fight a little.
 
 Other open contracts: [BACKLOG](BACKLOG.md). Visual follow-ups from the visuals pass are parked as H-32 to H-34 in

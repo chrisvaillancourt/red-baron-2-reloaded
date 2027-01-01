@@ -210,12 +210,11 @@ The Logitech Extreme 3D was one such need: its buttons can be reassigned
 **Goal.** Fix the small controller issues deferred from the Q-13 finish.
 
 **Acceptance.**
-- Flight pauses on pad loss, as Airfield Defense does.
 - Pressing B and View in one frame toggles the map once.
 - Hint timing under time compression and faint D-pad glyphs are addressed.
   TODO(owner): no observable check was given for these two.
 
-**Non-goals.** Anything beyond these four issues; new controller options (Q-13-OPTIONS).
+**Non-goals.** Anything beyond these three issues; new controller options (Q-13-OPTIONS).
 
 **State.** Deferred until the next controller change.
 
