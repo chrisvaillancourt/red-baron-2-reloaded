@@ -453,6 +453,13 @@ export const SCENES = [
     query: { town: 'Cassel', alt: 150, pitch: -14, date: '1917-01-20', tod: 'midday', cover: 0.2, back: 800 },
   },
   {
+    name: 'shadow-winter-woods',
+    tags: ['shadows'],
+    title: 'Bare woods beside Vert Galand aerodrome in winter, 60 m, midday',
+    page: 'world',
+    query: { town: 'Vert Galand', alt: 60, pitch: -10, yaw: 45, date: '1917-01-20', tod: 'midday', cover: 0.1, back: 700 },
+  },
+  {
     name: 'film-shadow-pass',
     tags: ['films', 'shadows'],
     filmOnly: true,
