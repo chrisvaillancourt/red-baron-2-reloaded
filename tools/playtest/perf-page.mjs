@@ -104,6 +104,7 @@ export async function measureLayers({ batches, perBatch, singles, tinyRatio }) {
     everything: () => () => {},
     ground: hide([world.terrain.group]),
     trees: hide([world.trees.group]),
+    hedges: hide([world.hedges?.group]),
     towns: hide([world.towns.group]),
     clouds: hide([world.clouds.group]),
     effects: hide([world.effects.group]),
