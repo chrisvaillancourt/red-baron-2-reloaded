@@ -37,6 +37,8 @@ export interface PhotoScene {
   readonly live: boolean;
   /** The controller the menus follow. */
   pad(): Gamepad | null;
+  /** Whether the controller counts at all (Options → Controls). */
+  gamepadEnabled(): boolean;
   /** Draw the still world once through this camera (what the host draws every frame). */
   draw(camera: Camera): void;
 }
@@ -65,14 +67,24 @@ export class PhotoMode {
     this.fov = Math.max(this.minFov, s.fov);
     this.cameras = new ReplayCameras(this.fov, s.canvas.clientWidth / Math.max(1, s.canvas.clientHeight), s.near, s.far);
     this.cameras.maxDistance = s.live ? LIVE_REACH_M : 2000;
+    this.cameras.confined = true;
     this.cameras.orbitFrom(s.from.position, s.focus);
-    this.input = new ReplayInput({ surface: s.canvas, pad: s.pad, onButton: (b) => b === 'y' && this.toggleView() });
+    this.input = new ReplayInput({
+      surface: s.canvas,
+      pad: () => (s.gamepadEnabled() ? s.pad() : null),
+      onButton: (b) => b === 'y' && this.toggleView(),
+    });
     this.input.attach();
     this.fovInput = this.slider('Field of view', this.minFov, 100, this.fov, (v) => (this.fov = v));
     this.rollInput = this.slider('Roll', -45, 45, 0, (v) => (this.roll = v));
     this.panel = this.buildPanel();
     host.append(this.panel);
-    this.nav = createNav({ scope: () => this.panel, onBack: () => this.leave(), onTab: () => this.toggleView() });
+    this.nav = createNav({
+      scope: () => this.panel,
+      onBack: () => this.leave(),
+      onTab: () => this.toggleView(),
+      gamepadEnabled: s.gamepadEnabled,
+    });
     this.nav.setActive(true);
     requestAnimationFrame(() => this.nav.focusFirst(this.panel.querySelector<HTMLElement>('[data-photo="save"]')));
   }

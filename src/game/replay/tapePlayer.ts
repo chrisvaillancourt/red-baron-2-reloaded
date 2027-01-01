@@ -8,10 +8,10 @@
  * and everything discrete (damage, fire, bombs aboard, outcome) is the last sample's.
  */
 import { Quaternion, Vector3 } from 'three';
-import type { AircraftEntity, BalloonEntity, GroundTargetEntity } from '../../core/types';
+import type { AircraftEntity, BalloonEntity, CrewStationId, GroundTargetEntity } from '../../core/types';
 import { createControls, createDamageState, createGunStates } from '../../sim';
 import { decodeEvent, OUTCOMES, type EventFields, type RecordedEvent } from './eventCodec';
-import { DAMAGE_ZONE_KEYS, FLAG, type FlightTape } from './tape';
+import { AIR_STEP, aimStations, DAMAGE_ZONE_KEYS, engineSlots, FLAG, G_STEP, type FlightTape } from './tape';
 import { SPIN_STEP, VEL_STEP } from './tapeRecorder';
 import { BombTrack, TracerTrack } from './tracks';
 
@@ -63,16 +63,18 @@ function viewOf(ac: AircraftEntity): AircraftEntity {
       stalled: false,
     },
     guns: createGunStates(ac.spec, true),
-    damage: { ...createDamageState(), engines: ac.damage.engines ? ac.damage.engines.map(() => 0) : undefined },
+    damage: { ...createDamageState(), engines: engineSlots(ac) ? new Array<number>(engineSlots(ac)).fill(0) : undefined },
     outcome: null,
     bombs: ac.bombs ? ac.bombs.map(() => 0) : undefined,
   };
 }
 
-/** What a player's eye follows: the recorded aim of a gunner's station. */
+/** A gun station's recorded aim. */
 export interface GunnerAim {
-  /** Index into the aircraft's crew stations other than the pilot's, or -1. */
-  station: number;
+  station: CrewStationId;
+  /** Laying his gun at the time shown (else idle, and `direction` means nothing). */
+  active: boolean;
+  /** World axes, unit. */
   direction: Vector3;
 }
 
@@ -83,7 +85,8 @@ export class TapePlayer {
   readonly present: AircraftEntity[] = [];
   readonly balloons: BalloonEntity[];
   readonly groundTargets: GroundTargetEntity[];
-  readonly aims: GunnerAim[];
+  /** Each aircraft's gun stations, by tape slot. */
+  readonly aims: GunnerAim[][];
   readonly tracers: TracerTrack;
   readonly bombTrack: BombTrack;
   /** The time shown. */
@@ -95,7 +98,7 @@ export class TapePlayer {
   constructor(readonly tape: FlightTape) {
     const { cast } = tape;
     this.aircraft = cast.aircraft.map(viewOf);
-    this.aims = cast.aircraft.map(() => ({ station: -1, direction: new Vector3() }));
+    this.aims = cast.aircraft.map((a) => aimStations(a.spec).map((station) => ({ station, active: false, direction: new Vector3() })));
     this.balloons = cast.balloons.map((b) => ({ ...b, position: b.position.clone(), anchor: b.anchor.clone() }));
     this.groundTargets = cast.groundTargets.map((g) => ({ ...g, position: g.position.clone() }));
     this.tracers = new TracerTrack(tape);
@@ -203,6 +206,18 @@ export class TapePlayer {
     st.engineRpm = lerp(tape.rpm, 1);
     st.airspeed = lerp(tape.speed, 0.01);
     st.altitude = p.y;
+    // As the sim has it: the crash of a wreck reaching the ground is heard from this (audioEngine.ts).
+    st.heightAboveGround = p.y - tape.cast.world.groundHeightAt(p.x, p.z);
+    const air = (j: number) => tape.air[i0 * 3 + j] + (tape.air[i1 * 3 + j] - tape.air[i0 * 3 + j]) * s;
+    st.aoa = air(0) * AIR_STEP;
+    st.sideslip = air(1) * AIR_STEP;
+    st.gLoad = air(2) * G_STEP;
+    const sp = tape.spin;
+    st.angularVelocity.set(
+      (sp[i0 * 3] + (sp[i1 * 3] - sp[i0 * 3]) * s) * SPIN_STEP,
+      (sp[i0 * 3 + 1] + (sp[i1 * 3 + 1] - sp[i0 * 3 + 1]) * s) * SPIN_STEP,
+      (sp[i0 * 3 + 2] + (sp[i1 * 3 + 2] - sp[i0 * 3 + 2]) * s) * SPIN_STEP,
+    );
     const c = this.aircraft[k].controls;
     const ctl = (j: number) => (tape.ctl[i0 * 4 + j] + (tape.ctl[i1 * 4 + j] - tape.ctl[i0 * 4 + j]) * s) / 127;
     c.pitch = ctl(0);
@@ -247,9 +262,15 @@ export class TapePlayer {
     v.state.fuelL = (tape.fuel[i] / 255) * cap;
     if (v.bombs) for (let b = 0; b < v.bombs.length; b++) v.bombs[b] = tape.bombsAboard[i * tape.stores + b];
     if (d.engines) for (let e = 0; e < d.engines.length; e++) d.engines[e] = tape.engineDamage[i * tape.engines + e] / 255;
-    const aim = this.aims[k];
-    aim.station = tape.aimStation[i] - 1;
-    aim.direction.set(tape.aim[i * 3], tape.aim[i * 3 + 1], tape.aim[i * 3 + 2]).normalize();
+    const aims = this.aims[k];
+    for (let j = 0; j < aims.length; j++) {
+      const at = (i * tape.stations + j) * 3;
+      const x = tape.aim[at];
+      const y = tape.aim[at + 1];
+      const z = tape.aim[at + 2];
+      aims[j].active = x !== 0 || y !== 0 || z !== 0;
+      if (aims[j].active) aims[j].direction.set(x, y, z).normalize();
+    }
   }
 
   /** A gun that fired in a frame passed since the last time shown flashes (its cooldown rises, see gunFired.ts). */

@@ -40,12 +40,19 @@ const _right = new Vector3();
 const _up = new Vector3(0, 1, 0);
 const _euler = new Euler(0, 0, 0, 'YXZ');
 const _head = new Quaternion();
+const _off = new Vector3();
+const _still: CameraInput = { yaw: 0, pitch: 0, zoom: 0, move: new Vector3() };
 
 export class ReplayCameras {
   readonly camera: PerspectiveCamera;
   view: ReplayView = 'orbit';
   /** How far from the aircraft the orbit and free cameras may go, m. */
   maxDistance = 3000;
+  /**
+   * Photo mode: the reach holds whatever the view, the input or a glide does, as the last thing
+   * each frame. The replay's own cameras leave it off, so a glide to a far aircraft stays smooth.
+   */
+  confined = false;
   private readonly rig: CameraRig;
   private yaw = Math.PI * 0.8;
   private pitch = 0.2;
@@ -92,6 +99,10 @@ export class ReplayCameras {
     this.pitch = MathUtils.clamp(Math.asin(off.y / Math.max(1e-6, off.length())), -1.3, 1.45);
     this.view = 'orbit';
     this.glide = 1;
+    // The pose now, before any input or glide starts from it.
+    this.orbit(ac, _still);
+    this.confine(ac);
+    this.camera.updateMatrixWorld(true);
   }
 
   /** Another aircraft to watch: glide over to it. */
@@ -133,7 +144,15 @@ export class ReplayCameras {
       cam.position.lerpVectors(this.fromPos, cam.position, k);
       cam.quaternion.slerpQuaternions(this.fromQuat, cam.quaternion, k);
     }
+    if (this.confined) this.confine(ac);
     cam.updateMatrixWorld(true);
+  }
+
+  /** Pull the camera in to `maxDistance` of the aircraft. */
+  private confine(ac: AircraftEntity): void {
+    const p = ac.state.position;
+    const off = _off.copy(this.camera.position).sub(p);
+    if (off.length() > this.maxDistance) this.camera.position.copy(p).add(off.setLength(this.maxDistance));
   }
 
   private startGlide(): void {

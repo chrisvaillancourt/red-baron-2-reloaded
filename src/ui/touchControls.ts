@@ -1,4 +1,5 @@
 import type { TouchControls, TouchControlSink, TouchControlView, TouchInputState } from '../game/touchInput';
+import type { EdgeAction } from '../game/actions';
 import { h } from './dom';
 import { ACTION_GROUPS } from './flightActions';
 import { live, liveClass, liveStyle, liveText } from './live';
@@ -352,7 +353,11 @@ export function createTouchControls(container: HTMLElement, sink: TouchControlSi
     clearGestures();
     closeSheet();
   });
-  for (const group of ACTION_GROUPS) {
+  // A touch screen has no pause key: Pause opens the pause card (and its Photo mode) from here.
+  const groups = ACTION_GROUPS.map((g) =>
+    g.label === 'Flight' ? { ...g, actions: [['pause', 'Pause'] as [EdgeAction, string], ...g.actions] } : g,
+  );
+  for (const group of groups) {
     const buttons = group.actions.map(([action, label]) => {
       const button = h('button', { type: 'button', dataset: { touchAction: action } }, label);
       bindAction(button, () => {

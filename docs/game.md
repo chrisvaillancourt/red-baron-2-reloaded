@@ -562,7 +562,7 @@ Not the flight-report replay above: that flies the mission again with the autopl
 this shows the player's own flight as it was. Airfield Defense keeps no tape.
 
 **How a player uses it.** "Watch the flight" on the debrief's combat report plays the flight
-that just ended, in quick missions and in a career. "Photo mode" on the pause card, and on the
+that just ended, in quick missions and in a career. "Photo mode" on the pause card (on a touch screen: Menu, then Pause), and on the
 replay's bar, stops the picture for a photograph; "Save picture" downloads it as a PNG.
 
 **The tape** (`replay/tape.ts`, `tapeRecorder.ts`). `FlightSession` starts it in `setup()`
@@ -572,24 +572,30 @@ The recorder is pure: it reads `SimCore`'s world, combat and bus, and writes typ
 once, so a frame allocates nothing (`tape.test.ts` counts the garbage collections).
 
 - Frames, 20 a second of flight time: each aircraft's position, orientation, velocity and
-  angular velocity, engine rpm, airspeed, fuel, controls, the guns fired since the last frame,
-  the first manned gun station's aim, damage by zone, fire and smoke, crew, engines, bombs
+  angular velocity, engine rpm, airspeed, angle of attack, sideslip and g, fuel, controls, the
+  guns fired since the last frame,
+  each gun station's aim, damage by zone, fire and smoke, crew, engines, bombs
   aboard, outcome and whether it is in play; balloons' position and state; ground targets'
   state; where the frame's bombs in flight are in the bomb ring.
 - Tracers: each as it left the gun, and the frame by which it had ended (within one frame).
 - Events: those that set off effects and sounds (`eventCodec.ts`), with their times. Radio,
   objectives and the mission's end are left out.
 - Bounded: 30 MB in all (`BUDGET_BYTES`). The rings of events (98,304), tracers (49,152) and
-  bombs (16,384) come first, about 6 MB; the frame ring gets the rest, up to 15 minutes
-  (`WINDOW_S`). An aircraft takes about 60 bytes a frame, so a dogfight of five keeps 15 minutes
-  in about 5.5 MB of frames, about 20 aircraft still fit 15 minutes, and 30 get about 11. Each ring drops its oldest records first, and
+  bombs come first, about 6 MB. The bomb ring has room for every bomb aboard at take-off to fall
+  for 45 s (`BOMB_FALL_S`; at least 16,384 records, at most 8 MB), so a raid keeps all its bombs:
+  five Breguets' 160 take about 5.5 MB. The frame ring gets the rest, up to 15 minutes
+  (`WINDOW_S`). A single-seater takes about 60 bytes a frame (3 more for each gun station of the
+  flight's most crewed aircraft), so a dogfight of five keeps 15 minutes
+  in about 6 MB of frames, about 20 aircraft still fit 15 minutes, and 30 get about 10. Each ring drops its oldest records first, and
   `startTime` is the first moment all of them still cover.
 
 **Playback** (`tapePlayer.ts`, `tracks.ts`). `TapePlayer` makes entities of the flight's own
 shapes and puts them at any time: positions by cubic Hermite from the recorded velocities,
 orientations by each sample's angular velocity blended between the two (plain slerp was off by
 half a degree in a snap roll), and everything discrete from the last sample. Tracers are flown
-from the gun with the round's own drag and gravity at the sim's step. `advance(t, emit)` hands
+from the gun with the round's own drag and gravity at the sim's step, and bombs on from the last
+sample with the sim's own `stepBomb` (drag and wind), within a millimetre of where they fell
+(`bombs.test.ts`). `advance(t, emit)` hands
 each event between the last time and `t` over once, in order; `seek(t)` moves without any.
 `tape.test.ts` flies a dogfight in Node and checks the playback against the flight at every
 fifth step: flying aircraft within 2 cm and 1° at worst (0.2° at the 99th percentile), wrecks within
@@ -601,7 +607,11 @@ visuals and the audio as a flight does, and feeds them through `WorldQuery` (`re
 `AircraftEntity` views and `handleEvent`. Nothing is simulated again. A jump back runs
 `ReplayScene.rewind()`: `WorldRenderer.clearEffects()` takes away smoke, fire and craters, and
 each aircraft visual that shows more damage than the new time had (bullet holes, a lost wing),
-each wrecked ground target and each burnt balloon is made again.
+each wrecked ground target and each burnt balloon is made again. A jump asked for during that
+waits, and the last one asked for wins. The replay registers as the flight in progress
+(`activeFlight.ts`), so error recovery ends it; a failing frame or a lost graphics card ends it
+too, and the player is back at the debrief with a note. It is silent while paused, at its end
+and in photo mode.
 
 **Cameras** (`replayCameras.ts`): orbit around any aircraft, the game's own chase and fly-by
 (`CameraRig`), the cockpit, and a free camera; a change glides over 0.8 s.
@@ -616,7 +626,10 @@ the replay the reach is 2 km and the lens 15°. "Save picture" draws one picture
 task, then puts the size back.
 
 **Controls.** The bar's buttons take Tab, the arrows and a controller's D-pad and A, as the
-game's other cards do (`src/ui/nav.ts`); Esc or B leaves photo mode, then the replay.
+game's other cards do (`src/ui/nav.ts`); Esc or B leaves photo mode, then the replay. With the
+controller switched off in Options, none of it reads the controller, and a flight stick never turns
+the camera. Photo mode takes the input while it is open, so the replay's camera is where it was
+when the player comes back. After the replay, the debrief's Continue has the focus.
 
 | Input | Replay | Photo mode |
 |---|---|---|

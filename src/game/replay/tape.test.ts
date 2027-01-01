@@ -8,6 +8,7 @@ import { castOf } from './tapeRecorder';
 import { tapedQuickFlight, type TapedFlight } from './testing/flights';
 
 const DEG = 180 / Math.PI;
+const ID_KEYS = ['shooterId', 'targetId', 'aircraftId', 'victimId', 'killerId', 'balloonId', 'aId', 'bId'] as const;
 
 interface Gaps {
   /** Worst distance, m, and angle, degrees, of the aircraft still flying; the 99th percentile angle. */
@@ -88,10 +89,14 @@ describe('flight tape', () => {
       player.advance(to, (e) => seen.push({ from, to, e }));
     }
     expect(seen.length).toBe(flight.events.length);
+    expect(seen.filter((s) => 'shooterId' in s.e).length).toBeGreaterThan(10);
     for (let i = 0; i < seen.length; i++) {
       const want = flight.events[i];
       const got = seen[i];
       expect(got.e.type).toBe(want.e.type);
+      // The aircraft (and balloons) each event is about: sounds and effects are placed by them.
+      for (const key of ID_KEYS)
+        if (key in want.e) expect((got.e as Record<string, unknown>)[key], key).toBe((want.e as Record<string, unknown>)[key]);
       if ('position' in want.e && 'position' in got.e) expect(got.e.position.distanceTo(want.e.position)).toBeLessThan(1e-3);
       expect(want.t).toBeGreaterThan(got.from);
       expect(want.t).toBeLessThanOrEqual(got.to);
@@ -112,6 +117,23 @@ describe('flight tape', () => {
     let after = 0;
     player.advance(mid + 25, () => after++);
     expect(after).toBe(flight.events.filter((e) => e.t > mid + 20 && e.t <= mid + 25).length);
+  });
+
+  it('flies each tracer where the flight’s round flew, drag and all', () => {
+    const player = new TapePlayer(tape);
+    const gaps: number[] = [];
+    for (const tr of flight.tracers) {
+      player.seek(tr.t);
+      const shown = player.tracers.bullets;
+      // Only rounds at least half a second out, where a missing drag would show.
+      tr.at.forEach((p, k) => {
+        if (tr.age[k] > 0.5) gaps.push(shown.length ? Math.min(...shown.map((r) => r.position.distanceTo(p))) : Infinity);
+      });
+    }
+    gaps.sort((a, b) => a - b);
+    expect(gaps.length).toBeGreaterThan(100);
+    // A round's end is known to within a frame, so a few are gone from the playback a little early.
+    expect(gaps[Math.floor(gaps.length * 0.95)]).toBeLessThan(0.01);
   });
 
   it('puts the tracers back where they flew after a jump', () => {

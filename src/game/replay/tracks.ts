@@ -6,7 +6,8 @@
 import { Vector3 } from 'three';
 import type { BombView, BulletView } from '../../core/interfaces';
 import type { Side } from '../../core/types';
-import { G } from '../../sim';
+import { createFlightEnvironment, G, type SimFlightEnvironment } from '../../sim';
+import { stepBomb } from '../../sim/bombs';
 import { BULLET_DRAG_K } from '../../sim/combat/bullets';
 import { SIM_HZ } from '../simCore';
 import type { FlightTape } from './tape';
@@ -116,19 +117,30 @@ interface Bomb extends BombView {
   age: number;
 }
 
-/** The bombs in flight at a replay time: the nearest earlier frame's, carried on by their velocity. */
+/**
+ * The bombs in flight at a replay time: the nearest earlier frame's, flown on from there as the
+ * sim flies them (its drag and wind, at its step), so a bomb between two samples is where it was.
+ */
 export class BombTrack {
   readonly bombs: Bomb[] = [];
   private readonly pool: Bomb[] = [];
+  /** The flight's air, with the gust clock put to the time flown. */
+  private readonly env: SimFlightEnvironment;
 
-  constructor(private readonly tape: FlightTape) {}
+  constructor(private readonly tape: FlightTape) {
+    const { world, mission } = tape.cast;
+    this.env = createFlightEnvironment((x, z) => world.groundHeightAt(x, z), mission.weather);
+  }
 
   show(frame: number, t: number): void {
-    const { tape } = this;
+    const { tape, env } = this;
     const slot = tape.frameSlot(frame);
     const from = tape.bombFrom[slot];
     const n = from < tape.bombCount - tape.sizes.bombs ? 0 : tape.bombCountAt[slot];
-    const dt = t - tape.time[slot];
+    const t0 = tape.time[slot];
+    const dt = t - t0;
+    const steps = Math.max(0, Math.floor(dt / H + 1e-6));
+    const rest = dt - steps * H;
     this.bombs.length = 0;
     for (let k = 0; k < n; k++) {
       const i = (from + k) % tape.sizes.bombs;
@@ -142,11 +154,16 @@ export class BombTrack {
         age: 0,
       });
       b.velocity.fromArray(tape.bVel, i * 3);
-      b.position.fromArray(tape.bPos, i * 3).addScaledVector(b.velocity, dt);
-      b.position.y -= 0.5 * G * dt * dt;
-      b.velocity.y -= G * dt;
-      b.storeIndex = tape.bStore[i];
+      b.position.fromArray(tape.bPos, i * 3);
       b.massKg = tape.bMass[i];
+      for (let k = 1; k <= steps; k++) {
+        env.time = t0 + k * H;
+        stepBomb(b.position, b.velocity, b.massKg, env, H);
+      }
+      b.position.addScaledVector(b.velocity, rest);
+      b.position.y -= 0.5 * G * rest * rest;
+      b.velocity.y -= G * rest;
+      b.storeIndex = tape.bStore[i];
       b.shooterId = tape.bShooter[i];
       b.side = sideOf(tape.bSide[i]);
       b.age = tape.bAge[i] + dt;
