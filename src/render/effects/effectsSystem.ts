@@ -881,6 +881,7 @@ export class EffectsSystem {
    * longer than a gap, so they overlap into one flame; each gets its own sideways and upward drift, size and
    * life, so their slants differ. About one in six is a larger tongue that licks out and curls up as it slows.
    * The gas keeps a third of the aircraft's speed, so it flows back along the fuselage as it is left behind.
+   * The strokes are additive and four or five overlap, so each is faint: brighter ones summed to a white streak.
    */
   private flameSheet(ac: AircraftEntity, moved: number, dt: number): void {
     const p = ac.state.position;
@@ -898,7 +899,7 @@ export class EffectsSystem {
       const h = Math.max(1e-3, Math.hypot(v.x, v.z));
       const sx = -v.z / h,
         sz = v.x / h;
-      const drift = rnd(1.4);
+      const drift = rnd(2.2);
       if (Math.random() < 0.16) {
         // A tongue licking out of the sheet.
         const out = rnd(2.6);
@@ -913,7 +914,7 @@ export class EffectsSystem {
           size0: 1.0 + Math.random() * 0.5,
           size1: 2.6 + Math.random() * 1.2,
           color: Math.random() < 0.6 ? FLAME : FLAME_LICK,
-          alpha0: 0.45,
+          alpha0: 0.32,
           alpha1: 0,
           drag: 2.2,
           stretch: 2.4 + Math.random() * 2,
@@ -932,7 +933,7 @@ export class EffectsSystem {
         size0: hot ? 0.6 + Math.random() * 0.3 : 0.9 + Math.random() * 0.5,
         size1: hot ? 1.2 + Math.random() * 0.5 : 2.0 + Math.random() * 1.2,
         color: hot ? FLAME_CORE : Math.random() < 0.6 ? FLAME : FLAME_LICK,
-        alpha0: hot ? 0.45 : 0.38,
+        alpha0: hot ? 0.3 : 0.14 + Math.random() * 0.14,
         alpha1: 0,
         drag: 2.6,
         stretch: 2.2 + Math.random() * 2.2,
