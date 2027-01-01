@@ -209,7 +209,7 @@ painted ground, varying around the field's color without shifting it; the day's 
 from the date and the weather, and the painted relief near the camera is lit from its world slope (H-32). Procedural,
 not texture assets: D-029 stands.
 
-Still to do: real tree shapes; snow on hedges, roads and streets, and a muddy rim round the water in shell holes (H-75).
+Still to do: real tree shapes; snow on trees, and a muddy rim round the water in shell holes (H-75).
 
 ### 7. Fire and smoke
 

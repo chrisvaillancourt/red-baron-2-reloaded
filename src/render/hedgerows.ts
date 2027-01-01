@@ -6,13 +6,15 @@
  * Seasons come through the instance colours, as for trees. The draw distance is the preset's
  * `hedgeRadius`; with 0 (Low) the layer builds nothing.
  */
-import { MeshStandardMaterial, Vector3, type Material } from 'three';
+import { Vector3, type Material } from 'three';
 import { terrainHeightAt } from '../world/terrain';
 import { buildHedgeCell, HEDGE_CELL, HEDGE_KINDS, type HedgeCellData, type HedgeCellRequest } from './hedgeCells';
 import { farHedgeGeometry, hedgeGeometry } from './hedgeShapes';
 import { broadleafGeometry, farTreeGeometry, pollardGeometry, treeMaterial } from './treeShapes';
 import type { QualityPreset } from './quality';
+import { settle } from './nodes/settled';
 import { SceneryBatches } from './sceneryBatches';
+import { SnowTopMaterial } from './snowTop';
 import type { StillGroup } from './stillGroup';
 import type { Season } from './treeCells';
 import { WorkerPool } from './workerPool';
@@ -35,7 +37,8 @@ interface MissingCell {
 export class HedgeLayer {
   readonly group: StillGroup;
   private readonly batches: SceneryBatches;
-  private readonly material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+  /** Settled: besides the camera it reads only the day's snow, which is in renderGroup. */
+  private readonly material = settle(new SnowTopMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }, 0.9));
   /** Trees in the hedge are the tree layer's trees, in its material, bare in winter. */
   private readonly trees = treeMaterial();
   private date: string;

@@ -2083,10 +2083,13 @@ Step 6 of the [visuals plan](docs/visuals.md#6-ground).
 - **Low keeps the earlier pattern,** chosen when the shader is built, and is pixel-identical.
 - **The day's snow, thaw, frost, wetness and standing water come from `groundStateFor(date, timeOfDay, weather)`**
   (`src/render/groundState.ts`): the war's known cold spells, a week's thaw after each, frost on clear winter mornings,
-  and wetness from the month and the overcast. Only the renderer reads it. A thaw takes the snow field by field, dark
-  plowed soil first and pasture last. Wet ground darkens, and water stands only in the bottoms of shell holes and in
+  and wetness from the month and the overcast. Only the renderer reads it. A thaw thins the snow everywhere at
+  once, a little sooner on dark plowed soil than on pasture, until the ground shows through. Wet ground darkens, and water stands only in the bottoms of shell holes and in
   the trench cuts.
-- **Cut after the pictures:** snow kept along hedges, in furrows and on slopes in a thaw (white outlines), ponds in
+- **Snow also lies on hedges, streets and roads** (`snowTop.ts`), which are layers of their own over the painted ground
+  and stood out as black lines; streets and roads are trodden, so theirs is thinner.
+- **Cut after the pictures:** a thaw in patches (camouflage) or a field at a time (white paper cut-outs), snow kept
+  along hedges, in furrows and on slopes in a thaw (white outlines), ponds in
   damp hollows (blue floods in a thaw, a pale stain in a wet field at a low sun), flat pools over the churned belt
   (hard-edged pale shapes) and water in furrows: each looked worse than the ground without it.
 - **Stepped crater walls (H-32):** the painted relief near the camera is lit from its slope in the world instead of

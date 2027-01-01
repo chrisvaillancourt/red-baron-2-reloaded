@@ -258,14 +258,16 @@ from the ends of its rows (`ends`), so hedges still stand on the painted edges.
   (late February 1916, the Ancre's first snow of 17–21 November 1916, the great frost of 19 January to 15 February
   1917, the Arras snowstorms of 8–11 April 1917, 12 December 1917 to 14 January 1918): 30 to 43 days of the war's
   three winters, with the thaws; a winter outside the war gets two short spells from an integer hash of its year.
-  After a spell it thaws over a week, grey and wet, field by field (`melt`: dark plowed soil first, pasture last).
+  After a spell it thaws over a week, grey and wet, thinning everywhere until the ground shows through (`melt`: a
+  little sooner on dark plowed soil than on pasture).
   Hoar frost whitens clear winter mornings without snow. Wetness comes from the month (dry summers, sodden autumns)
   and the overcast (heavy, low, murky cloud counts as rain); `sodden` is how full the shell holes and trenches are.
   The world renderer passes it with the sun's direction in `setEnvironment`; a change repaints the painted levels.
 * Snow leaves dark what shows through it: the plow's ridges (the lands read as stripes), stubble, a little of the
   foot of hedged edges, the trench cuts, rivers and woods (about 40% cover). It thins on slopes toward the sun, more in a thaw, is
   trodden and dirty on roads, in towns, on aerodromes and in the churned belt, and fresh shelling leaves mud. Roofs
-  take snow too (`roofSnow` in `facades.ts`, 0 on Low). Hedges and trees don't yet.
+  take snow too (`roofSnow` in `facades.ts`, 0 on Low), and so do hedges, streets and roads (`SnowTopMaterial` in
+  `snowTop.ts`, on upward faces, thinner where it is trodden). Trees don't yet.
 * Wet ground: soil darkens by up to about a third (grass by a tenth) once the month or the rain makes it wetter than
   a dry month's damp, and puddles lie on roads. Water stands only in the bottoms of shell holes, darker and glossier
   (through `tWater`, so it shows the sky at a shallow angle) as the ground is sodden, and in the trench cuts; fields,
