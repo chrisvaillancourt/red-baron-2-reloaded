@@ -3,7 +3,10 @@
  * Geometry is built lazily per ~1 km piece when it first comes into range;
  * farther roads are carried by the terrain shader's feature mask.
  */
-import { BufferGeometry, Float32BufferAttribute, Mesh, MeshStandardMaterial, Vector3 } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Mesh, Vector3 } from 'three';
+import { MeshStandardNodeMaterial } from 'three/webgpu';
+import { ON_GROUND } from './groundLayers';
+import { lieOnGround } from './nodes/shared';
 import { StillGroup } from './stillGroup';
 import { roadNetwork } from '../world/roads';
 import { terrainHeightAt } from '../world/terrain';
@@ -30,13 +33,7 @@ export class RoadRibbons {
   readonly group = new StillGroup();
   private readonly pieces: Piece[] = [];
   private readonly checkedAt = new Vector3(Infinity, 0, 0);
-  private readonly material = new MeshStandardMaterial({
-    color: 0x8f8672,
-    roughness: 0.95,
-    polygonOffset: true,
-    polygonOffsetFactor: -3,
-    polygonOffsetUnits: -3,
-  });
+  private readonly material = lieOnGround(new MeshStandardNodeMaterial({ color: 0x8f8672, roughness: 0.95 }));
 
   constructor() {
     this.group.name = 'roads';
@@ -93,7 +90,14 @@ export class RoadRibbons {
         z1 = pts[i].z + nz * hw;
       const x2 = pts[i].x - nx * hw,
         z2 = pts[i].z - nz * hw;
-      pos.push(x1 - p.cx, terrainHeightAt(x1, z1) + 0.12, z1 - p.cz, x2 - p.cx, terrainHeightAt(x2, z2) + 0.12, z2 - p.cz);
+      pos.push(
+        x1 - p.cx,
+        terrainHeightAt(x1, z1) + ON_GROUND.road,
+        z1 - p.cz,
+        x2 - p.cx,
+        terrainHeightAt(x2, z2) + ON_GROUND.road,
+        z2 - p.cz,
+      );
       if (i > 0) {
         const k = i * 2;
         idx.push(k - 2, k, k - 1, k - 1, k, k + 1);

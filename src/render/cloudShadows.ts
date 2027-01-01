@@ -6,8 +6,8 @@
  * direction by its height. Because the texture lives in the drifting frame, the
  * shader only subtracts the wind drift each frame and the shadows glide smoothly;
  * the texture is rebuilt only when the camera has travelled a few kilometres or the
- * weather or sun changes. Shaders add the GLSL in CLOUD_SHADOW_GLSL and read
- * `cloudShadow(worldXZ)` (0 = sunlit, 1 = fully shaded).
+ * weather or sun changes. Node materials read it through
+ * cloudShadowNodes.ts, which dims only the sun's own light.
  */
 import {
   ClampToEdgeWrapping,
@@ -19,7 +19,6 @@ import {
   Vector3,
   Vector4,
   type IUniform,
-  type Material,
 } from 'three';
 import type { Weather } from '../core/types';
 import { CLOUD_CELL, CloudField, cloudDrift, cloudHash } from '../world/clouds';
@@ -30,74 +29,6 @@ const SPAN = 44_000;
 const TEXEL = SPAN / SIZE;
 /** Rebuild once the camera's drifting-frame position is this far from the texture centre. */
 const RECENTER_M = 3000;
-
-export const CLOUD_SHADOW_GLSL = /* glsl */ `
-uniform sampler2D uCloudShadow;
-uniform vec4 uCloudShadowRect; // frame x0, z0, 1/span, 1/span
-uniform vec2 uCloudDrift;      // wind drift of the cloud frame (m)
-uniform float uCloudShadowK;   // 0 = off
-float csHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-float csNoise(vec2 p) {
-  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(csHash(i), csHash(i + vec2(1, 0)), u.x), mix(csHash(i + vec2(0, 1)), csHash(i + vec2(1, 1)), u.x), u.y);
-}
-float cloudShadow(vec2 worldXZ) {
-  if (uCloudShadowK <= 0.0) return 0.0;
-  // Warp in the drifting frame so the ragged outline travels with its cloud.
-  vec2 f = worldXZ - uCloudDrift;
-  vec2 warp = vec2(csNoise(f / 700.0), csNoise(f / 700.0 + 7.3)) - 0.5;
-  warp += (vec2(csNoise(f / 230.0 + 3.1), csNoise(f / 230.0 + 11.7)) - 0.5) * 0.4;
-  vec2 uv = (f + warp * 520.0 - uCloudShadowRect.xy) * uCloudShadowRect.zw;
-  float edge = smoothstep(0.0, 0.06, uv.x) * smoothstep(0.0, 0.06, uv.y) * (1.0 - smoothstep(0.94, 1.0, uv.x)) * (1.0 - smoothstep(0.94, 1.0, uv.y));
-  float c = texture2D(uCloudShadow, uv).r * edge;
-  if (c <= 0.0) return 0.0;
-  // Ragged rim: threshold the soft splat against fine noise.
-  float rag = csNoise(f / 420.0) * 0.6 + csNoise(f / 130.0 + 5.1) * 0.4;
-  return smoothstep(0.08, 0.6, c + (rag - 0.5) * 0.45) * c * uCloudShadowK;
-}
-`;
-
-/**
- * Make a lit three material (Standard/Lambert/Phong, instanced or not) darken its
- * sunlight under cloud shadows. Chains any existing onBeforeCompile.
- */
-export function addCloudShadows(material: Material, uniforms: Record<string, IUniform>): void {
-  const prev = material.onBeforeCompile;
-  // Capture the key now: three's default key is onBeforeCompile.toString(), which
-  // after the swap below would name the wrapper and lose the original hook's identity.
-  const prevKey = material.customProgramCacheKey.call(material);
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
-    Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader =
-      'varying vec2 vCsWorld;\n' +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-      {
-        vec4 csw = vec4(transformed, 1.0);
-        #ifdef USE_INSTANCING
-        csw = instanceMatrix * csw;
-        #endif
-        vCsWorld = (modelMatrix * csw).xz;
-      }`,
-      );
-    shader.fragmentShader =
-      'varying vec2 vCsWorld;\n' +
-      CLOUD_SHADOW_GLSL +
-      shader.fragmentShader.replace(
-        '#include <lights_fragment_end>',
-        `#include <lights_fragment_end>
-      {
-        float cs = cloudShadow(vCsWorld);
-        reflectedLight.directDiffuse *= 1.0 - cs;
-        reflectedLight.directSpecular *= 1.0 - cs;
-      }`,
-      );
-  };
-  material.customProgramCacheKey = () => `${prevKey}|cloud-shadows-v1`;
-  material.needsUpdate = true;
-}
 
 export class CloudShadows {
   readonly texture: DataTexture;

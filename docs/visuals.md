@@ -156,6 +156,8 @@ Nothing here should look different. It is the riskiest step.
    piece of terrain, shadows, a see-through batch, high dynamic range with tone mapping at the end, and depth from the cockpit to
    the horizon. Run it on WebGPU, on the fallback, and on the owner's iPhone. Draw the terrain both ways, calculated for every pixel and read
    from textures, so that a cost step 3 removes can't sink the move.
+   **Result (2027-01-01): go,** on this Mac. The iPhone and Safari are still to be tried. Reading the ground from textures took the Arras view from 3.3 to 1.05 ms
+   on WebGPU and from about 5.4 to 2.0 on the fallback.
    **Stop here if** either path can't draw it correctly or has no time left for the rest of a frame. Then the game stays on WebGL and the
    clouds are built there, still only once.
 3. **Port on a branch,** one kind of material at a time, comparing each with today's game on both paths. The ground pattern becomes one
@@ -253,6 +255,16 @@ name and moved to the scene.
 - Airfield Defense draws its guns with a second camera after clearing depth, and applies the post effects last.
 - Bare winter trees need alpha-to-coverage, and so a multisampled target.
 - Instanced meshes of different sizes can share a shader on the new renderer, so small tree batches are fine there.
+
+**Found while porting (three r188).**
+- `pass()` draws the scene once per node frame, and only three's own animation loop advances it. Several drawings in one frame need `advanceNodeFrame`, or only the last quad is drawn again.
+- A `Fn` without `setLayout` is copied into the shader at every call. `uniform(new Color())` has the type `color`, not `vec3`.
+- Inside a branch, WGSL allows neither derivatives nor a texture read that chooses its own level: use `.level(0)`, and take derivatives before the branch.
+- three multiplies `colorNode` by the instance color afterwards. A pattern that must come after it overrides `setupDiffuseColor`.
+- Billboards need `positionNode`, not `vertexNode`, or haze and logarithmic depth use the unmoved shape. On logarithmic depth, polygon offset does nothing (`logDepthOffset`).
+- Buffers marked dynamic are uploaded in every frame, changed or not.
+- With tone mapping at the end, anti-aliased edges and see-through effects are averaged in linear light, which thins dark things against a bright sky. A pass's `contextNode` with `getOutput` can store
+  every material's output on another curve. `compileAsync` must then go through the pass, because the context is part of every shader.
 
 ## Reviews
 

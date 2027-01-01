@@ -1,110 +1,146 @@
 /**
  * Analytic daylight sky (Preetham et al. 1999), adapted from three.js'
- * examples/jsm/objects/Sky.js (MIT). Differences: no depth trick (works with
- * a reversed depth buffer), no built-in clouds, horizon blends into the
- * scene fog, and a JS port of the model provides a matching fog colour.
+ * examples/jsm/objects/Sky.js (MIT) as it was before r188. Differences: no
+ * depth trick (works with a reversed depth buffer), no built-in clouds, horizon
+ * blends into the scene haze, and a JS port of the model (`skyRadiance`)
+ * provides a matching fog colour.
+ *
+ * The node material is the GLSL SkyDome shader of the WebGL game, line for line
+ * (the per-draw terms its vertex shader computed are evaluated per fragment,
+ * which costs nothing that matters for one dome). It outputs linear radiance;
+ * the renderer tone-maps at the end, as the GLSL did in its own shader. The
+ * haze toward the horizon mixes in haze.ts's perceptual space instead of in
+ * display values.
  */
-import { BackSide, Color, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
+import { BackSide, Color, Mesh, SphereGeometry, Vector3, type IUniform } from 'three';
+import {
+  Fn,
+  PI,
+  acos,
+  cameraPosition,
+  clamp,
+  cos,
+  dot,
+  exp,
+  float,
+  max,
+  min,
+  mix,
+  normalize,
+  positionWorld,
+  pow,
+  select,
+  smoothstep,
+  uniform,
+  vec3,
+} from 'three/tsl';
+import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
+import { hazeColor as sceneHazeColor, hazeMix } from './haze';
 
 export const SKY_GAIN = 0.55;
 
-const VERT = /* glsl */ `
-uniform vec3 sunPosition;
-uniform float rayleigh;
-uniform float turbidity;
-uniform float mieCoefficient;
-varying vec3 vWorldPosition;
-varying vec3 vSunDirection;
-varying float vSunfade;
-varying vec3 vBetaR;
-varying vec3 vBetaM;
-varying float vSunE;
-const float e = 2.718281828459045;
-const vec3 totalRayleigh = vec3( 5.804542996261093E-6, 1.3562911419845635E-5, 3.0265902468824876E-5 );
-const vec3 MieConst = vec3( 1.8399918514433978E14, 2.7798023919660528E14, 4.0790479543861094E14 );
-const float cutoffAngle = 1.6110731556870734;
-const float steepness = 1.5;
-const float EE = 1000.0;
-float sunIntensity( float zenithAngleCos ) {
-  zenithAngleCos = clamp( zenithAngleCos, -1.0, 1.0 );
-  return EE * max( 0.0, 1.0 - pow( e, -( ( cutoffAngle - acos( zenithAngleCos ) ) / steepness ) ) );
-}
-vec3 totalMie( float T ) {
-  float c = ( 0.2 * T ) * 10E-18;
-  return 0.434 * c * MieConst;
-}
-#include <common>
-#include <logdepthbuf_pars_vertex>
-void main() {
-  vec4 worldPosition = modelMatrix * vec4( position, 1.0 );
-  vWorldPosition = worldPosition.xyz;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
-  #include <logdepthbuf_vertex>
-  vSunDirection = normalize( sunPosition );
-  vSunE = sunIntensity( vSunDirection.y );
-  vSunfade = 1.0 - clamp( 1.0 - exp( ( sunPosition.y / 450000.0 ) ), 0.0, 1.0 );
-  float rayleighCoefficient = rayleigh - ( 1.0 * ( 1.0 - vSunfade ) );
-  vBetaR = totalRayleigh * rayleighCoefficient;
-  vBetaM = totalMie( turbidity ) * mieCoefficient;
-}`;
+type F = Node<'float'>;
+type V3 = Node<'vec3'>;
 
-const FRAG = /* glsl */ `
-varying vec3 vWorldPosition;
-varying vec3 vSunDirection;
-varying float vSunfade;
-varying vec3 vBetaR;
-varying vec3 vBetaM;
-varying float vSunE;
-uniform float mieDirectionalG;
-uniform float skyGain;
-uniform float sunDisc;
-uniform vec3 hazeColor;   // display-space fog colour (matches scene.fog)
-uniform float hazeBand;   // how far above the horizon haze reaches (dir.y)
-uniform float overcast;   // 0..1 greys the sky under heavy cloud
-#include <common>
-#include <logdepthbuf_pars_fragment>
-const float rayleighZenithLength = 8.4E3;
-const float mieZenithLength = 1.25E3;
-const float sunAngularDiameterCos = 0.99995;
-const float THREE_OVER_SIXTEENPI = 0.05968310365946075;
-const float ONE_OVER_FOURPI = 0.07957747154594767;
-float rayleighPhase( float cosTheta ) { return THREE_OVER_SIXTEENPI * ( 1.0 + pow( cosTheta, 2.0 ) ); }
-float hgPhase( float cosTheta, float g ) {
-  float g2 = pow( g, 2.0 );
-  float inverse = 1.0 / pow( 1.0 - 2.0 * g * cosTheta + g2, 1.5 );
-  return ONE_OVER_FOURPI * ( ( 1.0 - g2 ) * inverse );
+export type SkyMaterial = MeshBasicNodeMaterial & { uniforms: Record<string, IUniform> };
+
+// Preetham constants (three's Sky.js).
+const TOTAL_RAYLEIGH: [number, number, number] = [5.804542996261093e-6, 1.3562911419845635e-5, 3.0265902468824876e-5];
+const MIE_CONST: [number, number, number] = [1.8399918514433978e14, 2.7798023919660528e14, 4.0790479543861094e14];
+
+/** Rayleigh phase function of cosθ. */
+const rayleighPhase = Fn(([cosTheta]: [F]) => float(0.05968310365946075).mul(float(1).add(cosTheta.mul(cosTheta)))).setLayout({
+  name: 'skyRayleighPhase',
+  type: 'float',
+  inputs: [{ name: 'cosTheta', type: 'float' }],
+});
+
+/** Henyey-Greenstein phase function. */
+const hgPhase = Fn(([cosTheta, g]: [F, F]) => {
+  const g2 = g.mul(g);
+  const inverse = float(1).div(pow(float(1).sub(g.mul(2).mul(cosTheta)).add(g2), 1.5));
+  return float(0.07957747154594767).mul(float(1).sub(g2).mul(inverse));
+}).setLayout({
+  name: 'skyHgPhase',
+  type: 'float',
+  inputs: [
+    { name: 'cosTheta', type: 'float' },
+    { name: 'g', type: 'float' },
+  ],
+});
+
+/**
+ * The sky dome's material. Same uniform names as the WebGL SkyDome, so callers set them as before:
+ * - `hazeColor` (linear) is the haze the sky fades to at and below the horizon **while the sun disc is off**,
+ *   which is how the environment map is drawn (a dim ground colour, mixed linearly as the WebGL render target
+ *   did). With the disc on, the sky hazes to the scene's haze colour (haze.ts), so its horizon meets the
+ *   terrain's haze exactly whatever the caller copies here.
+ * - `hazeBand` is how far above the horizon the haze reaches (direction.y); `overcast` 0..1 greys the sky.
+ */
+export function createSkyMaterial(skyGain: number): SkyMaterial {
+  const u = {
+    sunPosition: uniform(new Vector3(0, 1, 0)),
+    rayleigh: uniform(1.5),
+    turbidity: uniform(4),
+    mieCoefficient: uniform(0.005),
+    mieDirectionalG: uniform(0.8),
+    skyGain: uniform(skyGain),
+    sunDisc: uniform(1),
+    hazeColor: uniform(new Color(0.7, 0.75, 0.8)),
+    hazeBand: uniform(0.08),
+    overcast: uniform(0),
+  };
+  const mat = new MeshBasicNodeMaterial({ name: 'SkyDome', side: BackSide, depthWrite: false, depthTest: false, fog: false });
+
+  mat.colorNode = Fn(() => {
+    // --- the GLSL vertex stage: per-draw terms from the sun's position.
+    const sunDirection = normalize(u.sunPosition);
+    const zc = clamp(sunDirection.y, -1, 1);
+    const sunE = float(1000).mul(max(0, float(1).sub(exp(float(1.6110731556870734).sub(acos(zc)).div(1.5).negate()))));
+    const sunfade = float(1).sub(clamp(float(1).sub(exp(u.sunPosition.y.div(450000))), 0, 1));
+    const rayleighCoefficient = u.rayleigh.sub(float(1).sub(sunfade));
+    const betaR = vec3(...TOTAL_RAYLEIGH)
+      .mul(rayleighCoefficient)
+      .toVar();
+    const betaM = vec3(...MIE_CONST)
+      .mul(float(0.434).mul(float(0.2).mul(u.turbidity).mul(10e-18)))
+      .mul(u.mieCoefficient)
+      .toVar();
+
+    // --- the GLSL fragment stage.
+    const direction = normalize(positionWorld.sub(cameraPosition)).toVar();
+    const zenithAngle = acos(max(0, direction.y));
+    const inverse = float(1).div(cos(zenithAngle).add(float(0.15).mul(pow(float(93.885).sub(zenithAngle.mul(180).div(PI)), -1.253))));
+    const sR = inverse.mul(8.4e3);
+    const sM = inverse.mul(1.25e3);
+    const Fex = exp(betaR.mul(sR).add(betaM.mul(sM)).negate()).toVar();
+    const cosTheta = dot(direction, sunDirection).toVar();
+    const betaRTheta = betaR.mul(rayleighPhase(cosTheta.mul(0.5).add(0.5)));
+    const betaMTheta = betaM.mul(hgPhase(cosTheta, u.mieDirectionalG));
+    const ratio = betaRTheta.add(betaMTheta).div(betaR.add(betaM)).mul(sunE).toVar();
+    const Lin = pow(ratio.mul(float(1).sub(Fex)), vec3(1.5)).toVar();
+    Lin.mulAssign(mix(vec3(1), pow(ratio.mul(Fex), vec3(0.5)), clamp(pow(float(1).sub(sunDirection.y), 5), 0, 1)));
+    const L0 = Fex.mul(0.1);
+    const sundisc = smoothstep(0.99995, 0.99995 + 0.00002, cosTheta).mul(u.sunDisc);
+    const sundiscColor = min(Fex.mul(sunE), vec3(80)).mul(sundisc.mul(760)).mul(float(1).sub(u.overcast));
+    const texColor = Lin.add(L0)
+      .mul(0.04)
+      .add(sundiscColor)
+      .add(vec3(0, 0.0003, 0.00075));
+    const ret = pow(texColor, vec3(float(1).div(float(1.2).add(sunfade.mul(1.2))))).toVar();
+    // Overcast: desaturate and darken toward a flat grey.
+    const lum = dot(ret, vec3(0.299, 0.587, 0.114));
+    ret.assign(mix(ret, vec3(lum.mul(0.85)), u.overcast.mul(0.85)));
+    const linear: V3 = ret.mul(u.skyGain);
+
+    // Haze toward the horizon and below it (ground beyond the far plane).
+    const haze = float(1).sub(smoothstep(-0.01, u.hazeBand, direction.y));
+    const inView = hazeMix(linear, sceneHazeColor.rgb, haze);
+    const inEnvironment = mix(linear, u.hazeColor.rgb, haze);
+    return select(u.sunDisc.greaterThan(0.5), inView, inEnvironment);
+  })();
+  return Object.assign(mat, { uniforms: u as Record<string, IUniform> });
 }
-void main() {
-  #include <logdepthbuf_fragment>
-  vec3 direction = normalize( vWorldPosition - cameraPosition );
-  float zenithAngle = acos( max( 0.0, direction.y ) );
-  float inverse = 1.0 / ( cos( zenithAngle ) + 0.15 * pow( 93.885 - ( ( zenithAngle * 180.0 ) / PI ), -1.253 ) );
-  float sR = rayleighZenithLength * inverse;
-  float sM = mieZenithLength * inverse;
-  vec3 Fex = exp( -( vBetaR * sR + vBetaM * sM ) );
-  float cosTheta = dot( direction, vSunDirection );
-  float rPhase = rayleighPhase( cosTheta * 0.5 + 0.5 );
-  vec3 betaRTheta = vBetaR * rPhase;
-  float mPhase = hgPhase( cosTheta, mieDirectionalG );
-  vec3 betaMTheta = vBetaM * mPhase;
-  vec3 Lin = pow( vSunE * ( ( betaRTheta + betaMTheta ) / ( vBetaR + vBetaM ) ) * ( 1.0 - Fex ), vec3( 1.5 ) );
-  Lin *= mix( vec3( 1.0 ), pow( vSunE * ( ( betaRTheta + betaMTheta ) / ( vBetaR + vBetaM ) ) * Fex, vec3( 1.0 / 2.0 ) ), clamp( pow( 1.0 - vSunDirection.y, 5.0 ), 0.0, 1.0 ) );
-  vec3 L0 = vec3( 0.1 ) * Fex;
-  float sundisc = smoothstep( sunAngularDiameterCos, sunAngularDiameterCos + 0.00002, cosTheta ) * sunDisc;
-  vec3 sundiscColor = ( 760.0 * sundisc ) * min( vSunE * Fex, 80.0 ) * ( 1.0 - overcast );
-  vec3 texColor = ( Lin + L0 ) * 0.04 + sundiscColor + vec3( 0.0, 0.0003, 0.00075 );
-  vec3 retColor = pow( texColor, vec3( 1.0 / ( 1.2 + ( 1.2 * vSunfade ) ) ) );
-  // Overcast: desaturate/darken toward a flat grey.
-  float lum = dot( retColor, vec3( 0.299, 0.587, 0.114 ) );
-  retColor = mix( retColor, vec3( lum * 0.85 ), overcast * 0.85 );
-  gl_FragColor = vec4( retColor * skyGain, 1.0 );
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-  // Haze toward the horizon and below it (ground beyond the far plane).
-  float h = direction.y;
-  float haze = 1.0 - smoothstep( -0.01, hazeBand, h );
-  gl_FragColor.rgb = mix( gl_FragColor.rgb, hazeColor, haze );
-}`;
 
 export interface SkyParams {
   sunDirection: Vector3;
@@ -115,30 +151,9 @@ export interface SkyParams {
   overcast: number;
 }
 
-export class SkyDome extends Mesh<SphereGeometry, ShaderMaterial> {
+export class SkyDome extends Mesh<SphereGeometry, SkyMaterial> {
   constructor() {
-    const mat = new ShaderMaterial({
-      name: 'SkyDome',
-      uniforms: {
-        sunPosition: { value: new Vector3(0, 1, 0) },
-        rayleigh: { value: 1.5 },
-        turbidity: { value: 4 },
-        mieCoefficient: { value: 0.005 },
-        mieDirectionalG: { value: 0.8 },
-        skyGain: { value: SKY_GAIN },
-        sunDisc: { value: 1 },
-        hazeColor: { value: new Color(0.7, 0.75, 0.8) },
-        hazeBand: { value: 0.08 },
-        overcast: { value: 0 },
-      },
-      vertexShader: VERT,
-      fragmentShader: FRAG,
-      side: BackSide,
-      depthWrite: false,
-      depthTest: false,
-      fog: false,
-    });
-    super(new SphereGeometry(1000, 48, 24), mat);
+    super(new SphereGeometry(1000, 48, 24), createSkyMaterial(SKY_GAIN));
     this.name = 'sky';
     this.renderOrder = -1000;
     this.frustumCulled = false;
@@ -197,25 +212,4 @@ export function skyRadiance(dir: Vector3, p: SkyParams, out: [number, number, nu
   return out;
 }
 
-/** three.js ACESFilmicToneMapping + sRGB encode (CPU), exposure as renderer. */
-export function linearToDisplay(rgb: [number, number, number], exposure: number): [number, number, number] {
-  let r = (rgb[0] * exposure) / 0.6;
-  let g = (rgb[1] * exposure) / 0.6;
-  let b = (rgb[2] * exposure) / 0.6;
-  // ACESInputMat (column-major in GLSL; applied as rows here)
-  const ir = 0.59719 * r + 0.35458 * g + 0.04823 * b;
-  const ig = 0.076 * r + 0.90834 * g + 0.01566 * b;
-  const ib = 0.0284 * r + 0.13383 * g + 0.83777 * b;
-  const fit = (v: number) => (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.432951) + 0.238081);
-  const fr = fit(ir),
-    fg = fit(ig),
-    fb = fit(ib);
-  r = 1.60475 * fr - 0.53108 * fg - 0.07367 * fb;
-  g = -0.10208 * fr + 1.10813 * fg - 0.00605 * fb;
-  b = -0.00327 * fr - 0.07276 * fg + 1.07602 * fb;
-  const enc = (v: number) => {
-    v = Math.min(1, Math.max(0, v));
-    return v < 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
-  };
-  return [enc(r), enc(g), enc(b)];
-}
+export { linearToDisplay } from './haze';

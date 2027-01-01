@@ -6,16 +6,38 @@
 import {
   AdditiveBlending,
   Color,
-  DynamicDrawUsage,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Mesh,
   NormalBlending,
   PlaneGeometry,
-  ShaderMaterial,
   Vector3,
   type Camera,
 } from 'three';
+import {
+  Discard,
+  Fn,
+  If,
+  attribute,
+  cos,
+  dot,
+  exp,
+  float,
+  length,
+  mix,
+  normalize,
+  positionGeometry,
+  positionView,
+  select,
+  sin,
+  smoothstep,
+  uniform,
+  vec2,
+  vec4,
+} from 'three/tsl';
+import { MeshBasicNodeMaterial } from 'three/webgpu';
+import { hazeColor, hazeMix } from '../haze';
+import { billboardLocal, cameraRight, cameraUp, n2, withUniforms, type WithUniforms } from '../nodes/shared';
 
 export interface ParticleSpawn {
   x: number;
@@ -43,82 +65,82 @@ export interface ParticleSpawn {
   stretch?: number;
 }
 
-const VERT = /* glsl */ `
-attribute vec4 iPos;   // xyz, size
-attribute vec4 iCol;   // rgb, alpha
-attribute vec4 iMisc;  // rotation, shape, stretch, seed
-attribute vec3 iVel;
-varying vec2 vUv;
-varying vec4 vCol;
-varying float vShape;
-varying float vSeed;
-varying float vDist;
-#include <common>
-#include <logdepthbuf_pars_vertex>
-void main() {
-  vec4 mv = viewMatrix * vec4(iPos.xyz, 1.0);
-  float s = iPos.w;
-  float c = cos(iMisc.x), sn = sin(iMisc.x);
-  vec2 p = vec2(position.x * c - position.y * sn, position.x * sn + position.y * c);
-  if (iMisc.z > 0.0) {
-    // Stretch along screen-space velocity.
-    vec3 vv = (viewMatrix * vec4(iVel, 0.0)).xyz;
-    vec2 dir = length(vv.xy) > 1e-4 ? normalize(vv.xy) : vec2(1.0, 0.0);
-    vec2 perp = vec2(-dir.y, dir.x);
-    p = dir * position.x * (1.0 + iMisc.z) + perp * position.y;
-  }
-  mv.xy += p * s;
-  vUv = position.xy;
-  vCol = iCol;
-  vShape = iMisc.y;
-  vSeed = iMisc.w;
-  vDist = -mv.z;
-  gl_Position = projectionMatrix * mv;
-  #include <logdepthbuf_vertex>
-}`;
+export type ParticleMaterial = WithUniforms<MeshBasicNodeMaterial>;
 
-const FRAG = /* glsl */ `
-uniform vec3 uFogColor;
-uniform float uFogDensity;
-uniform float uAdditive;
-uniform vec3 uSunTint;
-varying vec2 vUv;
-varying vec4 vCol;
-varying float vShape;
-varying float vSeed;
-varying float vDist;
-#include <common>
-#include <logdepthbuf_pars_fragment>
-float h12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-float n2(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); vec2 u = f*f*(3.0-2.0*f);
-  return mix(mix(h12(i), h12(i+vec2(1,0)), u.x), mix(h12(i+vec2(0,1)), h12(i+vec2(1,1)), u.x), u.y); }
-void main() {
-  #include <logdepthbuf_fragment>
-  float r = length(vUv);
-  if (r > 1.0) discard;
-  float a;
-  vec3 col = vCol.rgb;
-  if (vShape < 0.5) {
-    vec2 q = vUv * 2.5 + vSeed * 13.0;
-    float nz = n2(q) * 0.6 + n2(q * 2.3) * 0.4;
-    // Noise-eroded, soft-cored billow: ragged edges instead of a cotton ball.
-    float edge = r + (nz - 0.5) * 0.6;
-    a = 1.0 - smoothstep(0.1, 0.92, edge);
-    a *= a * (3.0 - 2.0 * a);
-    // Self-shadowing: darker toward the bottom of each puff (not for additive).
-    if (uAdditive < 0.5) col *= mix(1.0, 0.75 + 0.25 * (vUv.y * 0.5 + 0.5), 0.8) * uSunTint;
-  } else {
-    a = 1.0 - smoothstep(0.5, 1.0, r);
-  }
-  a *= vCol.a;
-  if (a < 0.003) discard;
-  gl_FragColor = vec4(col, a);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-  float f = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
-  if (uAdditive > 0.5) gl_FragColor.rgb *= (1.0 - f);
-  else gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogColor, f);
-}`;
+/**
+ * The particle material: the WebGL game's particle shader in TSL. One instanced quad per
+ * particle with `iPos` (xyz, size), `iCol` (rgb, alpha), `iMisc` (rotation, shape, stretch, seed) and `iVel`.
+ *
+ * Colours are linear and the renderer tone-maps at the end. Haze keeps the pool's own amount (`uFogDensity`,
+ * set with the fog) and mixes toward the scene's linear haze colour (haze.ts); the additive pool (fire, flashes)
+ * dims with haze instead, since adding a haze colour would brighten what it hides.
+ */
+function createParticleMaterial(additive: boolean): ParticleMaterial {
+  const u = {
+    uFogDensity: uniform(0.00005),
+    uAdditive: uniform(additive ? 1 : 0),
+    uSunTint: uniform(new Color(1, 1, 1)),
+  };
+  const pos = attribute<'vec4'>('iPos', 'vec4');
+  const col = attribute<'vec4'>('iCol', 'vec4');
+  const misc = attribute<'vec4'>('iMisc', 'vec4');
+  const vel = attribute<'vec3'>('iVel', 'vec3');
+  const mat = new MeshBasicNodeMaterial({
+    name: additive ? 'ParticlesAdditive' : 'Particles',
+    transparent: true,
+    depthWrite: false,
+    blending: additive ? AdditiveBlending : NormalBlending,
+    fog: false,
+  });
+
+  // Vertex stage: rotate the corner, or stretch it along the on-screen velocity (sparks).
+  const corner = Fn(() => {
+    const c = cos(misc.x);
+    const sn = sin(misc.x);
+    const x = positionGeometry.x;
+    const y = positionGeometry.y;
+    const p = vec2(x.mul(c).sub(y.mul(sn)), x.mul(sn).add(y.mul(c))).toVar();
+    If(misc.z.greaterThan(0), () => {
+      const vv = vec2(dot(vel, cameraRight), dot(vel, cameraUp));
+      const dir = select(length(vv).greaterThan(1e-4), normalize(vv), vec2(1, 0));
+      const perp = vec2(dir.y.negate(), dir.x);
+      p.assign(dir.mul(x).mul(misc.z.add(1)).add(perp.mul(y)));
+    });
+    return p;
+  })();
+  mat.positionNode = billboardLocal(pos.xyz, corner.mul(pos.w));
+
+  const out = Fn(() => {
+    const uv = positionGeometry.xy;
+    const r = length(uv).toVar();
+    Discard(r.greaterThan(1));
+    const a = float(0).toVar();
+    const rgb = col.rgb.toVar();
+    If(misc.y.lessThan(0.5), () => {
+      // Noise-eroded, soft-cored billow: ragged edges instead of a cotton ball.
+      const q = uv.mul(2.5).add(misc.w.mul(13)).toVar();
+      const nz = n2(q)
+        .mul(0.6)
+        .add(n2(q.mul(2.3)).mul(0.4));
+      const edge = r.add(nz.sub(0.5).mul(0.6));
+      a.assign(float(1).sub(smoothstep(0.1, 0.92, edge)));
+      a.assign(a.mul(a).mul(float(3).sub(a.mul(2))));
+      // Self-shadowing: darker toward the bottom of each puff, and tinted by the sun (not for light sources).
+      if (!additive) rgb.mulAssign(u.uSunTint.mul(mix(float(1), uv.y.mul(0.5).add(0.5).mul(0.25).add(0.75), 0.8)));
+    }).Else(() => {
+      a.assign(float(1).sub(smoothstep(0.5, 1, r)));
+    });
+    a.mulAssign(col.w);
+    Discard(a.lessThan(0.003));
+    const dist = positionView.z.negate();
+    const f = float(1).sub(exp(u.uFogDensity.mul(u.uFogDensity).mul(dist).mul(dist).negate()));
+    const hazed = (additive ? rgb.mul(float(1).sub(f)) : hazeMix(rgb, hazeColor.rgb, f)).toVar();
+    return vec4(hazed, a);
+  })();
+  mat.colorNode = out.rgb;
+  mat.opacityNode = out.a;
+  return withUniforms(mat, u);
+}
 
 export class ParticlePool {
   readonly mesh: Mesh;
@@ -140,7 +162,7 @@ export class ParticlePool {
   private readonly aMisc: InstancedBufferAttribute;
   private readonly aVel: InstancedBufferAttribute;
   private readonly geo: InstancedBufferGeometry;
-  readonly material: ShaderMaterial;
+  readonly material: ParticleMaterial;
   private sortCounter = 0;
 
   constructor(capacity: number, additive: boolean) {
@@ -158,11 +180,8 @@ export class ParticlePool {
     this.geo = new InstancedBufferGeometry();
     this.geo.index = quad.index;
     this.geo.setAttribute('position', quad.getAttribute('position'));
-    const mk = (n: number) => {
-      const a = new InstancedBufferAttribute(new Float32Array(capacity * n), n);
-      a.setUsage(DynamicDrawUsage);
-      return a;
-    };
+    // Not DynamicDrawUsage: three r188 uploads such a buffer for every render() call, changed or not. update() sets needsUpdate.
+    const mk = (n: number) => new InstancedBufferAttribute(new Float32Array(capacity * n), n);
     this.aPos = mk(4);
     this.aCol = mk(4);
     this.aMisc = mk(4);
@@ -172,19 +191,7 @@ export class ParticlePool {
     this.geo.setAttribute('iMisc', this.aMisc);
     this.geo.setAttribute('iVel', this.aVel);
     this.geo.instanceCount = 0;
-    this.material = new ShaderMaterial({
-      uniforms: {
-        uFogColor: { value: new Color() },
-        uFogDensity: { value: 0.00005 },
-        uAdditive: { value: additive ? 1 : 0 },
-        uSunTint: { value: new Color(1, 1, 1) },
-      },
-      vertexShader: VERT,
-      fragmentShader: FRAG,
-      transparent: true,
-      depthWrite: false,
-      blending: additive ? AdditiveBlending : NormalBlending,
-    });
+    this.material = createParticleMaterial(additive);
     this.mesh = new Mesh(this.geo, this.material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = additive ? 21 : 20;

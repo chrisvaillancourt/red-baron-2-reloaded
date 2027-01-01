@@ -15,14 +15,13 @@ import {
   PCFShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
-  PMREMGenerator,
   Quaternion,
   RepeatWrapping,
   Scene,
   SRGBColorSpace,
   Vector3,
-  WebGLRenderer,
 } from 'three';
+import { PMREMGenerator } from 'three/webgpu';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { AircraftEntity, AircraftId, CrewStationId, DamageZone, GraphicsQuality, Livery } from '../../../core/types';
@@ -30,10 +29,12 @@ import { AIRCRAFT_LIST, getAircraft } from '../../../data/aircraft';
 import { composeLivery } from '../../../data/liveries';
 import { createAircraftVisual, type AircraftVisualExt } from '../aircraftVisual';
 import { drawCalls } from '../../drawCalls';
+import { createGpuRenderer } from '../../gpuRenderer';
 import { defaultLivery } from '../livery';
 import { SAMPLE_LIVERIES } from './liveries';
 
-const renderer = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+// WebGPU or its WebGL 2 fallback, as in flight (`?renderer=webgpu|webgl` forces one).
+const renderer = await createGpuRenderer(document.createElement('canvas'), { antialias: true });
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = ACESFilmicToneMapping;
@@ -43,6 +44,8 @@ renderer.shadowMap.type = PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new Scene();
+// Offered by name (window.__hangar.scene): three/webgpu makes scenes of its own before this one.
+scene.name = 'Hangar';
 scene.background = new Color(0x9fb7cf);
 scene.fog = new Fog(0x9fb7cf, 60, 400);
 const pmrem = new PMREMGenerator(renderer);
@@ -373,6 +376,7 @@ declare global {
   }
 }
 window.__hangar = {
+  scene,
   async show(id: AircraftId, livery = 'Default', opts: Partial<typeof state> = {}) {
     state.id = id;
     state.livery = livery;

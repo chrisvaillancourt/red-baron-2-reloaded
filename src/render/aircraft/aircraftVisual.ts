@@ -30,6 +30,9 @@ import {
   type Material,
   type Texture,
 } from 'three';
+import { clamp, float, normalWorld, uniform } from 'three/tsl';
+import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
+import { logDepthOffset } from '../nodes/shared';
 import type { AircraftVisual, AircraftVisualFactory } from '../../core/interfaces';
 import type { AircraftEntity, AircraftSpec, CrewStationId, FireArc, GraphicsQuality, Livery } from '../../core/types';
 import { crewStations } from '../../data/crew';
@@ -57,24 +60,23 @@ import { createSpotDot } from './spotDot';
 // driven from the scene's sun, feeds every aircraft material.
 // ---------------------------------------------------------------------------
 
-const GROUND_BOUNCE = { value: new Color(0.3, 0.32, 0.26) };
+const GROUND_BOUNCE = uniform(new Color(0.3, 0.32, 0.26));
+/** Irradiance from the sunlit fields below: full on a face looking straight down, none on one looking up. */
+const GROUND_BOUNCE_IRRADIANCE = GROUND_BOUNCE.mul(clamp(float(0.5).sub(normalWorld.y.mul(0.5)), 0, 1));
 const GROUND_ALBEDO = new Color(0.2, 0.22, 0.16);
 let bounceScene: Object3D | null = null;
 let bounceSun: DirectionalLight | null = null;
 let bounceStamp = -1;
 
-function patchGroundBounce(m: MeshStandardMaterial): void {
-  m.onBeforeCompile = (shader) => {
-    shader.uniforms.uGroundBounce = GROUND_BOUNCE;
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uGroundBounce;').replace(
-      '#include <lights_fragment_maps>',
-      `#include <lights_fragment_maps>
-#if defined( RE_IndirectDiffuse )
-  { vec3 wN = inverseTransformDirection( normal, viewMatrix ); irradiance += uGroundBounce * clamp( 0.5 - 0.5 * wN.y, 0.0, 1.0 ); }
-#endif`,
-    );
-  };
-  m.customProgramCacheKey = () => 'rb2-ground-bounce';
+/**
+ * Add the ground bounce to a lit material's indirect light, as today's GLSL added it to `irradiance` after
+ * `<lights_fragment_maps>`. Three adds a `lightMapNode` to the same irradiance (an IrradianceNode), so it goes
+ * there. A plain three material keeps it: three turns it into a node material by copying every property, and
+ * keys its shaders by the nodes set on it (RenderObject.getMaterialCacheKey). `normalWorld` is the shaded normal,
+ * bump included, as the GLSL's `normal`. It doesn't depend on the mesh, so merged meshes can use it too.
+ */
+export function addGroundBounce(m: MeshStandardMaterial): void {
+  (m as MeshStandardMaterial & { lightMapNode: Node<'vec3'> | null }).lightMapNode = GROUND_BOUNCE_IRRADIANCE;
 }
 
 /** Track the scene's sun (once per frame, shared by all visuals). */
@@ -169,7 +171,7 @@ function sharedMaterials(finish: SurfaceFinish): Record<string, Material> {
       Gauge: new MeshStandardMaterial({ color: 0xe8e0c8, roughness: 0.4, name: 'Gauge' }),
       Fittings: fittingsMaterial(),
     };
-    for (const m of Object.values(commonMaterials)) patchGroundBounce(m as MeshStandardMaterial);
+    for (const m of Object.values(commonMaterials)) addGroundBounce(m as MeshStandardMaterial);
   }
   const detail = finish !== 'low';
   const relief = finish === 'full';
@@ -212,7 +214,7 @@ function sharedMaterials(finish: SurfaceFinish): Record<string, Material> {
       name: 'Cloth',
     }),
   };
-  for (const m of Object.values(variants)) patchGroundBounce(m);
+  for (const m of Object.values(variants)) addGroundBounce(m);
   const materials = { ...commonMaterials, ...variants };
   materialsByFinish[finish] = materials;
   return materials;
@@ -457,7 +459,7 @@ let farMaterial: MeshStandardMaterial | null = null;
 function distantMaterial(): MeshStandardMaterial {
   if (farMaterial) return farMaterial;
   farMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0, name: 'Distant' });
-  patchGroundBounce(farMaterial);
+  addGroundBounce(farMaterial);
   return farMaterial;
 }
 
@@ -528,7 +530,7 @@ class AircraftVisualImpl implements AircraftVisual {
   private readonly muzzles: { node: Object3D; sprite: Sprite; last: GunLook; flash: number }[] = [];
   private readonly zoneMats = new Map<ZoneGroup, MeshStandardMaterial[]>();
   private readonly zoneMeshes = new Map<ZoneGroup, Mesh[]>();
-  private readonly holeMat: MeshBasicMaterial;
+  private readonly holeMat: MeshBasicNodeMaterial;
   private readonly holeMeshes = new Map<Mesh, Mesh>();
   private holeCount = 0;
   private readonly zoneHoleLevel: Record<ZoneGroup, number> = { leftWing: 0, rightWing: 0, tail: 0, fuselage: 0, engine: 0 };
@@ -603,7 +605,7 @@ class AircraftVisualImpl implements AircraftVisual {
         if (BOTH_SIDES.test(name)) m.side = DoubleSide;
       }
       m.name = name;
-      patchGroundBounce(m);
+      addGroundBounce(m);
       cache.set(key, m);
       this.ownedMaterials.push(m);
       const list = this.zoneMats.get(zone) ?? [];
@@ -764,13 +766,16 @@ class AircraftVisualImpl implements AircraftVisual {
     this.dotGeometry = dot.points.geometry;
 
     // Bullet-hole decals
-    this.holeMat = new MeshBasicMaterial({
-      color: 0x0d0b09,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-      side: DoubleSide,
-    });
+    this.holeMat = logDepthOffset(
+      new MeshBasicNodeMaterial({
+        color: 0x0d0b09,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+        side: DoubleSide,
+      }),
+      0.001,
+    );
     this.ownedMaterials.push(this.holeMat);
     // One decal mesh from the start, hidden until the first hit, so its shader is ready by then.
     const skin = this.zoneMeshes.get('fuselage')?.[0];

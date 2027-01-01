@@ -6,7 +6,7 @@ import { TownLayer } from './towns';
 import { TreeLayer } from './trees';
 import { orchardTreeGeometry, pollardGeometry } from './treeShapes';
 
-const isTreeMaterial = (m: Material) => m.customProgramCacheKey() === 'rb2-trees-v1';
+const isTreeMaterial = (m: Material) => m.name === 'trees';
 
 describe('tree shapes', () => {
   it('give every crown the attribute the winter look needs, and trunks none', () => {

@@ -1,7 +1,7 @@
 import { Group, InstancedMesh, Scene, Vector3, type Material } from 'three';
 import { describe, expect, it } from 'vitest';
 import { TOWNS_WORLD } from '../world/landuse';
-import { drawEverythingOnce } from './prewarm';
+import { drawEverythingOnce, SMALL_BATCH } from './prewarm';
 import { QUALITY } from './quality';
 import { gableRoof, spireGeometry, TownLayer } from './towns';
 
@@ -57,7 +57,7 @@ describe('TownLayer prewarm', () => {
     });
     expect(meshes.length).toBeGreaterThan(5);
     const key = (m: InstancedMesh) =>
-      `${m.geometry.uuid}/${(m.material as Material).uuid}/${m.receiveShadow}/${!!m.instanceColor}/${m.castShadow}`;
+      `${m.geometry.uuid}/${(m.material as Material).uuid}/${m.receiveShadow}/${!!m.instanceColor}/${m.castShadow}/${m.instanceMatrix.count > SMALL_BATCH}`;
     const scene = new Scene().add(layer.group);
     const drawn = new Set<string>();
     drawEverythingOnce(scene, new Group(), () =>

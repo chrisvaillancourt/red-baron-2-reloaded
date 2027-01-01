@@ -1914,6 +1914,8 @@ drawing every frame, and 77 s drawing on demand.
 - **A broken shader still fails a test,** because three.js compiles shaders either way: an undeclared variable put in the sky
   shader failed a crew test that draws nothing. A bad draw call never failed one; Chrome logs it as a warning, and the specs read errors.
 - **Draws into a texture stay on,** because the game does those once and keeps the result (the sky's reflections).
+  Since D-144 the scene itself goes into a texture for the post effects, so a target with a depth buffer is skipped too once it has been
+  drawn in three frames. Without that, eleven tests took 718 s instead of 222 s, and one ran out of time.
 - **Airfield Defense takes a picture now,** or CI would never draw that scene.
 - **GitHub's Macs run the suite only when started by hand,** for a change to rendering, three.js or Vite (`browser-tests.yml`
   says how). They have a real GPU and are free for a public repository. Five ran the whole suite in 4.1 minutes, drawing every
@@ -1976,6 +1978,47 @@ twelve-pixel aircraft in full detail, and worked out the place of every river an
 - **Still scenery is placed once** (`src/render/stillGroup.ts`). Moving something inside one throws an error, because it
   would otherwise be drawn in its old place, a mistake that is hard to see.
 
+## D-144 — The game draws with WebGPU, and every shader is TSL
+
+Step 2 of the [visuals plan](docs/visuals.md#2-move-to-webgpu-same-picture). three's `WebGPURenderer` draws on native WebGPU, or on its WebGL 2 fallback where
+a browser has none. `?renderer=webgpu` and `?renderer=webgl` force one. It goes live only after the owner's iPhone and Safari check.
+
+- **A trial came first** and said go. The ported ground shader gives the same colors as the old one to one part in 100,000, and depth holds at 20 km on both paths.
+- **The scene is drawn in high dynamic range and tone-mapped at the end.** Haze used to be mixed after tone mapping, so it is now mixed in a space close to
+  display values (`haze.ts`; the exponent 1/7 has the smallest measured error). The glow still judges brightness by display values. Without that, the whole bright sky glowed.
+- **Edges and see-through effects average as they look.** In linear light, a distant aircraft's thin dark parts nearly vanished against a bright sky, which made enemies harder to spot.
+  So the scene is stored on a simple curve that averages almost exactly like display values, and is decoded before the tone map (`post/sceneEncoding.ts`).
+- **Cloud shadows dim the sun's own light,** not each material (`cloudShadowNodes.ts`). So aircraft get them too (H-33), and light from a fire won't be dimmed.
+- **Each flight still gets its own graphics device, and keeps its first canvas for input.** When the device is lost, the flight holds still, starts a new renderer on a canvas
+  beneath the first one and goes on, as often as it happens, up to four new renderers a flight. If none can be brought back, the flight ends there as if the player had ended it,
+  with its debrief, its career entry and its victories, and the debrief says why. Airfield Defense ends the battery, as before.
+- **Shared contracts:** `WorldRenderer.renderer` is a `WebGPURenderer`, `createWorldRenderer` returns a promise, and `onDeviceLost` is new and optional. `src/core` may import
+  three's WebGPU types, never its code. `WorldRenderer.lost` and `MissionResult.graphicsLost` are new and optional.
+
+## D-145 — The ground is painted once
+
+Step 3 of the plan. The ground pattern is painted into nested square textures around the camera, and each frame only reads and lights them
+(`src/render/terrain/paintedGround.ts`). Views measured on High cost about half as much.
+
+- **The terrain chunks are drawn from straight above to paint,** because the land use the pattern needs is on their corners.
+- **Work in each frame is limited:** 96,000 texels and 4 tiles in flight, 360,000 after a jump. Without the limit, single frames of a dive took 25 ms.
+- **The pattern is not in the ground's own shader, not even as a fallback.** It was at first, for places not painted yet and beyond 30 km. On an M3 Max that cost nothing to
+  speak of. On the owner's iPhone the ground then took 28 ms a frame instead of 2, in a view where no pixel used the fallback: 27 frames a second instead of 59. So a level not painted yet gives
+  way to the next coarser one, which leaves the ground close by soft for a moment after a camera cut, and the levels reach 60 km, into the haze.
+- **Memory:** about 226 MB on Ultra, 142 MB on High and Medium, 63 MB on Low and phones. `?ground=computed` switches back, for comparison.
+
+## D-146 — Still things are refreshed only when they change
+
+The first version of the port spent about three times as much main-thread time on a drawing as the old renderer, for two reasons inside three r188. Nothing in the picture was the cause.
+
+- **Any node on a material makes three check and upload everything about an object in every drawing.** `settle(material)` (`src/render/nodes/settled.ts`) gives the terrain,
+  trees, rivers and airfield grass the rule that plain materials have: do it when something changed. It wraps a private method of three's, because there is no public way.
+  A test fails if an upgrade of three makes it do nothing. Aircraft are left out, since they move in every frame.
+- **A buffer marked as changing often is uploaded in every drawing, changed or not.** The marks are gone. Each layer says when its data changed.
+- **Values that every object shares** (haze, cloud shadows, the camera's position for the painted ground) are in three's `renderGroup`. Elsewhere, a still house kept the haze it was first
+  drawn with. Tests guard both the shared values and the terrain material.
+- **What is left is the number of objects:** about 3.5 µs for each draw call. In the twelve-aircraft fight, 280 of the 506 are aircraft parts.
+
 ## D-147 — Towns have streets and gardens, and fields have hedges
 
 Part of step 6 of the [visuals plan](docs/visuals.md#6-ground). From the air, places were stars of houses along their roads, and the field edges were only painted.
@@ -1983,11 +2026,11 @@ Part of step 6 of the [visuals plan](docs/visuals.md#6-ground). From the air, pl
 - **A place is built from its streets** (`src/render/townTiles.ts`): rows of houses that face them, a church and a square where they meet, farms at the ends. Towns also get an
   old center of closed blocks. Every building is checked against the others, the streets and the water, and left out if it doesn't fit.
 - **The ground behind the houses is gardens in long strips,** mostly the same use and tone as the next one. Small squares in mixed tones looked like a checkerboard from the air.
-- **Hedges grow where the ground shader paints field edges,** so `src/world/fields.ts` repeats the shader's field pattern. `tools/dev/fields-vs-shader.mjs` compares the two;
+- **Hedges grow where the ground shader paints field edges,** so `src/world/fields.ts` repeats the shader's field pattern. `fieldLayout.dom.test.ts` compares the two;
   a change to either needs the other.
-- **Fields are hashed with integers.** The shader (`src/render/terrain/fieldPattern.ts`) decides everything about a furlong or a field with 32-bit integer hashes, and
+- **Fields are hashed with integers.** The shader (`fieldLayout` in `src/render/terrain/groundPattern.ts`) decides everything about a furlong or a field with 32-bit integer hashes, and
   turns strips about the furlong's own corner, without sine and cosine, in which a card may be off by half a meter at a furlong's far side. So every graphics card paints the same fields, and `fields.ts` matches them. The old hash moved strips by meters from card to
-  card. `fieldPattern.dom.test.ts` fails when the two drift apart. Fields have the same kinds and sizes as before, but each place has new ones.
+  card. The test fails when the two drift apart. Fields have the same kinds and sizes as before, but each place has new ones.
 - **Nothing of a place stands on an aerodrome in use.** Its field and camp (620 m) and its approaches (300 m wide, 450 m past each end) are kept clear.
 - **Loading waits only for what is near:** town tiles within the distance of their gardens and lanes, and hedges within 450 m. The rest arrives in flight.
 - **Nothing in the simulation changed.** Aircraft still can't hit houses or hedges, and the AI doesn't know them.

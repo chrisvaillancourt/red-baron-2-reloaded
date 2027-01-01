@@ -1,73 +1,112 @@
 /**
  * Tracer streaks for live tracer bullets: camera-facing quads stretched
- * from the bullet back along its recent path, additive, with a minimum
+ * from the bullet back along its recent path, glowing, with a minimum
  * on-screen width so distant tracers stay visible. Tails also follow the
  * camera's recent motion (see update()).
  */
 import {
-  NormalBlending,
-  DynamicDrawUsage,
+  DoubleSide,
+  CustomBlending,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
   Float32BufferAttribute,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Matrix4,
   Mesh,
   Quaternion,
-  ShaderMaterial,
   Vector3,
   type Camera,
 } from 'three';
 import type { BulletView } from '../../core/interfaces';
+import {
+  Fn,
+  If,
+  abs,
+  attribute,
+  cameraPosition,
+  cross,
+  dot,
+  float,
+  length,
+  max,
+  mix,
+  modelWorldMatrixInverse,
+  normalize,
+  positionGeometry,
+  select,
+  vec3,
+  vec4,
+} from 'three/tsl';
+import { MeshBasicNodeMaterial } from 'three/webgpu';
 
-const VERT = /* glsl */ `
-attribute vec3 iStart;
-attribute vec3 iEnd;
-attribute float iHeat;
-varying float vAlong;
-varying float vSide;
-varying float vHeat;
-#include <common>
-#include <logdepthbuf_pars_vertex>
-void main() {
-  vec3 p = mix(iStart, iEnd, position.x);
-  vec3 axis = iEnd - iStart;
-  vec3 toCam = cameraPosition - p;
-  float d = length(toCam);
-  vec3 c = cross(axis, toCam);
-  float cl = length(c);
-  vec3 side = cl > 1e-5 ? c / cl : normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
-  // Screen-plane direction of travel; caps extend both ends along it so a
-  // round flying straight away from the eye is still a glowing point, not
-  // a degenerate zero-length quad.
-  vec3 along = normalize(cross(toCam, side));
-  if (dot(along, axis) < 0.0) along = -along;
-  // ~1.5 px at any range so tracers read at a glance; small floor so the
-  // muzzle end of a streak close to the camera stays a thin glow, not a bar.
-  float w = max(0.02, d * 0.0028);
-  p += side * position.y * w;
-  p += along * (position.x * 2.0 - 1.0) * w * 1.2;
-  vAlong = position.x;
-  vSide = position.y;
-  vHeat = iHeat;
-  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
-  #include <logdepthbuf_vertex>
-}`;
+/** Display values of the tracer's color to what the scene pass stores (see the end of `createTracerMaterial`). */
+const STORED = vec3(0.88, 0.78, 0.3);
 
-const FRAG = /* glsl */ `
-varying float vAlong;
-varying float vSide;
-varying float vHeat;
-#include <common>
-#include <logdepthbuf_pars_fragment>
-void main() {
-  #include <logdepthbuf_fragment>
-  float core = 1.0 - abs(vSide);
-  float a = core * core * (0.25 + 0.75 * vAlong) * vHeat;
-  vec3 col = mix(vec3(1.0, 0.45, 0.12), vec3(1.0, 0.92, 0.6), core * vAlong);
-  // Premultiplied "over" with an emissive lift: glows on dark ground yet
-  // still shows as orange (not washed out) against bright sky and cloud.
-  gl_FragColor = vec4(col * 1.7 * a, a);
-}`;
+/**
+ * The tracer material: the WebGL game's tracer shader in TSL. Instanced quads with
+ * `iStart`, `iEnd` and `iHeat`; the quad's x runs 0..1 along the streak, y -1..1 across it.
+ *
+ * The WebGL shader wrote display values with no tone map, premultiplied, with an emissive lift (colour × 1.7,
+ * clipped by the framebuffer) so a streak glows on dark ground yet stays orange against bright sky and cloud.
+ * The scene pass stores nearly display values, so this lays the same color over what the pass holds.
+ */
+function createTracerMaterial(): MeshBasicNodeMaterial {
+  const start = attribute<'vec3'>('iStart', 'vec3');
+  const end = attribute<'vec3'>('iEnd', 'vec3');
+  const heat = attribute<'float'>('iHeat', 'float');
+  const mat = new MeshBasicNodeMaterial({
+    name: 'Tracers',
+    transparent: true,
+    depthWrite: false,
+    // Premultiplied "over": the colour below already carries its alpha.
+    blending: CustomBlending,
+    blendSrc: OneFactor,
+    blendDst: OneMinusSrcAlphaFactor,
+    blendSrcAlpha: OneFactor,
+    blendDstAlpha: OneMinusSrcAlphaFactor,
+    side: DoubleSide,
+    fog: false,
+  });
+
+  mat.positionNode = Fn(() => {
+    const along01 = positionGeometry.x;
+    const p = mix(start, end, along01).toVar();
+    const axis = end.sub(start);
+    const toCam = cameraPosition.sub(p).toVar();
+    const d = length(toCam);
+    const c = cross(axis, toCam).toVar();
+    const cl = length(c);
+    const side = select(cl.greaterThan(1e-5), c.div(cl), normalize(cross(vec3(0, 1, 0), toCam))).toVar();
+    // Screen-plane direction of travel; caps extend both ends along it so a round flying straight away from the
+    // eye is still a glowing point, not a degenerate zero-length quad.
+    const along = normalize(cross(toCam, side)).toVar();
+    If(dot(along, axis).lessThan(0), () => {
+      along.assign(along.negate());
+    });
+    // ~1.5 px at any range so tracers read at a glance; a small floor so the muzzle end of a streak close to
+    // the camera stays a thin glow, not a bar.
+    const w = max(0.02, d.mul(0.0028));
+    p.addAssign(side.mul(positionGeometry.y).mul(w));
+    p.addAssign(along.mul(along01.mul(2).sub(1)).mul(w).mul(1.2));
+    return modelWorldMatrixInverse.mul(vec4(p, 1)).xyz;
+  })();
+
+  const core = float(1).sub(abs(positionGeometry.y));
+  const a = core
+    .mul(core)
+    .mul(float(0.25).add(positionGeometry.x.mul(0.75)))
+    .mul(heat)
+    .toVar();
+  const col = mix(vec3(1.0, 0.45, 0.12), vec3(1.0, 0.92, 0.6), core.mul(positionGeometry.x));
+  // The WebGL shader laid `1.7 · a` of the color over `1 − a` of the picture, in display values, and the screen cut off what
+  // passed white. The pass stores nearly display values (post/sceneEncoding.ts), so this does the same on them. STORED was
+  // fitted to the old colors over sky and ground, one to six tracers deep: 0.05 off (rms), where linear light was 0.12.
+  mat.colorNode = col.mul(1.7).mul(a).mul(STORED);
+  mat.opacityNode = a;
+  mat.userData.writesStored = true;
+  return mat;
+}
 
 /** Seconds of flight path drawn behind each tracer round (~ visual persistence). */
 export const TRACER_PERSISTENCE_S = 0.09;
@@ -91,11 +130,8 @@ export class Tracers {
     // Quad: x in {0,1} along, y in {-1,1} side.
     this.geo.setAttribute('position', new Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3));
     this.geo.setIndex([0, 1, 2, 0, 2, 3]);
-    const mk = (n: number) => {
-      const a = new InstancedBufferAttribute(new Float32Array(cap * n), n);
-      a.setUsage(DynamicDrawUsage);
-      return a;
-    };
+    // Not DynamicDrawUsage: three r188 uploads such a buffer for every render() call, changed or not. update() sets needsUpdate.
+    const mk = (n: number) => new InstancedBufferAttribute(new Float32Array(cap * n), n);
     this.aStart = mk(3);
     this.aEnd = mk(3);
     this.aHeat = mk(1);
@@ -103,15 +139,7 @@ export class Tracers {
     this.geo.setAttribute('iEnd', this.aEnd);
     this.geo.setAttribute('iHeat', this.aHeat);
     this.geo.instanceCount = 0;
-    const mat = new ShaderMaterial({
-      vertexShader: VERT,
-      fragmentShader: FRAG,
-      transparent: true,
-      depthWrite: false,
-      blending: NormalBlending,
-      premultipliedAlpha: true,
-      side: 2,
-    });
+    const mat = createTracerMaterial();
     this.mesh = new Mesh(this.geo, mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 22;
@@ -204,6 +232,6 @@ export class Tracers {
 
   dispose(): void {
     this.geo.dispose();
-    (this.mesh.material as ShaderMaterial).dispose();
+    (this.mesh.material as { dispose(): void }).dispose();
   }
 }

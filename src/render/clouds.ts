@@ -9,20 +9,45 @@
 import {
   Color,
   DoubleSide,
-  DynamicDrawUsage,
   Group,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Mesh,
   NormalBlending,
   PlaneGeometry,
-  ShaderMaterial,
   Vector3,
   type Camera,
 } from 'three';
 import type { Weather } from '../core/types';
 import { CLOUD_CELL as CELL, CloudField, cloudHash as hash, type CloudBody } from '../world/clouds';
+import {
+  Discard,
+  Fn,
+  attribute,
+  cameraPosition,
+  clamp,
+  dot,
+  exp,
+  float,
+  length,
+  max,
+  mix,
+  normalize,
+  positionGeometry,
+  positionWorld,
+  pow,
+  smoothstep,
+  uniform,
+  varying,
+  vec4,
+} from 'three/tsl';
+import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
+import { hazeColor, hazeMix } from './haze';
+import { billboardLocal, fbm5, n2, withUniforms, type WithUniforms } from './nodes/shared';
+
 import type { QualityPreset } from './quality';
+
+type F = Node<'float'>;
 
 interface Puff {
   x: number;
@@ -37,128 +62,113 @@ interface Cloud extends CloudBody {
   puffs: Puff[];
 }
 
-const PUFF_VERT = /* glsl */ `
-attribute vec4 iPuff;   // xyz centre, w radius
-attribute vec2 iShade;  // shade (0 base..1 top), seed
-uniform vec3 uWindOffset;
-varying vec2 vUv;
-varying float vShade;
-varying float vSeed;
-varying float vFade;
-varying vec3 vWorldCenter;
-varying float vDist;
-#include <common>
-#include <logdepthbuf_pars_vertex>
-void main() {
-  vec3 c = iPuff.xyz + uWindOffset;
-  vWorldCenter = c;
-  vec4 mv = viewMatrix * vec4(c, 1.0);
-  float r = iPuff.w;
-  mv.xy += position.xy * r * 1.25;
-  vUv = position.xy;
-  vShade = iShade.x;
-  vSeed = iShade.y;
-  float d = length(c - cameraPosition);
-  vDist = d;
-  // Fade when the camera gets close/inside; fade at far radius.
-  vFade = smoothstep(r * 0.6, r * 2.2, d);
-  gl_Position = projectionMatrix * mv;
-  #include <logdepthbuf_vertex>
-}`;
+/**
+ * The puff and deck materials: the WebGL game's PUFF and DECK shaders in TSL. Colours are linear; the renderer
+ * tone-maps at the end. Haze keeps each material's own amount (`uFogDensity` with the GLSL's factor) and mixes
+ * toward the scene's linear haze colour in haze.ts's perceptual space.
+ */
+export type CloudMaterial = WithUniforms<MeshBasicNodeMaterial>;
 
-const PUFF_FRAG = /* glsl */ `
-uniform vec3 uSunDir;
-uniform vec3 uLit;
-uniform vec3 uShadow;
-uniform vec3 uFogColor;
-uniform float uFogDensity;
-uniform float uFar;
-uniform vec3 uCamRight;
-uniform vec3 uCamUp;
-uniform vec3 uCamFwd;
-varying vec2 vUv;
-varying float vShade;
-varying float vSeed;
-varying float vFade;
-varying vec3 vWorldCenter;
-varying float vDist;
-#include <common>
-#include <logdepthbuf_pars_fragment>
-float h12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-float n2(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); vec2 u = f*f*(3.0-2.0*f);
-  return mix(mix(h12(i), h12(i+vec2(1,0)), u.x), mix(h12(i+vec2(0,1)), h12(i+vec2(1,1)), u.x), u.y); }
-void main() {
-  #include <logdepthbuf_fragment>
-  vec2 uv = vUv * 1.25;
-  float r2 = dot(uv, uv);
-  if (r2 > 1.0) discard;
-  // A dense core with a soft, irregular rim reads as water vapour rather
-  // than a Gaussian smoke sprite. Reuse the edge noise for body shading.
-  // The outer cutoff stays inside the quad, including the noise excursion.
-  vec2 q = uv * 1.7 + vSeed * 17.0;
-  float nz = n2(q) * 0.5 + n2(q * 2.3 + 3.0) * 0.3 + n2(q * 5.1 + 7.0) * 0.2;
-  float rr = sqrt(r2) + (nz - 0.5) * 0.42;
-  float a = 1.0 - smoothstep(0.30, 0.76, rr);
-  // Sphere normal in world space for a puffy lit look.
-  float nzv = sqrt(max(0.0, 1.0 - r2));
-  vec3 n = normalize(uCamRight * uv.x + uCamUp * uv.y - uCamFwd * nzv);
-  float lambert = dot(n, uSunDir) * 0.5 + 0.5;
-  float height = clamp(vShade + uv.y * 0.25, 0.0, 1.0);
-  float light = clamp(lambert * 0.65 + height * 0.65 - 0.2 + (nz - 0.5) * 0.3, 0.0, 1.0);
-  // Forward-scattering silver lining when looking toward the sun.
-  vec3 viewDir = normalize(vWorldCenter - cameraPosition);
-  float fwd = pow(max(dot(viewDir, uSunDir), 0.0), 6.0) * (1.0 - nzv) * 0.6;
-  vec3 col = mix(uShadow, uLit, light) + uLit * fwd;
-  float alpha = a * vFade * 0.92;
-  // Far fade.
-  alpha *= 1.0 - smoothstep(uFar * 0.75, uFar, vDist);
-  if (alpha < 0.004) discard;
-  gl_FragColor = vec4(col, alpha);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-  float f = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist * 0.55);
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogColor, f);
-}`;
+/** Haze amount 0..1 of the GLSL: 1 - exp(-(density·dist)²·k). */
+const hazeAmountK = (density: F, dist: F, k: number): F => float(1).sub(exp(density.mul(density).mul(dist).mul(dist).mul(k).negate()));
 
-const DECK_VERT = /* glsl */ `
-uniform vec3 uWindOffset;
-varying vec3 vW;
-#include <common>
-#include <logdepthbuf_pars_vertex>
-void main() {
-  vec4 w = modelMatrix * vec4(position, 1.0);
-  vW = w.xyz - uWindOffset;
-  gl_Position = projectionMatrix * viewMatrix * w;
-  #include <logdepthbuf_vertex>
-}`;
+/** Puffs: instanced quads with `iPuff` (xyz centre, w radius) and `iShade` (shade 0 base..1 top, seed). */
+function createPuffMaterial(windOffset: Vector3, far: number): CloudMaterial {
+  const u = {
+    uWindOffset: uniform(windOffset),
+    uSunDir: uniform(new Vector3(0, 1, 0)),
+    uLit: uniform(new Color(1, 1, 1)),
+    uShadow: uniform(new Color(0.5, 0.52, 0.58)),
+    uFogDensity: uniform(0.00005),
+    uFar: uniform(far),
+    uCamRight: uniform(new Vector3()),
+    uCamUp: uniform(new Vector3()),
+    uCamFwd: uniform(new Vector3()),
+  };
+  const puff = attribute<'vec4'>('iPuff', 'vec4');
+  const shade = attribute<'vec2'>('iShade', 'vec2');
+  const mat = new MeshBasicNodeMaterial({ name: 'CloudPuffs', transparent: true, depthWrite: false, blending: NormalBlending, fog: false });
 
-const DECK_FRAG = /* glsl */ `
-uniform vec3 uCol;
-uniform float uCover;
-uniform vec3 uFogColor;
-uniform float uFogDensity;
-uniform float uIsTop;
-varying vec3 vW;
-#include <common>
-#include <logdepthbuf_pars_fragment>
-float h12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-float n2(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); vec2 u = f*f*(3.0-2.0*f);
-  return mix(mix(h12(i), h12(i+vec2(1,0)), u.x), mix(h12(i+vec2(0,1)), h12(i+vec2(1,1)), u.x), u.y); }
-float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * n2(p); p = p * 2.07 + 5.3; a *= 0.5; } return s; }
-void main() {
-  #include <logdepthbuf_fragment>
-  vec2 p = vW.xz / 2600.0;
-  float d = fbm(p);
-  float cov = smoothstep(1.0 - uCover - 0.1, 1.0 - uCover + 0.25, d);
-  float dist = length(vW - cameraPosition + vec3(0.0));
-  vec3 col = uCol * (0.82 + 0.3 * fbm(p * 3.0 + 2.0));
-  gl_FragColor = vec4(col, cov * 0.97);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-  float f = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist * 0.5);
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogColor, f);
-  gl_FragColor.a *= 1.0 - smoothstep(0.7, 1.0, f);
-}`;
+  // Vertex stage: the quad faces the camera, 1.25 radii across; fade and distance are per puff.
+  const center = puff.xyz.add(u.uWindOffset);
+  const r = puff.w;
+  mat.positionNode = billboardLocal(center, positionGeometry.xy.mul(r).mul(1.25));
+  const dist = varying(length(center.sub(cameraPosition)), 'vPuffDist');
+  // Fade when the camera gets close or inside.
+  const fade = varying(smoothstep(r.mul(0.6), r.mul(2.2), length(center.sub(cameraPosition))), 'vPuffFade');
+  const worldCenter = varying(center, 'vPuffCenter');
+
+  const out = Fn(() => {
+    const uv = positionGeometry.xy.mul(1.25).toVar();
+    const r2 = dot(uv, uv).toVar();
+    Discard(r2.greaterThan(1));
+    // A dense core with a soft, irregular rim reads as water vapour rather than a Gaussian smoke sprite. The
+    // edge noise also shades the body. The outer cutoff stays inside the quad, noise excursion included.
+    const q = uv.mul(1.7).add(shade.y.mul(17)).toVar();
+    const nz = n2(q)
+      .mul(0.5)
+      .add(n2(q.mul(2.3).add(3)).mul(0.3))
+      .add(n2(q.mul(5.1).add(7)).mul(0.2))
+      .toVar();
+    const rr = r2.sqrt().add(nz.sub(0.5).mul(0.42));
+    const a = float(1).sub(smoothstep(0.3, 0.76, rr));
+    // Sphere normal in world space for a puffy lit look.
+    const nzv = max(0, float(1).sub(r2)).sqrt().toVar();
+    const n = normalize(u.uCamRight.mul(uv.x).add(u.uCamUp.mul(uv.y)).sub(u.uCamFwd.mul(nzv)));
+    const lambert = dot(n, u.uSunDir).mul(0.5).add(0.5);
+    const height = clamp(shade.x.add(uv.y.mul(0.25)), 0, 1);
+    const light = clamp(lambert.mul(0.65).add(height.mul(0.65)).sub(0.2).add(nz.sub(0.5).mul(0.3)), 0, 1);
+    // Forward-scattering silver lining when looking toward the sun.
+    const viewDir = normalize(worldCenter.sub(cameraPosition));
+    const fwd = pow(max(dot(viewDir, u.uSunDir), 0), 6)
+      .mul(float(1).sub(nzv))
+      .mul(0.6);
+    const col = mix(u.uShadow, u.uLit, light).add(u.uLit.mul(fwd));
+    // Far fade.
+    const alpha = a
+      .mul(fade)
+      .mul(0.92)
+      .mul(float(1).sub(smoothstep(u.uFar.mul(0.75), u.uFar, dist)))
+      .toVar();
+    Discard(alpha.lessThan(0.004));
+    const hazed = hazeMix(col, hazeColor.rgb, hazeAmountK(u.uFogDensity, dist, 0.55)).toVar();
+    return vec4(hazed, alpha);
+  })();
+  mat.colorNode = out.rgb;
+  mat.opacityNode = out.a;
+  return withUniforms(mat, u);
+}
+
+/** Overcast decks: sheets of `uCol` with fbm coverage `uCover`, drifting with the wind. */
+function createDeckMaterial(windOffset: Vector3, top: boolean): CloudMaterial {
+  const u = {
+    uWindOffset: uniform(windOffset),
+    uCol: uniform(new Color()),
+    uCover: uniform(0.8),
+    uFogDensity: uniform(0.00005),
+    uIsTop: uniform(top ? 1 : 0),
+  };
+  const mat = new MeshBasicNodeMaterial({ name: 'CloudDeck', transparent: true, depthWrite: false, side: DoubleSide, fog: false });
+  const out = Fn(() => {
+    const p = positionWorld.sub(u.uWindOffset).xz.div(2600).toVar();
+    const d = fbm5(p);
+    const cov = smoothstep(float(1).sub(u.uCover).sub(0.1), float(1).sub(u.uCover).add(0.25), d);
+    // The GLSL measured this from the wind-shifted position, so the deck's haze drifted with mission time; the
+    // distance to the camera is what was meant.
+    const dist = length(positionWorld.sub(cameraPosition));
+    const col = u.uCol.mul(float(0.82).add(fbm5(p.mul(3).add(2)).mul(0.3)));
+    const f = hazeAmountK(u.uFogDensity, dist, 0.5).toVar();
+    // Haze also thins the deck, so it never ends in a hard rim at the far edge.
+    const hazed = hazeMix(col, hazeColor.rgb, f).toVar();
+    return vec4(hazed, cov.mul(0.97).mul(float(1).sub(smoothstep(0.7, 1, f))));
+  })();
+  mat.colorNode = out.rgb;
+  mat.opacityNode = out.a;
+  return withUniforms(mat, u);
+}
+
+/** The overcast sheets are drawn before the puffs (10), the far one of the two first. */
+const DECK_ORDER = 9;
 
 export class CloudLayer {
   readonly group = new Group();
@@ -166,7 +176,7 @@ export class CloudLayer {
   private readonly geo: InstancedBufferGeometry;
   private readonly puffAttr: InstancedBufferAttribute;
   private readonly shadeAttr: InstancedBufferAttribute;
-  private readonly mat: ShaderMaterial;
+  private readonly mat: CloudMaterial;
   private readonly mesh: Mesh;
   private readonly deckBase: Mesh;
   private readonly deckTop: Mesh;
@@ -188,30 +198,11 @@ export class CloudLayer {
     this.geo.setAttribute('position', quad.getAttribute('position'));
     this.puffAttr = new InstancedBufferAttribute(new Float32Array(q.cloudPuffBudget * 4), 4);
     this.shadeAttr = new InstancedBufferAttribute(new Float32Array(q.cloudPuffBudget * 2), 2);
-    this.puffAttr.setUsage(DynamicDrawUsage);
-    this.shadeAttr.setUsage(DynamicDrawUsage);
+    // Not DynamicDrawUsage: three r188 uploads such a buffer for every render() call, changed or not. Rebuilds set needsUpdate.
     this.geo.setAttribute('iPuff', this.puffAttr);
     this.geo.setAttribute('iShade', this.shadeAttr);
     this.geo.instanceCount = 0;
-    this.mat = new ShaderMaterial({
-      uniforms: {
-        uWindOffset: { value: this.windOffset },
-        uSunDir: { value: new Vector3(0, 1, 0) },
-        uLit: { value: new Color(1, 1, 1) },
-        uShadow: { value: new Color(0.5, 0.52, 0.58) },
-        uFogColor: { value: new Color() },
-        uFogDensity: { value: 0.00005 },
-        uFar: { value: q.cloudRadius },
-        uCamRight: { value: new Vector3() },
-        uCamUp: { value: new Vector3() },
-        uCamFwd: { value: new Vector3() },
-      },
-      vertexShader: PUFF_VERT,
-      fragmentShader: PUFF_FRAG,
-      transparent: true,
-      depthWrite: false,
-      blending: NormalBlending,
-    });
+    this.mat = createPuffMaterial(this.windOffset, q.cloudRadius);
     this.mesh = new Mesh(this.geo, this.mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 10;
@@ -220,24 +211,10 @@ export class CloudLayer {
     const mkDeck = (top: boolean) => {
       const m = new Mesh(
         new PlaneGeometry(2 * q.cloudRadius, 2 * q.cloudRadius, 1, 1).rotateX(top ? -Math.PI / 2 : Math.PI / 2),
-        new ShaderMaterial({
-          uniforms: {
-            uWindOffset: { value: this.windOffset },
-            uCol: { value: new Color() },
-            uCover: { value: 0.8 },
-            uFogColor: { value: new Color() },
-            uFogDensity: { value: 0.00005 },
-            uIsTop: { value: top ? 1 : 0 },
-          },
-          vertexShader: DECK_VERT,
-          fragmentShader: DECK_FRAG,
-          transparent: true,
-          depthWrite: false,
-          side: DoubleSide,
-        }),
+        createDeckMaterial(this.windOffset, top),
       );
       m.frustumCulled = false;
-      m.renderOrder = 9;
+      m.renderOrder = DECK_ORDER;
       m.visible = false;
       this.group.add(m);
       return m;
@@ -246,7 +223,7 @@ export class CloudLayer {
     this.deckTop = mkDeck(true);
   }
 
-  setWeather(w: Weather, sunDir: Vector3, fogDisplay: Color, overcast: number): void {
+  setWeather(w: Weather, sunDir: Vector3, overcast: number): void {
     const changed =
       w.cloudCover !== this.weather.cloudCover || w.cloudBaseM !== this.weather.cloudBaseM || w.cloudTopM !== this.weather.cloudTopM;
     this.weather = w;
@@ -260,7 +237,6 @@ export class CloudLayer {
     lit.multiplyScalar(1 - 0.35 * overcast);
     u.uLit.value.copy(lit);
     u.uShadow.value.setRGB(0.42, 0.44, 0.5).multiplyScalar((0.45 + 0.55 * Math.min(1, el / 0.25)) * (1 - 0.3 * overcast));
-    u.uFogColor.value.copy(fogDisplay);
     u.uFogDensity.value = 2.0 / Math.max(2000, w.visibilityM);
     this.insideColor
       .setRGB(0.78, 0.8, 0.83)
@@ -270,9 +246,8 @@ export class CloudLayer {
       [this.deckBase, false],
       [this.deckTop, true],
     ] as const) {
-      const du = (deck.material as ShaderMaterial).uniforms;
+      const du = (deck.material as CloudMaterial).uniforms;
       du.uCover.value = Math.min(1, (w.cloudCover - 0.55) * 2.2);
-      du.uFogColor.value.copy(fogDisplay);
       du.uFogDensity.value = u.uFogDensity.value;
       du.uCol.value.copy(top ? lit : u.uShadow.value.clone().multiplyScalar(1.15));
       deck.visible = w.cloudCover > 0.6;
@@ -341,6 +316,12 @@ export class CloudLayer {
       const top = deck === this.deckTop;
       deck.position.set(cam.x, top ? w.cloudBaseM + (w.cloudTopM - w.cloudBaseM) * 0.6 : w.cloudBaseM + 60, cam.z);
     }
+    // The sheet on the camera's side of the cloud lies over the other. Left to three, which sorts by how far ahead
+    // their centers are, the two changed places whenever the nose crossed the horizon, since both centers are straight
+    // above or below the camera: an overcast sky jumped between light and dark.
+    const above = cam.y > (this.deckBase.position.y + this.deckTop.position.y) / 2;
+    this.deckBase.renderOrder = above ? DECK_ORDER : DECK_ORDER + 0.5;
+    this.deckTop.renderOrder = above ? DECK_ORDER + 0.5 : DECK_ORDER;
     if (w.cloudCover <= 0.02) {
       this.geo.instanceCount = 0;
       return;

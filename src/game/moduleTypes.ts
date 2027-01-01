@@ -61,7 +61,8 @@ export interface GameModules {
   createCombatSystem(bus: EventBus, getRealism: () => RealismSettings): CombatSystem;
   /** Tell combat which entity a flexible (rear) gun should engage; null to hold fire. */
   setGunnerTarget(ac: AircraftEntity, targetId: number | null): void;
-  createWorldRenderer(canvas: HTMLCanvasElement, opts: WorldRendererOptions): WorldRenderer;
+  /** Starts the renderer (asynchronously) and resolves when it can draw; rejects if it can't start. */
+  createWorldRenderer(canvas: HTMLCanvasElement, opts: WorldRendererOptions): Promise<WorldRenderer>;
   createAircraftVisual: AircraftVisualFactory;
   preloadAircraftModels(ids: AircraftId[]): Promise<void>;
   createAIController(ac: AircraftEntity, opts: AIControllerOptions): AIController;

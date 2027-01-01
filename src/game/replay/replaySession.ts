@@ -126,8 +126,14 @@ export class ReplaySession {
     this.mount();
     const { modules, settings, tape } = this;
     const mission = tape.cast.mission;
-    // `await` either way: the renderer being built may soon be handed over asynchronously.
-    this.renderer = await Promise.resolve(modules.createWorldRenderer(this.canvas, { quality: settings.graphics, date: mission.date }));
+    // A replay left while the renderer starts releases it here: teardown() ran before there was one to release.
+    const renderer = await modules.createWorldRenderer(this.canvas, { quality: settings.graphics, date: mission.date });
+    if (this.done) {
+      renderer.dispose();
+      return;
+    }
+    this.renderer = renderer;
+    renderer.onDeviceLost = () => this.fail(new Error('The graphics device was lost.'));
     this.renderer.setEnvironment(mission.date, mission.timeOfDay, mission.weather);
     this.scene = new ReplayScene(modules, this.renderer, this.player, settings.graphics);
     await this.scene.load();
@@ -138,7 +144,6 @@ export class ReplaySession {
     this.buildBar();
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKey);
-    this.canvas.addEventListener('webglcontextlost', this.onContextLost);
     document.addEventListener('visibilitychange', this.onVisibility);
     this.resize();
     this.player.seek(tape.startTime);
@@ -203,7 +208,7 @@ export class ReplaySession {
       r.render(cam);
       await new Promise((res) => requestAnimationFrame(res));
     }
-    if (!this.done) r.prewarm?.(cam);
+    if (!this.done) await r.prewarm?.(cam);
   }
 
   private debugHandle(): ReplayDebug {
@@ -413,11 +418,6 @@ export class ReplaySession {
     this.audio.pause();
   }
 
-  private readonly onContextLost = (e: Event): void => {
-    e.preventDefault();
-    this.fail(new Error('The graphics device was lost.'));
-  };
-
   private readonly onResize = (): void => this.resize();
 
   private resize(): void {
@@ -447,7 +447,6 @@ export class ReplaySession {
     this.done = true;
     if (getActiveFlight() === this) setActiveFlight(null);
     cancelAnimationFrame(this.raf);
-    this.canvas?.removeEventListener('webglcontextlost', this.onContextLost);
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onKey);
     document.removeEventListener('visibilitychange', this.onVisibility);

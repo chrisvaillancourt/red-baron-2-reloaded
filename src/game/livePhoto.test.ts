@@ -25,6 +25,7 @@ interface PhotoSession {
   interruptTouch(): void;
   setPaused(p: boolean): void;
   teardown(): void;
+  onContextLost(): void;
 }
 
 function pausedFlight() {
@@ -67,4 +68,20 @@ it('photo mode over a flight is silent, and ending the flight closes it', () => 
   expect(silenced()).toBeGreaterThan(before);
   s.teardown();
   expect(opened[0].disposed).toBe(1);
+});
+
+it('losing the graphics device in photo mode goes back to the pause card, and photo mode waits for the new one', () => {
+  const { s, hud } = pausedFlight();
+  Object.assign(s, { recoverRenderer: () => new Promise(() => {}) });
+  Object.assign(hud, { showMessage: () => {} });
+  s.openPhoto();
+  s.onContextLost();
+  expect(opened[0].disposed).toBe(1);
+  expect(s.photo).toBeNull();
+  expect(hud.menuOpen).toBe(true);
+  // Chosen again before the graphics are back: the card closes first, and must come back.
+  hud.hidePauseMenu();
+  s.openPhoto(); // it would draw with the renderer that is gone
+  expect(opened.length).toBe(1);
+  expect(hud.menuOpen).toBe(true);
 });

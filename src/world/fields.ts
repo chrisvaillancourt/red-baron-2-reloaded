@@ -1,10 +1,10 @@
 /**
  * The terrain shader's field layout, on the processor: for a point, its furlong (district), its field,
  * the distance to the field's edge, whether it is pasture and whether its edges carry a hedge. It is a
- * line-for-line port of `FIELD_GLSL` (`src/render/terrain/fieldPattern.ts`) in 32-bit arithmetic, so
+ * line-for-line port of `fieldLayout` (`src/render/terrain/groundPattern.ts`) in 32-bit arithmetic, so
  * that hedgerows placed from it stand on the painted lines. Change the two together:
- * `src/render/terrain/fieldPattern.dom.test.ts` draws the shader's values in headless Chrome and fails
- * when they drift apart, and `tools/dev/fields-vs-shader.mjs` does the same on the real graphics card.
+ * `src/render/terrain/fieldLayout.dom.test.ts` draws the shader's values in headless Chrome and fails
+ * when they drift apart.
  *
  * Everything that decides a furlong or a field comes from integer hashes (`Math.imul` here, `uint` in
  * the shader), so those agree bit for bit on any card; the strips turn about the furlong's own corner,

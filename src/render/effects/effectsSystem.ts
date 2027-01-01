@@ -77,9 +77,8 @@ export class EffectsSystem {
     this.wind.set(w[0], 0, w[2]);
   }
 
-  setFog(color: Color, density: number, sunTint: Color): void {
+  setFog(density: number, sunTint: Color): void {
     for (const p of [this.smoke, this.glow]) {
-      p.material.uniforms.uFogColor.value.copy(color);
       p.material.uniforms.uFogDensity.value = density;
       p.material.uniforms.uSunTint.value.copy(sunTint);
     }
