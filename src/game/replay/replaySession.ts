@@ -264,6 +264,8 @@ export class ReplaySession {
       this.pendingSeek = t;
       return;
     }
+    // A jump to the time shown (L at the end of the film) is none: clearing would take the flames away for nothing.
+    if (Math.min(this.tape.endTime, Math.max(this.tape.startTime, t)) === this.player.time) return;
     this.silence(); // or a burst on its way is heard at the new time, even before it happens
     const back = t < this.player.time;
     this.player.seek(t);
