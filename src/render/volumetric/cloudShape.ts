@@ -299,6 +299,9 @@ export const NEAR_BULGES_M = [1800, 3000] as const;
 /** The wisps: downwind the surface sinks by `sink` metres and its ramp widens by `soften` times. */
 export const WISP = { sink: 25, soften: 3 } as const;
 
+/** Below this envelope value the surface is out of reach of the bulges: empty, without reading the noise or the radius. */
+export const EMPTY_E = -1.2;
+
 /** Smooth minimum of two distances (positive inside), rounding their meeting over k metres. */
 export function sminCpu(a: number, b: number, k: number): number {
   const h = Math.max(k - Math.abs(a - b), 0) / k;
@@ -384,7 +387,7 @@ export function densityCpu(s: ShapeInputs, fx: number, y: number, fz: number, de
   const env = envelopeCpu(m[0], m[1], m[2], y, m[3], r[2]);
   const octaves = detail ? (near > 0 ? 3 : 2) : 1;
   const reach = reachM(octaves, near);
-  const inner = Math.min(env.sd, env.s + SURFACE.lift);
+  const inner = env.e > EMPTY_E ? Math.min(env.sd, env.s + SURFACE.lift) : -1e9;
   if (inner > reach) d = 1;
   else if (inner > -reach) {
     const shape = sampleVolume(s.noise.shape, SHAPE_N, fx / SHAPE_M, (y * 1.3) / SHAPE_M, fz / SHAPE_M);
@@ -470,50 +473,53 @@ export function cloudDensity(
   const e = float(DOME_GAIN)
     .mul(m.x.sub(dy2.mul(dy2)))
     .toVar();
-  const grad = float(DOME_GAIN).mul(
-    max(float(1).sub(m.x), 0)
-      .mul(4)
-      .div(a.z.mul(a.z))
-      .add(dy2.mul(dy2).mul(dy2).mul(16).div(m.z.mul(m.z)))
-      .sqrt(),
-  );
-  const sd = e.sub(SURFACE.e0).div(max(grad, 1e-5)).clamp(-SURFACE.deep, SURFACE.deep).toVar();
-  const nearW = fine && near ? near : float(0);
-  const wisp = fine ? a.y : float(0);
-  // How far the noise can move the surface: beyond it, solid inside and empty outside, without a read.
-  const reach = fine ? nearW.mul(2.5 * BULGES[2].amp).add(reachM(2)) : float(reachM(1));
-  const inner = min(sd, s.add(SURFACE.lift)).toVar();
-  If(inner.greaterThan(reach), () => {
-    d.assign(1);
-  }).ElseIf(inner.greaterThan(reach.negate()), () => {
-    const sh = vol(u.shape, q.mul(vec3(1, 1.3, 1)).div(SHAPE_M))
-      .sub(NOISE_STATS.shape.mean)
-      .div(NOISE_STATS.shape.sd)
-      .toVar();
-    const bulge = (i: number): F => {
-      const o = BULGES[i];
-      return vol(u.detail, q.div(o.period).add(vec3(o.off[0], o.off[1], o.off[2])))
-        .sub(NOISE_STATS.detail.mean)
-        .div(NOISE_STATS.detail.sd);
-    };
-    const push = sh.mul(SURFACE.macro).add(bulge(0).mul(BULGES[0].amp)).toVar();
-    const rag = float(0).toVar();
-    if (fine) {
-      rag.assign(bulge(1));
-      push.addAssign(rag.mul(BULGES[1].amp));
-      If(nearW.greaterThan(0), () => {
-        push.addAssign(bulge(2).mul(BULGES[2].amp).mul(nearW));
-      });
-    }
-    const amp = smoothstep(0, SURFACE.baseFade, s).mul(0.75).add(0.25);
-    if (crease) crease.assign(push.mul(amp));
-    const side = sd.add(push.mul(amp)).sub(wisp.mul(WISP.sink));
-    const base = s.add(SURFACE.lift).add(sh.mul(SURFACE.baseVar)).add(rag.mul(SURFACE.baseRag));
-    // The rounded foot: a smooth minimum of the side and the base.
-    const k = max(min(m.z.mul(SURFACE.foot), SURFACE.footMax), 1).toVar();
-    const hk = max(k.sub(side.sub(base).abs()), 0).div(k);
-    const dist = min(side, base).sub(hk.mul(hk).mul(k).mul(0.25));
-    d.assign(dist.div(wisp.mul(WISP.soften).add(1).mul(SURFACE.ramp)).add(0.5).clamp(0, 1));
+  // Far outside every dome (the overcast slab alone, empty air above a cloud) no further reads: the second map included.
+  If(e.greaterThan(EMPTY_E), () => {
+    const grad = float(DOME_GAIN).mul(
+      max(float(1).sub(m.x), 0)
+        .mul(4)
+        .div(a.z.mul(a.z))
+        .add(dy2.mul(dy2).mul(dy2).mul(16).div(m.z.mul(m.z)))
+        .sqrt(),
+    );
+    const sd = e.sub(SURFACE.e0).div(max(grad, 1e-5)).clamp(-SURFACE.deep, SURFACE.deep).toVar();
+    const nearW = fine && near ? near : float(0);
+    const wisp = fine ? a.y : float(0);
+    // How far the noise can move the surface: beyond it, solid inside and empty outside, without a read.
+    const reach = fine ? nearW.mul(2.5 * BULGES[2].amp).add(reachM(2)) : float(reachM(1));
+    const inner = min(sd, s.add(SURFACE.lift)).toVar();
+    If(inner.greaterThan(reach), () => {
+      d.assign(1);
+    }).ElseIf(inner.greaterThan(reach.negate()), () => {
+      const sh = vol(u.shape, q.mul(vec3(1, 1.3, 1)).div(SHAPE_M))
+        .sub(NOISE_STATS.shape.mean)
+        .div(NOISE_STATS.shape.sd)
+        .toVar();
+      const bulge = (i: number): F => {
+        const o = BULGES[i];
+        return vol(u.detail, q.div(o.period).add(vec3(o.off[0], o.off[1], o.off[2])))
+          .sub(NOISE_STATS.detail.mean)
+          .div(NOISE_STATS.detail.sd);
+      };
+      const push = sh.mul(SURFACE.macro).add(bulge(0).mul(BULGES[0].amp)).toVar();
+      const rag = float(0).toVar();
+      if (fine) {
+        rag.assign(bulge(1));
+        push.addAssign(rag.mul(BULGES[1].amp));
+        If(nearW.greaterThan(0), () => {
+          push.addAssign(bulge(2).mul(BULGES[2].amp).mul(nearW));
+        });
+      }
+      const amp = smoothstep(0, SURFACE.baseFade, s).mul(0.75).add(0.25);
+      if (crease) crease.assign(push.mul(amp));
+      const side = sd.add(push.mul(amp)).sub(wisp.mul(WISP.sink));
+      const base = s.add(SURFACE.lift).add(sh.mul(SURFACE.baseVar)).add(rag.mul(SURFACE.baseRag));
+      // The rounded foot: a smooth minimum of the side and the base.
+      const k = max(min(m.z.mul(SURFACE.foot), SURFACE.footMax), 1).toVar();
+      const hk = max(k.sub(side.sub(base).abs()), 0).div(k);
+      const dist = min(side, base).sub(hk.mul(hk).mul(k).mul(0.25));
+      d.assign(dist.div(wisp.mul(WISP.soften).add(1).mul(SURFACE.ramp)).add(0.5).clamp(0, 1));
+    });
   });
   If(u.slab.z.greaterThan(0), () => {
     const roll = vol(u.shape, vec3(q.x.div(5200), 0.37, q.z.div(5200))).toVar();
