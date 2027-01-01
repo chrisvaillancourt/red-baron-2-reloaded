@@ -45,23 +45,12 @@ import {
 } from 'three/tsl';
 import { NodeMaterial, type Node } from 'three/webgpu';
 import { hazeGround, hazeScaleHeight } from '../haze';
-import { EXTINCTION_GAIN, NEAR_BULGES_M, OPAQUE_PATH_M, auxAt, cloudDensity, mapAt, type ShapeUniforms } from './cloudShape';
+import { AMBIENT, CREASE_M, CREASE_SHADE, DIFFUSE_GAIN, FORWARD_POWER, LIGHT_EXTINCTION, SIGMA, SKY_REACH, SUN_GAIN } from './cloudLight';
+import { NEAR_BULGES_M, auxAt, cloudDensity, mapAt, type ShapeUniforms } from './cloudShape';
 
 type F = Node<'float'>;
 const MarchOut = struct({ col: 'vec4', mom: 'vec4' });
 type V3 = Node<'vec3'>;
-
-/** Sunlight returned by a thick cloud, as a multiple of the phase's single scattering (about π; tuned by eye). */
-const SUN_GAIN = 4.2;
-/** How far sky light reaches down into a cloud, as a share of its extinction. */
-const SKY_REACH = 0.3;
-/** The light toward the sun sees this many times the view's extinction (sunDepth). */
-const LIGHT_EXTINCTION = 1.7;
-/** Sky and bounce light's share: less, so a shaded side is grey-blue beside a sunlit one. */
-const AMBIENT = 0.75;
-/** How deep a crease between bulges is fully in shade (m of inward push), and how much of the sky and bounce light it keeps there. */
-const CREASE_M = 30;
-const CREASE_SHADE = 0.45;
 
 export interface MarchOptions {
   /** Most samples along one ray. */
@@ -142,7 +131,7 @@ export function createMarchMaterial(
   shadow: ((xz: Node<'vec2'>) => F) | null,
 ): NodeMaterial {
   const su: ShapeUniforms = { map: shape.map, aux: shape.aux, rect: u.rect, shape: shape.shape, detail: shape.detail, slab: u.slab };
-  const sigma = EXTINCTION_GAIN / OPAQUE_PATH_M;
+  const sigma = SIGMA;
   /** Density at a world point (drifting-frame lookups inside), and how far the bulges push the surface there (m). */
   const densFine = Fn(([p, m, a, near]: [V3, Node<'vec4'>, Node<'vec4'>, F]) => {
     const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
@@ -234,6 +223,9 @@ export function createMarchMaterial(
       const ph0 = mix(hg(c, 0.65), hg(c, -0.2), 0.35).toVar();
       const ph1 = mix(hg(c, 0.4), hg(c, -0.12), 0.35).toVar();
       const ph2 = mix(hg(c, 0.2), hg(c, -0.06), 0.35).toVar();
+      // How squarely the view faces the sun: there the rims are bright (no powder) and the body shows the sunlight that
+      // has diffused through it (cloudLight.ts).
+      const fwd = pow(max(c, 0), FORWARD_POWER).toVar();
       Loop(o.steps, () => {
         If(t.greaterThanEqual(t1).or(T.lessThan(0.01)), () => {
           Break();
@@ -273,10 +265,19 @@ export function createMarchMaterial(
               .add(ph2.mul(0.25).mul(exp(tauS.mul(-0.25))))
               .toVar();
             // Dark, dense cores, bright edges; only for light that hasn't bounced much.
-            const powder = float(1)
-              .sub(exp(st.mul(-160)))
-              .mul(0.65)
-              .add(0.35);
+            const powder = mix(
+              float(1)
+                .sub(exp(st.mul(-160)))
+                .mul(0.65)
+                .add(0.35),
+              float(1),
+              fwd,
+            );
+            // Sunlight diffused through the heap toward the eye: about 1 / (1 + 0.11 τ) of it gets through a thick cloud
+            // of forward-scattering droplets, leaving evenly; seen against a low sun this is the grey, luminous body.
+            const diffused = float(DIFFUSE_GAIN)
+              .div(tauS.mul(0.11 / LIGHT_EXTINCTION).add(1))
+              .mul(fwd);
             // Height in the heap (0 base, 1 top) or in the overcast slab, and the cloud above: the heap's top is
             // in the map, so the sky light needs no march of its own.
             // The heap's top here is its dome's (the map holds the dome's q, the flat base, the dome's height and the
@@ -333,7 +334,7 @@ export function createMarchMaterial(
             amb.mulAssign(open);
             // Sunlight scattered toward the eye: the phase integrates to 1 over the sphere, and a thick cloud
             // returns about as much as a white wall would (three's lights are irradiance), hence π rather than 4π.
-            const S = u.sun.mul(ms.mul(SUN_GAIN).mul(powder)).add(amb.mul(AMBIENT));
+            const S = u.sun.mul(ms.mul(SUN_GAIN).mul(powder).add(diffused)).add(amb.mul(AMBIENT));
             const tr = exp(st.mul(ds).negate());
             const w = T.mul(float(1).sub(tr)).toVar();
             col.addAssign(S.mul(w));

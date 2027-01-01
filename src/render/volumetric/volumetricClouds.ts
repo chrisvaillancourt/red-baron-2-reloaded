@@ -22,8 +22,9 @@ import { QuadMesh, type Node, type NodeMaterial, type WebGPURenderer } from 'thr
 import type { Weather } from '../../core/types';
 import { CloudField, cloudDrift } from '../../world/clouds';
 import type { QualityPreset } from '../quality';
-import { skyRadiance, type SkyParams } from '../sky';
+import type { SkyParams } from '../sky';
 import { CloudAccumulation } from './cloudAccumulation';
+import { cloudLightInputs } from './cloudLight';
 import { createMarchMaterial, createMarchUniforms, type MarchUniforms } from './cloudMarch';
 import { buildCloudNoise, DETAIL_N, SHAPE_N, type CloudNoise } from './cloudNoise';
 import { CloudMap, mapSpan, overcastSlab } from './cloudShape';
@@ -164,27 +165,10 @@ export class VolumetricClouds {
     const u = this.u;
     u.sunDir.value.copy(sunDir);
     u.sun.value.copy(sunColor);
-    const rgb: [number, number, number] = [0, 0, 0];
-    // Sky light: from straight up (away from the sun a little), and from low around the horizon.
-    skyRadiance(this.tmp.set(-sunDir.x * 0.3, 1, -sunDir.z * 0.3).normalize(), sky, rgb);
-    u.skyTop.value.set(...rgb).multiplyScalar(0.8);
-    const acc = [0, 0, 0];
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      skyRadiance(this.tmp.set(Math.cos(a), 0.15, Math.sin(a)).normalize(), sky, rgb);
-      for (let c = 0; c < 3; c++) acc[c] += rgb[c] / 8;
-    }
-    u.skyLow.value.set(acc[0], acc[1], acc[2]).multiplyScalar(0.6);
-    // Ground light: sunlight and skylight off the fields.
-    const sunUp = Math.max(0, sunDir.y);
-    // Grey: light thrown up by the fields, diffused through the cloud, is too faint a green to see.
-    const g = (groundAlbedo.x + groundAlbedo.y + groundAlbedo.z) / 3;
-    const albedo = this.tmp.set(g, g, g);
-    u.ground.value
-      .copy(albedo)
-      .multiplyScalar(sunUp * 0.45)
-      .multiply(sunColor)
-      .addScaledVector(albedo, (acc[0] + acc[1] + acc[2]) * 0.3);
+    const li = cloudLightInputs(sunDir, [sunColor.x, sunColor.y, sunColor.z], sky, [groundAlbedo.x, groundAlbedo.y, groundAlbedo.z]);
+    u.skyTop.value.set(...li.skyTop);
+    u.skyLow.value.set(...li.skyLow);
+    u.ground.value.set(...li.ground);
     const slab = overcastSlab(w);
     u.slab.value.set(slab?.lo ?? 0, slab?.hi ?? 0, slab?.density ?? 0);
     this.acc.invalidate();

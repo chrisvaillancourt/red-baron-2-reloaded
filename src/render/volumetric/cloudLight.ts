@@ -1,0 +1,124 @@
+/**
+ * How one sample of cloud is lit: the constants the march uses (cloudMarch.ts), the light inputs it is given, and a
+ * CPU twin of its sum (`sampleRadianceCpu`), so tests can say how bright a cloud's body is beside the sky
+ * (docs/world.md, "Clouds, haze and high cloud").
+ */
+import { Vector3 } from 'three';
+import { skyRadiance, type SkyParams } from '../sky';
+import { EXTINCTION_GAIN, OPAQUE_PATH_M } from './cloudShape';
+
+/** Sunlight returned by a thick cloud, as a multiple of the phase's single scattering (about π; tuned by eye). */
+export const SUN_GAIN = 4.2;
+/** How far sky light reaches down into a cloud, as a share of its extinction. */
+export const SKY_REACH = 0.3;
+/** The light toward the sun sees this many times the view's extinction (sunDepth). */
+export const LIGHT_EXTINCTION = 1.7;
+/** Sky and bounce light's share: less, so a shaded side is grey-blue beside a sunlit one. */
+export const AMBIENT = 0.75;
+/** How deep a crease between bulges is fully in shade (m of inward push), and how much of the sky and bounce light it keeps there. */
+export const CREASE_M = 30;
+export const CREASE_SHADE = 0.45;
+/**
+ * Sunlight that has diffused through a heap and leaves its far side (the body of a cloud against the sun): a thick
+ * cloud of droplets scattering forward with g ≈ 0.85 lets through about 1 / (1 + 0.75 (1 - g) τ) of the light, leaving
+ * it about evenly in all directions (radiance irradiance × T / π). `DIFFUSE_GAIN` is that 1/π, tuned by eye.
+ */
+export const DIFFUSE_GAIN = 0.26;
+/** Share of the view that faces the sun enough to see the light through the cloud and its bright rims: (c⁺)⁴. */
+export const FORWARD_POWER = 4;
+/** `forward(c)` and `diffused(tauS)`, as the march has them. */
+export const forwardCpu = (c: number): number => Math.pow(Math.max(c, 0), FORWARD_POWER);
+export const diffusedCpu = (tauS: number): number => DIFFUSE_GAIN / (1 + (0.11 * tauS) / LIGHT_EXTINCTION);
+/** The view's extinction, 1/m at density 1. */
+export const SIGMA = EXTINCTION_GAIN / OPAQUE_PATH_M;
+
+type RGB = [number, number, number];
+
+export interface CloudLightInputs {
+  skyTop: RGB;
+  skyLow: RGB;
+  ground: RGB;
+}
+
+/** The sky and ground light the march is given, from the sun, the sky and the ground's colour. */
+export function cloudLightInputs(
+  sunDir: Vector3,
+  sunColor: readonly number[],
+  sky: SkyParams,
+  groundAlbedo: readonly number[],
+): CloudLightInputs {
+  const rgb: RGB = [0, 0, 0];
+  const tmp = new Vector3();
+  // Sky light: from straight up (away from the sun a little), and from low around the horizon.
+  skyRadiance(tmp.set(-sunDir.x * 0.3, 1, -sunDir.z * 0.3).normalize(), sky, rgb);
+  const skyTop = rgb.map((v) => v * 0.8) as RGB;
+  const acc: RGB = [0, 0, 0];
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    skyRadiance(tmp.set(Math.cos(a), 0.15, Math.sin(a)).normalize(), sky, rgb);
+    for (let c = 0; c < 3; c++) acc[c] += rgb[c] / 8;
+  }
+  const skyLow = acc.map((v) => v * 0.6) as RGB;
+  // Ground light: sunlight and skylight off the fields. Grey: light thrown up by the fields, diffused through the
+  // cloud, is too faint a green to see.
+  const sunUp = Math.max(0, sunDir.y);
+  const g = (groundAlbedo[0] + groundAlbedo[1] + groundAlbedo[2]) / 3;
+  const ground = [0, 1, 2].map((c) => g * sunUp * 0.45 * sunColor[c] + g * (acc[0] + acc[1] + acc[2]) * 0.3) as RGB;
+  return { skyTop, skyLow, ground };
+}
+
+/** Henyey–Greenstein phase (CPU). */
+export const hgCpu = (c: number, g: number): number => (0.0795775 * (1 - g * g)) / Math.pow(1 + g * g - 2 * g * c, 1.5);
+
+const smooth = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+export interface SampleState {
+  /** Optical depth toward the sun, as sunDepth returns it (LIGHT_EXTINCTION included). */
+  tauS: number;
+  /** Extinction here (1/m): density × SIGMA. */
+  st: number;
+  /** Cloud above the sample, m of density-1 cloud. */
+  above: number;
+  /** Height in the heap or slab, 0 base, 1 top. */
+  height: number;
+  /** 1 in a heap, 0 in the overcast slab. */
+  heap: number;
+  /** How far the bulges push the surface here (m, negative in a crease). */
+  push: number;
+  /** cos of the angle between the view ray and the sun. */
+  c: number;
+}
+
+/** CPU twin of the march's light for one sample: linear radiance scattered toward the eye. */
+export function sampleRadianceCpu(s: SampleState, sunDir: Vector3, sun: readonly number[], li: CloudLightInputs): RGB {
+  const { tauS, st, above, height, heap, push, c } = s;
+  const ph0 = hgCpu(c, 0.65) * 0.65 + hgCpu(c, -0.2) * 0.35;
+  const ph1 = hgCpu(c, 0.4) * 0.65 + hgCpu(c, -0.12) * 0.35;
+  const ph2 = hgCpu(c, 0.2) * 0.65 + hgCpu(c, -0.06) * 0.35;
+  const ms = ph0 * Math.exp(-tauS) + ph1 * 0.5 * Math.exp(-0.5 * tauS) + ph2 * 0.25 * Math.exp(-0.25 * tauS);
+  const fwd = forwardCpu(c);
+  const powder = ((1 - Math.exp(-160 * st)) * 0.65 + 0.35) * (1 - fwd) + fwd;
+  const diffused = diffusedCpu(tauS) * fwd;
+  const skyVis = Math.exp(-above * SKY_REACH * SIGMA);
+  const skyMix = height * 0.6 + 0.4;
+  const filtered =
+    (1 / (above * 0.11 * SIGMA + 1)) *
+    Math.max(sunDir.y, 0) *
+    (Math.pow(Math.max(c, 0), 3) * 1.2 + 0.6) *
+    (0.55 + (0.2 - 0.55) * heap) *
+    (1 + (1 - Math.exp(-above * 0.5 * SIGMA) - 1) * heap);
+  const open = 1 + (smooth(-CREASE_M, CREASE_M * 0.3, push) * (1 - CREASE_SHADE) + CREASE_SHADE - 1) * heap;
+  const out: RGB = [0, 0, 0];
+  for (let i = 0; i < 3; i++) {
+    const amb =
+      ((li.skyLow[i] + (li.skyTop[i] - li.skyLow[i]) * skyMix) * (skyVis * 0.8 + 0.2) +
+        li.ground[i] * ((1 - height) * 0.7 + 0.3) +
+        sun[i] * filtered) *
+      open;
+    out[i] = sun[i] * (ms * SUN_GAIN * powder + diffused) + amb * AMBIENT;
+  }
+  return out;
+}
