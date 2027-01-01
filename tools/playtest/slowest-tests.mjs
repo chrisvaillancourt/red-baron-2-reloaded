@@ -23,7 +23,8 @@ export default class SlowestTests {
 
   onTestEnd(test, { duration, status }) {
     // The title's first two parts are the root and the browser.
-    if (status !== 'skipped') this.#tests.push({ name: test.titlePath().slice(2).join(' › '), duration });
+    const name = test.titlePath().slice(2).join(' › ');
+    if (status !== 'skipped') this.#tests.push({ name: status === 'passed' ? name : `${name} (${status})`, duration });
   }
 
   onEnd({ duration }) {

@@ -40,6 +40,15 @@ test('leaves out skipped tests, and says nothing about one test alone', () => {
   assert.deepEqual(report([['a.spec.ts', 'one', 5]]), []);
 });
 
+test('says which of the slowest did not pass', () => {
+  const [text] = report([
+    ['a.spec.ts', 'hangs', 480, 'timedOut'],
+    ['a.spec.ts', 'two', 4],
+  ]);
+  assert.match(text, /480 s  a\.spec\.ts › hangs \(timedOut\)\n/);
+  assert.match(text, /two$/);
+});
+
 test('on GitHub, is one notice that names the machine', () => {
   const [line, ...rest] = report(
     [
