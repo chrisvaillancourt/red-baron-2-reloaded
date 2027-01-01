@@ -1593,6 +1593,11 @@ function farmSite(fx: number, fz: number, inside: (x: number, z: number) => bool
     if (len > 10) {
       track = bentLane(gx, gz, Math.atan2(bz - gz, bx - gx), len, rng(hashXY(fx, fz, 78)), 0.15);
       track[track.length - 1] = { x: bx, z: bz };
+      // A track stays in its farm's tile, 10 m clear of the seam: the next tile's houses are not known here, and
+      // its own tracks keep to the same rule.
+      const tx = Math.floor(x / TILE) * TILE,
+        tz = Math.floor(z / TILE) * TILE;
+      if (track.some((q) => q.x < tx + 10 || q.x > tx + TILE - 10 || q.z < tz + 10 || q.z > tz + TILE - 10)) track = null;
     }
   }
   return { x, z, rot, track, r };

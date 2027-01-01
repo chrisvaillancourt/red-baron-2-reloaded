@@ -496,4 +496,36 @@ describe('town tiles', () => {
     }
     expect(poplars).toBeGreaterThan(20);
   });
+  it('runs no farm track through a house of the next tile', () => {
+    // By Montdidier, where the review found a track from one tile through a house of the tile to its west, and
+    // by Poperinghe.
+    let tracks = 0;
+    for (const [[ax, az], [bx, bz]] of [
+      [
+        [-12_000, 76_000],
+        [-20_000, 76_000],
+      ],
+      [
+        [-4_000, -60_000],
+        [4_000, -60_000],
+      ],
+    ]) {
+      const a = planTownTile(ax, az, DATE, 14_000),
+        b = planTownTile(bx, bz, DATE, 14_000);
+      for (const [p, q] of [
+        [a, b],
+        [b, a],
+      ])
+        for (const s of p.streets.filter((s) => !s.network && !s.paved && s.width === 3)) {
+          tracks++;
+          for (const h of q.houses)
+            for (let i = 0; i < s.pts.length - 1; i++)
+              expect(
+                segmentBoxDistance(boxOf(h.x, h.z, h.rot, h.w, h.d), s.pts[i].x, s.pts[i].z, s.pts[i + 1].x, s.pts[i + 1].z),
+                `track by the house at ${h.x.toFixed(0)},${h.z.toFixed(0)}`,
+              ).toBeGreaterThan(s.width / 2);
+        }
+    }
+    expect(tracks).toBeGreaterThan(3);
+  });
 });
