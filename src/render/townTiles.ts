@@ -145,9 +145,11 @@ export interface TownPlan {
   blocks: TownBlock[];
   /** Ground cover in and around the place. */
   plots: Plot[];
+  /** The places laid out in the tile: centre and radius. */
+  places: { x: number; z: number; r: number }[];
 }
 
-export type PlotKind = 'garden' | 'orchard' | 'grass';
+export type PlotKind = 'garden' | 'orchard' | 'grass' | 'path';
 
 /** A garden, orchard meadow or grass plot: centre, size along local x and z, turn. */
 export interface Plot {
@@ -171,8 +173,23 @@ const HALL_WALL = new Color('#948b7a');
 const THATCH = ['#6d604a', '#615641', '#72644b'].map((c) => new Color(c));
 const BARN_WALLS = ['#8a7a5c', '#7d4a39', '#9a8d72', '#86523f'].map((c) => new Color(c));
 const RUIN = new Color('#5f5850');
-const LANE_EARTH = [new Color('#a0957c'), new Color('#988d74'), new Color('#a59a80')];
-const LANE_COBBLE = [new Color('#7a776e'), new Color('#716e66'), new Color('#807b70')];
+const LANE_EARTH = [new Color('#8f8570'), new Color('#897f6a'), new Color('#948a74')];
+const LANE_COBBLE = [new Color('#7b7364'), new Color('#766e60'), new Color('#7f7768')];
+/**
+ * Lanes and streets are lit quads, which come out lighter than the terrain's own shading: darkened
+ * by this, so that they sit in the town's ground rather than stand out on it.
+ */
+const LANE_SHADE = 0.7;
+/** The road ribbons' own colour (roadRibbons.ts), which the network's roads turn back into by a place's edge. */
+const RIBBON = new Color(0x8f8672);
+/** 0 inside the middle of the nearest place, rising to 1 by its edge. */
+function outward(plan: TownPlan, x: number, z: number): number {
+  let t = 1;
+  for (const p of plan.places) t = Math.min(t, Math.max(0, (Math.hypot(x - p.x, z - p.z) / p.r - 0.35) / 0.6));
+  return t;
+}
+/** The town's bare ground, lit as a quad: for the verges of the network's roads through a place. */
+const LANE_GROUND = new Color('#7a7262');
 
 /** Garden hedge and fruit-tree tones by season. */
 const HEDGE_TONE: Record<string, string[]> = {
@@ -189,14 +206,35 @@ const FRUIT_TONE: Record<string, string[]> = {
   winter: SEASON_LEAF.winter,
 };
 /**
- * Plot tones by season, near the terrain's own pasture and soil. Lit quads come out lighter than the
- * terrain's shading, so plots are darkened by their shade (about 0.56–0.68) to sit in the painted ground.
+ * Plot tones by season, to come out near the terrain's own pasture and soil in the same light, never
+ * brighter. Lit quads take on more green and blue than the terrain's shading, so these are warmer than
+ * the pasture's own colour, and darkened by the plot's shade (about 0.56–0.69). Chosen by comparing pixels.
  */
 const PLOT_TONE: Record<string, Record<PlotKind, string[]>> = {
-  spring: { garden: ['#5f6f3a', '#6a5a42', '#5a7536'], orchard: ['#6e8f44', '#67873f'], grass: ['#6a8a42', '#73924a'] },
-  summer: { garden: ['#5b6a36', '#6a5843', '#566b33'], orchard: ['#66823f', '#5f7b3a'], grass: ['#6b8743', '#62803d'] },
-  autumn: { garden: ['#6c5539', '#5f6a38', '#66553a'], orchard: ['#6c7f41', '#657a3d'], grass: ['#6f8244', '#687c40'] },
-  winter: { garden: ['#5c4a35', '#564635', '#5e5240'], orchard: ['#657146', '#5e6a42'], grass: ['#66724a', '#5f6b44'] },
+  spring: {
+    garden: ['#7d7846', '#80704c', '#797a44'],
+    orchard: ['#878f4d', '#818a49'],
+    grass: ['#858c4e', '#8d9353'],
+    path: ['#9b7b64'],
+  },
+  summer: {
+    garden: ['#7b7345', '#7f6e4c', '#777242'],
+    orchard: ['#808546', '#798043'],
+    grass: ['#84874a', '#7c8246'],
+    path: ['#a07f67'],
+  },
+  autumn: {
+    garden: ['#816a47', '#7d7046', '#7d6947'],
+    orchard: ['#85824a', '#7f7c47'],
+    grass: ['#89854d', '#818049'],
+    path: ['#987963'],
+  },
+  winter: {
+    garden: ['#775842', '#725441', '#795d4a'],
+    orchard: ['#807850', '#78714c'],
+    grass: ['#827a53', '#7b734e'],
+    path: ['#907669'],
+  },
 };
 
 /** Probability a building here lies in ruins: shelled within artillery range of the line, or fought over before. */
@@ -330,6 +368,27 @@ class Ground {
         });
       }
     }
+  }
+
+  /** The direction (unit x, z) of the street segment nearest a point within about one grid cell, or null. */
+  streetNear(x: number, z: number): Pt | null {
+    let best = Infinity;
+    let dir: Pt | null = null;
+    this.cells(x - GRID, z - GRID, x + GRID, z + GRID, (k) => {
+      for (const s of this.segs.get(k) ?? []) {
+        const dx = s.bx - s.ax,
+          dz = s.bz - s.az;
+        const l2 = dx * dx + dz * dz || 1;
+        const t = Math.min(1, Math.max(0, ((x - s.ax) * dx + (z - s.az) * dz) / l2));
+        const d = Math.hypot(x - s.ax - dx * t, z - s.az - dz * t);
+        if (d < best) {
+          best = d;
+          const l = Math.sqrt(l2);
+          dir = { x: dx / l, z: dz / l };
+        }
+      }
+    });
+    return dir;
   }
 
   /** Whether a rectangle is clear of every placed footprint (by `gap`) and every street (by `streetGap` beyond its edge). */
@@ -480,8 +539,8 @@ const VILLAGE: RowStyle = {
   gardens: true,
 };
 const TOWN_ROW: RowStyle = {
-  frontage: [5.5, 8.5],
-  depth: [9, 12],
+  frontage: [7, 11],
+  depth: [12, 16],
   height: [7, 11],
   setback: [0.3, 0.8],
   gapIn: 0.15,
@@ -922,33 +981,36 @@ export interface TownBlock {
 function townBlocks(town: TownWorld, c: Ctx, ang: number): { blocks: TownBlock[]; square: TownPlan['squares'][number] } {
   const big = town.size === 'city';
   const R = town.radius;
-  const core = R * (big ? 0.5 : 0.52);
+  const core = R * (big ? 0.5 : 0.5);
   const h = (a: number, b: number, k: number) => hashXY(a + 500, b + 500, k) / 4294967296;
   const ux = Math.cos(ang),
     uz = Math.sin(ang);
   const vx = -uz,
     vz = ux;
-  const n = Math.ceil(core / 70) + 1;
+  const n = Math.ceil(core / 46) + 1;
   const N = 2 * n + 1;
   // Where the lines fall along u and v: line n and n + 1 bound the block at the centre.
   const line = (k: number, lo: number, hi: number) => {
     const p = new Array<number>(N);
-    const size = (i: number) => lo + (hi - lo) * h(i, k, 51);
+    // The market square's block is larger than the rest; blocks are smallest by it, so that the
+    // middle of the town is the densest.
+    const size = (i: number) =>
+      i === n ? hi * 1.5 : (lo + (hi - lo) * h(i, k, 51)) * (0.75 + 0.45 * Math.min(1, Math.abs(i - n) / (n * 0.8)));
     p[n] = -size(n) / 2;
     for (let i = n + 1; i < N; i++) p[i] = p[i - 1] + size(i - 1);
     for (let i = n - 1; i >= 0; i--) p[i] = p[i + 1] - size(i);
     return p;
   };
-  const U = big ? line(1, 88, 128) : line(1, 80, 116);
-  const V = big ? line(2, 66, 96) : line(2, 60, 88);
-  const J = 8;
+  const U = big ? line(1, 52, 76) : line(1, 48, 70);
+  const V = big ? line(2, 42, 56) : line(2, 40, 54);
+  const J = 3;
   const node: Pt[][] = [];
   for (let i = 0; i < N; i++) {
     node.push([]);
     for (let j = 0; j < N; j++) {
       // The crossings move a little each, and the whole grid bends gently.
-      const du = U[i] + (h(i, j, 53) - 0.5) * 2 * J + 10 * Math.sin(V[j] / 170 + 1.3);
-      const dv = V[j] + (h(i, j, 55) - 0.5) * 2 * J + 12 * Math.sin(U[i] / 190 + 0.4);
+      const du = U[i] + (h(i, j, 53) - 0.5) * 2 * J + 14 * Math.sin(V[j] / 130 + 1.3);
+      const dv = V[j] + (h(i, j, 55) - 0.5) * 2 * J + 16 * Math.sin(U[i] / 150 + 0.4);
       node[i].push({ x: town.x + ux * du + vx * dv, z: town.z + uz * du + vz * dv });
     }
   }
@@ -964,9 +1026,9 @@ function townBlocks(town: TownWorld, c: Ctx, ang: number): { blocks: TownBlock[]
     // A ragged edge: some blocks stand out beyond the rest, some are missing.
     return Math.hypot(p.x - town.x, p.z - town.z) < core * (0.82 + 0.36 * h(i, j, 57)) && dry(p.x, p.z, 20);
   };
-  // Street widths: wider by the square, lanes here and there.
-  const rowW = Array.from({ length: N }, (_, j) => (j === n || j === n + 1 ? 11 : 5 + 5 * h(j, 0, 59)));
-  const colW = Array.from({ length: N }, (_, i) => (i === n || i === n + 1 ? 11 : 5 + 5 * h(i, 1, 61)));
+  // Street widths: narrow, 5 to 8 m, a little wider by the square.
+  const rowW = Array.from({ length: N }, (_, j) => (j === n || j === n + 1 ? 8 : 5 + 3 * h(j, 0, 59)));
+  const colW = Array.from({ length: N }, (_, i) => (i === n || i === n + 1 ? 8 : 5 + 3 * h(i, 1, 61)));
   // Streets: runs of sides of built blocks along each line.
   const rowStreet = new Map<number, number>();
   const colStreet = new Map<number, number>();
@@ -1029,7 +1091,7 @@ function townBlocks(town: TownWorld, c: Ctx, ang: number): { blocks: TownBlock[]
   const proj = (p: Pt, ax: number, az: number) => (p.x - sc.x) * ax + (p.z - sc.z) * az;
   const half = (ax: number, az: number) => Math.min(...q.map((p) => Math.abs(proj(p, ax, az))));
   // In the square's own frame, local x is (cos rot, −sin rot): along u when rot = −ang.
-  const square = { x: sc.x, z: sc.z, w: 2 * half(ux, uz) - 11, d: 2 * half(vx, vz) - 11, rot: -ang };
+  const square = { x: sc.x, z: sc.z, w: 2 * half(ux, uz) - 8, d: 2 * half(vx, vz) - 8, rot: -ang };
   return { blocks, square };
 }
 
@@ -1039,11 +1101,24 @@ function buildBlocks(c: Ctx, blocks: TownBlock[], r: () => number): void {
     const inner = b.far < 0.7;
     const style = inner ? TOWN_ROW : FAUBOURG;
     // Each side keeps one depth, so the next side can start just behind it and the corner is closed.
-    const depth = b.corners.map(() => style.depth[0] + r() * (style.depth[1] - style.depth[0]));
     const setback = b.corners.map(() => style.setback[0] + r() * (style.setback[1] - style.setback[0]));
-    // Which way is inside: the corners' turning sense.
-    const [p0, p1, p2] = b.corners;
-    const sense = Math.sign((p1.x - p0.x) * (p2.z - p1.z) - (p1.z - p0.z) * (p2.x - p1.x)) || 1;
+    // No deeper than half the block across, so that a small block's two rows meet back to back
+    // round a light well rather than one of them being left out.
+    const sideLen = b.corners.map((p, k) => Math.hypot(b.corners[(k + 1) % 4].x - p.x, b.corners[(k + 1) % 4].z - p.z));
+    const depth = b.corners.map((_, k) => {
+      const across = (sideLen[(k + 1) % 4] + sideLen[(k + 3) % 4]) / 2;
+      const room = across / 2 - (c.plan.streets[b.streets[k]].width + c.plan.streets[b.streets[(k + 2) % 4]].width) / 4 - setback[k] - 0.6;
+      return Math.max(6, Math.min(room, style.depth[0] + r() * (style.depth[1] - style.depth[0])));
+    });
+    // Which way is inside: the ring's turning sense, from its signed area (a bent block need not be convex).
+    let area = 0;
+    for (let k = 0; k < 4; k++) {
+      const p = b.corners[k],
+        q = b.corners[(k + 1) % 4];
+      area += p.x * q.z - q.x * p.z;
+    }
+    const sense = Math.sign(area) || 1;
+    const ring: { b: Building; nx: number; nz: number }[] = [];
     for (let k = 0; k < 4; k++) {
       const a = b.corners[k],
         e = b.corners[(k + 1) % 4];
@@ -1058,8 +1133,18 @@ function buildBlocks(c: Ctx, blocks: TownBlock[], r: () => number): void {
         nz = dx * sense;
       const along = Math.atan2(dx, dz);
       const off = st.width / 2 + setback[k] + depth[k] / 2;
-      let s = prev.width / 2 + setback[(k + 3) % 4] * 0.5;
-      const end = len - (next.width / 2 + setback[(k + 1) % 4] + depth[(k + 1) % 4]);
+      // Where the streets meet at a slant, a row's inner corner reaches past the square corner: so
+      // much more room is left at each end, for this row by the cross street before and for the
+      // next row's corner house after.
+      const slant = (p: Pt, q: Pt) => {
+        const lp = Math.hypot(q.x - p.x, q.z - p.z);
+        const cos = Math.abs(((q.x - p.x) * dx + (q.z - p.z) * dz) / lp);
+        return Math.min(4, cos / Math.sqrt(Math.max(0.05, 1 - cos * cos)));
+      };
+      const before = slant(b.corners[(k + 3) % 4], a),
+        after = slant(e, b.corners[(k + 2) % 4]);
+      let s = prev.width / 2 + setback[(k + 3) % 4] * 0.5 + before * depth[k];
+      const end = len - (next.width / 2 + setback[(k + 1) % 4] + depth[(k + 1) % 4] + 0.3 + after * depth[k]);
       while (s < end - 3) {
         const f = Math.min(style.frontage[0] + r() * (style.frontage[1] - style.frontage[0]), end - s);
         const keep = inner ? 0.97 : Math.max(0.55, 1.2 - b.far * 0.75);
@@ -1067,30 +1152,83 @@ function buildBlocks(c: Ctx, blocks: TownBlock[], r: () => number): void {
         if (f >= 4.5 && r() < keep * c.density) {
           const h = (style.height[0] + r() * (style.height[1] - style.height[0])) * (b.far < 0.35 ? 1.1 : 1);
           const d = depth[k] * (0.92 + r() * 0.08);
-          place(
-            c,
-            {
-              x: a.x + dx * (s + f / 2) + nx * (off - (depth[k] - d) / 2),
-              z: a.z + dz * (s + f / 2) + nz * (off - (depth[k] - d) / 2),
-              rot: along,
-              w: d,
-              d: f,
-              h,
-              roofH: 0.5 * d * (0.5 + r() * 0.2),
-              ...houseColours(c, r, style),
-              wallShade: 0.92 + r() * 0.12,
-              roofShade: 0.9 + r() * 0.15,
-              plain: false,
-              front: { x: -nx, z: -nz },
-              street: b.streets[k],
-            },
-            r,
-            0.02,
-            setback[k] - 0.2,
-          );
+          const roofH = 0.5 * d * (0.5 + r() * 0.2);
+          const colours = houseColours(c, r, style);
+          const wallShade = 0.92 + r() * 0.12,
+            roofShade = 0.9 + r() * 0.15;
+          // Where a cross street meets this one at a slant, the corner house may not fit: then a
+          // narrower one, pulled back from that end.
+          for (const [cut0, cut1] of [
+            [0, 0],
+            [1.6, 0],
+            [0, 1.6],
+            [1.6, 1.6],
+          ]) {
+            const fw = f - cut0 - cut1;
+            if (fw < 4.5) break;
+            const at = s + cut0 + fw / 2;
+            const house = place(
+              c,
+              {
+                x: a.x + dx * at + nx * (off - (depth[k] - d) / 2),
+                z: a.z + dz * at + nz * (off - (depth[k] - d) / 2),
+                rot: along,
+                w: d,
+                d: fw,
+                h,
+                roofH,
+                ...colours,
+                wallShade,
+                roofShade,
+                plain: false,
+                front: { x: -nx, z: -nz },
+                street: b.streets[k],
+              },
+              r,
+              0.02,
+              // The corner houses stand close to the cross street too.
+              inner ? 0.05 : setback[k] - 0.2,
+            );
+            if (house) {
+              ring.push({ b: house, nx, nz });
+              break;
+            }
+          }
         }
         s += f + gap;
       }
+    }
+    // Near the middle of the old town, back wings and workshops behind the houses fill most of the
+    // courtyard, so that roofs cover about half the ground there; fewer farther out.
+    const wings = Math.max(0, 0.75 - b.far * 0.9);
+    for (const { b: hb, nx, nz } of ring) {
+      if (r() >= wings) continue;
+      const wd = 5 + r() * 5;
+      const wf = hb.d * (0.45 + r() * 0.3);
+      const slide = ((hb.d - wf) / 2) * (r() < 0.5 ? -1 : 1);
+      const ax = Math.sin(hb.rot),
+        az = Math.cos(hb.rot);
+      place(
+        c,
+        {
+          x: hb.x + nx * (hb.w / 2 + wd / 2 + 0.05) + ax * slide,
+          z: hb.z + nz * (hb.w / 2 + wd / 2 + 0.05) + az * slide,
+          rot: hb.rot,
+          w: wd,
+          d: wf,
+          h: hb.h * (0.55 + r() * 0.2),
+          roofH: 0.5 * wd * (0.5 + r() * 0.2),
+          wall: hb.wall,
+          roof: hb.roof,
+          wallShade: hb.wallShade * 0.95,
+          roofShade: hb.roofShade * 0.95,
+          // Plain walls, and no street of its own: it stands behind the house.
+          plain: true,
+        },
+        r,
+        0.02,
+        0.5,
+      );
     }
   }
 }
@@ -1141,111 +1279,175 @@ function townHall(town: TownWorld, c: Ctx, sq: TownPlan['squares'][number], r: (
 }
 
 /**
- * The rest of the place's painted ground, filled: kitchen gardens, orchard meadows with their fruit
- * trees in rows, grass plots, some hedged, and a shed here and there, on a grid turned with the town,
- * wherever nothing else stands. Courtyards inside the blocks get their gardens this way too.
+ * The rest of the place's painted ground, filled as it looks from the air: long narrow strips of
+ * kitchen garden, orchard meadow and grass, at right angles to the nearest street, neighbours mostly
+ * sharing a use so that they merge into larger areas, broken by hedges, fruit trees in rows, paths
+ * and a shed here and there. Toward the edge the plots grow fewer and larger and bare ground shows
+ * between them, so the place fades into the fields without an outline. Courtyards get theirs too.
  */
 function fillGround(town: TownWorld, c: Ctx, rot: number): void {
   const r = rng(hashXY(town.x, town.z, 9));
   const R = town.radius;
-  const G = town.size === 'city' ? 20 : town.size === 'town' ? 17 : 15;
+  // Patches on a grid turned with the square; each is cut into strips.
+  const P = town.size === 'city' ? 44 : town.size === 'town' ? 40 : 34;
   const ux = Math.cos(rot),
     uz = -Math.sin(rot),
     vx = Math.sin(rot),
     vz = Math.cos(rot);
   const ext = R * 1.1;
   const h = (x: number, z: number, k: number) => hashXY(x, z, k) / 4294967296;
-  const fits = (x: number, z: number, s: number) => c.ground.clear(boxOf(x, z, rot, s, s), 0.2, 0.4) && dry(x, z, s * 0.7);
-  for (let a = -ext; a <= ext; a += G)
-    for (let b = -ext; b <= ext; b += G) {
+  const fits = (x: number, z: number, w: number, d: number) =>
+    c.ground.clear(boxOf(x, z, rot, w, d), 0.2, 0.4) && dry(x, z, Math.max(w, d) * 0.5);
+  const push = (x: number, z: number, along: 'u' | 'v', len: number, wid: number, kind: PlotKind, shade: number) =>
+    c.plan.plots.push({
+      x,
+      z,
+      rot,
+      w: (along === 'u' ? len : wid) - 0.3,
+      d: (along === 'u' ? wid : len) - 0.3,
+      kind,
+      shade,
+    });
+  for (let a = -ext; a <= ext; a += P)
+    for (let b = -ext; b <= ext; b += P) {
       const x0 = town.x + ux * a + vx * b,
         z0 = town.z + uz * a + vz * b;
-      // A ragged edge where the painted ground fades, so the plots end in the fields, not on a line.
-      if (Math.hypot(a, b) > ext || townDensityAt(x0, z0) < 0.08 + 0.14 * h(x0 / 30, z0 / 30, 19)) continue;
-      // A whole plot, or the quarters of it that fit.
-      const spots: [number, number, number][] = [];
-      if (fits(x0, z0, G)) spots.push([x0, z0, G]);
-      else
-        for (const [da, db] of [
-          [-1, -1],
-          [1, -1],
-          [1, 1],
-          [-1, 1],
-        ]) {
-          const x = x0 + (ux * da + vx * db) * (G / 4),
-            z = z0 + (uz * da + vz * db) * (G / 4);
-          if (fits(x, z, G / 2)) spots.push([x, z, G / 2]);
-          else
-            // Down to the quarters of that, by the walls and along the roads.
-            for (const [ea, eb] of [
-              [-1, -1],
-              [1, -1],
-              [1, 1],
-              [-1, 1],
-            ]) {
-              const xq = x + (ux * ea + vx * eb) * (G / 8),
-                zq = z + (uz * ea + vz * eb) * (G / 8);
-              if (fits(xq, zq, G / 4)) spots.push([xq, zq, G / 4]);
-            }
-        }
-      if (!spots.length) continue;
       const f = Math.hypot(a, b) / R;
-      // Neighbouring plots share their use, in patches: orchards toward the edge, kitchen gardens inside.
-      const u = h(x0 / 60, z0 / 60, 13);
-      const kind: PlotKind = u < 0.2 + 0.35 * Math.min(1, f) ? 'orchard' : u < 0.62 ? 'garden' : 'grass';
-      const hedged = f > 0.3 && h(x0 / 40, z0 / 40, 17) < 0.4;
-      for (const [x, z, s] of spots) {
-        c.plan.plots.push({ x, z, rot, w: s - 0.7, d: s - 0.7, kind, shade: 0.56 + r() * 0.12 });
-        if (kind === 'orchard' && s === G) {
-          // A row of two or a single tree, the rows running on from plot to plot.
-          const two = G > 16;
-          for (const k of two ? [-1, 1] : [0]) {
-            if (r() < 0.12) continue;
-            c.plan.trees.push({
-              x: x + ux * k * (G / 4) + (r() - 0.5) * 1.2,
-              z: z + uz * k * (G / 4) + (r() - 0.5) * 1.2,
-              rot: r() * 6.28,
-              len: 0.7 + r() * 0.3,
-              h: 0,
-              t: 0,
+      const dens = townDensityAt(x0, z0);
+      // A ragged edge where the painted ground fades, so the plots end in the fields, not on a line.
+      if (Math.hypot(a, b) > ext || dens < 0.1 + 0.15 * h(x0 / 30, z0 / 30, 19)) continue;
+      // Toward the edge, fewer plots and larger: bare ground between them.
+      const outer = Math.min(1, Math.max(0, (f - 0.55) / 0.5, (0.55 - dens) / 0.45));
+      if (h(x0 / 91, z0 / 91, 21) < 0.08 + 0.5 * outer) continue;
+      // Strips run at right angles to the nearest street, along one of the grid's two axes.
+      const st = c.ground.streetNear(x0, z0);
+      const sx = st ? st.x : x0 - town.x,
+        sz = st ? st.z : z0 - town.z;
+      // With a street along u, strips run along v; with none near, they run out from the centre.
+      const alongU = st
+        ? Math.abs(sx * ux + sz * uz) < Math.abs(sx * vx + sz * vz)
+        : Math.abs(sx * ux + sz * uz) > Math.abs(sx * vx + sz * vz);
+      const along = alongU ? 'u' : 'v';
+      const lx = alongU ? ux : vx,
+        lz = alongU ? uz : vz,
+        cx = alongU ? vx : ux,
+        cz = alongU ? vz : uz;
+      // Neighbouring patches share their use, in areas of a few patches: orchards toward the edge,
+      // kitchen gardens inside. One tone an area; the strips differ from it only a little.
+      const uUse = h(x0 / (P * 2.6), z0 / (P * 2.6), 13);
+      const areaKind: PlotKind = uUse < 0.18 + 0.35 * Math.min(1, f) ? 'orchard' : uUse < 0.6 ? 'garden' : 'grass';
+      const areaShade = 0.58 + 0.08 * h(x0 / (P * 2.6), z0 / (P * 2.6), 23);
+      const hedged = f > 0.25 && h(x0 / 70, z0 / 70, 17) < 0.45;
+      // Strip widths across the patch: 5–10 m inside, two or three wide ones toward the edge.
+      const edge = outer > 0.5;
+      const widths: number[] = [];
+      if (edge) widths.push(...(r() < 0.5 ? [P / 2, P / 2] : [P / 3, P / 3, P / 3]));
+      else {
+        let left = P;
+        while (left > 0) {
+          const w = Math.min(left, 5 + r() * 5);
+          widths.push(left - w < 4 ? left : w);
+          left -= widths[widths.length - 1];
+        }
+      }
+      // Now and then a path along the patch's edge.
+      const path = outer < 0.5 && r() < 0.22;
+      let off = -P / 2;
+      widths.forEach((w, k) => {
+        const m = off + w / 2;
+        off += w;
+        const px = x0 + cx * m,
+          pz = z0 + cz * m;
+        if (path && k === 0) {
+          if (w > 2.5 && fits(px, pz, 1.6, P)) push(px - cx * (w / 2 - 0.8), pz - cz * (w / 2 - 0.8), along, P, 1.6, 'path', 0.62);
+          return;
+        }
+        // At the edge, grass: meadow running into the pasture around.
+        const kind =
+          edge && areaKind === 'garden' ? 'grass' : r() < 0.88 ? areaKind : (['garden', 'grass', 'orchard'] as const)[Math.floor(r() * 3)];
+        const shade = areaShade * (0.97 + r() * 0.05);
+        // The whole strip, or its halves, or by the walls and along the roads its quarters, if narrow
+        // enough to stay strips.
+        const pieces: [number, number, number][] = [];
+        const fit = (x: number, z: number, len: number) => (alongU ? fits(x, z, len, w - 0.3) : fits(x, z, w - 0.3, len));
+        if (edge) {
+          // Toward the edge half the strips are left to the ground, and the rest end raggedly.
+          if (r() < 0.5) return;
+          const len = P * (0.5 + 0.5 * r()),
+            sh = (P - len) * (r() - 0.5);
+          if (fit(px + lx * sh, pz + lz * sh, len)) pieces.push([px + lx * sh, pz + lz * sh, len]);
+        } else if (fit(px, pz, P)) pieces.push([px, pz, P]);
+        else
+          for (const s1 of [-1, 1]) {
+            const hx = px + lx * s1 * (P / 4),
+              hz = pz + lz * s1 * (P / 4);
+            if (fit(hx, hz, P / 2)) pieces.push([hx, hz, P / 2]);
+            else if (w <= 6.5)
+              for (const s2 of [-1, 1]) {
+                const qx = hx + lx * s2 * (P / 8),
+                  qz = hz + lz * s2 * (P / 8);
+                if (fit(qx, qz, P / 4)) pieces.push([qx, qz, P / 4]);
+              }
+          }
+        for (const [x, z, len] of pieces) {
+          push(x, z, along, len, w, kind, shade);
+          // Fruit trees in a row down the middle of an orchard strip, the rows running on across it.
+          if (kind === 'orchard' && w >= 6 && len >= P / 2)
+            for (let t = -len / 2 + 4; t < len / 2 - 2; t += 8 + r() * 2) {
+              if (r() < 0.15) continue;
+              c.plan.trees.push({
+                x: x + lx * t + (r() - 0.5) * 1.2,
+                z: z + lz * t + (r() - 0.5) * 1.2,
+                rot: r() * 6.28,
+                len: 0.7 + r() * 0.3,
+                h: 0,
+                t: 0,
+                shade: 0.88 + r() * 0.2,
+              });
+            }
+          // A hedge down one long side of a strip now and then.
+          if (hedged && len === P && r() < 0.3)
+            c.plan.hedges.push({
+              x: x + cx * (w / 2 - 0.5),
+              z: z + cz * (w / 2 - 0.5),
+              rot: Math.atan2(lx, lz),
+              len,
+              h: 1.2 + r() * 0.5,
+              t: 1.1,
               shade: 0.88 + r() * 0.2,
             });
+          if (kind === 'garden' && len === P && w >= 6 && r() < 0.07) {
+            // A shed at the far end of a garden.
+            const e = r() < 0.5 ? -1 : 1;
+            place(
+              c,
+              {
+                x: x + lx * e * (len / 2 - 3),
+                z: z + lz * e * (len / 2 - 3),
+                rot,
+                w: 3.5,
+                d: 4.5,
+                h: 2.4,
+                roofH: 1.4,
+                wall: pick(BARN_WALLS, r),
+                roof: pick(TILES, r),
+                wallShade: 0.9 + r() * 0.1,
+                roofShade: 0.9 + r() * 0.12,
+                plain: true,
+              },
+              r,
+              0.3,
+              0.5,
+            );
           }
         }
-        if (hedged && s === G && r() < 0.7)
-          c.plan.hedges.push({
-            x: x + vx * (s / 2 - 0.6),
-            z: z + vz * (s / 2 - 0.6),
-            rot: rot + Math.PI / 2,
-            len: s,
-            h: 1.2 + r() * 0.5,
-            t: 1.2,
-            shade: 0.88 + r() * 0.2,
-          });
-        if (kind === 'garden' && s === G && r() < 0.06) {
-          const sx = x + ux * (s / 2 - 3) - vx * (s / 2 - 3.5),
-            sz = z + uz * (s / 2 - 3) - vz * (s / 2 - 3.5);
-          place(
-            c,
-            {
-              x: sx,
-              z: sz,
-              rot,
-              w: 3.5,
-              d: 4.5,
-              h: 2.4,
-              roofH: 1.4,
-              wall: pick(BARN_WALLS, r),
-              roof: pick(TILES, r),
-              wallShade: 0.9 + r() * 0.1,
-              roofShade: 0.9 + r() * 0.12,
-              plain: true,
-            },
-            r,
-            0.3,
-            0.5,
-          );
-        }
+      });
+      // A hedge across the patch's end, between it and the next, in hedged country.
+      if (hedged && r() < 0.35) {
+        const e = r() < 0.5 ? -1 : 1;
+        const hx = x0 + lx * e * (P / 2 - 0.4),
+          hz = z0 + lz * e * (P / 2 - 0.4);
+        c.plan.hedges.push({ x: hx, z: hz, rot: Math.atan2(cx, cz), len: P, h: 1.2 + r() * 0.5, t: 1.1, shade: 0.88 + r() * 0.2 });
       }
     }
 }
@@ -1333,7 +1535,7 @@ function placeFarms(x0: number, z0: number, c: Ctx): void {
 export function planTownTile(cx: number, cz: number, date: string, buildingDistance: number): TownPlan {
   const x0 = cx - TILE / 2;
   const z0 = cz - TILE / 2;
-  const plan: TownPlan = { houses: [], churches: [], streets: [], squares: [], hedges: [], trees: [], blocks: [], plots: [] };
+  const plan: TownPlan = { houses: [], churches: [], streets: [], squares: [], hedges: [], trees: [], blocks: [], plots: [], places: [] };
   const c: Ctx = {
     front: frontOn(date),
     ground: new Ground(),
@@ -1348,6 +1550,7 @@ export function planTownTile(cx: number, cz: number, date: string, buildingDista
   for (const town of here) {
     c.north = Math.min(1, Math.max(0, (50.3 - town.z / 111_200 - 50.45) / 0.25));
     turns.push(placeTown(town, c));
+    plan.places.push({ x: town.x, z: town.z, r: town.radius });
   }
   c.north = Math.min(1, Math.max(0, (50.3 - cz / 111_200 - 50.45) / 0.25));
   placeFarms(x0, z0, c);
@@ -1375,13 +1578,15 @@ const LANE_STEP = 8;
 
 /** Flat quads along the lanes, tilted with the ground along their length, and over the squares. */
 function packLanes(plan: TownPlan): InstanceSet {
-  const quads: { m: Matrix4; col: Color }[] = [];
+  const quads: { m: Matrix4; col: Color; lit: boolean }[] = [];
   const xa = new Vector3(),
     ya = new Vector3(),
     za = new Vector3();
-  const quad = (ax: number, az: number, bx: number, bz: number, width: number, col: Color) => {
-    const ay = terrainHeightAt(ax, az) + 0.12,
-      by = terrainHeightAt(bx, bz) + 0.12;
+  const tmp = new Color(),
+    tmp2 = new Color();
+  const quad = (ax: number, az: number, bx: number, bz: number, width: number, col: Color, lift = 0.12, lit = false) => {
+    const ay = terrainHeightAt(ax, az) + lift,
+      by = terrainHeightAt(bx, bz) + lift;
     za.set(bx - ax, by - ay, bz - az);
     const len = za.length();
     if (len < 0.1) return;
@@ -1390,17 +1595,30 @@ function packLanes(plan: TownPlan): InstanceSet {
     ya.crossVectors(za, xa).normalize();
     const m = new Matrix4().makeBasis(xa.multiplyScalar(width), ya, za.clone().multiplyScalar(len + 0.6));
     m.setPosition((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
-    quads.push({ m, col });
+    quads.push({ m, col, lit });
   };
   for (const s of plan.streets) {
-    if (s.network || s.width === 0) continue;
+    if (s.width === 0) continue;
     const w = walker(s.pts);
     const steps = Math.max(1, Math.ceil(w.len / LANE_STEP));
-    const tone = s.paved ? LANE_COBBLE : LANE_EARTH;
+    const tone = s.paved || s.network ? LANE_COBBLE : LANE_EARTH;
     for (let k = 0; k < steps; k++) {
       const a = w.at((k / steps) * w.len),
         b = w.at(((k + 1) / steps) * w.len);
-      quad(a.x, a.z, b.x, b.z, s.width, tone[k % tone.length]);
+      // The network's roads through a place are laid over its pale ribbons: in the middle in the
+      // town's tones and narrower, the ribbon's edges covered with the town's ground, turning back
+      // into the ribbon by the edge of the place.
+      if (s.network) {
+        const t = outward(plan, (a.x + b.x) / 2, (a.z + b.z) / 2);
+        if (t >= 1) continue;
+        const col = tmp
+          .copy(tone[k % tone.length])
+          .multiplyScalar(LANE_SHADE)
+          .lerp(RIBBON, t);
+        const verge = tmp2.copy(LANE_GROUND).multiplyScalar(LANE_SHADE).lerp(RIBBON, t);
+        quad(a.x, a.z, b.x, b.z, s.width + 1, verge.clone(), 0.2, true);
+        quad(a.x, a.z, b.x, b.z, Math.min(s.width, 6 + (s.width - 6) * t), col.clone(), 0.24, true);
+      } else quad(a.x, a.z, b.x, b.z, s.width, tone[k % tone.length]);
     }
   }
   for (const q of plan.squares) {
@@ -1417,17 +1635,17 @@ function packLanes(plan: TownPlan): InstanceSet {
   const out: InstanceSet = { m: new Float32Array(quads.length * 16), c: new Float32Array(quads.length * 3), n: quads.length };
   quads.forEach((q, i) => {
     q.m.toArray(out.m, i * 16);
-    paint(out, i, q.col, 1);
+    paint(out, i, q.col, q.lit ? 1 : LANE_SHADE);
   });
   return out;
 }
 
 /** One flat quad a plot, tilted with the ground, just above it: below the lanes' height, never under them. */
-function packPlots(plan: TownPlan, season: string): InstanceSet {
+function packPlots(plots: Plot[], season: string): InstanceSet {
   const out: InstanceSet = {
-    m: new Float32Array(plan.plots.length * 16),
-    c: new Float32Array(plan.plots.length * 3),
-    n: plan.plots.length,
+    m: new Float32Array(plots.length * 16),
+    c: new Float32Array(plots.length * 3),
+    n: plots.length,
   };
   const xa = new Vector3(),
     ya = new Vector3(),
@@ -1437,7 +1655,7 @@ function packPlots(plan: TownPlan, season: string): InstanceSet {
     PlotKind,
     Color[]
   >;
-  plan.plots.forEach((p, i) => {
+  plots.forEach((p, i) => {
     // Local z is (sin rot, cos rot).
     const vx = Math.sin(p.rot),
       vz = Math.cos(p.rot);
@@ -1522,10 +1740,12 @@ function pack(plan: TownPlan, season: string, front: FrontDay): TownTileData {
     paint(rch, i * 2 + 1, RUIN, 1);
   });
   // Gardens near the line are churned up with the houses.
-  const churned = (g: GardenItem) => hashXY(g.x * 3, g.z * 3, 41) / 4294967296 < ruinChance(front, g.x, g.z);
+  const churned = (g: { x: number; z: number }) => hashXY(g.x * 3, g.z * 3, 41) / 4294967296 < ruinChance(front, g.x, g.z);
   const hedgeTone = HEDGE_TONE[season].map((x) => new Color(x));
   const fruitTone = FRUIT_TONE[season].map((x) => new Color(x));
   const hedgesIn = plan.hedges.filter((g) => !churned(g));
+  // Plots go where the land is shell-cratered (as `landUseAt` has it), which the terrain shows.
+  const plotsIn = plan.plots.filter((g) => front.craterIntensity(g.x, g.z) <= 0.45);
   const treesIn = plan.trees.filter((g) => !churned(g));
   const hedges = set(hedgesIn.length, true);
   hedgesIn.forEach((g, i) => {
@@ -1550,6 +1770,6 @@ function pack(plan: TownPlan, season: string, front: FrontDay): TownTileData {
     hedges,
     gardenTrees,
     lanes: packLanes(plan),
-    plots: packPlots(plan, season),
+    plots: packPlots(plotsIn, season),
   };
 }

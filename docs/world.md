@@ -130,24 +130,41 @@ the streets. Behind the houses lie gardens with low hedges and fruit trees. Cour
 at the back, a plain-walled barn on the street, stables at the sides, or an L with the barn apart)
 stand at the ends of the streets and on the old 1.4 km grid in the fields, each linked to the nearest
 road by a track. Towns and cities get an old town of blocks (`townBlocks`, `buildBlocks`): houses on all four sides of each
-block around a closed courtyard, the corners closed, between paved streets that run both ways, bend at
-every crossing (each crossing is moved a few metres and the grid bends gently) and vary from 5 to 11 m.
-Block sizes vary from row to row; the edge of the old town is ragged, and its outer blocks are lower,
-with gaps. The centre block is the market square, with the town hall on one side; faubourgs line the
-roads beyond. The rest of a place's painted ground, courtyards included, is filled (`fillGround`) with
-kitchen gardens, orchard meadows with their trees in rows, grass plots, hedged plots and a shed here
-and there, on a grid turned with the square, down to quarter plots by the walls and roads (`plots`:
-flat quads just above the ground, toned by season near the terrain's pasture and soil). Fruit trees are
+block around a small courtyard, the corners closed, out to about half the place's radius, between
+paved streets 5 to 8 m wide that run both ways and bend (the grid bends over 130–150 m and each crossing
+is moved a few metres). Blocks are smallest by the square (about 40 by 30 m) and grow outward, and a
+row is never deeper than half its block, so the two rows of a small block meet back to back; back
+wings fill part of the courtyards near the middle. Roofs cover about a third to a half of the ground
+inside a quarter of the radius (Arras 34%, Lille 46%, Amiens 48%; streets, the square and the roads of
+the network take much of the rest), falling off outward. A side stops short of a cross street that
+meets it at a slant, so that its corner house clears it. The edge of the old town is ragged, and its
+outer blocks are lower, with gaps. The centre block is the market square, larger than the rest, with
+the town hall on one side; faubourgs line the roads beyond. The rest of a place's painted ground,
+courtyards included, is filled (`fillGround`) as it looks from the air: 34–44 m patches on a grid
+turned with the square, each cut into long strips 5–10 m wide at right angles to the nearest street
+(`Ground.streetNear`), mostly sharing one use and tone over a few patches so that they merge into larger
+areas: kitchen gardens, orchard meadows with their trees in a row down the strip, grass, with a hedge
+along a strip or across a patch's end, a path now and then and a shed at the end of some gardens.
+A strip that doesn't fit whole is halved, and narrow ones quartered, by the walls and roads. Toward the
+edge, patches are cut into two or three wide strips with ragged ends, and more and more of them are
+left out, so the place fades into the fields without an outline (`plots`: flat quads just above the
+ground, in tones chosen by comparing pictures with the terrain's pasture in the same light; lit quads
+take on more green and blue than the terrain's shading, so the tones are warmer than the pasture's).
+None are laid on cratered ground. Fruit trees are
 the tree layer's orchard tree in its material (`treeShapes.ts`), bare in winter. Roofs are dull
 orange-red pantiles and dark slate, walls weathered brick or limewash, in a narrow range. Every building is checked
 against the others, the streets and the water before it is placed (`Ground`), and one that doesn't fit
 is left out; `townTiles.test.ts` checks the result independently. Ruins follow the shelling history
 as before, and gardens by ruined houses are left out. Lanes, town streets and squares are flat quads
-laid on the ground in the tile (`lanes`); the network's roads stay with `roadRibbons.ts`. Lanes,
+laid on the ground in the tile (`lanes`), darkened toward the town's ground. The network's roads stay
+with `roadRibbons.ts`, but through a place they are laid over: at most 6 m wide and in the streets'
+cobble in the middle, the ribbon's edges covered with the town's ground, both turning back into the
+ribbon's own colour and width by the edge of the place. Lanes,
 plots, garden hedges and fruit trees are drawn only within 3 km of a tile and below 2,500 m
-(`DETAIL_DISTANCE`). Barns share the ruins' plain wall material. Buildings in a tile: about 150 in a
-village's, 1,690 in Arras's (1,952 before the villages), 1,860 in Poperinghe's (1,900), 8,300 in
-Lille's (10,100).
+(`DETAIL_DISTANCE`). Barns share the ruins' plain wall material. Buildings in a tile: about 140 in a
+village's, 1,780 in Arras's (1,952 before the villages), 1,860 in Poperinghe's (1,900), 9,100 in
+Lille's (10,100). Garden plots: about 850 in Arras's tile, 4,000 in Lille's (5,700 and 21,100 when they
+were squares), with 800 and 3,800 fruit trees (1,300 and 5,100).
 
 Town tile build times, one worker, M3 Max, Node 26 under Vitest, first build of each tile:
 
@@ -157,6 +174,10 @@ Town tile build times, one worker, M3 Max, Node 26 under Vitest, first build of 
 | Poperinghe | ~4 | ~35 |
 | Lille | ~16 | ~105 |
 | a village (Beaumetz, Corbie) | ~1–3 | ~5–9 |
+
+The strips and the denser old town build faster than the squares did: on a busy M3 Max, second
+build of each tile in the same run, Arras ~55 ms (~71 with the squares), Poperinghe ~28 (~51), Lille
+~110 (~160), a village ~4 (~5).
 
 **Hedgerows** (`hedgerows.ts`, placed by `hedgeCells.ts`). The field edges the terrain shader paints
 with a hedge get real ones: stretches 5.2–6.6 m long laid about 3–4 m apart, so that they overlap

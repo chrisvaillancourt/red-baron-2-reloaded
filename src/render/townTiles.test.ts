@@ -98,7 +98,10 @@ describe('town tiles', () => {
             z = a.z + ((b.z - a.z) * k) / n;
           for (const h of p.houses) {
             if (Math.abs(h.x - x) > 40 || Math.abs(h.z - z) > 40) continue;
-            expect(distToBox(h, x, z), `${name}: street at ${x.toFixed(0)},${z.toFixed(0)}`).toBeGreaterThanOrEqual(s.width / 2 - 0.05);
+            // expect() only on a miss: called for every pair, it made this test slow.
+            const d = distToBox(h, x, z);
+            if (d < s.width / 2 - 0.05)
+              expect(d, `${name}: street at ${x.toFixed(0)},${z.toFixed(0)}`).toBeGreaterThanOrEqual(s.width / 2 - 0.05);
           }
         }
       }
@@ -196,7 +199,25 @@ describe('town tiles', () => {
   it("closes the old town's blocks with houses along all four sides", () => {
     for (const name of ['Arras', 'Poperinghe']) {
       const p = planFor(name);
-      const inner = p.blocks.filter((b) => b.far < 0.7);
+      // A road of the network that runs through a block leaves it open: those are left out here.
+      const insideQuad = (q: { x: number; z: number }[], x: number, z: number) => {
+        let inside = false;
+        for (let i = 0, j = 3; i < 4; j = i++)
+          if (q[i].z > z !== q[j].z > z && x < ((q[j].x - q[i].x) * (z - q[i].z)) / (q[j].z - q[i].z) + q[i].x) inside = !inside;
+        return inside;
+      };
+      const crossed = (b: (typeof p.blocks)[number]) =>
+        p.streets.some(
+          (s) =>
+            s.network &&
+            s.pts.some((a, i) => {
+              const e = s.pts[i + 1];
+              if (!e) return false;
+              for (let t = 0; t <= 1; t += 0.1) if (insideQuad(b.corners, a.x + (e.x - a.x) * t, a.z + (e.z - a.z) * t)) return true;
+              return false;
+            }),
+        );
+      const inner = p.blocks.filter((b) => b.far < 0.7 && !crossed(b));
       expect(inner.length, name).toBeGreaterThan(10);
       let closed = 0;
       for (const b of inner) {
@@ -204,20 +225,29 @@ describe('town tiles', () => {
         for (let k = 0; k < 4; k++) {
           const a = b.corners[k],
             e = b.corners[(k + 1) % 4];
-          const len = Math.hypot(e.x - a.x, e.z - a.z);
-          // The frontage of the houses fronting this side, counted from their footprints along it.
-          let front = 0;
-          for (const h of p.houses) {
-            if (h.street !== b.streets[k]) continue;
-            const t = ((h.x - a.x) * (e.x - a.x) + (h.z - a.z) * (e.z - a.z)) / (len * len);
-            const off = Math.abs((h.x - a.x) * (e.z - a.z) - (h.z - a.z) * (e.x - a.x)) / len;
-            if (t > 0 && t < 1 && off < 20) front += h.d;
+          // How much of the side is built up: points a little inside its street's edge, from one
+          // cross street to the other, that stand in a house, the corner houses of the sides beside it included.
+          const w = p.streets[b.streets[k]].width;
+          const cx = (b.corners[0].x + b.corners[1].x + b.corners[2].x + b.corners[3].x) / 4,
+            cz = (b.corners[0].z + b.corners[1].z + b.corners[2].z + b.corners[3].z) / 4;
+          const mx = (a.x + e.x) / 2,
+            mz = (a.z + e.z) / 2;
+          const ml = Math.hypot(cx - mx, cz - mz);
+          const nx = (cx - mx) / ml,
+            nz = (cz - mz) / ml;
+          let built = 0,
+            n = 0;
+          for (let t = 0.15; t <= 0.85; t += 0.05) {
+            const x = a.x + (e.x - a.x) * t + nx * (w / 2 + 2.5),
+              z = a.z + (e.z - a.z) * t + nz * (w / 2 + 2.5);
+            n++;
+            if (p.houses.some((h) => Math.abs(h.x - x) < 30 && Math.abs(h.z - z) < 30 && distToBox(h, x, z) < 0.6)) built++;
           }
-          if (front > len * 0.5) sides++;
+          if (built / n > 0.6) sides++;
         }
         if (sides === 4) closed++;
       }
-      // Roads of the network cut some sides, and a church or the town hall stands in a few blocks.
+      // A church or the town hall stands in a few blocks, side lanes and the river cut some.
       expect(closed / inner.length, name).toBeGreaterThan(0.6);
     }
   });
@@ -259,7 +289,19 @@ describe('town tiles', () => {
           if (!covered(x, z)) bare++;
         }
       expect(n, name).toBeGreaterThan(30);
-      expect(bare / n, name).toBeLessThan(0.1);
+      // Some bare ground between the gardens is meant: a disc of it is not.
+      expect(bare / n, name).toBeLessThan(0.3);
+    }
+  });
+
+  it('lays out the gardens in long strips, not in squares', () => {
+    for (const name of ['Arras', 'Poperinghe']) {
+      const p = planFor(name);
+      const t = town(name);
+      const inner = p.plots.filter((q) => q.kind !== 'path' && Math.hypot(q.x - t.x, q.z - t.z) < t.radius * 0.8);
+      expect(inner.length, name).toBeGreaterThan(200);
+      const long = inner.filter((q) => Math.max(q.w, q.d) / Math.min(q.w, q.d) >= 2);
+      expect(long.length / inner.length, name).toBeGreaterThan(0.6);
     }
   });
 });
