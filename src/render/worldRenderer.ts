@@ -268,6 +268,7 @@ export class WorldRendererImpl implements WorldRenderer {
     const sun = sunPosition(date, hour);
     this.sunDirection.set(...sun.direction);
     this.sunShadows?.setSun(this.sunDirection);
+    this.sunShadows?.setOvercast(Math.max(0, (weather.cloudCover - 0.55) / 0.45));
     const overcast = Math.max(0, (weather.cloudCover - 0.55) / 0.45);
     const p = this.skyParams;
     p.sunDirection.copy(this.sunDirection);

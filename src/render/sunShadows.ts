@@ -210,6 +210,16 @@ export class SunShadows {
     this.plan.drawn = false;
   }
 
+  /**
+   * Under cloud the sun is a bright patch, not a point: shadows fade with the overcast (0 clear, 1 full), to a
+   * sixth of their darkness under full cover, as the sun's own light fades to a quarter.
+   */
+  setOvercast(overcast: number): void {
+    const k = 1 - 0.85 * Math.max(0, Math.min(1, overcast));
+    this.sun.shadow.intensity = k;
+    if (this.farLight) this.farLight.shadow.intensity = k;
+  }
+
   /** Draw the far map again in the next frame (after a new date, or behind the loading screen). */
   invalidate(): void {
     this.plan.drawn = false;
