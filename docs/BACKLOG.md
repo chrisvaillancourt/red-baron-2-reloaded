@@ -223,12 +223,13 @@ The Logitech Extreme 3D was one such need: its buttons can be reassigned
 
 ## iPhone playtest, 2027-01-01
 
-Q-18 to Q-26 come from the owner's playtest on an iPhone on 2027-01-01. None is about the build
-under test (#74). The code was read at `0a87f29`. For all nine:
+Q-18 to Q-25 come from the owner's playtest on an iPhone on 2027-01-01. None is about the build
+under test (#74). The code was read at `0a87f29`. A
+ninth, [Q-26](BACKLOG-ARCHIVE.md#q-26--a-paused-flight-is-silent), is fixed. For all eight:
 
 - **State:** each waits for the owner's word. Building them after #74 merges is a suggestion: #74
   rewrites parts of `src/game/flightSession.ts`, which several of them would also change.
-- **Suggested order:** Q-26, a small fix, then Q-18 with Q-19, Q-23, Q-22, Q-24, Q-25, Q-21. Q-20 starts with a trial
+- **Suggested order:** Q-18 with Q-19, then Q-23, Q-22, Q-24, Q-25, Q-21. Q-20 starts with a trial
   on the owner's phone, so it can run beside them.
 
 ## Q-18 — Touch controls that fit the seat
@@ -485,38 +486,6 @@ draw the scene twice each frame.
 
 **Evidence.** `CombatSystem.bombs`, the `bomb-exploded` event, `src/game/cameras.ts`, D-092, D-143.
 
-## Q-26 — A paused flight is silent
-
-**Goal.** Nothing of the flight is heard while it is paused. Reported: the engine keeps running.
-
-**Findings.** Confirmed in a test with the game's own flight session and audio engine: 30 frames into a
-pause, game time stands still and the player's engine and both others in earshot still sound.
-`FlightSession.tick` updates the sound every frame, paused or not, and each update starts the engines
-again. So it happens on every device, and:
-
-- on the pause card, the end-flight card, and the touch Menu and map, which also hold the flight;
-- after switching apps or locking the phone: the flight falls silent, then the first frame back on the
-  pause card brings the engine back.
-
-Photo mode, a paused replay and a paused Airfield Defense raid are silent already.
-
-**Approach.** When the flight is held, fall silent once (`FlightAudio.pause`) and skip the sound update
-until it goes on. The next update starts the engines again. Don't suspend the whole audio context: the
-pause card's own clicks use it too.
-
-**Acceptance.**
-- Silent within about half a second in each case above, and the sound is back on resuming. The cards'
-  clicks are still heard.
-- On a desktop, where the flight goes on under the map, its sound goes on too.
-- A test fails before the change: it pauses a session and looks for engines still sounding.
-- Checked by ear on the iPhone.
-
-**Non-goals.** Hearing a bang after resuming that was still on its way when the flight paused. Pausing
-drops it, as photo mode does today (H-50).
-
-**Evidence.** `src/game/flightSession.ts` `tick`, `setPaused` and `interruptTouch`, `WebAudioEngine.stopFlight`,
-[audio.md](audio.md), which already says that a pause is silent.
-
 ## Closed items
 
 Delivered, dropped or superseded. History is in [BACKLOG-ARCHIVE](BACKLOG-ARCHIVE.md#closed-items).
@@ -536,3 +505,4 @@ Delivered, dropped or superseded. History is in [BACKLOG-ARCHIVE](BACKLOG-ARCHIV
 | Q-15 | Claude worker routing superseded | D-119 | [Q-15](BACKLOG-ARCHIVE.md#q-15--deferred-claude-worker-routing) |
 | Q-16 | Rare 100 ms gap between frames: not the game, and not seen in a visible window | No game change | [Q-16](BACKLOG-ARCHIVE.md#q-16--rare-100-ms-gap-between-frames) |
 | Q-17 | Steady 30 fps in saved flights: the browser's Energy Saver, almost certainly, not the game | D-129; no graphics change | [Q-17](BACKLOG-ARCHIVE.md#q-17--frame-rate-in-real-play) |
+| Q-26 | A paused flight is silent | [PR #81](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/81) | [Q-26](BACKLOG-ARCHIVE.md#q-26--a-paused-flight-is-silent) |

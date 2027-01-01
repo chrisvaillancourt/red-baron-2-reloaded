@@ -494,6 +494,21 @@ minutes in a cloud session, not tried on a GitHub runner).
 **Reopen** if a flight report shows a low frame rate with the machine plugged in, or on battery above
 the charge where Energy Saver starts.
 
+### Q-26 — A paused flight is silent
+
+**Goal.** Nothing of the flight is heard while it is paused. The owner reported the engine running on, in
+the iPhone playtest of 2027-01-01.
+
+**Cause.** `FlightSession.tick` updated the sound every frame, also while the flight stood still, and every
+update starts the engines again. It happened on every device: on the pause and end-flight cards, under the
+touch Menu and map, and on the pause card after switching apps.
+
+**Outcome.** A flight that stands still falls silent once and gets no update until it goes on
+([PR #81](https://github.com/chrisvaillancourt/red-baron-2-reloaded/pull/81)). Heard at the game's own output in Chrome, on a phone-sized touch page: about 0.37 RMS in
+each of those pauses before, except the end-flight card and the map, which only the tests cover, and exactly
+0 after. Menu sounds are still heard, and the engines come back on resuming. A bang still on its way when
+the flight pauses is dropped, as in photo mode (H-50).
+
 ## Open-item history
 
 The original contract text and receipts for items still open. The current contracts
