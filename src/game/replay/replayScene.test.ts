@@ -87,3 +87,48 @@ it('each gun station turns its own gun: a Gotha’s dorsal gunner is not its nos
   expect(dorsal[0].world.angleTo(real!)).toBeLessThan(0.02);
   expect(laid.some((l) => l.station === 'nose' && l.world.angleTo(real!) < 0.02)).toBe(false);
 });
+
+it('an idle gun goes back to its own station’s rest pose, not one for all', async () => {
+  const mission = buildQuickMission(
+    { ...QUICK_DEFAULTS, type: 'bombing', playerAircraft: 'gotha_gv', enemyAircraft: 'se5a', wingmen: 0 },
+    5000,
+  );
+  const sim = new SimCore(headlessModules, mission, () => DEFAULT_SETTINGS.realism);
+  sim.setPlayerStation('dorsal');
+  const rec = new TapeRecorder(sim);
+  for (let i = 0; i < 125; i++) {
+    sim.step(1 / 120);
+    rec.afterStep();
+  }
+  const manned = sim.world.time;
+  // Back to the pilot's seat: the dorsal gun stands idle.
+  sim.setPlayerStation('pilot');
+  for (let i = 0; i < 125; i++) {
+    sim.step(1 / 120);
+    rec.afterStep();
+  }
+  expect(getStationAim(sim.world.player!, 'dorsal')).toBeNull();
+  const player = new TapePlayer(rec.tape);
+  const calls: string[] = [];
+  const modules = {
+    preloadAircraftModels: async () => {},
+    createAircraftVisual: async () => ({
+      ...visual(),
+      setStationAim(station: string) {
+        calls.push(`aim:${station}`);
+      },
+      stowStation(station: string) {
+        calls.push(`stow:${station}`);
+      },
+    }),
+  };
+  const scene = new ReplayScene(modules as never, { scene: new Scene(), createGroundTargetVisual } as never, player, 'low');
+  await scene.load();
+  player.seek(manned - 0.1);
+  scene.sync(0, null);
+  expect(calls.at(-1)).toBe('aim:dorsal');
+  calls.length = 0;
+  player.seek(rec.tape.endTime);
+  scene.sync(0, null);
+  expect(calls).toEqual(['stow:dorsal']);
+});

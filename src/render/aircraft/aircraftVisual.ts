@@ -771,6 +771,14 @@ class AircraftVisualImpl implements AircraftVisual {
     this.aimGuns(g, aimBody);
   }
 
+  stowStation(station: CrewStationId): void {
+    const g = this.stationGuns.get(station);
+    if (!g) return;
+    if (station === this.firstFlexStation) this.flexAim = null;
+    this.stow(g);
+    g.simAimed = false;
+  }
+
   private aimGuns(g: StationGuns, dir: Vector3): void {
     if (dir.lengthSq() < 1e-9) return;
     const yaw = Math.atan2(-dir.x, -dir.z);

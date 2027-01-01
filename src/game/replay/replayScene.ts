@@ -16,8 +16,6 @@ import type { GunnerAim, TapePlayer } from './tapePlayer';
 type SceneModules = Pick<GameModules, 'preloadAircraftModels' | 'createAircraftVisual'>;
 const _inv = new Quaternion();
 const _body = new Vector3();
-/** Where an idle gun is put: ahead, along the fuselage (the visual's own rest pose, within its arcs). */
-const REST = new Vector3(0, 0, -1);
 
 /** A balloon's one-way states, as bits: burning 1, destroyed 2, observer bailed out 4. */
 function balloonFlags(b: BalloonEntity): number {
@@ -184,7 +182,7 @@ export class ReplayScene {
       const a = aims[j];
       const active = a.active && ac.outcome === null;
       if (active) v.setStationAim(a.station, _body.copy(a.direction).applyQuaternion(_inv));
-      else if (laid[j]) v.setStationAim(a.station, REST);
+      else if (laid[j]) v.stowStation?.(a.station);
       laid[j] = active;
     }
   }

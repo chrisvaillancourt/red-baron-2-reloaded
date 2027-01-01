@@ -234,6 +234,8 @@ export interface AircraftVisual {
   readonly stationEyes?: ReadonlyMap<CrewStationId, Vector3>;
   /** Swing a station's gun ring and barrels to point along `aimBody` (body-frame unit vector). */
   setStationAim?(station: CrewStationId, aimBody: Vector3): void;
+  /** Put a station's guns back to that station's own rest pose (an aft gun rests facing aft). */
+  stowStation?(station: CrewStationId): void;
   /**
    * The camera is at this crew station's eye (null: at none): hide the figure of the crew
    * member who works it, as `setCockpitView` hides the pilot. Other figures stay visible.
