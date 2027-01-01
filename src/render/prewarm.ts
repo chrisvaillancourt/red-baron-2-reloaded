@@ -43,9 +43,9 @@ export function instancedStandIns(
 /**
  * Call `draw` with everything in `scene` visible, unculled and non-empty, then put it all back.
  * Objects that choose what to draw by the camera (`isLOD` with `autoUpdate`, like an aircraft's root) are
- * stopped from choosing meanwhile, so that every version is drawn. Leaves `except` and what's under it alone: the hundreds of cached terrain chunks out of view
- * share the material of those in view, and drawing them would only upload them early. A group with
- * stand-ins (`warmsWithStandIns`) has only those revealed, for the same reason.
+ * stopped from choosing meanwhile, so that every version is drawn. Hidden things in `except` stay hidden: the
+ * hundreds of cached terrain chunks out of range share the material of those in range, and drawing them would only
+ * upload them early. A group with stand-ins (`warmsWithStandIns`) has only those revealed, for the same reason.
  */
 export function drawEverythingOnce(scene: Object3D, except: Object3D, draw: () => void): void {
   const undo = revealEverything(scene, except);
@@ -56,13 +56,31 @@ export function drawEverythingOnce(scene: Object3D, except: Object3D, draw: () =
   }
 }
 
-/** Make everything in `scene` but `except` visible, unculled and non-empty; returns what puts it all back. */
+/**
+ * Make everything in `scene` but `except` visible, unculled and non-empty; returns what puts it all back. What is
+ * shown in `except`, and in groups with stand-ins, is only unculled, so that everything around the camera is drawn once:
+ * the new renderer sets each object up the first time it is drawn, and a first look back took 20 ms for that.
+ */
 export function revealEverything(scene: Object3D, except: Object3D | null): () => void {
   const undo: (() => void)[] = [];
+  const uncull = (o: Object3D): void => {
+    if (!o.frustumCulled) return;
+    o.frustumCulled = false;
+    undo.push(() => (o.frustumCulled = true));
+  };
+  /** Draw what is shown under `o` wherever it is, and leave the rest alone. */
+  const drawShown = (o: Object3D): void => {
+    if (!o.visible) return;
+    uncull(o);
+    o.children.forEach(drawShown);
+  };
   const reveal = (o: Object3D): void => {
-    if (o === except) return;
+    if (o === except) return drawShown(o);
     show(o);
-    (STAND_INS.get(o) ?? o.children).forEach(reveal);
+    const standIns = STAND_INS.get(o);
+    if (!standIns) return o.children.forEach(reveal);
+    standIns.forEach(reveal);
+    for (const c of o.children) if (!standIns.includes(c)) drawShown(c);
   };
   const show = (o: Object3D): void => {
     const lod = o as Object3D & { isLOD?: boolean; autoUpdate?: boolean };
@@ -74,10 +92,7 @@ export function revealEverything(scene: Object3D, except: Object3D | null): () =
       o.visible = true;
       undo.push(() => (o.visible = false));
     }
-    if (o.frustumCulled) {
-      o.frustumCulled = false;
-      undo.push(() => (o.frustumCulled = true));
-    }
+    uncull(o);
     if (o instanceof InstancedMesh && o.count === 0) {
       o.count = 1;
       undo.push(() => (o.count = 0));
