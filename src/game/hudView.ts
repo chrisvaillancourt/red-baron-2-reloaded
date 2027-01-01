@@ -220,11 +220,12 @@ export function buildHudView(i: HudBuildInput): HudView {
     const mount = spec.guns[g.mountIndex];
     const sameType = spec.guns.filter((m) => m.type === mount.type).length;
     const side = sameType > 1 ? (mount.position[0] < 0 ? ' L' : ' R') : '';
+    const unlimited = !Number.isFinite(g.roundsLeft); // shown as a full load
     return {
       label: `${GUN_NAMES[mount.type]}${side}`,
-      roundsLeft: Number.isFinite(g.roundsLeft) ? g.roundsLeft : mount.rounds,
+      roundsLeft: unlimited ? mount.rounds : g.roundsLeft,
       capacity: mount.rounds,
-      spares: g.sparesLeft,
+      spares: unlimited ? mount.spareDrums : g.sparesLeft,
       jammed: g.jammed,
       jamClearProgress: g.jamClearProgress,
       reloading: g.reloading > 0 ? Math.max(0.01, Math.min(1, 1 - g.reloading / Math.max(0.1, GUNS[mount.type].drumChangeTime))) : 0,
