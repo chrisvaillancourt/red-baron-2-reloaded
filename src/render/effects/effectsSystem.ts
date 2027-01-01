@@ -48,10 +48,10 @@ const scale = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
 
 /** Smoke albedos (linear): black oily smoke from petrol and oil, grey from a hot engine, pale steam, dust. */
 export const SMOKE = {
-  oil: [0.1, 0.09, 0.08] as RGB,
+  oil: [0.08, 0.072, 0.064] as RGB,
   engine: [0.3, 0.29, 0.28] as RGB,
   steam: [0.72, 0.72, 0.72] as RGB,
-  german: [0.11, 0.1, 0.095] as RGB,
+  german: [0.06, 0.056, 0.052] as RGB,
   british: [0.74, 0.73, 0.7] as RGB,
   dust: [0.36, 0.33, 0.29] as RGB,
   chalk: [0.58, 0.55, 0.48] as RGB,
@@ -289,7 +289,7 @@ export class EffectsSystem {
       drag: 1,
       windFollow: 1,
       lift: 0.04,
-      hard: 0.9,
+      hard: 1,
       dens,
       heat: 3,
       heatTau: 0.06,
@@ -315,7 +315,7 @@ export class EffectsSystem {
         windFollow: 1,
         lift: 0.05,
         spin: rnd(0.3),
-        hard: 0.65,
+        hard: 0.9,
         dens,
       });
     }
@@ -362,7 +362,7 @@ export class EffectsSystem {
         windFollow: 1,
         spin: rnd(0.6),
         heat: 5 + Math.random() * 2,
-        heatTau: 0.45 + Math.random() * 0.4,
+        heatTau: 0.3 + Math.random() * 0.25,
         dens: 0.95,
       });
     }
@@ -544,7 +544,7 @@ export class EffectsSystem {
           life: 5 + Math.random() * 3,
           size0: size * 0.6,
           size1: size * 3,
-          color: scale(dust, 0.9 + Math.random() * 0.2),
+          color: scale(dust, 0.75 + Math.random() * 0.15),
           alpha0: 0.55,
           alpha1: 0,
           drag: 2.2,
@@ -606,7 +606,7 @@ export class EffectsSystem {
         windFollow: 1,
         spin: rnd(0.5),
         heat: 6 + Math.random() * 2,
-        heatTau: 0.9 + Math.random() * 0.9,
+        heatTau: 0.5 + Math.random() * 0.5,
         dens: 0.9,
       });
     }
