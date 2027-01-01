@@ -165,6 +165,8 @@ export class FlightSession {
   });
   private readonly awareness = new PlayerAwareness();
   private paused = false;
+  /** The engines are sounding (audio.update ran since the flight last stood still). */
+  private sounding = false;
   private hudVisible = true;
   private gEffect = 0;
   private frames = 0;
@@ -562,7 +564,7 @@ export class FlightSession {
     if (vis) vis.object.visible = true;
     this.hud.setVisible(false);
     this.touch?.update({ active: false, blocked: true, throttle: 0, stationLabel: '', hasCrew: false, hasBombs: false });
-    // The world stands still, and so does its sound (the pause card's frames bring it back).
+    // The world stands still, and so does its sound (resuming brings it back).
     this.audio.pause();
   }
 
@@ -803,8 +805,12 @@ export class FlightSession {
     this.renderer.render(this.rig.camera);
     this.interp.restore();
     this.pixels.answer(this.renderer, this.rig.camera);
-    this.audio.update(this.rig.camera, player, world, held ? 0 : dtReal, this.rig.inCockpit);
-    if (!held) this.audio.updateBullets(this.combat.bullets);
+    // An update starts the engines again, so a flight that stands still gets none.
+    if (!held) {
+      this.audio.update(this.rig.camera, player, world, dtReal, this.rig.inCockpit);
+      this.audio.updateBullets(this.combat.bullets);
+    } else if (this.sounding) this.audio.pause();
+    this.sounding = !held;
     if (player) {
       this.waypointIndex = advanceWaypoint(player, world, this.waypointIndex);
       this.hud.update(
