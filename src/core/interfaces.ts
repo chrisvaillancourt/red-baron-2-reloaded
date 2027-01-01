@@ -16,6 +16,7 @@ import type { Camera, Object3D, Scene, Vector3 } from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import type { DefenseLauncher } from './defense';
 import type {
+  RendererInfo,
   AircraftEntity,
   AircraftSpec,
   AircraftId,
@@ -175,6 +176,8 @@ export interface WorldRenderer {
   readonly scene: Scene;
   /** three's WebGPURenderer: native WebGPU or its WebGL 2 fallback (src/render/gpuRenderer.ts). */
   readonly renderer: WebGPURenderer;
+  /** Which backend and depth buffer it runs on (optional; for flight reports). */
+  readonly info?: RendererInfo;
   /**
    * Called once if the graphics device or WebGL context is lost (optional). Nothing is drawn after
    * that: three can't restore either backend, so a flight ends or starts a new renderer.
@@ -189,7 +192,7 @@ export interface WorldRenderer {
    * Draw everything in `scene` once, so no shader is compiled mid-flight (optional). Call it last
    * behind the loading screen, whether or not whenReady() came in time.
    */
-  prewarm?(camera: Camera): void;
+  prewarm?(camera: Camera): void | Promise<void>;
   /** Swap a ground-target visual to its wrecked state (optional). */
   setGroundTargetDestroyed?(obj: Object3D): void;
   /** Configure sky/sun/fog/clouds for date & weather. */

@@ -570,7 +570,11 @@ export async function createDefenseScene(
       await renderer.whenReady();
       signal.throwIfAborted(); // Disposing the renderer ends that wait too.
       if (contextLost) throw new Error('Graphics device lost while loading Airfield Defense');
-      renderer.prewarm(camera);
+      // No streaming tick while prewarm has everything revealed.
+      clearInterval(loadingTimer);
+      loadingTimer = undefined;
+      await renderer.prewarm(camera);
+      signal.throwIfAborted();
       return presentation;
     };
     return await Promise.race([ready(), cancelled]);

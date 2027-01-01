@@ -48,6 +48,9 @@ export async function createGpuRenderer(canvas: HTMLCanvasElement, opts: GpuRend
     canvas,
     antialias: opts.antialias,
     powerPreference: 'high-performance',
+    // Opaque canvas: otherwise WebGPU composites it premultiplied with the page, and anything that writes alpha
+    // below 1 (winter crowns through alpha-to-coverage) lets the page show through.
+    alpha: false,
     forceWebGL: backend === 'webgl',
     reversedDepthBuffer: true,
     logarithmicDepthBuffer: true,
@@ -78,4 +81,47 @@ interface WithNodeFrame {
  */
 export function advanceNodeFrame(renderer: WebGPURenderer): void {
   (renderer as unknown as WithNodeFrame)._nodes?.nodeFrame?.update();
+}
+
+/**
+ * Resolve once the graphics card has finished the work submitted so far (the first frame with a cold cache
+ * takes it seconds), so that time is spent behind the loading screen. WebGPU: the queue's own promise. The
+ * fallback: a fence, polled, since `gl.finish()` returns early in some browsers. Gives up after `timeoutMs`.
+ */
+export async function waitForGpu(renderer: WebGPURenderer, timeoutMs = 8000): Promise<void> {
+  const backend = renderer.backend as { device?: GPUDevice; gl?: WebGL2RenderingContext };
+  if (backend.device) {
+    await Promise.race([backend.device.queue.onSubmittedWorkDone(), sleep(timeoutMs)]);
+    return;
+  }
+  const gl = backend.gl;
+  if (!gl || gl.isContextLost()) return;
+  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!sync) return;
+  gl.flush();
+  const t0 = performance.now();
+  try {
+    while (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() - t0 < timeoutMs && !gl.isContextLost())
+      await sleep(4);
+  } finally {
+    gl.deleteSync(sync);
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Dispose a renderer and free its device now. Each flight gets a fresh canvas and device: release it
+ * now rather than when the canvas is garbage-collected, since browsers cap live WebGL contexts (about 16)
+ * and hold the GPU memory meanwhile. three destroys a WebGPU device it asked for itself, but loses a
+ * WebGL context only on a canvas it made, so the fallback's is lost here.
+ */
+export function releaseRenderer(renderer: WebGPURenderer): void {
+  const gl = (renderer.backend as { gl?: WebGL2RenderingContext }).gl;
+  void renderer
+    .dispose()
+    .catch((e: unknown) => console.warn('[render] renderer dispose failed', e))
+    .finally(() => {
+      if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
+    });
 }

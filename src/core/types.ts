@@ -722,6 +722,13 @@ export interface FlightDisplay {
    * draws every page at 30 fps: below 20% charge or whenever unplugged, as the player set it.
    */
   battery?: { charging: boolean; percent: number };
+  /** Which of WebGPURenderer's backends drew the flight, and its depth buffer (absent from older builds). */
+  renderer?: RendererInfo;
+}
+
+export interface RendererInfo {
+  backend: 'webgpu' | 'webgl';
+  depth: 'reversed' | 'logarithmic' | 'standard';
 }
 
 /**

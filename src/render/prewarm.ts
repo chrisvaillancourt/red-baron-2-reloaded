@@ -12,6 +12,16 @@ import { InstancedBufferGeometry, InstancedMesh, type BufferGeometry, type Objec
  * share the material of those in view, and drawing them would only upload them early.
  */
 export function drawEverythingOnce(scene: Object3D, except: Object3D, draw: () => void): void {
+  const undo = revealEverything(scene, except);
+  try {
+    draw();
+  } finally {
+    undo();
+  }
+}
+
+/** Make everything in `scene` but `except` visible, unculled and non-empty; returns what puts it all back. */
+export function revealEverything(scene: Object3D, except: Object3D | null): () => void {
   const undo: (() => void)[] = [];
   const reveal = (o: Object3D): void => {
     if (o === except) return;
@@ -39,9 +49,7 @@ export function drawEverythingOnce(scene: Object3D, except: Object3D, draw: () =
     o.children.forEach(reveal);
   };
   reveal(scene);
-  try {
-    draw();
-  } finally {
+  return () => {
     for (const u of undo) u();
-  }
+  };
 }

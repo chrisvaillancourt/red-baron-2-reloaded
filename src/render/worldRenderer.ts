@@ -22,7 +22,7 @@ import {
 } from 'three';
 import { PMREMGenerator, type CubeRenderTarget, type Node, type WebGPURenderer } from 'three/webgpu';
 import type { BombView, BulletView, WorldQuery, WorldRenderer } from '../core/interfaces';
-import type { BalloonEntity, GameEvent, GraphicsQuality, GroundTargetType, Side, TimeOfDay, Weather } from '../core/types';
+import type { BalloonEntity, RendererInfo, GameEvent, GraphicsQuality, GroundTargetType, Side, TimeOfDay, Weather } from '../core/types';
 import { AerodromeLayer } from './aerodromes';
 import { CloudLayer } from './clouds';
 import { CloudShadows } from './cloudShadows';
@@ -33,11 +33,19 @@ import { hourForTimeOfDay, seasonOf, sunPosition, turbidityFor } from './environ
 import { balloonBurnState, createBalloonVisual, syncBalloonVisual } from './objects/balloon';
 import { CraterGridLoader } from './terrain/craterGridLoader';
 import { createGroundTargetVisual, setGroundTargetDestroyed } from './objects/groundTargets';
-import { advanceNodeFrame, backendOf, createGpuRenderer, depthModeOf, type DepthMode, type RendererBackend } from './gpuRenderer';
+import {
+  backendOf,
+  createGpuRenderer,
+  releaseRenderer,
+  waitForGpu,
+  depthModeOf,
+  type DepthMode,
+  type RendererBackend,
+} from './gpuRenderer';
 import { displayToLinear, hazeColor, hazeDensity, hazeFogNode } from './haze';
 import { releaseGpuResources } from './releaseGpu';
-import { drawOverlay, PostFx, type PostOverlay } from './post/postFx';
-import { drawEverythingOnce } from './prewarm';
+import { PostFx, type PostOverlay } from './post/postFx';
+import { revealEverything } from './prewarm';
 import { gradeFor } from './post/grade';
 import { QUALITY, type QualityPreset } from './quality';
 import { RiverRibbons } from './rivers';
@@ -143,6 +151,8 @@ export class WorldRendererImpl implements WorldRenderer {
   overlay: PostOverlay | null = null;
   /** Post effects (post/postFx.ts), or null on presets without them. */
   readonly post: PostFx | null;
+  /** Draws every frame: the post effects, or on Low only tone mapping with an opaque result. */
+  private readonly output: PostFx;
 
   /** Use createWorldRenderer(): the renderer must have finished `init()`. */
   constructor(renderer: WebGPURenderer, opts: WorldRendererOptions) {
@@ -167,9 +177,18 @@ export class WorldRendererImpl implements WorldRenderer {
     this.pmrem = new PMREMGenerator(this.renderer);
     // Post passes are extra render calls: count the whole frame, reset in render().
     this.renderer.info.autoReset = false;
-    this.post = this.quality.postFx
-      ? new PostFx({ bloom: this.quality.bloom, bloomStrength: 0.32, bloomThreshold: 0.8, bloomRadius: 0.5, vignette: 0.22, grain: 0.018 })
-      : null;
+    this.output = new PostFx({
+      effects: this.quality.postFx,
+      bloom: this.quality.bloom,
+      bloomStrength: 0.32,
+      bloomThreshold: 0.8,
+      bloomRadius: 0.5,
+      vignette: 0.22,
+      grain: 0.018,
+    });
+    this.post = this.quality.postFx ? this.output : null;
+    // Clear to transparent: an overlay pass is laid over the scene by its alpha. The canvas itself is opaque.
+    this.renderer.setClearColor(0x000000, 0);
 
     this.scene.add(this.sky);
     this.scene.fog = new FogExp2(0xb0b8c0, 0.00005);
@@ -422,14 +441,8 @@ export class WorldRendererImpl implements WorldRenderer {
     const t0 = performance.now();
     this.renderer.info.reset();
     const dt = Math.min(0.1, this.frameTimes[this.frameTimes.length - 1] / 1000);
-    if (this.post) {
-      this.post.overlay = this.overlay;
-      this.post.render(this.renderer, this.scene, camera, dt);
-    } else {
-      advanceNodeFrame(this.renderer);
-      this.renderer.render(this.scene, camera);
-      if (this.overlay) drawOverlay(this.renderer, this.overlay);
-    }
+    this.output.overlay = this.overlay;
+    this.output.render(this.renderer, this.scene, camera, dt);
     this.lastCpu.render = performance.now() - t0;
     this.timings.render = (this.timings.render ?? 0) * 0.9 + this.lastCpu.render * 0.1;
   }
@@ -466,11 +479,32 @@ export class WorldRendererImpl implements WorldRenderer {
     });
   }
 
-  /** Compile the shaders of everything now in `scene`, hidden or not (loading screens call it last; see prewarm.ts). */
-  prewarm(camera: Camera): void {
+  /**
+   * Build every pipeline and upload every buffer of everything now in `scene` (and the overlay), hidden or not,
+   * and wait for the graphics card to finish, so nothing is compiled in flight (loading screens call it last; see
+   * prewarm.ts). It draws through render(), so what it builds is what the flight uses: the same post pass
+   * target and sample count, the same lights and shadow map. compileAsync first lets the fallback compile its
+   * programs in parallel where the browser can (KHR_parallel_shader_compile).
+   */
+  async prewarm(camera: Camera): Promise<void> {
     if (this.deviceLost) return;
-    drawEverythingOnce(this.scene, this.terrain.group, () => this.renderer.render(this.scene, camera));
+    const undo = revealEverything(this.scene, this.terrain.group);
+    const undoOverlay = this.overlay ? revealEverything(this.overlay.scene, null) : () => {};
+    try {
+      await this.renderer.compileAsync(this.scene, camera);
+      if (this.overlay) await this.renderer.compileAsync(this.overlay.scene, this.overlay.camera);
+      if (!this.deviceLost) this.render(camera);
+    } finally {
+      undoOverlay();
+      undo();
+    }
+    if (this.deviceLost) return;
     this.render(camera); // never leave that frame on the screen
+    await waitForGpu(this.renderer);
+  }
+
+  get info(): RendererInfo {
+    return { backend: this.backend, depth: depthModeOf(this.renderer) };
   }
 
   stats(): WorldRendererStats {
@@ -507,7 +541,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.towns.dispose();
     this.envTarget?.dispose();
     this.pmrem.dispose();
-    this.post?.dispose();
+    this.output.dispose();
     this.mask.texture.dispose();
     this.grainTexture.dispose();
     this.effects.dispose();
@@ -516,22 +550,6 @@ export class WorldRendererImpl implements WorldRenderer {
     this.renderer.onDeviceLost = () => {};
     releaseRenderer(this.renderer);
   }
-}
-
-/**
- * Dispose a renderer and free its device now. Each flight gets a fresh canvas and device: release it
- * now rather than when the canvas is garbage-collected, since browsers cap live WebGL contexts (about 16)
- * and hold the GPU memory meanwhile. three destroys a WebGPU device it asked for itself, but loses a
- * WebGL context only on a canvas it made, so the fallback's is lost here.
- */
-export function releaseRenderer(renderer: WebGPURenderer): void {
-  const gl = (renderer.backend as { gl?: WebGL2RenderingContext }).gl;
-  void renderer
-    .dispose()
-    .catch((e: unknown) => console.warn('[render] renderer dispose failed', e))
-    .finally(() => {
-      if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
-    });
 }
 
 /** Start a renderer on `canvas` and build the world on it; rejects if the renderer can't start. */
