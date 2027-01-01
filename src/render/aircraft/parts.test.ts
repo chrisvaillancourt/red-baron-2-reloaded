@@ -99,3 +99,25 @@ describe('fixed aircraft parts drawn together', () => {
     });
   }
 });
+
+describe('close-up detail of the finer models', () => {
+  for (const id of ['sopwith_camel', 'albatros_dv'] as const)
+    it(`${id}: cockpit, engine and gear detail are drawn with the fixed parts; the rotary's fins spin with it`, async () => {
+      const root = await model(id);
+      bakeFixedParts(root);
+      const undrawn = new Set(meshes(root, false).map((m) => (m.parent?.name === root.name ? m.name : (m.parent?.name ?? m.name))));
+      const all = (n: string) => root.getObjectByName(n);
+      for (const n of ['CockpitDetail', 'GearDetail', ...(id === 'albatros_dv' ? ['EngineDetail'] : [])]) {
+        expect(all(n), n).toBeDefined();
+        expect(
+          [...undrawn].some((u) => u.startsWith(n)),
+          n,
+        ).toBe(true);
+      }
+      if (id === 'sopwith_camel') {
+        const fins = all('RotaryDetail')!;
+        expect(fins.parent?.name).toBe('Propeller');
+        expect(meshes(fins, true).length).toBeGreaterThan(0);
+      }
+    });
+});

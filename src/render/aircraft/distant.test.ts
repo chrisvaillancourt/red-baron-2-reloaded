@@ -170,6 +170,19 @@ describe('the distant shape', () => {
     });
   }
 
+  for (const id of ['albatros_dv', 'sopwith_camel', 'bristol_f2b'] as const)
+    it(`${id}: leaves out the close-up detail of the finer models`, async () => {
+      const t = await template(id);
+      const details: Object3D[] = [];
+      t.traverse((o) => {
+        if (/^(Cockpit|Engine|Gear|Rotary)Detail$/.test(o.name)) details.push(o);
+      });
+      expect(details.map((d) => d.name)).toEqual(expect.arrayContaining(['CockpitDetail', 'GearDetail']));
+      const bare = await template(id);
+      for (const n of details.map((d) => d.name)) bare.getObjectByName(n)!.removeFromParent();
+      expect(buildDistantShape(t).triangles).toBe(buildDistantShape(bare).triangles);
+    });
+
   it('is worked out once per template', async () => {
     const t = await template('sopwith_camel');
     expect(distantShape(t)).toBe(distantShape(t));

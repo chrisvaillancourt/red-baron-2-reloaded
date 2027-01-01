@@ -32,12 +32,16 @@ export type BreakingPart = keyof typeof BREAKING_PARTS;
 export function takesHoles(mesh: Mesh): boolean {
   return (
     !/^(Aileron|Elevator|Rudder|Propeller|PropBlades|RotaryEngine|Bombs_|Gun_|Fixed_)/.test(mesh.name) &&
-    !/Gauge|Pilot|Gunner|Cockpit/.test(mesh.name)
+    !/Gauge|Pilot|Gunner|Cockpit|Detail/.test(mesh.name)
   );
 }
 
-/** Parts that never move, break off or get hidden on their own. Anything not named here is left alone. */
-const FIXED = /^(Fuselage|Coaming|Cowling|Engine(_[LR])?|Firewall|Struts|Wires|Undercarriage|Wheels|Guns|CockpitInterior|Gauge_\w+)$/;
+/**
+ * Parts that never move, break off or get hidden on their own. Anything not named here is left alone.
+ * The `…Detail` meshes are the small parts seen up close (docs/models.md), which the distant version leaves out.
+ */
+const FIXED =
+  /^(Fuselage|Coaming|Cowling|Engine(_[LR])?|Firewall|Struts|Wires|Undercarriage|Wheels|Guns|CockpitInterior|Gauge_\w+|CockpitDetail|EngineDetail|GearDetail)$/;
 
 const FIXED_GAUGES = 'Fixed_Gauges';
 

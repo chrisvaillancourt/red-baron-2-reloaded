@@ -154,7 +154,7 @@ function sharedMaterials(finish: SurfaceFinish): Record<string, Material> {
         roughness: 0.05,
         metalness: 0.3,
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.3,
         name: 'Glass',
       }),
       Bomb: new MeshStandardMaterial({ color: 0x55583f, metalness: 0.35, roughness: 0.55, name: 'Bomb' }),
