@@ -62,4 +62,24 @@ describe('ParticlePool', () => {
     expect(d.length).toBe(5);
     for (let i = 1; i < d.length; i++) expect(d[i]).toBeLessThanOrEqual(d[i - 1]);
   });
+
+  it('stays back to front in every frame while puffs are born and die and the camera moves (no popping)', () => {
+    // A burning aircraft's trail: a puff or two born each frame along a line, the oldest dying, the camera
+    // flying alongside. The old rule sorted every third frame and drew the pool unsorted whenever its count had
+    // changed, so flame and smoke swapped places from one frame to the next.
+    const p = new ParticlePool(400, false);
+    const cam = new PerspectiveCamera();
+    let unsorted = 0;
+    for (let f = 0; f < 60; f++) {
+      const z = -f * 0.8;
+      for (let k = 0; k < 1 + (f % 2); k++)
+        p.spawn({ x: 0, y: 0, z: z + k * 0.4, life: 0.5 + (f % 5) * 0.1, size0: 1, size1: 2, color: [0, 0, 0] });
+      cam.position.set(12, 2, z + 10 - f * 0.3);
+      p.update(1 / 30, new Vector3(), cam, true);
+      const P = p.mesh.geometry.getAttribute('iPos').array as Float32Array;
+      const d = Array.from({ length: p.count }, (_, o) => Math.hypot(P[o * 4] - 12, P[o * 4 + 1] - 2, P[o * 4 + 2] - cam.position.z));
+      if (d.some((v, i) => i > 0 && v > d[i - 1] + 0.02)) unsorted++;
+    }
+    expect(unsorted).toBe(0);
+  });
 });

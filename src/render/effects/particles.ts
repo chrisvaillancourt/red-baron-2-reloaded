@@ -368,6 +368,11 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
   return withUniforms(mat, u);
 }
 
+/** Particles a pool may hold: the sort packs an index below this into each key. */
+const KEY_SLOTS = 2 ** 20;
+/** The farthest distance the sort tells apart, in centimeters (10,000 km): keys stay exact doubles. */
+const KEY_MAX_CM = 1e9;
+
 export class ParticlePool {
   readonly mesh: Mesh;
   private readonly cap: number;
@@ -383,6 +388,8 @@ export class ParticlePool {
   private readonly phys: Float32Array; // drag, lift, windFollow, spin
   private readonly misc: Float32Array; // rot, shape, stretch, seed
   private readonly fxs: Float32Array; // heat, heatTau, hard, dens
+  /** Sort keys: distance to the camera in centimeters, times KEY_SLOTS, plus the particle's index. */
+  private readonly keys: Float64Array;
   // GPU attributes
   private readonly aPos: InstancedBufferAttribute;
   private readonly aCol: InstancedBufferAttribute;
@@ -391,7 +398,6 @@ export class ParticlePool {
   private readonly aFx: InstancedBufferAttribute;
   private readonly geo: InstancedBufferGeometry;
   readonly material: ParticleMaterial;
-  private sortCounter = 0;
 
   constructor(capacity: number, additive: boolean, opts: ParticleOptions = {}) {
     this.cap = capacity;
@@ -405,6 +411,8 @@ export class ParticlePool {
     this.phys = new Float32Array(capacity * 4);
     this.misc = new Float32Array(capacity * 4);
     this.fxs = new Float32Array(capacity * 4);
+    this.keys = new Float64Array(capacity);
+    if (capacity > KEY_SLOTS) throw new Error(`A particle pool holds at most ${KEY_SLOTS}.`);
     const quad = new PlaneGeometry(2, 2);
     this.geo = new InstancedBufferGeometry();
     this.geo.index = quad.index;
@@ -526,29 +534,31 @@ export class ParticlePool {
       }
       this.misc[i * 4] += this.phys[i * 4 + 3] * dt;
     }
-    // Back-to-front order for alpha pools (every few frames).
-    let order: number[] | null = null;
-    if (sort && this.n > 1 && this.sortCounter++ % 3 === 0) {
+    // Back-to-front order for alpha pools, every frame: a flame and the smoke round it swap places as the camera
+    // moves and as puffs are born and die, and an order kept from an earlier frame (the old rule sorted every third
+    // frame, and reused that order only while the count held) pops. Each key is the distance in centimeters above
+    // the particle's index, so the typed array's own numeric sort (no comparator, no garbage) orders them, nearest
+    // first; the loop below reads them from the far end.
+    const keys = sort && this.n > 1 ? this.keys.subarray(0, this.n) : null;
+    if (keys) {
       const cx = camera.position.x,
         cy = camera.position.y,
         cz = camera.position.z;
-      const d = new Float32Array(this.n);
       for (let i = 0; i < this.n; i++) {
         const dx = this.pos[i * 3] - cx,
           dy = this.pos[i * 3 + 1] - cy,
           dz = this.pos[i * 3 + 2] - cz;
-        d[i] = dx * dx + dy * dy + dz * dz;
+        keys[i] = Math.min(KEY_MAX_CM, Math.floor(Math.sqrt(dx * dx + dy * dy + dz * dz) * 100)) * KEY_SLOTS + i;
       }
-      order = Array.from({ length: this.n }, (_, i) => i).sort((a, b) => d[b] - d[a]);
-      this.lastOrder = order;
-    } else if (sort && this.lastOrder && this.lastOrder.length === this.n) order = this.lastOrder;
+      keys.sort();
+    }
     const P = this.aPos.array as Float32Array;
     const C = this.aCol.array as Float32Array;
     const M = this.aMisc.array as Float32Array;
     const V = this.aVel.array as Float32Array;
     const X = this.aFx.array as Float32Array;
     for (let o = 0; o < this.n; o++) {
-      const i = order ? order[o] : o;
+      const i = keys ? keys[this.n - 1 - o] % KEY_SLOTS : o;
       const t = this.age[i] / this.life[i];
       const s = this.size[i * 2] + (this.size[i * 2 + 1] - this.size[i * 2]) * Math.sqrt(t);
       const a0 = this.alpha[i * 2],
@@ -583,8 +593,6 @@ export class ParticlePool {
       a.needsUpdate = true;
     }
   }
-
-  private lastOrder: number[] | null = null;
 
   dispose(): void {
     this.geo.dispose();
