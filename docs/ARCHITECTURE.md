@@ -215,7 +215,7 @@ its own dev server. Limits are in `tools/playtest/perf-limits.json`; exit 0 is w
   draws bursts of 24 drawings, waits for the GPU once a burst, and draws "everything", then
   "everything but" the ground, trees, towns, clouds, effects, aerodromes, sea with rivers and roads,
   sky, aircraft, the shadow map or the glow and grade, and "everything" a second time. Each batch
-  starts the list at a different place, so that no part always follows the same one. A part left
+  starts the list at a different part, so that none always has the same place in it. A part left
   out is hidden and its matrices are not updated, since three updates those of hidden objects too;
   the shadow map is kept from the last drawing, through the sun's own `shadow.autoUpdate`, which
   both renderers read. The table gives median ms a drawing with its spread over seven batches, what
