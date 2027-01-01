@@ -508,9 +508,8 @@ function cardClump(s: number, r: () => number, cell: number, upright = false): B
 
 /** A small, lumpy solid clump: a jittered twenty-sided ball. */
 function lumpClump(s: number, seed: number): BufferGeometry {
-  const g = jitterSphere(new IcosahedronGeometry(1, 0), 0.5, seed)
-    .scale(s, s * 0.85, s)
-    .toNonIndexed();
+  // An icosahedron is made without an index: three warns at toNonIndexed on it.
+  const g = ni(jitterSphere(new IcosahedronGeometry(1, 0), 0.5, seed).scale(s, s * 0.85, s));
   withUv(g);
   return g;
 }
@@ -535,10 +534,9 @@ export function leafyTreeGeometry(kind: TreeKind, style: CrownStyle = LEAFY_STYL
     if (style === 'cards') {
       // The dark core keeps the middle of the crown from being see-through and gives it its shadowed inside.
       // A flame's core is finer: as a twenty-sided ball drawn out to 15 m its outline was a zigzag.
-      const core = new IcosahedronGeometry(1, sp.flame ? 1 : 0)
-        .scale(m.r[0] * coreShare, m.r[1] * coreShare, m.r[2] * coreShare)
-        .translate(...m.c)
-        .toNonIndexed();
+      const core = ni(
+        new IcosahedronGeometry(1, sp.flame ? 1 : 0).scale(m.r[0] * coreShare, m.r[1] * coreShare, m.r[2] * coreShare).translate(...m.c),
+      );
       parts.push(shadeCrownPart(flameShape(core, m, sp.flame), m, body, 0, top, false));
     }
     // Solid lumps are 20 triangles to a card clump's 6: fewer and larger, for the same budget.
@@ -616,10 +614,10 @@ export const LEAF_GLOW = 0.05;
  */
 export const GLOW_EDGE = { middle: 0.1, edge: 6 };
 
-/** Tell the tree materials where the sun is and how bright its light is (linear, times intensity). */
-export function setTreeSun(towardSun: Vector3, light: Color): void {
+/** Tell the tree materials where the sun is and how bright its light is (linear colour, times `intensity`). Allocates nothing. */
+export function setTreeSun(towardSun: Vector3, light: Color, intensity = 1): void {
   sunToward.value.copy(towardSun).normalize();
-  sunLight.value.copy(light);
+  sunLight.value.copy(light).multiplyScalar(intensity);
 }
 
 /** Single leaves across a card's uv square: 11 to a card of 1.4 to 1.8 m, so leaves of about 13 to 16 cm. */

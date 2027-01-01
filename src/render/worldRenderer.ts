@@ -328,7 +328,7 @@ export class WorldRendererImpl implements WorldRenderer {
     const golden = this.sunShadows ? goldenLight(el) : { sun: 1, sky: 1 };
     this.sun.intensity = sunlight * golden.sun;
     // Leaves lit from behind glow in the sun's light (treeShapes.ts): a uniform of the settled tree materials.
-    setTreeSun(this.sunDirection, this.sun.color.clone().multiplyScalar(this.sun.intensity));
+    setTreeSun(this.sunDirection, this.sun.color, this.sun.intensity);
 
     // Image-based ambient from the sky.
     this.renderEnvironment(sunlight);
