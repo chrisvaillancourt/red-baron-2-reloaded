@@ -81,7 +81,7 @@ world.render(camera);
 ```
 
 * Add aircraft visuals etc. to `world.scene`. Sun shadows follow the camera (±220 m), so only nearby casters matter; set `castShadow` on aircraft.
-* Loading screen: keep calling `update()` with the start camera and `await world.whenReady()` (resolves when no terrain chunks are pending). A worker that fails, such as one whose script won't load, never holds it up: its share goes to the other workers or is built on the main thread, a little each frame.
+* Loading screen: keep calling `update()` with the start camera and `await world.whenReady()` (resolves when no terrain chunks, near tree cells, town tiles within `townDetailDistance` or bushy hedgerow cells within 450 m are pending; farther town tiles and hedges stream in during the first seconds of flight, nearest first). A worker that fails, such as one whose script won't load, never holds it up: its share goes to the other workers or is built on the main thread, a little each frame.
 * Balloons: `scene.add(world.createBalloonVisual(b))`; `update()` syncs position, tether length and burning state for every visual it created (keyed by balloon id).
 * Ground targets: `o = world.createGroundTargetVisual(type, side)`; set `o.position` and `o.rotation.y = -heading` (models face −Z). On death call `setGroundTargetDestroyed(o)` from `src/render/objects/groundTargets`.
 * Models built from many small fixed parts (ground targets, the buildings of an aerodrome) go through `bakeStatic` (`objects/bakeStatic.ts`): one mesh per material and shadow setting, made once and its geometry shared by every copy. Keep a part that moves by itself (a windsock) out of it.

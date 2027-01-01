@@ -65,7 +65,8 @@ export async function settleView({ name, woods, hedges, timeoutMs }) {
     await frame();
     const s = world.stats();
     const now = `${s.drawCalls}/${s.triangles}`;
-    const idle = s.terrainPending === 0 && world.trees.pendingCount === 0 && world.towns.pendingCount === 0;
+    const idle =
+      s.terrainPending === 0 && world.trees.pendingCount === 0 && world.towns.pendingCount === 0 && world.hedges.pendingCount === 0;
     if (!idle || now !== last) {
       frames = 0;
       since = performance.now();

@@ -450,14 +450,19 @@ export class WorldRendererImpl implements WorldRenderer {
     setGroundTargetDestroyed(obj);
   }
 
-  /** Resolves once terrain, near trees and town tiles around the camera have streamed in, or when disposed (loading screens keep calling update()). */
+  /**
+   * Resolves once terrain, near trees, the town tiles within `townDetailDistance` and the near hedgerow cells
+   * around the camera have streamed in, or when disposed (loading screens keep calling update()). Farther town
+   * tiles and hedges follow in the first seconds of flight, nearest first.
+   */
   async whenReady(): Promise<void> {
     await this.terrain.whenReady();
     await this.craterGrids.whenReady();
     await new Promise<void>((resolve) => {
       const t0 = performance.now();
       const check = () => {
-        if ((this.trees.pendingCount === 0 && this.towns.pendingCount === 0) || performance.now() - t0 > 8000) resolve();
+        const ready = this.trees.pendingCount === 0 && this.towns.nearPendingCount === 0 && this.hedges.nearPendingCount === 0;
+        if (ready || performance.now() - t0 > 8000) resolve();
         else setTimeout(check, 40);
       };
       check();

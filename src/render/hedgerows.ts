@@ -45,6 +45,8 @@ export class HedgeLayer {
   private readonly inFlight = new Set<string>();
   /** Cells in range still waiting to be built. */
   pendingCount = 0;
+  /** Those of them that get the bushy shape (within `NEAR_DIST`), which a loading screen waits for. */
+  nearPendingCount = 0;
   /** Diagnostics: cells built since last read. */
   readonly perf = { built: 0 };
 
@@ -141,7 +143,8 @@ export class HedgeLayer {
     const effR = agl > MAX_AGL ? 0 : R;
     this.batches.view({ x: cam.x, z: cam.z, lift: Math.max(0, agl - 50), drawRadius: effR });
     const wanted: (MissingCell & { d: number })[] = [];
-    let missing = 0;
+    let missing = 0,
+      near = 0;
     if (effR > 0) {
       const cx = Math.floor(cam.x / HEDGE_CELL),
         cz = Math.floor(cam.z / HEDGE_CELL);
@@ -155,6 +158,7 @@ export class HedgeLayer {
           const key = `${cx + i},${cz + j}`;
           if (this.batches.has(key)) continue;
           missing++;
+          if (d < NEAR_DIST) near++;
           if (!this.inFlight.has(key)) wanted.push({ key, ix: cx + i, iz: cz + j, d });
         }
     }
@@ -162,6 +166,8 @@ export class HedgeLayer {
     const built = this.batches.size;
     this.pool.start(wanted);
     this.pendingCount = missing - (this.batches.size - built);
+    // Built on the main thread in start (no worker): near cells come first.
+    this.nearPendingCount = Math.max(0, near - (this.batches.size - built));
     // Drop cells far behind.
     if (this.batches.size > 200) {
       const gone: string[] = [];
@@ -174,5 +180,6 @@ export class HedgeLayer {
     this.pool.dispose();
     this.batches.dispose();
     this.pendingCount = 0;
+    this.nearPendingCount = 0;
   }
 }

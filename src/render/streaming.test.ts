@@ -6,7 +6,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Vector3, type Object3D } from 'three';
+import { TOWNS_WORLD } from '../world/landuse';
 import { QUALITY } from './quality';
+import { terrainHeightAt } from '../world/terrain';
+import { HedgeLayer } from './hedgerows';
 import { TownLayer } from './towns';
 import { TreeLayer } from './trees';
 
@@ -82,6 +85,24 @@ describe('TownLayer streaming', () => {
     for (const g of near) expect(g.visible && g.parent === tw.group).toBe(false);
   });
 
+  it('tells a loading screen when the tiles near the camera are in, before the far ones', () => {
+    const q = { ...QUALITY.low };
+    const tw = new TownLayer('1917-06-01', q);
+    const arras = TOWNS_WORLD.find((t) => t.name === 'Arras')!;
+    const cam = new Vector3(arras.x, 300, arras.z);
+    let nearAt = -1,
+      f = 0;
+    do {
+      tw.update(cam);
+      f++;
+      if (nearAt < 0 && tw.nearPendingCount === 0) nearAt = f;
+    } while (tw.pendingCount > 0 && f < FRAME_CAP);
+    expect(tw.pendingCount).toBe(0);
+    // One tile a frame here, nearest first: the one under the camera, and few more.
+    expect(nearAt).toBeGreaterThan(0);
+    expect(nearAt).toBeLessThan(f / 2);
+  });
+
   it('releases tiles left behind on a long flight', () => {
     const tw = new TownLayer('1917-06-01', { ...QUALITY.low });
     const cam = new Vector3();
@@ -98,5 +119,49 @@ describe('TownLayer streaming', () => {
     cam.set(0, 300, 0);
     expect(settle(tw, cam)).toBeLessThan(FRAME_CAP);
     expect(tw.group.children.some((g) => g.visible)).toBe(true);
+  });
+});
+
+describe('HedgeLayer streaming', () => {
+  // 60 m over the hedged fields west of Poperinghe.
+  const over = () => new Vector3(-3800, terrainHeightAt(-3800, -61000) + 60, -61000);
+  const cells = (h: HedgeLayer) => h.takePerf().hedgeCells;
+
+  it('tells a loading screen when the near cells are in, before the far ones', () => {
+    const h = new HedgeLayer('1917-06-01', { ...QUALITY.high });
+    const cam = over();
+    let nearAt = -1,
+      f = 0;
+    do {
+      h.update(cam);
+      f++;
+      if (nearAt < 0 && h.nearPendingCount === 0) nearAt = f;
+    } while (h.pendingCount > 0 && f < FRAME_CAP);
+    expect(h.pendingCount).toBe(0);
+    expect(nearAt).toBeGreaterThan(0);
+    expect(nearAt).toBeLessThan(f / 2);
+    h.dispose();
+  });
+
+  it('builds again for a new date, and drops cells far behind on a long flight', { timeout: 60_000 }, () => {
+    const h = new HedgeLayer('1917-06-01', { ...QUALITY.medium });
+    const cam = over();
+    settle(h, cam);
+    const n = cells(h);
+    expect(n).toBeGreaterThan(5);
+    h.setDate('1918-04-10');
+    h.update(cam);
+    expect(h.pendingCount).toBeGreaterThan(0);
+    settle(h, cam);
+    expect(cells(h)).toBe(n);
+    let peak = 0;
+    for (let k = 0; k < 160; k++) {
+      cam.x += 500;
+      cam.y = terrainHeightAt(cam.x, cam.z) + 60;
+      h.update(cam);
+      peak = Math.max(peak, cells(h));
+    }
+    expect(peak).toBeLessThan(260);
+    h.dispose();
   });
 });

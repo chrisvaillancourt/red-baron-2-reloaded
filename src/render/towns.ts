@@ -188,8 +188,13 @@ export class TownLayer {
   /** Tile placement runs in a worker: a city tile takes longer than a frame has to spare. */
   private readonly pool: WorkerPool<Tile, TownTileRequest, TownTileData>;
 
-  /** Tiles in range still waiting to be built (for loading screens). */
+  /** Tiles in range still waiting to be built. */
   pendingCount = 0;
+  /**
+   * Those of them with ground within the preset's `townDetailDistance` of the camera, which a loading screen waits
+   * for. The rest stream in during the first seconds of flight, nearest first: a city tile takes up to 0.2 s.
+   */
+  nearPendingCount = 0;
   private readonly checkedAt = new Vector3(Infinity, 0, 0);
   /** Diagnostics: worst main-thread tile build/upload since last read. */
   buildMaxMs = 0;
@@ -281,6 +286,10 @@ export class TownLayer {
     this.pool.start(wanted.filter((t) => !t.built && !t.requested));
     this.buildMaxMs = Math.max(this.buildMaxMs, performance.now() - t0);
     this.pendingCount = wanted.reduce((n, t) => n + (t.built ? 0 : 1), 0);
+    this.nearPendingCount = wanted.reduce(
+      (n, t) => n + (!t.built && Math.hypot(t.cx - cam.x, t.cz - cam.z) - TILE * 0.71 < this.q.townDetailDistance ? 1 : 0),
+      0,
+    );
     // Release tiles left behind. Wanted tiles have centres within R + TILE/2 of
     // the camera on each axis; the extra margin stops edge tiles thrashing.
     const keep = R + TILE * 2;
@@ -339,5 +348,6 @@ export class TownLayer {
   dispose(): void {
     this.pool.dispose();
     this.pendingCount = 0;
+    this.nearPendingCount = 0;
   }
 }
