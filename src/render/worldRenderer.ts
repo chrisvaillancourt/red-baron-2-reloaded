@@ -318,7 +318,8 @@ export class WorldRendererImpl implements WorldRenderer {
     this.terrainMaterial.setPalette(PALETTES[seasonOf(date).name]);
     const ground = groundStateFor(date, timeOfDay, weather);
     this.terrainMaterial.setGround(ground, this.sunDirection);
-    roofSnow.value = this.quality.richGround ? Math.min(1, ground.snow * 1.2) * (1 - 0.6 * ground.thaw) : 0;
+    this.roofSnowK = this.quality.richGround ? Math.min(1, ground.snow * 1.2) * (1 - 0.6 * ground.thaw) : 0;
+    roofSnow.value = this.roofSnowK;
     this.aerodromes.setSnow(this.quality.richGround ? Math.min(1, ground.snow * 1.4) * (1 - 0.7 * ground.thaw) : 0);
     this.aerodromes.setGrassColor(PALETTES[seasonOf(date).name].pasture);
 
@@ -425,16 +426,33 @@ export class WorldRendererImpl implements WorldRenderer {
   }
 
   private readonly hazeDisplay = new Color(-1, -1, -1);
+  /** This renderer's values of the module-level uniforms every world renderer shares (applySharedUniforms). */
+  private roofSnowK = 0;
+  private readonly hazeLinear = new Color();
+  private hazeDensityK = 0;
   /**
    * Set haze.ts's uniforms: scene.fog's density, and the linear color that tone-maps to `display` (today's fog
    * color was a display value, mixed in after tone mapping). scene.fog keeps the display color sRGB-decoded.
    */
   private syncHaze(display: Color = this.fogDisplay): void {
-    hazeDensity.value = (this.scene.fog as FogExp2).density;
-    if (display.equals(this.hazeDisplay)) return;
-    this.hazeDisplay.copy(display);
-    const lin = displayToLinear([display.r, display.g, display.b], this.renderer.toneMappingExposure);
-    hazeColor.value.setRGB(lin[0], lin[1], lin[2]);
+    this.hazeDensityK = (this.scene.fog as FogExp2).density;
+    if (!display.equals(this.hazeDisplay)) {
+      this.hazeDisplay.copy(display);
+      const lin = displayToLinear([display.r, display.g, display.b], this.renderer.toneMappingExposure);
+      this.hazeLinear.setRGB(lin[0], lin[1], lin[2]);
+    }
+    this.applySharedUniforms();
+  }
+
+  /**
+   * Write this renderer's snow and haze into the module-level uniforms (facades.ts, haze.ts), before each drawing:
+   * another renderer may have written its own since, such as one a recovery started too late and threw away
+   * (rendererRecovery.ts), and a value written once would stay in this one's picture.
+   */
+  private applySharedUniforms(): void {
+    roofSnow.value = this.roofSnowK;
+    hazeDensity.value = this.hazeDensityK;
+    hazeColor.value.copy(this.hazeLinear);
   }
 
   private syncBalloons(world: WorldQuery, dt: number): void {
@@ -478,6 +496,7 @@ export class WorldRendererImpl implements WorldRenderer {
     if (this.deviceLost) return;
     const t0 = performance.now();
     this.renderer.info.reset();
+    this.applySharedUniforms();
     const dt = Math.min(0.1, this.frameTimes[this.frameTimes.length - 1] / 1000);
     // The painted ground first (paintedGround.ts): the strips that came into range, then stale land use within a budget.
     const painted = this.terrainMaterial.painted;
@@ -532,6 +551,7 @@ export class WorldRendererImpl implements WorldRenderer {
     const painted = this.terrainMaterial.painted;
     const cam = this.lastCamera;
     if (painted && cam && !this.deviceLost) {
+      this.applySharedUniforms();
       cam.updateMatrixWorld();
       for (let i = 0; i < 20 && !painted.idle; i++) painted.update(this.renderer, cam, this.terrain.group, Infinity);
     }

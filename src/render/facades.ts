@@ -46,8 +46,8 @@ import {
 } from 'three/tsl';
 
 /**
- * Snow lying on the roofs, 0..1, so that they agree with the ground (groundState.ts; the world renderer sets it, and
- * leaves it 0 on Low). In renderGroup: the town materials are settled.
+ * Snow lying on the roofs, 0..1, so that they agree with the ground (groundState.ts; each world renderer writes its
+ * own value before every drawing, 0 on Low). In renderGroup: the town materials are settled.
  */
 export const roofSnow = uniform(0).setGroup(renderGroup);
 
