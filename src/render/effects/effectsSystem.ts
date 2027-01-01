@@ -72,6 +72,8 @@ const FLAME_LENGTH = 17;
  * the flame's tail, some 8 to 15 m back, and is black and thick a few meters past it.
  */
 const SMOKE_TAKEOVER = 20;
+/** How much wider a burning aircraft's flame is drawn at 400 m and beyond than up close (flameSheet). */
+const FLAME_FAR_GROWTH = 1.7;
 
 /**
  * Where engine `e` exhausts, body frame (forward −Z): at a twin's nacelle, behind the crew
@@ -911,7 +913,10 @@ export class EffectsSystem {
     const p = ac.state.position;
     const v = ac.state.velocity;
     const speed = v.length();
-    const life = Math.min(0.9, Math.max(0.36, FLAME_LENGTH / Math.max(1, speed)));
+    // Seen from afar the flame grows, up to FLAME_FAR_GROWTH times as wide and about a third longer by 400 m, so
+    // a burning target still reads as burning at 200 to 400 m, where the true flame is a few pixels.
+    const far = 1 + (FLAME_FAR_GROWTH - 1) * Math.min(1, Math.max(0, (p.distanceTo(this.camPos) - 60) / 340));
+    const life = Math.min(0.9, Math.max(0.36, FLAME_LENGTH / Math.max(1, speed))) * (0.5 + 0.5 * far);
     let acc = (this.flameAcc.get(ac.id) ?? 0) + moved;
     let gap = this.flameGap.get(ac.id) ?? FLAME_GAP;
     let guard = 0;
@@ -938,8 +943,8 @@ export class EffectsSystem {
           vy: v.y * 0.3 + rise + 1.2 + Math.random() * 1.8,
           vz: v.z * 0.3 + sz * out,
           life: l,
-          size0: 0.5 + Math.random() * 0.3,
-          size1: 1.3 + Math.random() * 0.6,
+          size0: (0.5 + Math.random() * 0.3) * Math.sqrt(far),
+          size1: (1.3 + Math.random() * 0.6) * Math.sqrt(far),
           color: FLAME,
           alpha0: 0.9,
           alpha1: 0.6,
@@ -960,8 +965,8 @@ export class EffectsSystem {
         vy: v.y * 0.33 + rise + Math.random() * 0.8,
         vz: v.z * 0.33 + sz * rnd(0.9),
         life: life * (0.6 + Math.random() * 0.4),
-        size0: 0.9 + Math.random() * 0.35,
-        size1: 2.1 + Math.random() * 0.8,
+        size0: (0.9 + Math.random() * 0.35) * far,
+        size1: (2.1 + Math.random() * 0.8) * far,
         color: FLAME,
         alpha0: 0.95,
         alpha1: 0.7,
