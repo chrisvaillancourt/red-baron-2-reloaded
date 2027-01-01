@@ -90,6 +90,7 @@ Shared project policy lives here. `CLAUDE.md` contains only an import of this fi
 - **Server isolation:** human play keeps port 5173; automation uses an explicit strict port.
   From the owning worktree, run `RB2R_REPORTS_DIR=tools/dev/scratch/<task>/flight-reports pnpm dev --port <port> --strictPort`.
   Pass the same port to replay/screenshot tools instead of relying on their 5173 default.
+  Vite refuses a second dev server in one checkout, whatever its port, unless it gets `--bypass-lock`.
   For e2e, choose a free `E2E_PORT`; retain `--strictPort` and `reuseExistingServer: false`
   in `playwright.config.ts`. Never silently reuse a server from another checkout.
 - **Output isolation:** keep scratch/output within the owning workspace and task subdirectory.
