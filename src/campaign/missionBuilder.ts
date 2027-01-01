@@ -219,14 +219,25 @@ export const BOMB_TARGET_SETS: readonly BombTargetSet[] = [
   { name: 'artillery park', what: 'guns and their dump', targets: [['artillery', 0, -45, false], ['artillery', 0, -15, false], ['artillery', 0, 15, false], ['artillery', 0, 45, false], ['supply-dump', -50, 0, false]] },
 ];
 
-/** Lay out `set` round `c` for a run along `dir` (unit), on `side`'s ground; returns the targets' ids. No random draws. */
+/** How far a bomb target set may slide off its point, in metres: [along the run, to its right], nearest first. */
+const TARGET_SET_SLIDES: readonly (readonly [number, number])[] = [
+  [0, 0],
+  ...[60, 120, 180].flatMap((d) => [[d, 0], [0, d], [0, -d], [-d, 0]] as const),
+];
+
+/**
+ * Lay out `set` round `c` for a run along `dir` (unit), on `side`'s ground; returns the targets' ids. Where the
+ * bending line cuts through the set, all of it slides a little, so the targets stay together. No random draws.
+ */
 export function addBombTargets(ctx: GenCtx, set: BombTargetSet, c: XZ, dir: XZ, side: Side, fp: FrontPoint): string[] {
   const right = { x: -dir.z, z: dir.x };
   const runHeading = heading({ x: 0, z: 0 }, dir);
-  return set.targets.map(([type, along, lat, across]) => {
-    const p = { x: c.x + dir.x * along + right.x * lat, z: c.z + dir.z * along + right.z * lat };
-    return addGround(ctx, type, side, ensureSide(ctx, p, side, fp), across ? runHeading + Math.PI / 2 : runHeading).id;
-  });
+  const at = (along: number, lat: number): XZ => ({ x: c.x + dir.x * along + right.x * lat, z: c.z + dir.z * along + right.z * lat });
+  const onSide = ([da, dl]: readonly [number, number]) =>
+    set.targets.every(([, along, lat]) => { const p = at(along + da, lat + dl); return sideOfFrontAt(p.x, p.z, ctx.date) === side; });
+  const [da, dl] = TARGET_SET_SLIDES.find(onSide) ?? [0, 0];
+  return set.targets.map(([type, along, lat, across]) =>
+    addGround(ctx, type, side, ensureSide(ctx, at(along + da, lat + dl), side, fp), across ? runHeading + Math.PI / 2 : runHeading).id);
 }
 
 export function addObjective(ctx: GenCtx, o: Omit<MissionObjective, 'id'>): MissionObjective {
