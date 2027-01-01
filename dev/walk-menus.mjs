@@ -36,7 +36,8 @@ const snap = async (name) => {
     for (const el of scr ? scr.querySelectorAll('*') : []) {
       const cs = getComputedStyle(el);
       if (!/(auto|scroll)/.test(cs.overflowY)) continue;
-      if (el.scrollHeight > el.clientHeight + 2 && el.clientHeight > 0) out.push(`${el.className || el.tagName} +${el.scrollHeight - el.clientHeight}px`);
+      if (el.scrollHeight > el.clientHeight + 2 && el.clientHeight > 0)
+        out.push(`${el.className || el.tagName} +${el.scrollHeight - el.clientHeight}px`);
     }
     return out;
   });
@@ -90,7 +91,14 @@ for (const c of CAREERS) {
     const camp = window.__rb2.services.campaign;
     const sq = camp.squadronsFor(c.nation, c.startDate);
     const id = sq.find((s) => s.id === c.squadronId)?.id ?? sq[0]?.id;
-    const p = camp.createPilot({ firstName: c.firstName, lastName: c.lastName, nation: c.nation, startDate: c.startDate, squadronId: id, difficulty: 'pilot' });
+    const p = camp.createPilot({
+      firstName: c.firstName,
+      lastName: c.lastName,
+      nation: c.nation,
+      startDate: c.startDate,
+      squadronId: id,
+      difficulty: 'pilot',
+    });
     camp.savePilot(p);
     return { id: p.id, squadrons: sq.map((s) => s.id), squadronId: p.squadronId };
   }, c);
@@ -132,9 +140,19 @@ for (const c of CAREERS) {
       shared: false,
     }));
     const result = {
-      missionId: m.id, playerFate: 'returned', playerOutcome: 'landed-friendly', endedByPlayer: false, claims,
-      objectives: m.objectives.map((o) => ({ id: o.id, completed: true })), missionSuccess: true,
-      friendlyLosses: [], enemyLosses: 3, flightTimeS: 3300, roundsFired: 640, hits: 96, wingmanClaims: [{ pilotName: 'Wingman', count: 1 }],
+      missionId: m.id,
+      playerFate: 'returned',
+      playerOutcome: 'landed-friendly',
+      endedByPlayer: false,
+      claims,
+      objectives: m.objectives.map((o) => ({ id: o.id, completed: true })),
+      missionSuccess: true,
+      friendlyLosses: [],
+      enemyLosses: 3,
+      flightTimeS: 3300,
+      roundsFired: 640,
+      hits: 96,
+      wingmanClaims: [{ pilotName: 'Wingman', count: 1 }],
     };
     const report = camp.applyMissionResult(p, m, result);
     window.__walk = { report, result, mission: m, pilotId };
@@ -153,13 +171,29 @@ for (const fate of ['wounded', 'captured', 'killed']) {
   if (!want(`fate-${fate}`)) continue;
   await page.evaluate((fate) => {
     const camp = window.__rb2.services.campaign;
-    const p = camp.createPilot({ firstName: 'Tom', lastName: `Hazard-${fate}`, nation: 'britain', startDate: '1917-04-05', difficulty: 'pilot' });
+    const p = camp.createPilot({
+      firstName: 'Tom',
+      lastName: `Hazard-${fate}`,
+      nation: 'britain',
+      startDate: '1917-04-05',
+      difficulty: 'pilot',
+    });
     camp.savePilot(p);
     const m = camp.generateMission(p);
     const result = {
-      missionId: m.id, playerFate: fate, playerOutcome: fate === 'killed' ? 'shot-down' : fate === 'captured' ? 'landed-enemy' : 'landed-friendly',
-      endedByPlayer: false, claims: [], objectives: m.objectives.map((o) => ({ id: o.id, completed: false })), missionSuccess: false,
-      friendlyLosses: [{ name: 'Lt. Smith', fate: 'killed' }], enemyLosses: 0, flightTimeS: 1500, roundsFired: 220, hits: 9, wingmanClaims: [],
+      missionId: m.id,
+      playerFate: fate,
+      playerOutcome: fate === 'killed' ? 'shot-down' : fate === 'captured' ? 'landed-enemy' : 'landed-friendly',
+      endedByPlayer: false,
+      claims: [],
+      objectives: m.objectives.map((o) => ({ id: o.id, completed: false })),
+      missionSuccess: false,
+      friendlyLosses: [{ name: 'Lt. Smith', fate: 'killed' }],
+      enemyLosses: 0,
+      flightTimeS: 1500,
+      roundsFired: 220,
+      hits: 9,
+      wingmanClaims: [],
     };
     const report = camp.applyMissionResult(p, m, result);
     window.__walk = { report, result, mission: m, pilotId: p.id };
@@ -187,7 +221,11 @@ if (want('school')) {
   await page.waitForFunction(() => (window.__rb2?.session?.time ?? 0) > 4, undefined, { timeout: 90_000 });
   await snap('school-flight');
   await page.evaluate(() => window.__rb2.session.abandon());
-  await page.waitForFunction(() => document.querySelector('.rb-screen:not(.leaving)')?.getAttribute('data-screen') === 'debrief', undefined, { timeout: 30_000 });
+  await page.waitForFunction(
+    () => document.querySelector('.rb-screen:not(.leaving)')?.getAttribute('data-screen') === 'debrief',
+    undefined,
+    { timeout: 30_000 },
+  );
   await snap('school-debrief');
 }
 

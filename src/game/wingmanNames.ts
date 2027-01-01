@@ -34,5 +34,14 @@ export function wingmanLabels(mates: readonly WingmanNameSource[]): string[] {
   const count = <T>(xs: T[], x: T) => xs.filter((y) => y === x).length;
   const surnames = parsed.map((p) => p.surname);
   const first = parsed.map((p) => (count(surnames, p.surname) > 1 && p.initial ? `${p.initial} ${p.surname}` : p.surname));
-  return parsed.map((p, i) => (count(first, first[i]) > 1 ? (count(parsed.map((q) => q.withoutRank), p.withoutRank) > 1 ? p.whole : p.withoutRank) : first[i]));
+  return parsed.map((p, i) =>
+    count(first, first[i]) > 1
+      ? count(
+          parsed.map((q) => q.withoutRank),
+          p.withoutRank,
+        ) > 1
+        ? p.whole
+        : p.withoutRank
+      : first[i],
+  );
 }

@@ -71,7 +71,8 @@ function roadsIn(key: string): Seg[] {
     for (const r of roadNetwork()) {
       if (!r.major && hash(r.points[0].x, r.points[0].z, 3) > 0.5) continue; // only some lanes lined
       for (let i = 0; i < r.points.length - 1; i++) {
-        const a = r.points[i], b = r.points[i + 1];
+        const a = r.points[i],
+          b = r.points[i + 1];
         const len = Math.hypot(b.x - a.x, b.z - a.z);
         const steps = Math.ceil(len / (CELL / 2));
         for (let s = 0; s <= steps; s++) {
@@ -97,7 +98,8 @@ export function buildTreeCell(ix: number, iz: number, date: string, season: Seas
   const kinds: Tree[][] = [[], [], []];
   const leafy = (kind: number, x: number, z: number, scale: number, shade: number) =>
     kinds[kind].push({ x, z, scale, rot: hash(x, z, 6) * 6.28, color: leaf[Math.floor(hash(x, z, 7) * leaf.length)], shade });
-  const stump = (x: number, z: number, scale: number, rot: number) => kinds[KIND_STUMP].push({ x, z, scale, rot, color: STUMP_TINT, shade: 1 });
+  const stump = (x: number, z: number, scale: number, rot: number) =>
+    kinds[KIND_STUMP].push({ x, z, scale, rot, color: STUMP_TINT, shade: 1 });
   // Coarse pre-pass: most cells hold no woodland, so skip the (costly) per-tree
   // forest density there. Woods vary on a >400 m scale; a 7x7 probe catches them.
   let forestMax = 0;
@@ -132,15 +134,18 @@ export function buildTreeCell(ix: number, iz: number, date: string, season: Seas
   // Poplars along roads (and some river banks).
   for (const seg of roadsIn(key)) {
     const len = Math.hypot(seg.bx - seg.ax, seg.bz - seg.az);
-    const dx = (seg.bx - seg.ax) / len, dz = (seg.bz - seg.az) / len;
+    const dx = (seg.bx - seg.ax) / len,
+      dz = (seg.bz - seg.az) / len;
     const spacingP = 14;
     for (let d = 0; d < len; d += spacingP) {
-      const cx = seg.ax + dx * d, cz = seg.az + dz * d;
+      const cx = seg.ax + dx * d,
+        cz = seg.az + dz * d;
       if (cx < x0 || cx >= x0 + CELL || cz < z0 || cz >= z0 + CELL) continue;
       if (townDensityAt(cx, cz) > 0.3) continue;
       const crater = front.craterIntensity(cx, cz);
       for (const sd of [-1, 1]) {
-        const x = cx - dz * 9 * sd, z = cz + dx * 9 * sd;
+        const x = cx - dz * 9 * sd,
+          z = cz + dx * 9 * sd;
         if (hash(x, z, 13) < 0.15) continue;
         if (crater > 0.5) {
           if (hash(x, z, 14) < 0.3) stump(x, z, 2 + 3 * hash(x, z, 5), 0);
@@ -181,7 +186,10 @@ function packTrees(trees: Tree[]): CellData['kinds'][number] {
   const s = new Vector3();
   trees.forEach(({ x, z, scale, rot, color, shade }, i) => {
     q.setFromAxisAngle(up, rot);
-    m.compose(p.set(x, terrainHeightAt(x, z) - 0.3, z), q, s.set(scale, scale * (0.85 + 0.3 * hash(x, z, 9)), scale)).toArray(out.m, i * 16);
+    m.compose(p.set(x, terrainHeightAt(x, z) - 0.3, z), q, s.set(scale, scale * (0.85 + 0.3 * hash(x, z, 9)), scale)).toArray(
+      out.m,
+      i * 16,
+    );
     out.c[i * 3] = color.r * shade;
     out.c[i * 3 + 1] = color.g * shade;
     out.c[i * 3 + 2] = color.b * shade;

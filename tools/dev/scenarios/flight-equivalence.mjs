@@ -17,21 +17,52 @@ const CHECKPOINT_S = 10;
 const SEED = 7000;
 
 const quick = (extra) => ({
-  type: 'dogfight', playerAircraft: 'sopwith_camel', enemyAircraft: 'fokker_dvii', wingmen: 2, enemyCount: 3,
-  wingmanSkill: 'regular', enemySkill: 'veteran', altitudeM: 2000, startPosition: 'head-on', timeOfDay: 'midday',
-  cloudCover: 0.4, date: '1918-06-01', ...extra,
+  type: 'dogfight',
+  playerAircraft: 'sopwith_camel',
+  enemyAircraft: 'fokker_dvii',
+  wingmen: 2,
+  enemyCount: 3,
+  wingmanSkill: 'regular',
+  enemySkill: 'veteran',
+  altitudeM: 2000,
+  startPosition: 'head-on',
+  timeOfDay: 'midday',
+  cloudCover: 0.4,
+  date: '1918-06-01',
+  ...extra,
 });
 
 // Literal pilots, as in mission-equivalence: createPilot reads Math.random and Date.now.
 const pilot = (nation, side, date, squadronId, missionsFlown) => ({
-  id: 'probe', firstName: 'Probe', lastName: nation, nation, side, difficulty: 'pilot', squadronId, rankId: 'r', date,
-  status: 'active', hospitalDays: 0, missionsFlown, victories: [], unconfirmedClaims: 0, medals: [], log: [], fame: 0,
-  rngSeed: 12345 + missionsFlown, createdAt: '', updatedAt: '',
+  id: 'probe',
+  firstName: 'Probe',
+  lastName: nation,
+  nation,
+  side,
+  difficulty: 'pilot',
+  squadronId,
+  rankId: 'r',
+  date,
+  status: 'active',
+  hospitalDays: 0,
+  missionsFlown,
+  victories: [],
+  unconfirmedClaims: 0,
+  medals: [],
+  log: [],
+  fame: 0,
+  rngSeed: 12345 + missionsFlown,
+  createdAt: '',
+  updatedAt: '',
 });
 
 const CASES = [
   { id: 'quick/dogfight/camel-dvii', quick: quick({ wingmen: 3, enemyCount: 8 }), seconds: 240 },
-  { id: 'quick/dogfight/dr1-spad/dawn', quick: quick({ playerAircraft: 'fokker_dri', enemyAircraft: 'spad_xiii', timeOfDay: 'dawn', cloudCover: 0.7, enemySkill: 'ace' }), seconds: 240 },
+  {
+    id: 'quick/dogfight/dr1-spad/dawn',
+    quick: quick({ playerAircraft: 'fokker_dri', enemyAircraft: 'spad_xiii', timeOfDay: 'dawn', cloudCover: 0.7, enemySkill: 'ace' }),
+    seconds: 240,
+  },
   { id: 'quick/dogfight/bristol', quick: quick({ playerAircraft: 'bristol_f2b', enemyAircraft: 'albatros_dv' }), seconds: 180 },
   { id: 'quick/dogfight/human', quick: quick({ playerAircraft: 'se5a', enemyAircraft: 'fokker_dvii' }), human: true, seconds: 180 },
   // A hurt pilot makes for a cloud from 244 s; none of these flights gets inside one, so the
@@ -42,8 +73,17 @@ const CASES = [
   { id: 'quick/escort', quick: quick({ type: 'escort' }), seconds: 300 },
   { id: 'quick/intercept', quick: quick({ type: 'intercept', enemyAircraft: 'dh4', playerAircraft: 'fokker_dvii' }), seconds: 300 },
   { id: 'quick/bombing/dh4', quick: quick({ type: 'bombing', playerAircraft: 'dh4', escortCount: 2 }), seconds: 420 },
-  { id: 'quick/bombing/gotha', quick: quick({ type: 'bombing', playerAircraft: 'gotha_gv', enemyAircraft: 'se5a', escortCount: 1 }), seconds: 420 },
-  { id: 'quick/bombing/gotha-gunner', quick: quick({ type: 'bombing', playerAircraft: 'gotha_gv', enemyAircraft: 'se5a' }), gunner: true, seconds: 180 },
+  {
+    id: 'quick/bombing/gotha',
+    quick: quick({ type: 'bombing', playerAircraft: 'gotha_gv', enemyAircraft: 'se5a', escortCount: 1 }),
+    seconds: 420,
+  },
+  {
+    id: 'quick/bombing/gotha-gunner',
+    quick: quick({ type: 'bombing', playerAircraft: 'gotha_gv', enemyAircraft: 'se5a' }),
+    gunner: true,
+    seconds: 180,
+  },
   { id: 'career/rfc60/ground-start', pilot: pilot('britain', 'allied', '1917-04-20', 'rfc60', 2), onGround: true, seconds: 1500 },
   { id: 'career/jasta11/ground-start', pilot: pilot('germany', 'central', '1917-04-15', 'jasta11', 5), onGround: true, seconds: 1500 },
   // The mission types quick missions don't have; all but the patrol fly to the end of the mission.
@@ -53,10 +93,34 @@ const CASES = [
   { id: 'career/spa103/airfield', pilot: pilot('france', 'allied', '1918-04-01', 'spa103', 10), seconds: 900 },
   // Heavier check before merging a large refactor; not part of the default suite.
   ...[1, 2, 3].flatMap((k) => [
-    { id: `quick/dogfight/long/${k}`, quick: quick({ wingmen: 3, enemyCount: 6, enemySkill: k === 3 ? 'novice' : 'ace', cloudCover: 0.25 * k }), seed: SEED + k, seconds: 600, long: true },
-    { id: `quick/balloon/long/${k}`, quick: quick({ type: 'balloon-attack', startPosition: 'random' }), seed: SEED + k, seconds: 900, long: true },
-    { id: `quick/ground/long/${k}`, quick: quick({ type: 'ground-attack', startPosition: 'random' }), seed: SEED + k, seconds: 900, long: true },
-    { id: `quick/bombing/hp/${k}`, quick: quick({ type: 'bombing', playerAircraft: 'handley_page_o400', enemyCount: 4, escortCount: 2 }), seed: SEED + k, seconds: 900, long: true },
+    {
+      id: `quick/dogfight/long/${k}`,
+      quick: quick({ wingmen: 3, enemyCount: 6, enemySkill: k === 3 ? 'novice' : 'ace', cloudCover: 0.25 * k }),
+      seed: SEED + k,
+      seconds: 600,
+      long: true,
+    },
+    {
+      id: `quick/balloon/long/${k}`,
+      quick: quick({ type: 'balloon-attack', startPosition: 'random' }),
+      seed: SEED + k,
+      seconds: 900,
+      long: true,
+    },
+    {
+      id: `quick/ground/long/${k}`,
+      quick: quick({ type: 'ground-attack', startPosition: 'random' }),
+      seed: SEED + k,
+      seconds: 900,
+      long: true,
+    },
+    {
+      id: `quick/bombing/hp/${k}`,
+      quick: quick({ type: 'bombing', playerAircraft: 'handley_page_o400', enemyCount: 4, escortCount: 2 }),
+      seed: SEED + k,
+      seconds: 900,
+      long: true,
+    },
     { id: `career/spa3/${k}`, pilot: pilot('france', 'allied', '1916-09-15', 'spa3', k), seconds: 1800, long: true },
     { id: `career/us94/${k}`, pilot: pilot('usa', 'allied', '1918-08-15', 'us94', k), seconds: 1800, long: true },
     { id: `career/ffa62/${k}`, pilot: pilot('germany', 'central', '1915-10-01', 'ffa62', k), onGround: true, seconds: 1800, long: true },
@@ -75,7 +139,8 @@ export default async function flightEquivalence({ load, input }) {
   const { crewStations } = await load('src/data/crew.ts');
 
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Input must select suite or cases');
-  if (Object.keys(input).some((k) => !['suite', 'cases', 'detail'].includes(k))) throw new Error('Only suite, cases and detail are supported');
+  if (Object.keys(input).some((k) => !['suite', 'cases', 'detail'].includes(k)))
+    throw new Error('Only suite, cases and detail are supported');
   if ((input.suite === undefined) === (input.cases === undefined)) throw new Error('Select suite OR cases');
   if (input.suite !== undefined && !['default', 'all'].includes(input.suite)) throw new Error('suite must be default or all');
   if (input.cases && input.cases.some((id) => !CASES.some((c) => c.id === id))) throw new Error('Unknown case');
@@ -83,7 +148,9 @@ export default async function flightEquivalence({ load, input }) {
   if (!selected.length) throw new Error('Selection contains no cases');
 
   const reached = {};
-  const count = (key) => { reached[key] = (reached[key] ?? 0) + 1; };
+  const count = (key) => {
+    reached[key] = (reached[key] ?? 0) + 1;
+  };
 
   /** Everything a refactor could disturb in one aircraft, as numbers and words. */
   function observe(ac, ctl) {
@@ -91,11 +158,42 @@ export default async function flightEquivalence({ load, input }) {
     const c = ac.controls;
     const d = ac.damage;
     const numbers = [
-      ac.id, ...s.position, ...s.velocity, ...s.orientation, ...s.angularVelocity, s.airspeed, s.altitude, s.heightAboveGround,
-      s.aoa, s.sideslip, s.gLoad, s.engineRpm, s.fuelL, +s.onGround, +s.stalled,
-      c.pitch, c.roll, c.yaw, c.throttle, +c.blip, +c.fireGuns, +c.clearJam, +!!c.releaseBomb,
-      ...Object.values(d.zones), +d.onFire, +d.smoking, +d.fuelLeak, +d.engineDead, +d.pilotWounded, +d.pilotKilled, +d.structuralFailure, +d.destroyed,
-      d.lastAttackerId ?? -1, ...(d.crewWounds ?? []), ...(d.engines ?? []), ...(ac.bombs ?? []),
+      ac.id,
+      ...s.position,
+      ...s.velocity,
+      ...s.orientation,
+      ...s.angularVelocity,
+      s.airspeed,
+      s.altitude,
+      s.heightAboveGround,
+      s.aoa,
+      s.sideslip,
+      s.gLoad,
+      s.engineRpm,
+      s.fuelL,
+      +s.onGround,
+      +s.stalled,
+      c.pitch,
+      c.roll,
+      c.yaw,
+      c.throttle,
+      +c.blip,
+      +c.fireGuns,
+      +c.clearJam,
+      +!!c.releaseBomb,
+      ...Object.values(d.zones),
+      +d.onFire,
+      +d.smoking,
+      +d.fuelLeak,
+      +d.engineDead,
+      +d.pilotWounded,
+      +d.pilotKilled,
+      +d.structuralFailure,
+      +d.destroyed,
+      d.lastAttackerId ?? -1,
+      ...(d.crewWounds ?? []),
+      ...(d.engines ?? []),
+      ...(ac.bombs ?? []),
       ...ac.guns.flatMap((g) => [g.roundsLeft, g.sparesLeft, +g.jammed, g.jamClearProgress, g.heat, g.cooldown, g.reloading]),
     ];
     for (const st of crewStations(ac.spec)) {
@@ -126,7 +224,8 @@ export default async function flightEquivalence({ load, input }) {
       : generateCareerMission(c.pilot, undefined, { startOnGround: !!c.onGround });
     count(`mission:${mission.type}`);
     const core = new SimCore(headlessModules, mission, () => DEFAULT_SETTINGS.realism, {
-      aiPlayer: !c.gunner, ...(c.human ? { humanPlayer: HUMAN_PILOT } : {}),
+      aiPlayer: !c.gunner,
+      ...(c.human ? { humanPlayer: HUMAN_PILOT } : {}),
     });
     const window = input.detail?.case === c.id ? input.detail : null;
     const seen = window ? [] : null;
@@ -154,7 +253,10 @@ export default async function flightEquivalence({ load, input }) {
         if (si) {
           // A steady sweep astern with the trigger held in bursts: the player's gun, his arcs and the AI at the others.
           const t = step * SIM_DT;
-          si.aim.set(Math.sin(t * 0.7) * 0.5, 0.15 * Math.sin(t * 0.31), 1).normalize().applyQuaternion(core.world.player.state.orientation);
+          si.aim
+            .set(Math.sin(t * 0.7) * 0.5, 0.15 * Math.sin(t * 0.31), 1)
+            .normalize()
+            .applyQuaternion(core.world.player.state.orientation);
           si.fire = step % 240 < 120;
           si.releaseBomb = step % 1200 === 0;
         }
@@ -183,9 +285,11 @@ export default async function flightEquivalence({ load, input }) {
         const targets = new Float64Array(observeTargets(core.world));
         hash.update(targets);
         for (const e of events) hash.update(e);
-        if (seen && step * SIM_DT >= window.from && step * SIM_DT <= window.to) seen.push({ step, aircraft: now, bullets: [...bullets], targets: [...targets], events: [...events] });
+        if (seen && step * SIM_DT >= window.from && step * SIM_DT <= window.to)
+          seen.push({ step, aircraft: now, bullets: [...bullets], targets: [...targets], events: [...events] });
         events.length = 0;
-        if (step % perCheckpoint === 0) checkpoints[String(Math.round(step * SIM_DT)).padStart(4, '0')] = hash.copy().digest('hex').slice(0, 16);
+        if (step % perCheckpoint === 0)
+          checkpoints[String(Math.round(step * SIM_DT)).padStart(4, '0')] = hash.copy().digest('hex').slice(0, 16);
       }
       count('flights');
       if (core.director.ended) count('ended');
@@ -204,14 +308,58 @@ export default async function flightEquivalence({ load, input }) {
     ? { flights: selected.length }
     : {
         ...Object.fromEntries(
-          ['dogfight', 'patrol', 'free-hunt', 'escort', 'intercept', 'balloon-attack', 'balloon-defense', 'ground-attack', 'airfield-attack', 'bombing'].map((t) => [`mission:${t}`, 1]),
+          [
+            'dogfight',
+            'patrol',
+            'free-hunt',
+            'escort',
+            'intercept',
+            'balloon-attack',
+            'balloon-defense',
+            'ground-attack',
+            'airfield-attack',
+            'bombing',
+          ].map((t) => [`mission:${t}`, 1]),
         ),
-        ended: 3, 'objective-complete': 3, 'player-gun': 200, 'outcome:shot-down': 4, 'outcome:crashed': 2,
-        'landing:pattern': 4, 'landing:final': 4, 'landing:flare': 2, 'landing:rollout': 2, 'landing:stopped': 2,
-        'phase:takeoff': 4, 'phase:mission': 20, 'phase:formation': 20, 'phase:patrol': 4, 'phase:engage': 100, 'phase:extend': 40,
-        'phase:defend': 60, 'phase:escort': 1, 'phase:attack-balloon': 1, 'phase:attack-ground': 1, 'phase:bomb-run': 2, 'phase:rtb': 8,
-        'phase:landing': 2, 'phase:landed': 1, 'recovering-ticks': 500, 'gun-fired': 2000, 'bullet-hit': 100, 'aircraft-destroyed': 8,
-        'balloon-destroyed': 1, 'ground-destroyed': 1, 'bomb-exploded': 8, 'flak-burst': 30, 'fire-started': 1, 'gun-jammed': 2,
+        ended: 3,
+        'objective-complete': 3,
+        'player-gun': 200,
+        'outcome:shot-down': 4,
+        'outcome:crashed': 2,
+        'landing:pattern': 4,
+        'landing:final': 4,
+        'landing:flare': 2,
+        'landing:rollout': 2,
+        'landing:stopped': 2,
+        'phase:takeoff': 4,
+        'phase:mission': 20,
+        'phase:formation': 20,
+        'phase:patrol': 4,
+        'phase:engage': 100,
+        'phase:extend': 40,
+        'phase:defend': 60,
+        'phase:escort': 1,
+        'phase:attack-balloon': 1,
+        'phase:attack-ground': 1,
+        'phase:bomb-run': 2,
+        'phase:rtb': 8,
+        'phase:landing': 2,
+        'phase:landed': 1,
+        'recovering-ticks': 500,
+        'gun-fired': 2000,
+        'bullet-hit': 100,
+        'aircraft-destroyed': 8,
+        'balloon-destroyed': 1,
+        'ground-destroyed': 1,
+        'bomb-exploded': 8,
+        'flak-burst': 30,
+        'fire-started': 1,
+        'gun-jammed': 2,
       };
-  return { schema: 'flight-equivalence/1', flights, ...(detail ? { detail } : {}), tally: requireCoverage('flight-equivalence', { flights: { counts: reached, minimums } }) };
+  return {
+    schema: 'flight-equivalence/1',
+    flights,
+    ...(detail ? { detail } : {}),
+    tally: requireCoverage('flight-equivalence', { flights: { counts: reached, minimums } }),
+  };
 }

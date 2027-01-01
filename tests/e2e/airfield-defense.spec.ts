@@ -48,7 +48,14 @@ test('mouse chords release fire independently; pause releases capture and freeze
 test('a defense report and exact replay leave an existing career unchanged', async ({ page }) => {
   await bootApp(page);
   const pilot = await page.evaluate(() => {
-    const p = window.__rb2!.services!.campaign.createPilot({ firstName: 'Test', lastName: 'Gunner', nation: 'britain', startDate: '1917-09-01', difficulty: 'pilot', postingSeed: 17 });
+    const p = window.__rb2!.services!.campaign.createPilot({
+      firstName: 'Test',
+      lastName: 'Gunner',
+      nation: 'britain',
+      startDate: '1917-09-01',
+      difficulty: 'pilot',
+      postingSeed: 17,
+    });
     return { id: p.id, snapshot: JSON.stringify(p) };
   });
   await openDefense(page);
@@ -78,8 +85,10 @@ test('a flight service request cannot take input or rendering from an active bat
     document.body.append(host);
     try {
       return await Promise.race([
-        services.launcher.fly(services.campaign.buildQuickMission(options), services.getSettings(), host)
-          .then(() => ({ rejected: false }), () => ({ rejected: true })),
+        services.launcher.fly(services.campaign.buildQuickMission(options), services.getSettings(), host).then(
+          () => ({ rejected: false }),
+          () => ({ rejected: true }),
+        ),
         new Promise<{ rejected: boolean }>((resolve) => setTimeout(() => resolve({ rejected: false }), 30_000)),
       ]);
     } finally {
@@ -134,9 +143,15 @@ test('pause still works while keyboard-mode fuze input owns focus', async ({ pag
 
 test('abandoning blocked model loading terminates the in-progress renderer workers', async ({ page }) => {
   const release: (() => void)[] = [];
-  await page.route('**/models/*.glb', route => new Promise<void>(resolve => {
-    release.push(() => { void route.abort().finally(resolve); });
-  }));
+  await page.route(
+    '**/models/*.glb',
+    (route) =>
+      new Promise<void>((resolve) => {
+        release.push(() => {
+          void route.abort().finally(resolve);
+        });
+      }),
+  );
   try {
     await bootApp(page);
     const workersBefore = page.workers().length;

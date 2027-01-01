@@ -32,7 +32,17 @@ import type { SkillProfile } from './skill';
 import { traitsFor, type AircraftTraits } from './traits';
 import type { SteerCommand } from './autopilot';
 
-export type ManeuverKind = 'break' | 'climbing-turn' | 'split-s' | 'spiral' | 'jink' | 'extend' | 'brake-turn' | 'scissors' | 'dive-zoom' | 'reversal';
+export type ManeuverKind =
+  | 'break'
+  | 'climbing-turn'
+  | 'split-s'
+  | 'spiral'
+  | 'jink'
+  | 'extend'
+  | 'brake-turn'
+  | 'scissors'
+  | 'dive-zoom'
+  | 'reversal';
 
 /** Height above ground below which defensive manoeuvres stay level. */
 export const LOW_AGL = 350;
@@ -190,7 +200,8 @@ export function chooseDefensive(
   const low = agl < LOW_AGL;
   let kind: ManeuverKind;
   // Closing speed of the attacker (m/s, positive = closing).
-  const closing = attacker && range < Infinity ? -_rel.dot(_v.copy(attacker.state.velocity).sub(self.state.velocity)) / Math.max(range, 1) : 0;
+  const closing =
+    attacker && range < Infinity ? -_rel.dot(_v.copy(attacker.state.velocity).sub(self.state.velocity)) / Math.max(range, 1) : 0;
   const skilled = !!escalation && t >= 0.25 && !traits.isTwoSeater && !!attacker;
   const ladder = skilled && escalation.mode === 'ladder';
   if (ladder && escalation.level >= 1) {
@@ -213,7 +224,14 @@ export function chooseDefensive(
     else if (t < 0.25) kind = roll < 0.6 ? 'break' : 'jink';
     else if (canExtend && traits.style === 'energy' && roll < 0.45) kind = 'extend';
     else kind = 'break';
-  } else if (meetBounce && attacker && t > 0.6 && !traits.isTwoSeater && attacker.state.position.y > self.state.position.y + 150 && range < 1000) {
+  } else if (
+    meetBounce &&
+    attacker &&
+    t > 0.6 &&
+    !traits.isTwoSeater &&
+    attacker.state.position.y > self.state.position.y + 150 &&
+    range < 1000
+  ) {
     // Dicta Boelcke: "if your opponent dives on you, do not try to evade his onslaught,
     // but fly to meet it": a climbing turn into a bounce from above (often out of the sun).
     kind = 'climbing-turn';
@@ -228,7 +246,21 @@ export function chooseDefensive(
   // measured. Pilots above novice turn instead when escalation is on.
   if (skilled && !ladder && kind === 'jink' && range < NO_JINK_RANGE_M) kind = agl > SPIRAL_AGL ? 'spiral' : 'break';
   const duration =
-    kind === 'split-s' ? 6 : kind === 'extend' ? 8 : kind === 'jink' ? 5 : kind === 'brake-turn' ? 4 : kind === 'scissors' ? 6 : kind === 'dive-zoom' ? 12 : kind === 'reversal' ? 2.5 : 3 + 2 * rng();
+    kind === 'split-s'
+      ? 6
+      : kind === 'extend'
+        ? 8
+        : kind === 'jink'
+          ? 5
+          : kind === 'brake-turn'
+            ? 4
+            : kind === 'scissors'
+              ? 6
+              : kind === 'dive-zoom'
+                ? 12
+                : kind === 'reversal'
+                  ? 2.5
+                  : 3 + 2 * rng();
   return {
     kind,
     side,
@@ -261,7 +293,15 @@ function lagging(self: AircraftEntity, attacker: AircraftEntity): boolean {
  * him, a split-S with height to spare (veterans and aces), else a weave. Below 500 m (D-060:
  * no scissors low down) climb out, extend along the deck, or weave.
  */
-function ladderStep(self: AircraftEntity, attacker: AircraftEntity, traits: AircraftTraits, profile: SkillProfile, agl: number, range: number, homeDir?: Vector3): ManeuverKind {
+function ladderStep(
+  self: AircraftEntity,
+  attacker: AircraftEntity,
+  traits: AircraftTraits,
+  profile: SkillProfile,
+  agl: number,
+  range: number,
+  homeDir?: Vector3,
+): ManeuverKind {
   const me = self.spec.performance;
   const him = attacker.spec.performance;
   const his = traitsFor(attacker.spec);
@@ -295,7 +335,14 @@ function escalate(profile: SkillProfile, agl: number, range: number, closing: nu
 }
 
 /** Fill `out` with the steering for the manoeuvre at time `now`. */
-export function maneuverSteer(m: Maneuver, self: AircraftEntity, attacker: AircraftEntity | undefined, now: number, rng: () => number, out: SteerCommand): void {
+export function maneuverSteer(
+  m: Maneuver,
+  self: AircraftEntity,
+  attacker: AircraftEntity | undefined,
+  now: number,
+  rng: () => number,
+  out: SteerCommand,
+): void {
   const v = self.state.velocity;
   const fh = new Vector3(v.x, 0, v.z);
   if (fh.lengthSq() < 1) forwardOf(self.state.orientation, fh).setY(0);
@@ -313,19 +360,34 @@ export function maneuverSteer(m: Maneuver, self: AircraftEntity, attacker: Aircr
     case 'break':
     case 'reversal':
       // Level (a touch nose-high) near the ground; slightly descending otherwise.
-      out.dir.copy(rh).multiplyScalar(m.side).addScaledVector(fh, m.low ? 0.25 : 0.15).add(new Vector3(0, m.low ? 0.03 : -0.08, 0));
+      out.dir
+        .copy(rh)
+        .multiplyScalar(m.side)
+        .addScaledVector(fh, m.low ? 0.25 : 0.15)
+        .add(new Vector3(0, m.low ? 0.03 : -0.08, 0));
       break;
     case 'climbing-turn':
-      out.dir.copy(rh).multiplyScalar(m.side * 0.8).addScaledVector(fh, 0.4).add(new Vector3(0, 0.45, 0));
+      out.dir
+        .copy(rh)
+        .multiplyScalar(m.side * 0.8)
+        .addScaledVector(fh, 0.4)
+        .add(new Vector3(0, 0.45, 0));
       break;
     case 'spiral':
-      out.dir.copy(rh).multiplyScalar(m.side * 0.7).addScaledVector(fh, 0.4).add(new Vector3(0, -0.65, 0));
+      out.dir
+        .copy(rh)
+        .multiplyScalar(m.side * 0.7)
+        .addScaledVector(fh, 0.4)
+        .add(new Vector3(0, -0.65, 0));
       break;
     case 'split-s': {
       const elapsed = now - m.start;
       if (elapsed < 3.5) {
         // Half-roll and pull through: aim down and back along the start heading.
-        out.dir.copy(dirFromHeading(m.heading0)).multiplyScalar(-0.5).add(new Vector3(0, -1, 0));
+        out.dir
+          .copy(dirFromHeading(m.heading0))
+          .multiplyScalar(-0.5)
+          .add(new Vector3(0, -1, 0));
       } else {
         out.dir.copy(dirFromHeading(m.heading0 + Math.PI));
       }
@@ -346,7 +408,11 @@ export function maneuverSteer(m: Maneuver, self: AircraftEntity, attacker: Aircr
     case 'brake-turn':
       // The break, throttled back and a touch nose-high: he closes too fast to hold the
       // turn inside us and slides past, and we reverse onto him.
-      out.dir.copy(rh).multiplyScalar(m.side).addScaledVector(fh, 0.15).add(new Vector3(0, m.low ? 0.03 : 0.04, 0));
+      out.dir
+        .copy(rh)
+        .multiplyScalar(m.side)
+        .addScaledVector(fh, 0.15)
+        .add(new Vector3(0, m.low ? 0.03 : 0.04, 0));
       out.speed = m.brakeSpeed ?? Infinity;
       out.maxPerformance = true;
       break;
@@ -356,7 +422,11 @@ export function maneuverSteer(m: Maneuver, self: AircraftEntity, attacker: Aircr
         m.side = m.side === 1 ? -1 : 1;
         m.nextReverse = now + 1.8 + 0.6 * rng();
       }
-      out.dir.copy(rh).multiplyScalar(m.side).addScaledVector(fh, 0.2).add(new Vector3(0, 0.08, 0));
+      out.dir
+        .copy(rh)
+        .multiplyScalar(m.side)
+        .addScaledVector(fh, 0.2)
+        .add(new Vector3(0, 0.08, 0));
       out.maxPerformance = true;
       break;
     }
@@ -366,7 +436,12 @@ export function maneuverSteer(m: Maneuver, self: AircraftEntity, attacker: Aircr
       const away = attacker ? _rel.copy(self.state.position).sub(attacker.state.position).setY(0).normalize() : fh.clone();
       if (m.zoomSince == null && self.state.airspeed >= (m.zoomAt ?? Infinity)) m.zoomSince = now;
       if (m.zoomSince == null) {
-        out.dir.copy(fh).multiplyScalar(0.6).addScaledVector(away, 0.4).normalize().add(new Vector3(0, -0.75, 0));
+        out.dir
+          .copy(fh)
+          .multiplyScalar(0.6)
+          .addScaledVector(away, 0.4)
+          .normalize()
+          .add(new Vector3(0, -0.75, 0));
       } else {
         out.dir.copy(fh).add(new Vector3(0, 0.8, 0));
         out.maxG = 4;
@@ -378,7 +453,13 @@ export function maneuverSteer(m: Maneuver, self: AircraftEntity, attacker: Aircr
       const away = attacker ? _rel.copy(self.state.position).sub(attacker.state.position).setY(0).normalize() : fh.clone();
       if (m.low && m.homeDir) {
         // Along the deck toward our lines, angled off the attacker's line of fire.
-        out.dir.copy(m.homeDir).multiplyScalar(0.7).addScaledVector(away, 0.3).setY(0).normalize().add(new Vector3(0, 0.02, 0));
+        out.dir
+          .copy(m.homeDir)
+          .multiplyScalar(0.7)
+          .addScaledVector(away, 0.3)
+          .setY(0)
+          .normalize()
+          .add(new Vector3(0, 0.02, 0));
       } else {
         out.dir.copy(away).add(new Vector3(0, m.low ? 0.02 : -0.12, 0));
       }

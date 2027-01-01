@@ -25,26 +25,56 @@ export function biquad(buf: Float32Array, type: BiquadType, freq: number, q: num
   let b0: number, b1: number, b2: number, a0: number, a1: number, a2: number;
   switch (type) {
     case 'lowpass':
-      b0 = (1 - cos) / 2; b1 = 1 - cos; b2 = b0; a0 = 1 + alpha; a1 = -2 * cos; a2 = 1 - alpha;
+      b0 = (1 - cos) / 2;
+      b1 = 1 - cos;
+      b2 = b0;
+      a0 = 1 + alpha;
+      a1 = -2 * cos;
+      a2 = 1 - alpha;
       break;
     case 'highpass':
-      b0 = (1 + cos) / 2; b1 = -(1 + cos); b2 = b0; a0 = 1 + alpha; a1 = -2 * cos; a2 = 1 - alpha;
+      b0 = (1 + cos) / 2;
+      b1 = -(1 + cos);
+      b2 = b0;
+      a0 = 1 + alpha;
+      a1 = -2 * cos;
+      a2 = 1 - alpha;
       break;
     case 'bandpass':
-      b0 = alpha; b1 = 0; b2 = -alpha; a0 = 1 + alpha; a1 = -2 * cos; a2 = 1 - alpha;
+      b0 = alpha;
+      b1 = 0;
+      b2 = -alpha;
+      a0 = 1 + alpha;
+      a1 = -2 * cos;
+      a2 = 1 - alpha;
       break;
     case 'peaking': {
       const A = Math.pow(10, gainDb / 40);
-      b0 = 1 + alpha * A; b1 = -2 * cos; b2 = 1 - alpha * A; a0 = 1 + alpha / A; a1 = -2 * cos; a2 = 1 - alpha / A;
+      b0 = 1 + alpha * A;
+      b1 = -2 * cos;
+      b2 = 1 - alpha * A;
+      a0 = 1 + alpha / A;
+      a1 = -2 * cos;
+      a2 = 1 - alpha / A;
       break;
     }
   }
-  b0 /= a0; b1 /= a0; b2 /= a0; a1 /= a0; a2 /= a0;
-  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  b0 /= a0;
+  b1 /= a0;
+  b2 /= a0;
+  a1 /= a0;
+  a2 /= a0;
+  let x1 = 0,
+    x2 = 0,
+    y1 = 0,
+    y2 = 0;
   for (let i = 0; i < buf.length; i++) {
     const x = buf[i];
     const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-    x2 = x1; x1 = x; y2 = y1; y1 = y;
+    x2 = x1;
+    x1 = x;
+    y2 = y1;
+    y1 = y;
     buf[i] = y;
   }
   return buf;
@@ -59,7 +89,9 @@ export function whiteNoise(n: number, rand: () => number): Float32Array {
 /** Paul Kellet's economy pink noise. */
 export function pinkNoise(n: number, rand: () => number): Float32Array {
   const b = new Float32Array(n);
-  let b0 = 0, b1 = 0, b2 = 0;
+  let b0 = 0,
+    b1 = 0,
+    b2 = 0;
   for (let i = 0; i < n; i++) {
     const w = rand() * 2 - 1;
     b0 = 0.99765 * b0 + w * 0.099046;
@@ -104,11 +136,13 @@ export function normalize(buf: Float32Array, peak = 0.9): Float32Array {
 
 /** One-pole DC blocker, in place. */
 export function removeDc(buf: Float32Array): Float32Array {
-  let x1 = 0, y1 = 0;
+  let x1 = 0,
+    y1 = 0;
   for (let i = 0; i < buf.length; i++) {
     const x = buf[i];
     const y = x - x1 + 0.995 * y1;
-    x1 = x; y1 = y;
+    x1 = x;
+    y1 = y;
     buf[i] = y;
   }
   return buf;
@@ -143,10 +177,15 @@ export interface BufferStats {
 }
 
 export function stats(buf: Float32Array): BufferStats {
-  let peak = 0, sum = 0, nans = 0;
+  let peak = 0,
+    sum = 0,
+    nans = 0;
   for (let i = 0; i < buf.length; i++) {
     const v = buf[i];
-    if (!Number.isFinite(v)) { nans++; continue; }
+    if (!Number.isFinite(v)) {
+      nans++;
+      continue;
+    }
     peak = Math.max(peak, Math.abs(v));
     sum += v * v;
   }

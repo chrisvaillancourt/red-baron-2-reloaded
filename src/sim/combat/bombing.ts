@@ -102,7 +102,13 @@ export function createBombing({ bus }: CombatContext, targets: Targets) {
     const reached = targets.blast(at, b.explosiveKg, b.shooterId, world);
     const shooter = world.getEntity(b.shooterId);
     if (shooter?.kind === 'aircraft' && reached.some((gt) => gt.side !== b.side)) recordBomb(shooter, 'hits');
-    bus.emit({ type: 'bomb-exploded', shooterId: b.shooterId, position: at.clone(), explosiveKg: b.explosiveKg, damagedTargetIds: reached.map((gt) => gt.id) });
+    bus.emit({
+      type: 'bomb-exploded',
+      shooterId: b.shooterId,
+      position: at.clone(),
+      explosiveKg: b.explosiveKg,
+      damagedTargetIds: reached.map((gt) => gt.id),
+    });
     bus.emit({ type: 'explosion', position: at, size: blastSize(b.explosiveKg) });
   }
 

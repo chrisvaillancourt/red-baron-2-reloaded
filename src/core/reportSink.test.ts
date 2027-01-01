@@ -10,10 +10,27 @@ import { acceptFlightReport, REPORT_BODY_MAX, REPORT_SINK_PATH, reportFileName }
 function report(over: Partial<FlightReport> = {}): FlightReport {
   const mission = buildQuickMission({ ...QUICK_DEFAULTS }, 7);
   const result = {
-    missionId: mission.id, playerFate: 'returned', playerOutcome: 'landed-friendly', missionSuccess: true, endedByPlayer: false,
-    objectives: [], claims: [], enemyLosses: 2, friendlyLosses: [], roundsFired: 300, hits: 40, flightTimeS: 300,
+    missionId: mission.id,
+    playerFate: 'returned',
+    playerOutcome: 'landed-friendly',
+    missionSuccess: true,
+    endedByPlayer: false,
+    objectives: [],
+    claims: [],
+    enemyLosses: 2,
+    friendlyLosses: [],
+    roundsFired: 300,
+    hits: 40,
+    flightTimeS: 300,
   } as unknown as MissionResult;
-  const r = buildFlightReport({ mission, result, settings: DEFAULT_SETTINGS, quickOptions: { ...QUICK_DEFAULTS }, build: { sha: 'abc1234', builtAt: '2026-09-28T00:00:00Z', dev: true }, now: new Date('2026-09-29T00:52:21.031Z') });
+  const r = buildFlightReport({
+    mission,
+    result,
+    settings: DEFAULT_SETTINGS,
+    quickOptions: { ...QUICK_DEFAULTS },
+    build: { sha: 'abc1234', builtAt: '2026-09-28T00:00:00Z', dev: true },
+    now: new Date('2026-09-29T00:52:21.031Z'),
+  });
   return { ...r, ...over };
 }
 

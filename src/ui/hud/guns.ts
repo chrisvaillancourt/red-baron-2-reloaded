@@ -15,7 +15,15 @@ export function createGuns(settings: GameSettings): Instrument {
     const state = h('div', { class: 'state' });
     const clearFill = h('div');
     const clear = h('div', { class: 'clear hidden' }, clearFill);
-    const el = h('div', { class: 'hud-gun' }, state, clear, h('div', { class: 'bar' }, fill, heat), n, h('div', { class: 'lbl' }, gun.label));
+    const el = h(
+      'div',
+      { class: 'hud-gun' },
+      state,
+      clear,
+      h('div', { class: 'bar' }, fill, heat),
+      n,
+      h('div', { class: 'lbl' }, gun.label),
+    );
     const setFill = liveBar(fill, 'height');
     const setHeat = liveBar(heat, 'height');
     const setRounds = live((left: number, spares: number) => {
@@ -42,7 +50,15 @@ export function createGuns(settings: GameSettings): Instrument {
         setReloading(g.reloading > 0);
         setEmpty(empty);
         setObserver(!!g.observer);
-        setState(g.jammed ? `JAMMED — ${codeLabel(settings.controls.keyBindings.clearJam?.[0] ?? 'KeyU')}` : g.reloading > 0 ? 'NEW DRUM' : empty ? 'EMPTY' : '');
+        setState(
+          g.jammed
+            ? `JAMMED — ${codeLabel(settings.controls.keyBindings.clearJam?.[0] ?? 'KeyU')}`
+            : g.reloading > 0
+              ? 'NEW DRUM'
+              : empty
+                ? 'EMPTY'
+                : '',
+        );
         hideClear(!g.jammed && g.reloading <= 0);
         setClear(Math.round((g.jammed ? g.jamClearProgress : g.reloading) * 100));
       },

@@ -22,9 +22,11 @@ function run(ac: AircraftEntity, env: SimFlightEnvironment, seconds: number, eac
 function modelGeometry(id: AircraftId) {
   const model = loadModelGeometry(id);
   return {
-    mainL: model.point('Contact_WheelL'), mainR: model.point('Contact_WheelR'), tail: model.point('Contact_Skid'),
+    mainL: model.point('Contact_WheelL'),
+    mainR: model.point('Contact_WheelR'),
+    tail: model.point('Contact_Skid'),
     wheels: model.vertices('Wheels'),
-    airframe: ['Fuselage', 'Wing_Lower_L', 'Wing_Lower_R', 'PropBlades_L', 'PropBlades_R'].flatMap(name => model.vertices(name)),
+    airframe: ['Fuselage', 'Wing_Lower_L', 'Wing_Lower_R', 'PropBlades_L', 'PropBlades_R'].flatMap((name) => model.vertices(name)),
   };
 }
 
@@ -55,10 +57,14 @@ describe('bomber flight readiness', () => {
     const { ac, env } = makeAircraft(id, { onGround: true, loaded: true });
     const gear = getCoefficients(ac.spec).gear;
     const supports = [model.mainL, model.mainR, model.tail];
-    const expected = [new Vector3(-gear.halfTrack, gear.mainY, gear.mainZ), new Vector3(gear.halfTrack, gear.mainY, gear.mainZ), new Vector3(0, gear.tailY, gear.tailZ)];
+    const expected = [
+      new Vector3(-gear.halfTrack, gear.mainY, gear.mainZ),
+      new Vector3(gear.halfTrack, gear.mainY, gear.mainZ),
+      new Vector3(0, gear.tailY, gear.tailZ),
+    ];
     supports.forEach((point, i) => expect(point.distanceTo(expected[i])).toBeLessThan(0.001));
     // Independently confirm contact metadata sits on the wheel mesh, not its axle.
-    expect(Math.abs(Math.min(...model.wheels.map(p => p.y)) - model.mainR.y)).toBeLessThan(0.001);
+    expect(Math.abs(Math.min(...model.wheels.map((p) => p.y)) - model.mainR.y)).toBeLessThan(0.001);
     for (const point of supports) {
       const y = point.clone().applyQuaternion(ac.state.orientation).add(ac.state.position).y - env.groundHeightAt(0, 0);
       expect(y).toBeGreaterThanOrEqual(0);
@@ -74,9 +80,13 @@ describe('bomber flight readiness', () => {
       expect(y).toBeGreaterThan(-0.12); // finite spring travel, not metre-deep visual burial
       expect(y).toBeLessThan(0.04);
     }
-    const wheelClearance = Math.min(...model.wheels.map(p => p.clone().applyQuaternion(ac.state.orientation).add(ac.state.position).y - env.groundHeightAt(0, 0)));
+    const wheelClearance = Math.min(
+      ...model.wheels.map((p) => p.clone().applyQuaternion(ac.state.orientation).add(ac.state.position).y - env.groundHeightAt(0, 0)),
+    );
     expect(wheelClearance).toBeGreaterThan(-0.15);
-    const airframeClearance = Math.min(...model.airframe.map(p => p.clone().applyQuaternion(ac.state.orientation).add(ac.state.position).y - env.groundHeightAt(0, 0)));
+    const airframeClearance = Math.min(
+      ...model.airframe.map((p) => p.clone().applyQuaternion(ac.state.orientation).add(ac.state.position).y - env.groundHeightAt(0, 0)),
+    );
     expect(airframeClearance).toBeGreaterThan(0);
   });
 
@@ -102,9 +112,10 @@ describe('bomber flight readiness', () => {
       if (ac.state.heightAboveGround > 6) {
         ap.update(ac, { airspeedByPitch: co.vBestClimbSL, heading: 0, throttle: 1 }, SIM_DT);
       } else {
-        ac.controls.pitch = ac.state.airspeed < co.vStallSL * 1.2
-          ? Math.max(-1, Math.min(1, (0.02 - pitchAngle(ac.state.orientation)) * 5 - ac.state.angularVelocity.x))
-          : 0.3;
+        ac.controls.pitch =
+          ac.state.airspeed < co.vStallSL * 1.2
+            ? Math.max(-1, Math.min(1, (0.02 - pitchAngle(ac.state.orientation)) * 5 - ac.state.angularVelocity.x))
+            : 0.3;
         ac.controls.roll = 0;
       }
       if (airborneAt === undefined && !ac.state.onGround && ac.state.heightAboveGround > 25) airborneAt = t;

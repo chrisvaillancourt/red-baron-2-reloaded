@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { runAutoplay } from '../game/autoplay';
 import { recordedQuickFlight } from '../game/testing/recordedFlight';
-import { buildFlightReport, FLIGHT_NOTE_MAX, missionFromReport, parseFlightReport, realismFromReport, serializeFlightReport } from './flightReport';
+import {
+  buildFlightReport,
+  FLIGHT_NOTE_MAX,
+  missionFromReport,
+  parseFlightReport,
+  realismFromReport,
+  serializeFlightReport,
+} from './flightReport';
 import { DEFAULT_SETTINGS } from './settings';
 import type { MissionDefinition, MissionResult } from './types';
 
@@ -56,7 +63,12 @@ describe('flight report', () => {
 
   it('carries the bomb counts of a bombing sortie, and leaves them out otherwise', () => {
     const mission = { objectives: [], flights: [], date: '1918-08-06' } as never;
-    const bombed = buildFlightReport({ mission, result: { ...minimalResult(), bombsDropped: 4, bombHits: 1 }, settings: DEFAULT_SETTINGS, build: BUILD });
+    const bombed = buildFlightReport({
+      mission,
+      result: { ...minimalResult(), bombsDropped: 4, bombHits: 1 },
+      settings: DEFAULT_SETTINGS,
+      build: BUILD,
+    });
     expect(bombed.outcome).toMatchObject({ bombsDropped: 4, bombHits: 1 });
     expect(parseFlightReport(serializeFlightReport(bombed)).outcome.bombsDropped).toBe(4);
     const plain = buildFlightReport({ mission, result: minimalResult(), settings: DEFAULT_SETTINGS, build: BUILD });
@@ -67,8 +79,20 @@ describe('flight report', () => {
   it('carries the time at each crew station of a two-seater, and leaves it out otherwise', () => {
     const mission = { objectives: [], flights: [], date: '1918-08-06' } as never;
     const base = minimalResult();
-    const telemetry = { hitsTaken: 0, lossCause: null, combatTimeS: 0, timeCompression: { realS: 0, simS: 0, maxScale: 1 }, fps: null, enemies: [] };
-    const crewed = buildFlightReport({ mission, result: { ...base, telemetry: { ...telemetry, stationTimeS: { pilot: 60, observer: 40.5 } } }, settings: DEFAULT_SETTINGS, build: BUILD });
+    const telemetry = {
+      hitsTaken: 0,
+      lossCause: null,
+      combatTimeS: 0,
+      timeCompression: { realS: 0, simS: 0, maxScale: 1 },
+      fps: null,
+      enemies: [],
+    };
+    const crewed = buildFlightReport({
+      mission,
+      result: { ...base, telemetry: { ...telemetry, stationTimeS: { pilot: 60, observer: 40.5 } } },
+      settings: DEFAULT_SETTINGS,
+      build: BUILD,
+    });
     expect(crewed.outcome.stationTimeS).toEqual({ pilot: 60, observer: 40.5 });
     expect(parseFlightReport(serializeFlightReport(crewed)).outcome.stationTimeS).toEqual({ pilot: 60, observer: 40.5 });
     const solo = buildFlightReport({ mission, result: { ...base, telemetry }, settings: DEFAULT_SETTINGS, build: BUILD });
@@ -78,7 +102,11 @@ describe('flight report', () => {
   it('carries what the flight was drawn on, and reads a report from before that was recorded', () => {
     const mission = { objectives: [], flights: [], date: '1918-08-06' } as never;
     const telemetry = {
-      hitsTaken: 0, lossCause: null, combatTimeS: 0, timeCompression: { realS: 0, simS: 0, maxScale: 1 }, enemies: [],
+      hitsTaken: 0,
+      lossCause: null,
+      combatTimeS: 0,
+      timeCompression: { realS: 0, simS: 0, maxScale: 1 },
+      enemies: [],
       fps: { p50: 30.1, p95: 29.2, frames: 900, late: 900, longestMs: 41.7, workMs: { p50: 3.3, p95: 4.8 } },
       display: { width: 1512, height: 860, pixelRatio: 1.5, browser: 'Chrome 143', battery: { charging: false, percent: 18 } },
     };
@@ -88,7 +116,12 @@ describe('flight report', () => {
     expect(parsed.display).toEqual(telemetry.display);
 
     const { display: _, ...before } = telemetry;
-    const old = buildFlightReport({ mission, result: { ...minimalResult(), telemetry: { ...before, fps: { p50: 58, p95: 41.2, frames: 900 } } }, settings: DEFAULT_SETTINGS, build: BUILD });
+    const old = buildFlightReport({
+      mission,
+      result: { ...minimalResult(), telemetry: { ...before, fps: { p50: 58, p95: 41.2, frames: 900 } } },
+      settings: DEFAULT_SETTINGS,
+      build: BUILD,
+    });
     expect('display' in old).toBe(false);
     expect(parseFlightReport(serializeFlightReport(old)).performance).toEqual({ p50: 58, p95: 41.2, frames: 900 });
   });
@@ -99,7 +132,12 @@ describe('flight report', () => {
     expect(() => parseFlightReport('{"kind":"rb2r-flight-report","schema":2}')).toThrow(/schema 2/);
     expect(() => parseFlightReport('{"kind":"rb2r-flight-report","schema":1}')).toThrow(/no usable mission/);
     // A report that has lost a section says which.
-    const good = buildFlightReport({ mission: { objectives: [], flights: [], date: '1918-08-06' } as never, result: minimalResult(), settings: DEFAULT_SETTINGS, build: BUILD });
+    const good = buildFlightReport({
+      mission: { objectives: [], flights: [], date: '1918-08-06' } as never,
+      result: minimalResult(),
+      settings: DEFAULT_SETTINGS,
+      build: BUILD,
+    });
     const without = (k: string) => JSON.stringify({ ...good, [k]: undefined });
     expect(() => parseFlightReport(serializeFlightReport(good))).not.toThrow();
     expect(() => parseFlightReport(without('outcome'))).toThrow(/no outcome/);
@@ -110,7 +148,12 @@ describe('flight report', () => {
   });
 
   it('replays at the report realism, with defaults for fields it predates', () => {
-    const r = buildFlightReport({ mission: { objectives: [] } as never, result: minimalResult(), settings: DEFAULT_SETTINGS, build: BUILD });
+    const r = buildFlightReport({
+      mission: { objectives: [] } as never,
+      result: minimalResult(),
+      settings: DEFAULT_SETTINGS,
+      build: BUILD,
+    });
     const old = { ...r.settings.realism, flightModel: 'authentic' } as Record<string, unknown>;
     delete old.enemySkillBias; // as if written before the field existed
     const realism = realismFromReport({ ...r, settings: { ...r.settings, realism: old as never } });

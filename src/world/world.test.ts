@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { latLonToWorld } from '../core/geo';
 import { AERODROMES } from '../data/aerodromes';
-import { battleFreshnessAt, craterGridsForDate, craterIntensityAt, frontLineAt, hasCraterGrids, installCraterGrids, sideOfFrontAt, signedDistanceToFront } from './frontline';
+import {
+  battleFreshnessAt,
+  craterGridsForDate,
+  craterIntensityAt,
+  frontLineAt,
+  hasCraterGrids,
+  installCraterGrids,
+  sideOfFrontAt,
+  signedDistanceToFront,
+} from './frontline';
 import { landUseAt } from './landuse';
 import { coastDistance, riverPolylines, terrainHeightAt } from './terrain';
 
@@ -57,7 +66,9 @@ const PERF_TIMEOUT_MS = 60_000;
 const PERF_STRICT = typeof process !== 'undefined' && !!process.env.PERF_STRICT;
 function expectPerCallUnder(label: string, ms: number, budgetMs: number): void {
   const limit = PERF_STRICT ? budgetMs : budgetMs * PERF_HEADROOM;
-  console.info(`[perf] ${label}: ${(ms * 1000).toFixed(1)} µs/call (budget ${budgetMs * 1000} µs${PERF_STRICT ? ', strict' : `, ${PERF_HEADROOM}x headroom`})`);
+  console.info(
+    `[perf] ${label}: ${(ms * 1000).toFixed(1)} µs/call (budget ${budgetMs * 1000} µs${PERF_STRICT ? ', strict' : `, ${PERF_HEADROOM}x headroom`})`,
+  );
   expect(ms).toBeLessThan(limit);
 }
 const h = (lat: number, lon: number) => {
@@ -99,7 +110,13 @@ describe('terrain', () => {
   it('flattens aerodromes', () => {
     for (const a of AERODROMES) {
       const c = terrainHeightAt(a.x, a.z);
-      for (const [dx, dz] of [[300, 0], [-300, 0], [0, 300], [0, -300], [200, 200]]) {
+      for (const [dx, dz] of [
+        [300, 0],
+        [-300, 0],
+        [0, 300],
+        [0, -300],
+        [200, 200],
+      ]) {
         expect(Math.abs(terrainHeightAt(a.x + dx, a.z + dz) - c)).toBeLessThan(0.05);
       }
     }
@@ -125,7 +142,8 @@ describe('terrain', () => {
             else [a, ha] = [m, hm];
           }
           const [x, z] = point(a);
-          if (Math.abs(hb - ha) > 0.8 && Math.abs(coastDistance(x, z)) > 20) cliffs.push(`${Math.abs(hb - ha).toFixed(1)} m at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+          if (Math.abs(hb - ha) > 0.8 && Math.abs(coastDistance(x, z)) > 20)
+            cliffs.push(`${Math.abs(hb - ha).toFixed(1)} m at ${x.toFixed(0)}, ${z.toFixed(0)}`);
         }
         last = next;
       }
@@ -145,18 +163,27 @@ describe('terrain', () => {
       });
       return r.floor[best];
     };
-    for (const [tributary, main] of [['Ancre', 'Somme'], ['Avre', 'Somme'], ['Deûle', 'Lys'], ['Sensée', 'Escaut (Scheldt)']]) {
+    for (const [tributary, main] of [
+      ['Ancre', 'Somme'],
+      ['Avre', 'Somme'],
+      ['Deûle', 'Lys'],
+      ['Sensée', 'Escaut (Scheldt)'],
+    ]) {
       const mouth = rivers.find((r) => r.name === tributary)!.points.at(-1)!;
       expect(Math.abs(level(tributary, mouth) - level(main, mouth)), `${tributary} into ${main}`).toBeLessThan(3);
     }
     // The water ribbon lies on the ground it was levelled for.
     for (const r of rivers) r.points.forEach((p, i) => expect(r.floor[i] + 0.15 - terrainHeightAt(p.x, p.z), r.name).toBeLessThan(2.5));
   });
-  it('is fast enough for mesh generation', () => {
-    const { n, xs, zs } = SECTOR_POINTS;
-    const ms = perCallMs((i) => terrainHeightAt(xs[i % n], zs[i % n]), 20000);
-    expectPerCallUnder('terrainHeightAt', ms, 0.002);
-    }, PERF_TIMEOUT_MS);
+  it(
+    'is fast enough for mesh generation',
+    () => {
+      const { n, xs, zs } = SECTOR_POINTS;
+      const ms = perCallMs((i) => terrainHeightAt(xs[i % n], zs[i % n]), 20000);
+      expectPerCallUnder('terrainHeightAt', ms, 0.002);
+    },
+    PERF_TIMEOUT_MS,
+  );
 });
 
 describe('front lines', () => {
@@ -206,11 +233,15 @@ describe('front lines', () => {
       expect(() => craterGridsForDate(date)).toThrow(`Not a YYYY-MM-DD date: '${date}'`);
     }
   });
-  it('is fast per call', () => {
-    const { n, xs, zs } = SECTOR_POINTS;
-    const ms = perCallMs((i) => (sideOfFrontAt(xs[i % n], zs[i % n], '1917-06-01') === 'allied' ? 1 : 0), 20000);
-    expectPerCallUnder('sideOfFrontAt', ms, 0.0025);
-    }, PERF_TIMEOUT_MS);
+  it(
+    'is fast per call',
+    () => {
+      const { n, xs, zs } = SECTOR_POINTS;
+      const ms = perCallMs((i) => (sideOfFrontAt(xs[i % n], zs[i % n], '1917-06-01') === 'allied' ? 1 : 0), 20000);
+      expectPerCallUnder('sideOfFrontAt', ms, 0.0025);
+    },
+    PERF_TIMEOUT_MS,
+  );
 });
 
 describe('land use', () => {
@@ -249,7 +280,11 @@ describe('crater grid handoff (worker -> main thread)', () => {
     expect(hasCraterGrids(date)).toBe(false);
     const g = craterGridsForDate('1916-02-04')!;
     // A marked copy proves queries read the installed arrays.
-    installCraterGrids(date, g[0].map(() => 0.42), g[1].slice());
+    installCraterGrids(
+      date,
+      g[0].map(() => 0.42),
+      g[1].slice(),
+    );
     expect(hasCraterGrids(date)).toBe(true);
     const p = at(50.29, 2.8);
     expect(craterIntensityAt(p.x, p.z, date)).toBeCloseTo(0.42, 5);

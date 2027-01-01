@@ -91,10 +91,14 @@ describe('hits and kills', () => {
     aimAt(shooter, target);
     shooter.controls.fireGuns = true;
     let destroyedEvent: GameEvent | undefined;
-    s.step(25, () => {
-      destroyedEvent ??= s.events.find((e) => e.type === 'aircraft-destroyed');
-      if (destroyedEvent) shooter.controls.fireGuns = false;
-    }, "kinematic");
+    s.step(
+      25,
+      () => {
+        destroyedEvent ??= s.events.find((e) => e.type === 'aircraft-destroyed');
+        if (destroyedEvent) shooter.controls.fireGuns = false;
+      },
+      'kinematic',
+    );
     const hits = s.events.filter((e) => e.type === 'bullet-hit');
     expect(hits.length).toBeGreaterThan(5);
     expect(destroyedEvent).toBeDefined();
@@ -125,11 +129,16 @@ describe('hits and kills', () => {
       camel.state.velocity.copy(t.state.velocity);
       camel.controls.fireGuns = true;
       s.step(1.5, undefined, 'kinematic');
-      return { t, pilotHits: count(s.events, 'pilot-hit'), hits: s.events.filter((e) => e.type === 'bullet-hit' && e.targetId === 1).length };
+      return {
+        t,
+        pilotHits: count(s.events, 'pilot-hit'),
+        hits: s.events.filter((e) => e.type === 'bullet-hit' && e.targetId === 1).length,
+      };
     }
 
     const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
-    const sum = (runs: ReturnType<typeof burstFromAstern>[], f: (r: ReturnType<typeof burstFromAstern>) => number) => runs.reduce((a, r) => a + f(r), 0);
+    const sum = (runs: ReturnType<typeof burstFromAstern>[], f: (r: ReturnType<typeof burstFromAstern>) => number) =>
+      runs.reduce((a, r) => a + f(r), 0);
 
     it('in path order, a burst from astern through the cockpit hits the pilot and the fuel tank on its way to the engine', () => {
       const on = SEEDS.map((seed) => burstFromAstern(true, seed));
@@ -236,7 +245,7 @@ describe('hits and kills', () => {
     const shooter = s.add(1, 'albatros_dv', 0, 0, 1000, 0, 'germany');
     aimAt(shooter, player);
     shooter.controls.fireGuns = true;
-    s.step(10, undefined, "kinematic");
+    s.step(10, undefined, 'kinematic');
     expect(count(s.events, 'bullet-hit')).toBeGreaterThan(5);
     expect(Object.values(player.damage.zones).every((v) => v === 0)).toBe(true);
     expect(player.damage.destroyed).toBe(false);
@@ -269,7 +278,16 @@ describe('hits and kills', () => {
   it('strafing destroys ground targets', () => {
     const s = scenario({ realism: { gunJams: false } });
     const shooter = s.add(1, 'sopwith_camel', 0, 0, 1000);
-    s.groundTargets.push({ id: 60, kind: 'ground', type: 'truck', side: 'central', position: new Vector3(0, 999.5, -120), heading: 0, health: 1, destroyed: false });
+    s.groundTargets.push({
+      id: 60,
+      kind: 'ground',
+      type: 'truck',
+      side: 'central',
+      position: new Vector3(0, 999.5, -120),
+      heading: 0,
+      health: 1,
+      destroyed: false,
+    });
     shooter.controls.fireGuns = true;
     s.step(4, undefined, false);
     expect(s.groundTargets[0].destroyed).toBe(true);
@@ -284,8 +302,16 @@ describe('hits and kills', () => {
         b.velocity.set(0, 0, -600);
       });
     }
-    const truck = (id: number, y: number, z: number, health = 1): GroundTargetEntity =>
-      ({ id, kind: 'ground', type: 'truck', side: 'central', position: new Vector3(0, y, z), heading: 0, health, destroyed: false });
+    const truck = (id: number, y: number, z: number, health = 1): GroundTargetEntity => ({
+      id,
+      kind: 'ground',
+      type: 'truck',
+      side: 'central',
+      position: new Vector3(0, y, z),
+      heading: 0,
+      health,
+      destroyed: false,
+    });
     const groundHits = (s: Scenario) => s.events.filter((e) => e.type === 'bullet-hit' && e.zone === 'ground').length;
 
     it('a round just above a truck misses and one just inside its box top hits', () => {
@@ -384,7 +410,7 @@ describe('gunners, collisions and flak', () => {
     const s = scenario({ realism: { gunJams: false } });
     const bristol = s.add(1, 'bristol_f2b', 0, -200, 1000);
     s.add(2, 'albatros_dv', 0, 0, 1040, 0, 'germany');
-    s.step(4, undefined, "kinematic");
+    s.step(4, undefined, 'kinematic');
     const rearFire = s.events.filter((e) => e.type === 'gun-fired' && e.shooterId === 1 && e.gun === 'lewis');
     expect(rearFire.length).toBeGreaterThan(5);
     expect(count(s.events, 'bullet-hit')).toBeGreaterThan(0);
@@ -424,7 +450,8 @@ describe('gunners, collisions and flak', () => {
 });
 
 describe('early-war two-seater observers', () => {
-  const lewisFrom = (s: ReturnType<typeof scenario>, id: number) => s.events.filter((e) => e.type === 'gun-fired' && e.shooterId === id && e.gun === 'lewis').length;
+  const lewisFrom = (s: ReturnType<typeof scenario>, id: number) =>
+    s.events.filter((e) => e.type === 'gun-fired' && e.shooterId === id && e.gun === 'lewis').length;
 
   it('a pusher nose gunner (F.E.2b, Farman) fires ahead but cannot fire through his own engine', () => {
     for (const type of ['fe2b', 'farman_f40'] as const) {

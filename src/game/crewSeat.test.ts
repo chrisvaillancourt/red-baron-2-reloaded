@@ -120,7 +120,10 @@ describe('initial aim', () => {
     expect(Math.abs(rear.azimuthDeg)).toBeGreaterThan(140);
     const nose = initialAim(NOSE_GUNNER_ARCS);
     expect(Math.abs(nose.azimuthDeg)).toBeLessThan(30);
-    for (const [arcs, a] of [[REAR_OBSERVER_ARCS, rear], [NOSE_GUNNER_ARCS, nose]] as const) {
+    for (const [arcs, a] of [
+      [REAR_OBSERVER_ARCS, rear],
+      [NOSE_GUNNER_ARCS, nose],
+    ] as const) {
       const v = aimBodyVector(a.azimuthDeg, a.elevationDeg, new Vector3());
       expect(inFireArcs(arcs, v.x, v.y, v.z)).toBe(true);
     }
@@ -130,7 +133,13 @@ describe('initial aim', () => {
 
 describe('aim vectors', () => {
   it('round-trips azimuth and elevation through the body frame', () => {
-    for (const [az, el] of [[0, 0], [90, 10], [-120, -15], [180, 40], [45, 80]]) {
+    for (const [az, el] of [
+      [0, 0],
+      [90, 10],
+      [-120, -15],
+      [180, 40],
+      [45, 80],
+    ]) {
       const v = aimBodyVector(az, el, new Vector3());
       expect(v.length()).toBeCloseTo(1, 9);
       const back = bodyDirectionAngles(v.x, v.y, v.z);
@@ -151,7 +160,12 @@ describe('arc edges for the HUD', () => {
       for (const [az, el] of line) {
         // Every edge point has inside and outside within a degree or so of it.
         const near: boolean[] = [];
-        for (const [da, de] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]]) {
+        for (const [da, de] of [
+          [1.5, 0],
+          [-1.5, 0],
+          [0, 1.5],
+          [0, -1.5],
+        ]) {
           const v = aimBodyVector(az + da, Math.max(-89.9, Math.min(89.9, el + de)), new Vector3());
           near.push(inFireArcs(arcs, v.x, v.y, v.z));
         }
@@ -164,7 +178,9 @@ describe('arc edges for the HUD', () => {
   it('traces only the outer edge of the observer arcs (no seams between boxes)', () => {
     boundaryIsReal(REAR_OBSERVER_ARCS);
     // The seam at 30 degrees up between the top box and a beam box is inside the union.
-    const seam = arcBoundary(REAR_OBSERVER_ARCS).flat().filter(([az, el]) => Math.abs(el - 30) < 0.01 && az > 70 && az < 130);
+    const seam = arcBoundary(REAR_OBSERVER_ARCS)
+      .flat()
+      .filter(([az, el]) => Math.abs(el - 30) < 0.01 && az > 70 && az < 130);
     expect(seam).toHaveLength(0);
   });
 
@@ -217,14 +233,28 @@ describe('station inputs', () => {
 
   it('never releases from a station that is not the bomb aimer', () => {
     const st = crewStations(bristol)[1];
-    const si = stationInputsFor(st, aimBodyVector(180, 10, new Vector3()), new Quaternion(), { fire: false, releaseBomb: true, clearJam: false });
+    const si = stationInputsFor(st, aimBodyVector(180, 10, new Vector3()), new Quaternion(), {
+      fire: false,
+      releaseBomb: true,
+      clearJam: false,
+    });
     expect(si.releaseBomb).toBe(false);
   });
 
   it('reuses the target object so the sim sees one live StationInputs', () => {
     const st = crewStations(bristol)[1];
-    const first = stationInputsFor(st, aimBodyVector(180, 10, new Vector3()), new Quaternion(), { fire: false, releaseBomb: false, clearJam: false });
-    const again = stationInputsFor(st, aimBodyVector(170, 10, new Vector3()), new Quaternion(), { fire: true, releaseBomb: false, clearJam: false }, first);
+    const first = stationInputsFor(st, aimBodyVector(180, 10, new Vector3()), new Quaternion(), {
+      fire: false,
+      releaseBomb: false,
+      clearJam: false,
+    });
+    const again = stationInputsFor(
+      st,
+      aimBodyVector(170, 10, new Vector3()),
+      new Quaternion(),
+      { fire: true, releaseBomb: false, clearJam: false },
+      first,
+    );
     expect(again).toBe(first);
     expect(first.fire).toBe(true);
   });

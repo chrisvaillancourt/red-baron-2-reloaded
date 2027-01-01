@@ -2,7 +2,18 @@
  * The Channel / North Sea: a camera-following plane at y = 0 with animated
  * procedural wave normals, reflecting the sky through the scene environment.
  */
-import { DataTexture, Mesh, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, RGBAFormat, LinearMipmapLinearFilter, LinearFilter, Vector2, type Camera } from 'three';
+import {
+  DataTexture,
+  Mesh,
+  MeshStandardMaterial,
+  PlaneGeometry,
+  RepeatWrapping,
+  RGBAFormat,
+  LinearMipmapLinearFilter,
+  LinearFilter,
+  Vector2,
+  type Camera,
+} from 'three';
 
 function makeWaveNormalMap(size = 256): DataTexture {
   const data = new Uint8Array(size * size * 4);
@@ -10,7 +21,7 @@ function makeWaveNormalMap(size = 256): DataTexture {
   // Sum of periodic waves (tileable).
   const waves: [number, number, number, number][] = [];
   let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 24; i++) waves.push([Math.floor(rnd() * 9) - 4, Math.floor(rnd() * 9) - 4, rnd() * Math.PI * 2, 0.4 + rnd()]);
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {

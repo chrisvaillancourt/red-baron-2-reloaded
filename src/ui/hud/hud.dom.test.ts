@@ -32,25 +32,92 @@ afterEach(() => {
 const at = (x: number, y: number): HudScreenPoint => ({ x, y, onScreen: true });
 const off = (edgeAngle: number): HudScreenPoint => ({ x: 2, y: 2, onScreen: false, edgeAngle });
 
-const vickers = (o: Partial<HudGun> = {}): HudGun => ({ label: 'Vickers', roundsLeft: 400, capacity: 400, spares: 0, jammed: false, jamClearProgress: 0, reloading: 0, heat: 0, ...o });
+const vickers = (o: Partial<HudGun> = {}): HudGun => ({
+  label: 'Vickers',
+  roundsLeft: 400,
+  capacity: 400,
+  spares: 0,
+  jammed: false,
+  jamClearProgress: 0,
+  reloading: 0,
+  heat: 0,
+  ...o,
+});
 const UNLIMITED = { roundsLeft: Infinity, spares: Infinity };
 const lewis = (o: Partial<HudGun> = {}): HudGun => ({ ...vickers(), label: 'Lewis', roundsLeft: 97, capacity: 97, spares: 3, ...o });
 
 const albatros = (o: Partial<HudTarget> = {}): HudTarget => ({
-  name: 'Ltn. Weber', type: 'Albatros D.V', kind: 'aircraft', friendly: false, range: 420, closure: 8, screen: at(0.4, 0.3), damage: 0.25, isAce: false, ...o,
+  name: 'Ltn. Weber',
+  type: 'Albatros D.V',
+  kind: 'aircraft',
+  friendly: false,
+  range: 420,
+  closure: 8,
+  screen: at(0.4, 0.3),
+  damage: 0.25,
+  isAce: false,
+  ...o,
 });
-const patrol = (o: Partial<HudWaypoint> = {}): HudWaypoint => ({ index: 1, total: 4, label: 'Patrol', distance: 5200, bearing: 0.2, screen: at(0.2, 0.4), ...o });
+const patrol = (o: Partial<HudWaypoint> = {}): HudWaypoint => ({
+  index: 1,
+  total: 4,
+  label: 'Patrol',
+  distance: 5200,
+  bearing: 0.2,
+  screen: at(0.2, 0.4),
+  ...o,
+});
 
 /** A British scout cruising with nothing in sight. */
 function view(o: Partial<HudView> = {}): HudView {
   return {
-    nation: 'britain', view: 'chase', showInstruments: true,
-    airspeed: 45, altitude: 2400, heightAboveGround: 2350, verticalSpeed: 0, heading: Math.PI / 2, gLoad: 1,
-    rpm: 1200, maxRpm: 1250, throttle: 0.8, blip: false, engineType: 'rotary', fuelL: 80, fuelCapacityL: 160,
-    stalled: false, onGround: false, guns: [vickers()],
-    damage: { engine: 0, fuselage: 0, leftWing: 0, rightWing: 0, tail: 0, controls: 0, fuelTank: 0, onFire: false, smoking: false, fuelLeak: false, engineDead: false, pilotWounded: false },
-    target: null, padlock: { active: false }, threats: [], wingmen: [], waypoint: null, gunReticle: at(0.5, 0.5), mouseAim: null,
-    timeCompression: 1, missionTime: 61, hint: null, seat: null, gunnerSight: null, bombsight: null, bombs: null,
+    nation: 'britain',
+    view: 'chase',
+    showInstruments: true,
+    airspeed: 45,
+    altitude: 2400,
+    heightAboveGround: 2350,
+    verticalSpeed: 0,
+    heading: Math.PI / 2,
+    gLoad: 1,
+    rpm: 1200,
+    maxRpm: 1250,
+    throttle: 0.8,
+    blip: false,
+    engineType: 'rotary',
+    fuelL: 80,
+    fuelCapacityL: 160,
+    stalled: false,
+    onGround: false,
+    guns: [vickers()],
+    damage: {
+      engine: 0,
+      fuselage: 0,
+      leftWing: 0,
+      rightWing: 0,
+      tail: 0,
+      controls: 0,
+      fuelTank: 0,
+      onFire: false,
+      smoking: false,
+      fuelLeak: false,
+      engineDead: false,
+      pilotWounded: false,
+    },
+    target: null,
+    padlock: { active: false },
+    threats: [],
+    wingmen: [],
+    waypoint: null,
+    gunReticle: at(0.5, 0.5),
+    mouseAim: null,
+    timeCompression: 1,
+    missionTime: 61,
+    hint: null,
+    seat: null,
+    gunnerSight: null,
+    bombsight: null,
+    bombs: null,
     ...o,
   };
 }
@@ -61,23 +128,101 @@ const OBSERVER = { label: 'Observer', index: 2, count: 2, aiFlying: true };
 const STATES: Record<string, HudView> = {
   cruise: view(),
   'cruise, metric': view({ nation: 'germany', maxRpm: 1400 }),
-  cockpit: view({ view: 'cockpit', showInstruments: false, gunReticle: at(0.5, 0.52), mouseAim: { aim: at(0.62, 0.4), nose: at(0.5, 0.5) } }),
+  cockpit: view({
+    view: 'cockpit',
+    showInstruments: false,
+    gunReticle: at(0.5, 0.52),
+    mouseAim: { aim: at(0.62, 0.4), nose: at(0.5, 0.5) },
+  }),
   fight: view({
-    airspeed: 61, altitude: 1810, heading: 4, gLoad: 4.1, rpm: 900, throttle: 1, blip: true, fuelL: 30, missionTime: 754.5, timeCompression: 2,
+    airspeed: 61,
+    altitude: 1810,
+    heading: 4,
+    gLoad: 4.1,
+    rpm: 900,
+    throttle: 1,
+    blip: true,
+    fuelL: 30,
+    missionTime: 754.5,
+    timeCompression: 2,
     guns: [vickers({ roundsLeft: 211, heat: 0.6, jammed: true, jamClearProgress: 0.7 })],
     damage: damaged({ engine: 0.2, leftWing: 0.6, tail: 1, onFire: true }),
-    target: albatros({ friendly: false, isAce: true, screen: at(0.7, 0.5), lead: at(0.72, 0.48) }), padlock: { active: true, name: 'Ltn. Weber' },
-    threats: [{ angle: 3, distance: 300, danger: true }, { angle: -1, distance: 2000, danger: false }],
-    wingmen: [{ name: 'Pemberton', status: 'engaged' }, { name: 'Hughes', status: 'down' }], waypoint: patrol(), sunGlare: { x: 0.8, y: 0.1, radius: 0.3, strength: 0.7 }, hint: 'Aim ahead',
+    target: albatros({ friendly: false, isAce: true, screen: at(0.7, 0.5), lead: at(0.72, 0.48) }),
+    padlock: { active: true, name: 'Ltn. Weber' },
+    threats: [
+      { angle: 3, distance: 300, danger: true },
+      { angle: -1, distance: 2000, danger: false },
+    ],
+    wingmen: [
+      { name: 'Pemberton', status: 'engaged' },
+      { name: 'Hughes', status: 'down' },
+    ],
+    waypoint: patrol(),
+    sunGlare: { x: 0.8, y: 0.1, radius: 0.3, strength: 0.7 },
+    hint: 'Aim ahead',
   }),
-  'target and waypoint out of view': view({ target: albatros({ friendly: true, screen: off(2) }), waypoint: patrol({ screen: off(-1), bearing: -2 }), sunGlare: { x: 0.2, y: 0.3, radius: 0.3, strength: 0.2 } }),
-  'waypoint under the target': view({ target: albatros({ kind: 'balloon', damage: undefined }), waypoint: patrol({ screen: at(0.4, 0.31), index: 2 }) }),
-  gunner: view({ view: 'gunner', showInstruments: false, seat: OBSERVER, guns: [lewis({ roundsLeft: 40, reloading: 0.3 })], gunReticle: null, gunnerSight: { ring: at(0.4, 0.5), limited: true, arcEdges: [[{ x: 0.1, y: 0.2 }, { x: 0.5, y: 0.9 }]] } }),
-  'gunner, gun free': view({ view: 'gunner', showInstruments: false, seat: OBSERVER, guns: [lewis()], gunReticle: null, gunnerSight: { ring: at(0.4, 0.5), limited: false, arcEdges: [] } }),
+  'target and waypoint out of view': view({
+    target: albatros({ friendly: true, screen: off(2) }),
+    waypoint: patrol({ screen: off(-1), bearing: -2 }),
+    sunGlare: { x: 0.2, y: 0.3, radius: 0.3, strength: 0.2 },
+  }),
+  'waypoint under the target': view({
+    target: albatros({ kind: 'balloon', damage: undefined }),
+    waypoint: patrol({ screen: at(0.4, 0.31), index: 2 }),
+  }),
+  gunner: view({
+    view: 'gunner',
+    showInstruments: false,
+    seat: OBSERVER,
+    guns: [lewis({ roundsLeft: 40, reloading: 0.3 })],
+    gunReticle: null,
+    gunnerSight: {
+      ring: at(0.4, 0.5),
+      limited: true,
+      arcEdges: [
+        [
+          { x: 0.1, y: 0.2 },
+          { x: 0.5, y: 0.9 },
+        ],
+      ],
+    },
+  }),
+  'gunner, gun free': view({
+    view: 'gunner',
+    showInstruments: false,
+    seat: OBSERVER,
+    guns: [lewis()],
+    gunReticle: null,
+    gunnerSight: { ring: at(0.4, 0.5), limited: false, arcEdges: [] },
+  }),
   'unlimited ammunition': view({ guns: [vickers(UNLIMITED), lewis(UNLIMITED)] }),
   "pilot's seat of a two-seater": view({ seat: { label: 'Pilot', index: 1, count: 2, aiFlying: false }, guns: [vickers(), lewis()] }),
-  bombsight: view({ view: 'bombsight', showInstruments: false, seat: OBSERVER, guns: [], gunReticle: null, bombs: { left: 2, total: 4, next: '20 lb Cooper' }, bombsight: { impact: at(0.5, 0.6), driftAngle: 0.2, wire: [at(0.5, 0), at(0.52, 0.5), at(0.54, 1)], cue: 'release', timeToRelease: 0, crossM: 3, target: at(0.5, 0.58), releaseKey: 'R' } }),
-  'bombsight without a wire': view({ view: 'bombsight', showInstruments: false, seat: OBSERVER, gunReticle: null, bombs: { left: 0, total: 4, next: null }, bombsight: { impact: null, driftAngle: -0.2, wire: [], cue: 'none', timeToRelease: null, crossM: 0, target: null, releaseKey: 'R' } }),
+  bombsight: view({
+    view: 'bombsight',
+    showInstruments: false,
+    seat: OBSERVER,
+    guns: [],
+    gunReticle: null,
+    bombs: { left: 2, total: 4, next: '20 lb Cooper' },
+    bombsight: {
+      impact: at(0.5, 0.6),
+      driftAngle: 0.2,
+      wire: [at(0.5, 0), at(0.52, 0.5), at(0.54, 1)],
+      cue: 'release',
+      timeToRelease: 0,
+      crossM: 3,
+      target: at(0.5, 0.58),
+      releaseKey: 'R',
+    },
+  }),
+  'bombsight without a wire': view({
+    view: 'bombsight',
+    showInstruments: false,
+    seat: OBSERVER,
+    gunReticle: null,
+    bombs: { left: 0, total: 4, next: null },
+    bombsight: { impact: null, driftAngle: -0.2, wire: [], cue: 'none', timeToRelease: null, crossM: 0, target: null, releaseKey: 'R' },
+  }),
 };
 
 /** Not hidden by the style sheet (checkVisibility() counts an SVG group under `display: none` as visible). */
@@ -120,7 +265,8 @@ describe('HUD readouts', () => {
 
   it('follows heading, revs, load, mission time and time compression', () => {
     const { hud, host } = mount();
-    const read = () => [texts(host, '.hud-heading'), texts(host, '.hud-readout .r').slice(-1), texts(host, '.hud-status > :not(.hud-wingmen)')].flat();
+    const read = () =>
+      [texts(host, '.hud-heading'), texts(host, '.hud-readout .r').slice(-1), texts(host, '.hud-status > :not(.hud-wingmen)')].flat();
     hud.update(view({ showInstruments: false }));
     expect(read()).toEqual(['090°', 'G1.0', '00:01:01']);
     hud.update(view({ showInstruments: false, heading: -0.001, gLoad: 3.24, missionTime: 3723.9, timeCompression: 4 }));
@@ -160,10 +306,18 @@ describe('HUD guns and damage', () => {
     const { hud, host } = mount();
     const read = (guns: HudGun[]) => {
       hud.update(view({ guns }));
-      return visible(host, '.hud-gun').map((g) => ['.lbl', '.n', '.state'].map((s) => g.querySelector(s)!.textContent).join(' ').trim());
+      return visible(host, '.hud-gun').map((g) =>
+        ['.lbl', '.n', '.state']
+          .map((s) => g.querySelector(s)!.textContent)
+          .join(' ')
+          .trim(),
+      );
     };
     expect(read([vickers(), lewis()])).toEqual(['Vickers 400', 'Lewis 97+3']);
-    expect(read([vickers({ roundsLeft: 388, jammed: true, jamClearProgress: 0.4 }), lewis({ roundsLeft: 0, reloading: 0.5 })])).toEqual(['Vickers 388 JAMMED — U', 'Lewis 0+3 NEW DRUM']);
+    expect(read([vickers({ roundsLeft: 388, jammed: true, jamClearProgress: 0.4 }), lewis({ roundsLeft: 0, reloading: 0.5 })])).toEqual([
+      'Vickers 388 JAMMED — U',
+      'Lewis 0+3 NEW DRUM',
+    ]);
     expect(visible(host, '.hud-gun .clear')).toHaveLength(2);
     expect(read([vickers({ roundsLeft: 0 }), lewis({ spares: 2 })])).toEqual(['Vickers 0 EMPTY', 'Lewis 97+2']);
     expect(visible(host, '.hud-gun .clear')).toEqual([]);
@@ -185,14 +339,19 @@ describe('HUD guns and damage', () => {
 
   it('marks each hit part, names what is failing, and clears both again', () => {
     const { hud, host } = mount();
-    const colours = () => Object.fromEntries(visible(host, '.hud-damage [data-zone]').map((z) => [(z as SVGElement).dataset.zone, z.getAttribute('fill')]));
+    const colours = () =>
+      Object.fromEntries(visible(host, '.hud-damage [data-zone]').map((z) => [(z as SVGElement).dataset.zone, z.getAttribute('fill')]));
     const flags = () => texts(host, '.hud-damage .flags span');
     hud.update(view());
     const sound = colours();
     expect(flags()).toEqual([]);
     hud.update(view({ damage: damaged({ leftWing: 0.5, controls: 1, fuelLeak: true, pilotWounded: true }) }));
     const hit = colours();
-    expect(Object.keys(sound).filter((z) => hit[z] !== sound[z]).sort()).toEqual(['fuselage', 'leftWing']);
+    expect(
+      Object.keys(sound)
+        .filter((z) => hit[z] !== sound[z])
+        .sort(),
+    ).toEqual(['fuselage', 'leftWing']);
     expect(hit.leftWing).not.toBe(hit.fuselage);
     expect(flags()).toEqual(['FUEL LEAK', 'WOUNDED']);
     hud.update(view({ damage: damaged({ onFire: true, engineDead: true }) }));
@@ -227,7 +386,12 @@ describe('HUD markers', () => {
     expect(info()[2]).toBe('460 yd  ▼0');
     hud.update(view({ target: albatros({ closure: -0.1 }) }));
     expect(info()[2]).toBe('460 yd  ▲0');
-    hud.update(view({ nation: 'germany', target: albatros({ name: 'Supply dump', type: 'Supply dump', kind: 'ground', closure: -5, range: 1500, damage: undefined }) }));
+    hud.update(
+      view({
+        nation: 'germany',
+        target: albatros({ name: 'Supply dump', type: 'Supply dump', kind: 'ground', closure: -5, range: 1500, damage: undefined }),
+      }),
+    );
     expect(info()).toEqual(['Supply dump', '1.5 km  ▲18']);
     expect(visible(host, '.hud-box .hp')).toEqual([]);
     hud.update(view());
@@ -247,7 +411,15 @@ describe('HUD markers', () => {
 
   it('leaves target boxes and harmless threats out when labels are off', () => {
     const { hud, host } = mount({ realism: { ...DEFAULT_SETTINGS.realism, targetLabels: false } });
-    hud.update(view({ target: albatros(), threats: [{ angle: 1, distance: 900, danger: false }, { angle: 3, distance: 300, danger: true, onScreen: true }] }));
+    hud.update(
+      view({
+        target: albatros(),
+        threats: [
+          { angle: 1, distance: 900, danger: false },
+          { angle: 3, distance: 300, danger: true, onScreen: true },
+        ],
+      }),
+    );
     expect(visible(host, '.hud-box')).toEqual([]);
     expect(host.querySelectorAll('.hud-threat')).toHaveLength(1);
   });
@@ -258,7 +430,13 @@ describe('HUD markers', () => {
       hud.update(view({ threats }));
       return [...host.querySelectorAll('.hud-threat')].map((e) => e.classList.contains('danger'));
     };
-    expect(marks({ angle: 1, distance: 900, danger: false }, { angle: 2, distance: 700, danger: false, onScreen: true }, { angle: 3, distance: 300, danger: true, onScreen: true })).toEqual([false, true]);
+    expect(
+      marks(
+        { angle: 1, distance: 900, danger: false },
+        { angle: 2, distance: 700, danger: false, onScreen: true },
+        { angle: 3, distance: 300, danger: true, onScreen: true },
+      ),
+    ).toEqual([false, true]);
     expect(marks({ angle: 3, distance: 300, danger: true })).toEqual([true]);
     expect(marks()).toEqual([]);
   });
@@ -268,7 +446,11 @@ describe('HUD markers', () => {
     const waypoint = patrol();
     const opacity = () => (host.querySelector('.hud-wp')!.parentElement as HTMLElement).style.opacity;
     hud.update(view({ waypoint }));
-    expect([centre(host, '.hud-wp'), texts(host, '.hud-wp-label'), texts(host, '.hud-wp-tape')]).toEqual([[256, 288], ['2/4 Patrol · 3.2 mi'], ['2 Patrol · 3.2 mi']]);
+    expect([centre(host, '.hud-wp'), texts(host, '.hud-wp-label'), texts(host, '.hud-wp-tape')]).toEqual([
+      [256, 288],
+      ['2/4 Patrol · 3.2 mi'],
+      ['2 Patrol · 3.2 mi'],
+    ]);
     const full = Number(opacity());
     hud.update(view({ waypoint, target: albatros() }));
     expect(texts(host, '.hud-wp-label')).toEqual([]);
@@ -321,7 +503,16 @@ describe('HUD markers', () => {
 });
 
 describe('HUD crew stations', () => {
-  const sight: HudBombsight = { impact: at(0.5, 0.7), driftAngle: 0.1, wire: [], cue: 'run-in', timeToRelease: 12.3, crossM: -62, target: at(0.5, 0.2), releaseKey: 'R' };
+  const sight: HudBombsight = {
+    impact: at(0.5, 0.7),
+    driftAngle: 0.1,
+    wire: [],
+    cue: 'run-in',
+    timeToRelease: 12.3,
+    crossM: -62,
+    target: at(0.5, 0.2),
+    releaseKey: 'R',
+  };
 
   it('changes instruments with the seat and puts the pilot’s back afterwards', () => {
     const { hud, host } = mount();
@@ -333,13 +524,38 @@ describe('HUD crew stations', () => {
     hud.update(pilot);
     expect([seen(), drawn()]).toEqual([['PILOT 1/2', 'BOMBS 4/4 · 112 lb R.L.', 'Vickers', 'Lewis'], []]);
 
-    const gunnerSight = { ring: at(0.5, 0.5), limited: false, arcEdges: [[{ x: 0, y: 0.6 }, { x: 1, y: 0.6 }]] };
+    const gunnerSight = {
+      ring: at(0.5, 0.5),
+      limited: false,
+      arcEdges: [
+        [
+          { x: 0, y: 0.6 },
+          { x: 1, y: 0.6 },
+        ],
+      ],
+    };
     hud.update(view({ view: 'gunner', showInstruments: false, seat: seat('Observer', 2), guns: [lewis()], gunnerSight, gunReticle: null }));
-    expect([seen(), drawn()]).toEqual([['OBSERVER 2/2 · PILOT FLYING', 'Lewis'], ['arc', 'ring']]);
+    expect([seen(), drawn()]).toEqual([
+      ['OBSERVER 2/2 · PILOT FLYING', 'Lewis'],
+      ['arc', 'ring'],
+    ]);
     expect(centre(host, '.hud-crew .ring .outer')).toEqual([640, 360]);
 
-    hud.update(view({ view: 'bombsight', showInstruments: false, seat: seat('Observer', 2), bombs: { ...bombs, left: 3 }, guns: [], bombsight: sight, gunReticle: null }));
-    expect([seen(), drawn()]).toEqual([['OBSERVER 2/2 · PILOT FLYING', 'BOMBS 3/4 · 112 lb R.L.', 'RUN-IN · 12 s · STEER LEFT 200 ft'], ['wire', 'impact', 'target']]);
+    hud.update(
+      view({
+        view: 'bombsight',
+        showInstruments: false,
+        seat: seat('Observer', 2),
+        bombs: { ...bombs, left: 3 },
+        guns: [],
+        bombsight: sight,
+        gunReticle: null,
+      }),
+    );
+    expect([seen(), drawn()]).toEqual([
+      ['OBSERVER 2/2 · PILOT FLYING', 'BOMBS 3/4 · 112 lb R.L.', 'RUN-IN · 12 s · STEER LEFT 200 ft'],
+      ['wire', 'impact', 'target'],
+    ]);
 
     hud.update(pilot);
     expect([seen(), drawn()]).toEqual([['PILOT 1/2', 'BOMBS 4/4 · 112 lb R.L.', 'Vickers', 'Lewis'], []]);
@@ -378,7 +594,15 @@ describe('HUD messages and cards', () => {
   it('lists the flight with the state of each wingman, and the current hint', () => {
     const { hud, host } = mount();
     const wingmen = () => visible(host, '.hud-wingmen .w').map((e) => `${e.textContent}: ${[...e.classList].filter((c) => c !== 'w')}`);
-    hud.update(view({ wingmen: [{ name: 'Pemberton', status: 'ok' }, { name: 'Hughes', status: 'engaged' }], hint: 'Mouse to steer' }));
+    hud.update(
+      view({
+        wingmen: [
+          { name: 'Pemberton', status: 'ok' },
+          { name: 'Hughes', status: 'engaged' },
+        ],
+        hint: 'Mouse to steer',
+      }),
+    );
     expect([wingmen(), texts(host, '.hud-hint')]).toEqual([['Pemberton: ok', 'Hughes: engaged'], ['Mouse to steer']]);
     hud.update(view({ wingmen: [{ name: 'Hughes', status: 'down' }] }));
     expect([wingmen(), texts(host, '.hud-hint')]).toEqual([['Hughes: down'], []]);
@@ -394,7 +618,10 @@ describe('HUD messages and cards', () => {
     const { hud, host } = mount();
     const calls: string[] = [];
     const cards = () => visible(host, '.hud-card, .hud-orders, .hud-map').map((e) => e.className.split(' ')[0]);
-    const press = (label: string) => visible(host, 'button').find((b): b is HTMLButtonElement => b.textContent === label)!.click();
+    const press = (label: string) =>
+      visible(host, 'button')
+        .find((b): b is HTMLButtonElement => b.textContent === label)!
+        .click();
     hud.update(view());
     hud.showPauseMenu({ onResume: () => calls.push('resume'), onEndFlight: () => calls.push('end'), onQuit: () => calls.push('quit') });
     hud.update(view());
@@ -432,8 +659,13 @@ describe('HUD history', () => {
   /** The visible page as an outline: classes, attributes and text, without the gauges' random gradient ids. */
   function outline(el: Element, depth = 0): string {
     if (getComputedStyle(el).display === 'none') return '';
-    const attrs = [...el.attributes].filter((a) => a.name !== 'class').map((a) => `${a.name}=${a.value.replace(/gz\w*(?=[bfg]\b)/g, 'gz')}`);
-    const own = [...el.childNodes].filter((n) => n instanceof Text).map((n) => n.textContent).join('');
+    const attrs = [...el.attributes]
+      .filter((a) => a.name !== 'class')
+      .map((a) => `${a.name}=${a.value.replace(/gz\w*(?=[bfg]\b)/g, 'gz')}`);
+    const own = [...el.childNodes]
+      .filter((n) => n instanceof Text)
+      .map((n) => n.textContent)
+      .join('');
     return `${' '.repeat(depth)}${el.tagName} .${[...el.classList].sort().join('.')} ${attrs.sort().join(' ')} "${own}"\n${[...el.children].map((c) => outline(c, depth + 1)).join('')}`;
   }
 
@@ -465,10 +697,12 @@ describe('HUD writes', () => {
     const { hud, host } = mount();
     hud.update(STATES[name]);
     hud.setGEffect(0.2);
-    expect(changed(host, () => {
-      hud.update(structuredClone(STATES[name]));
-      hud.setGEffect(0.2);
-    })).toEqual([]);
+    expect(
+      changed(host, () => {
+        hud.update(structuredClone(STATES[name]));
+        hud.setGEffect(0.2);
+      }),
+    ).toEqual([]);
   });
 
   it('touches only the figures that changed', () => {

@@ -119,7 +119,10 @@ export function avoidCollisions(pilot: PilotStatus, self: AircraftEntity, world:
     wsum += w;
   }
   if (wsum > 0.05) {
-    steer.dir.normalize().addScaledVector(avoid.normalize(), clamp(wsum * 3, 0, 3)).normalize();
+    steer.dir
+      .normalize()
+      .addScaledVector(avoid.normalize(), clamp(wsum * 3, 0, 3))
+      .normalize();
     steer.aim = false;
     // A real conflict overrides the manoeuvre's g cap (formation, extension: 3 g).
     if (wsum > 0.25) steer.maxG = undefined;

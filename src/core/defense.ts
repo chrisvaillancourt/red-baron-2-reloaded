@@ -101,9 +101,7 @@ export interface DefenseInput {
   direction: Vector3;
   fire: boolean;
 }
-export type DefensePurchase =
-  | { kind: 'repair'; assetId: DefenseAssetId }
-  | { kind: 'upgrade'; upgradeId: DefenseUpgradeId };
+export type DefensePurchase = { kind: 'repair'; assetId: DefenseAssetId } | { kind: 'upgrade'; upgradeId: DefenseUpgradeId };
 export interface DefenseResult {
   kind: 'airfield-defense';
   options: DefenseOptions;

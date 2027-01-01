@@ -94,7 +94,12 @@ export const briefingScreen: ScreenFactory<'briefing'> = (ctx, params) => {
     h(
       'div',
       { class: 'hdr' },
-      h('div', null, h('div', { class: 'engraved muted', style: 'font-size:.8em' }, MISSION_TYPE_LABEL[mission.type]), h('h2', null, mission.title)),
+      h(
+        'div',
+        null,
+        h('div', { class: 'engraved muted', style: 'font-size:.8em' }, MISSION_TYPE_LABEL[mission.type]),
+        h('h2', null, mission.title),
+      ),
       stamp(mission.isCareer ? 'Secret' : 'Exercise', mission.isCareer ? '' : 'blue', 'secret'),
     ),
     h(
@@ -112,7 +117,11 @@ export const briefingScreen: ScreenFactory<'briefing'> = (ctx, params) => {
     ),
     // Orders first: the objectives must be readable without scrolling the dossier.
     h('div', { class: 'field-label', style: 'margin-top:.5em' }, 'Objectives'),
-    h('ul', { class: 'objectives' }, ...mission.objectives.map((o) => h('li', { class: o.primary ? 'primary' : '' }, o.description + (o.primary ? '' : ' (secondary)')))),
+    h(
+      'ul',
+      { class: 'objectives' },
+      ...mission.objectives.map((o) => h('li', { class: o.primary ? 'primary' : '' }, o.description + (o.primary ? '' : ' (secondary)'))),
+    ),
     h('hr', { class: 'rule' }),
     h('div', { class: 'brief-text' }, ...mission.briefing.split(/\n\s*\n/).map((para) => h('p', null, para.trim()))),
     h('div', { class: 'field-label', style: 'margin-top:.4em' }, 'Your flight'),
@@ -124,7 +133,11 @@ export const briefingScreen: ScreenFactory<'briefing'> = (ctx, params) => {
           'div',
           { class: m.isPlayer ? 'me' : '' },
           `${i === 0 ? 'Leader' : `No. ${i + 1}`}: `,
-          m.isPlayer && pilot ? `${rankDisplay(pilot.rankId).abbrev} ${pilot.firstName} ${pilot.lastName} (you)` : m.isPlayer ? 'You' : (m.pilotName ?? 'Squadron pilot'),
+          m.isPlayer && pilot
+            ? `${rankDisplay(pilot.rankId).abbrev} ${pilot.firstName} ${pilot.lastName} (you)`
+            : m.isPlayer
+              ? 'You'
+              : (m.pilotName ?? 'Squadron pilot'),
           m.isPlayer ? '' : ` — ${SKILL_LABEL[m.skill]}`,
         ),
       ),
@@ -136,11 +149,25 @@ export const briefingScreen: ScreenFactory<'briefing'> = (ctx, params) => {
     h(
       'div',
       { class: 'brief-foot' },
-      h('span', { class: 'typed', style: 'color:rgba(235,224,198,.7);font-size:.8em' }, 'Study the map. Once aloft, press M for the map and N to end the flight when safe.'),
+      h(
+        'span',
+        { class: 'typed', style: 'color:rgba(235,224,198,.7);font-size:.8em' },
+        'Study the map. Once aloft, press M for the map and N to end the flight when safe.',
+      ),
       controllerEnabled
-        ? h('span', { class: 'typed', style: 'color:rgba(235,224,198,.7);font-size:.8em' }, 'Enabled standard controller: A takes off; B goes back. In flight: ', controllerFlightHint(false, false))
+        ? h(
+            'span',
+            { class: 'typed', style: 'color:rgba(235,224,198,.7);font-size:.8em' },
+            'Enabled standard controller: A takes off; B goes back. In flight: ',
+            controllerFlightHint(false, false),
+          )
         : stickEnabled
-          ? h('span', { class: 'typed', style: 'color:rgba(235,224,198,.7);font-size:.8em' }, 'Joystick, in flight only: ', controllerFlightHint(false, false, stickButtons(ctx.settings().controls)))
+          ? h(
+              'span',
+              { class: 'typed', style: 'color:rgba(235,224,198,.7);font-size:.8em' },
+              'Joystick, in flight only: ',
+              controllerFlightHint(false, false, stickButtons(ctx.settings().controls)),
+            )
           : null,
       takeOff,
     ),

@@ -19,7 +19,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { automationLaunchOptions, disableGamepads, waitForFlightReady, waitFrames } from './browser-automation.mjs';
 
-const USAGE = 'usage: node tools/playtest/replay-report.mjs <report.json> [--reps N] [--maxtime S] | <report.json> --browser [--port P] [--out dir] [--timeout S] [--vulnerable]';
+const USAGE =
+  'usage: node tools/playtest/replay-report.mjs <report.json> [--reps N] [--maxtime S] | <report.json> --browser [--port P] [--out dir] [--timeout S] [--vulnerable]';
 /** Repo root, whatever the cwd (this file is tools/playtest/replay-report.mjs). */
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -30,7 +31,8 @@ function fail(msg) {
 /** Same rule as src/game/testing/env.ts positiveIntEnv. */
 function positiveInt(name, raw) {
   const s = String(raw).trim();
-  if (!/^\d+$/.test(s) || Number(s) < 1 || !Number.isSafeInteger(Number(s))) fail(`--${name} must be a positive integer, got ${JSON.stringify(raw)}.\n${USAGE}`);
+  if (!/^\d+$/.test(s) || Number(s) < 1 || !Number.isSafeInteger(Number(s)))
+    fail(`--${name} must be a positive integer, got ${JSON.stringify(raw)}.\n${USAGE}`);
   return Number(s);
 }
 
@@ -66,7 +68,8 @@ try {
 } catch (e) {
   fail(`${file}: ${e.message}`);
 }
-if (report?.kind !== 'rb2r-flight-report' || report.schema !== 1) fail(`${file}: not a schema-1 flight report (kind ${report?.kind}, schema ${report?.schema})`);
+if (report?.kind !== 'rb2r-flight-report' || report.schema !== 1)
+  fail(`${file}: not a schema-1 flight report (kind ${report?.kind}, schema ${report?.schema})`);
 
 if (!o.browser) {
   const reps = positiveInt('reps', o.reps);
@@ -76,7 +79,10 @@ if (!o.browser) {
     stdio: 'inherit',
     env: { ...process.env, REPLAY: path, REPLAY_REPS: String(reps), REPLAY_MAXTIME: String(maxtime) },
   });
-  if (r.error) fail(`could not run vitest (${resolve(ROOT, 'node_modules/.bin/vitest')}): ${r.error.message}. Run \`sfw pnpm install\` in ${ROOT} first?`);
+  if (r.error)
+    fail(
+      `could not run vitest (${resolve(ROOT, 'node_modules/.bin/vitest')}): ${r.error.message}. Run \`sfw pnpm install\` in ${ROOT} first?`,
+    );
   process.exit(r.status ?? 1);
 }
 
@@ -141,7 +147,11 @@ const probe = () =>
     const sun = w.sunDirection;
     const sunDeg = sun ? Math.round((Math.acos(Math.min(1, los.dot(sun))) * 180) / Math.PI) : null;
     const dh = Math.round(e.state.position.y - p.state.position.y);
-    return { t: w.time, r: best.r, info: `t=${w.time.toFixed(0)}s ${e.callsign} "${s.aiState?.(e.id) ?? ''}" r=${best.r.toFixed(0)}m dh=${dh}m sun=${sunDeg ?? '-'}°` };
+    return {
+      t: w.time,
+      r: best.r,
+      info: `t=${w.time.toFixed(0)}s ${e.callsign} "${s.aiState?.(e.id) ?? ''}" r=${best.r.toFixed(0)}m dh=${dh}m sun=${sunDeg ?? '-'}°`,
+    };
   });
 
 async function shots(tag) {
@@ -186,7 +196,9 @@ for (const st of stages) {
   if (st.at === 600) mergeT = (await probe())?.t ?? null;
 }
 if (mergeT !== null) {
-  await page.waitForFunction((t) => (window.__rb2?.session?.world?.time ?? Infinity) >= t || window.__replayDone, mergeT + 4, { timeout: 60_000 });
+  await page.waitForFunction((t) => (window.__rb2?.session?.world?.time ?? Infinity) >= t || window.__replayDone, mergeT + 4, {
+    timeout: 60_000,
+  });
   if (!(await page.evaluate(() => window.__replayDone))) await shots('3-merge-plus-4s');
 }
 console.log(errors.length ? `console errors: ${errors.join(' | ')}` : 'no console errors');

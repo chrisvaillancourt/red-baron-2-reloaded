@@ -14,7 +14,17 @@ export function realism(over: Partial<RealismSettings> = {}): RealismSettings {
 export function makeAircraft(
   id: AircraftId,
   /** `loaded`: carry the spec's full bomb load (without it a bomber flies empty, D-088). */
-  opts: { entityId?: number; x?: number; z?: number; altitude?: number; heading?: number; airspeed?: number; onGround?: boolean; groundH?: number; loaded?: boolean } = {},
+  opts: {
+    entityId?: number;
+    x?: number;
+    z?: number;
+    altitude?: number;
+    heading?: number;
+    airspeed?: number;
+    onGround?: boolean;
+    groundH?: number;
+    loaded?: boolean;
+  } = {},
 ) {
   const env = flatEnv(opts.groundH ?? 50);
   const spec = getAircraft(id);

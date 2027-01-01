@@ -41,7 +41,13 @@ const BTN =
   'font:600 14px Georgia,serif;padding:8px 18px;margin:18px 12px 0 0;border:1px solid #3b3022;background:#3b3022;color:#f1e7cf;cursor:pointer';
 const BTN2 = BTN.replace('background:#3b3022;color:#f1e7cf', 'background:transparent;color:#3b3022');
 
-function card(id: string, title: string, body: string, err: unknown, buttons: { label: string; primary?: boolean; onClick: (close: () => void) => void }[]): HTMLElement {
+function card(
+  id: string,
+  title: string,
+  body: string,
+  err: unknown,
+  buttons: { label: string; primary?: boolean; onClick: (close: () => void) => void }[],
+): HTMLElement {
   document.getElementById(id)?.remove();
   const { summary, details } = describe(err);
   const root = document.createElement('div');
@@ -62,7 +68,8 @@ function card(id: string, title: string, body: string, err: unknown, buttons: { 
   s.style.cssText = 'cursor:pointer;font-size:13px;color:#5a4a34';
   const pre = document.createElement('pre');
   pre.textContent = details;
-  pre.style.cssText = 'white-space:pre-wrap;font:12px ui-monospace,Menlo,monospace;max-height:30vh;overflow:auto;background:#e6dabd;padding:10px';
+  pre.style.cssText =
+    'white-space:pre-wrap;font:12px ui-monospace,Menlo,monospace;max-height:30vh;overflow:auto;background:#e6dabd;padding:10px';
   d.append(s, pre);
   panel.append(h, p, d);
   const close = () => {
@@ -98,9 +105,13 @@ export function showFatalError(err: unknown): void {
           hook();
         } catch (e) {
           // Recovery itself failed: only a reload is left.
-          card('rb-fatal', 'Something went badly wrong', 'The game could not recover. Reload the page to continue; saved careers are kept.', e, [
-            { label: 'Reload', primary: true, onClick: () => location.reload() },
-          ]);
+          card(
+            'rb-fatal',
+            'Something went badly wrong',
+            'The game could not recover. Reload the page to continue; saved careers are kept.',
+            e,
+            [{ label: 'Reload', primary: true, onClick: () => location.reload() }],
+          );
         }
       },
     });

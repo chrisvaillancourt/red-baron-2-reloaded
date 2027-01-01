@@ -34,15 +34,21 @@ export const rosterScreen: ScreenFactory = (ctx) => {
   function renderSide(): void {
     const p = pilots.find((x) => x.id === selected);
     if (!p) {
-      setChildren(side, 
+      setChildren(
+        side,
         h('h2', null, 'No pilot selected'),
         h('p', { class: 'typed muted' }, 'Every career begins with an enlistment form. Create a pilot to report to your squadron.'),
-        h('div', { class: 'actions' }, h('button', { class: 'btn primary', onClick: () => ctx.router.push('create-pilot') }, 'Enlist a new pilot')),
+        h(
+          'div',
+          { class: 'actions' },
+          h('button', { class: 'btn primary', onClick: () => ctx.router.push('create-pilot') }, 'Enlist a new pilot'),
+        ),
       );
       return;
     }
     const alive = p.status === 'active' || p.status === 'hospital';
-    setChildren(side, 
+    setChildren(
+      side,
       h('div', { class: 'engraved muted' }, serviceName(p.nation, p.date, ctx.services.campaign.loadPilot(p.id)?.squadronId)),
       h('h2', null, `${p.rankAbbrev} ${p.name}`),
       h('div', { class: 'typed' }, p.squadronName),
@@ -87,7 +93,8 @@ export const rosterScreen: ScreenFactory = (ctx) => {
   }
 
   function render(): void {
-    setChildren(list, 
+    setChildren(
+      list,
       ...pilots.map((p) => {
         const st = STATUS_STAMP[p.status];
         const card = h(
@@ -121,7 +128,11 @@ export const rosterScreen: ScreenFactory = (ctx) => {
         );
         return card;
       }),
-      h('button', { class: 'dossier new', onClick: () => ctx.router.push('create-pilot') }, h('div', null, h('div', { class: 'plus' }, '+'), h('div', { class: 'engraved' }, 'Enlist a new pilot'))),
+      h(
+        'button',
+        { class: 'dossier new', onClick: () => ctx.router.push('create-pilot') },
+        h('div', null, h('div', { class: 'plus' }, '+'), h('div', { class: 'engraved' }, 'Enlist a new pilot')),
+      ),
       pilots.length === 0 ? h('p', { class: 'empty-note' }, 'The filing cabinet is empty. No pilots have yet reported for duty.') : null,
     );
     renderSide();

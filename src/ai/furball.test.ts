@@ -8,13 +8,28 @@ import { makeAircraft, runScenario, TestWorld, TEST_REALISM } from './testing/te
 
 function flight(id: string, side: 'allied' | 'central', task: MissionFlight['task'], extra: Partial<MissionFlight> = {}): MissionFlight {
   return {
-    id, role: 'friendly', side, nation: side === 'allied' ? 'britain' : 'germany', aircraftId: 'se5a', members: [],
-    start: { x: 0, z: 0, altitude: 1500, heading: 0, airspeed: 50 }, waypoints: [], task, ...extra,
+    id,
+    role: 'friendly',
+    side,
+    nation: side === 'allied' ? 'britain' : 'germany',
+    aircraftId: 'se5a',
+    members: [],
+    start: { x: 0, z: 0, altitude: 1500, heading: 0, airspeed: 50 },
+    waypoints: [],
+    task,
+    ...extra,
   };
 }
 
 function ai(ac: AircraftEntity, skill: SkillLevel, extra: Partial<Parameters<typeof createAIController>[1]> = {}): AIPilot {
-  return createAIController(ac, { role: ac.side === 'allied' ? 'friendly' : 'enemy', task: 'fighter-sweep', skill, realism: TEST_REALISM, controlLaw: 'generic', ...extra });
+  return createAIController(ac, {
+    role: ac.side === 'allied' ? 'friendly' : 'enemy',
+    task: 'fighter-sweep',
+    skill,
+    realism: TEST_REALISM,
+    controlLaw: 'generic',
+    ...extra,
+  });
 }
 
 function applyHits(world: TestWorld, dt: number, killAt: number): void {
@@ -48,8 +63,30 @@ describe('AI furball & escort (point-mass physics)', () => {
     ];
     const all: AircraftEntity[] = [];
     for (let i = 0; i < 4; i++) {
-      all.push(makeAircraft({ aircraftId: types[0][i], side: 'central', x: i * 60, z: -1500 - i * 40, alt: 1800 + i * 30, heading: Math.PI, flightId: 'c', skill: skills[i] }));
-      all.push(makeAircraft({ aircraftId: types[1][i], side: 'allied', x: i * 60 + 30, z: 1500 + i * 40, alt: 1700 + i * 30, heading: 0, flightId: 'a', skill: skills[3 - i] }));
+      all.push(
+        makeAircraft({
+          aircraftId: types[0][i],
+          side: 'central',
+          x: i * 60,
+          z: -1500 - i * 40,
+          alt: 1800 + i * 30,
+          heading: Math.PI,
+          flightId: 'c',
+          skill: skills[i],
+        }),
+      );
+      all.push(
+        makeAircraft({
+          aircraftId: types[1][i],
+          side: 'allied',
+          x: i * 60 + 30,
+          z: 1500 + i * 40,
+          alt: 1700 + i * 30,
+          heading: 0,
+          flightId: 'a',
+          skill: skills[3 - i],
+        }),
+      );
     }
     world.aircraft.push(...all);
     const ctls = new Map<number, AIController>(all.map((p, i) => [p.id, ai(p, p.skill, { seed: 40 + i })]));
@@ -77,7 +114,15 @@ describe('AI furball & escort (point-mass physics)', () => {
     const esc = flight('e', 'allied', 'escort', { escortFlightId: 'r' });
     const world = new TestWorld({ frontX: 50000, flights: [recon, esc] });
     const r = makeAircraft({ aircraftId: 're8', side: 'allied', x: 0, z: 0, alt: 2000, heading: Math.PI / 4, flightId: 'r' });
-    const e1 = makeAircraft({ aircraftId: 'sopwith_camel', side: 'allied', x: -100, z: 300, alt: 2300, heading: Math.PI / 4, flightId: 'e' });
+    const e1 = makeAircraft({
+      aircraftId: 'sopwith_camel',
+      side: 'allied',
+      x: -100,
+      z: 300,
+      alt: 2300,
+      heading: Math.PI / 4,
+      flightId: 'e',
+    });
     world.aircraft.push(r, e1);
     const ctls = new Map<number, AIController>([
       [r.id, ai(r, 'regular', { task: 'recon' })],
@@ -91,7 +136,16 @@ describe('AI furball & escort (point-mass physics)', () => {
     });
     expect(maxSep).toBeLessThan(900);
     // An enemy scout closes on the two-seater from behind.
-    const bandit = makeAircraft({ aircraftId: 'albatros_dv', side: 'central', x: r.state.position.x - 900, z: r.state.position.z + 900, alt: 2000, heading: Math.PI / 4, flightId: 'b', speed: 55 });
+    const bandit = makeAircraft({
+      aircraftId: 'albatros_dv',
+      side: 'central',
+      x: r.state.position.x - 900,
+      z: r.state.position.z + 900,
+      alt: 2000,
+      heading: Math.PI / 4,
+      flightId: 'b',
+      speed: 55,
+    });
     world.aircraft.push(bandit);
     let engaged = false;
     runScenario(world, ctls, 160, {

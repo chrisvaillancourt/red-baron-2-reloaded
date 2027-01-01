@@ -32,6 +32,14 @@ describe.skipIf(!SOAK.includes('collision'))('soak: mid-air collisions', () => {
       furball(1000 + s, h, true);
       if (s <= Math.ceil(SEEDS / 3)) vic(2000 + s, v);
     }
-    process.stdout.write(['', report('4v4 furball', f), report('4v4, allied leader flown without avoidance (human stand-in)', h), report('5-ship vic through turns', v), ''].join('\n'));
+    process.stdout.write(
+      [
+        '',
+        report('4v4 furball', f),
+        report('4v4, allied leader flown without avoidance (human stand-in)', h),
+        report('5-ship vic through turns', v),
+        '',
+      ].join('\n'),
+    );
   }, 3_600_000);
 });

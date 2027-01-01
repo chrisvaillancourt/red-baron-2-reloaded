@@ -12,8 +12,14 @@ interface TestPad {
   buttons: { pressed: boolean; value: number }[];
 }
 function pad(index = 0, id = 'Xbox', mapping = 'standard'): TestPad {
-  return { index, id, mapping, connected: true, axes: [0, 0, 0, 0],
-    buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+  return {
+    index,
+    id,
+    mapping,
+    connected: true,
+    axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+  };
 }
 function button(p: TestPad, index: number, held: boolean, value = held ? 1 : 0): void {
   p.buttons[index] = { pressed: held, value };
@@ -21,7 +27,13 @@ function button(p: TestPad, index: number, held: boolean, value = held ? 1 : 0):
 function setup(pads: (TestPad | null)[], initialPad: TestPad | null = null) {
   const controls = { ...DEFAULT_SETTINGS.controls, mouseMode: 'off' as const, gamepadEnabled: true };
   vi.stubGlobal('navigator', { getGamepads: () => pads });
-  const input = new InputManager(new EventTarget() as HTMLElement, () => controls, undefined, undefined, initialPad as unknown as Gamepad | null);
+  const input = new InputManager(
+    new EventTarget() as HTMLElement,
+    () => controls,
+    undefined,
+    undefined,
+    initialPad as unknown as Gamepad | null,
+  );
   return { input, controls, frame: () => input.update(1 / 60, null, false) };
 }
 function connection(target: EventTarget, type: string, p: TestPad): void {
@@ -100,7 +112,11 @@ describe('flight standard controller ownership and disarming', () => {
     button(p, 9, true);
     const { input, frame } = setup([p]);
     input.bombsightMode = true;
-    expect(frame()).toMatchObject({ controls: { roll: 0, pitch: 0, fireGuns: false, releaseBomb: false }, commands: [], lookDelta: { yaw: 0, pitch: 0 } });
+    expect(frame()).toMatchObject({
+      controls: { roll: 0, pitch: 0, fireGuns: false, releaseBomb: false },
+      commands: [],
+      lookDelta: { yaw: 0, pitch: 0 },
+    });
     button(p, 9, false);
     frame();
     button(p, 9, true);

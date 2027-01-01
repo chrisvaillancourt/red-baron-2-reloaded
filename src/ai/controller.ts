@@ -1,4 +1,3 @@
-
 /**
  * AIPilot: the per-aircraft AI controller (docs/ai.md "Inside a pilot").
  *
@@ -34,7 +33,17 @@ import {
   type LandingStage,
 } from './navigation';
 import { cloudHides, isAlive, isAttacking, likelySpottedBy, Perception, sunAngle, threatLevel } from './perception';
-import { isVoluntaryRtb, pilotOf, registerPilot, type AIControllerOptions, type AIPhase, type AIStats, type Pilot, type PilotStatus, type RtbReason } from './pilot';
+import {
+  isVoluntaryRtb,
+  pilotOf,
+  registerPilot,
+  type AIControllerOptions,
+  type AIPhase,
+  type AIStats,
+  type Pilot,
+  type PilotStatus,
+  type RtbReason,
+} from './pilot';
 import { makeSkillProfile, skillValue, type SkillProfile } from './skill';
 import { traitsFor, type AircraftTraits } from './traits';
 import { aceTactics, attackSetupPoint, outTurnedBy, TACTICS_FLAGS, tacticsProfile, type TacticsProfile } from './tactics';
@@ -217,7 +226,8 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     steer.speed = Infinity;
     this.computeSteer(self, world, dt, steer);
     // A bomber leading a formation flies slower than a lone machine, so his formation can keep station.
-    if (this.opts.task === 'bomb' && this.phase !== 'landing' && this.phase !== 'defend' && this.formation.leads(self, world)) steer.speed = Math.min(steer.speed, this.traits.maxSpeed * BOMBER_FORMATION_SPEED);
+    if (this.opts.task === 'bomb' && this.phase !== 'landing' && this.phase !== 'defend' && this.formation.leads(self, world))
+      steer.speed = Math.min(steer.speed, this.traits.maxSpeed * BOMBER_FORMATION_SPEED);
     if (this.opts.avoidCollisions !== false) avoidCollisions(this, self, world, steer);
     this.autopilot.fly(self, steer, world, dt);
 
@@ -293,7 +303,14 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     if (this.phase === 'engage' && this.now >= this.fixatedUntil && this.rng() < p.fixation * 0.05) this.fixatedUntil = this.now + 2.5;
     let fixated = this.now < this.fixatedUntil && this.now - this.hitAt > 1.5;
     // Experienced pilots press home a good attack unless the threat is right on them.
-    if (!fixated && this.phase === 'engage' && this.targetId != null && attacker && attacker.id !== this.targetId && this.now - this.hitAt > 1.5) {
+    if (
+      !fixated &&
+      this.phase === 'engage' &&
+      this.targetId != null &&
+      attacker &&
+      attacker.id !== this.targetId &&
+      this.now - this.hitAt > 1.5
+    ) {
       const tgt = world.getEntity(this.targetId);
       if (tgt && tgt.kind === 'aircraft') {
         _rel.copy(tgt.state.position).sub(self.state.position);
@@ -334,7 +351,18 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
             TACTICS_FLAGS.escalateDefence && this.phase !== 'rtb'
               ? { level, lastKind: st.lastKind, lastSide: st.lastSide, mode: defenceMode(), reversal: TACTICS_FLAGS.defenceReversal }
               : undefined;
-          this.maneuver = chooseDefensive(self, attacker, this.traits, p, agl, this.now, this.rng, agl < LOW_AGL ? homeDirection(self, world) : undefined, TACTICS_FLAGS.meetBounce, escalation);
+          this.maneuver = chooseDefensive(
+            self,
+            attacker,
+            this.traits,
+            p,
+            agl,
+            this.now,
+            this.rng,
+            agl < LOW_AGL ? homeDirection(self, world) : undefined,
+            TACTICS_FLAGS.meetBounce,
+            escalation,
+          );
           st.started(attacker?.id, this.maneuver, level);
           if (this.phase !== 'rtb') this.phase = 'defend';
           this.threatId = attacker?.id ?? null;
@@ -467,7 +495,9 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       if (escortees.length) inScope = escortees.some((m) => m.state.position.distanceTo(e.state.position) < radius) || r < 700;
       if (guardsBombers)
         inScope =
-          escortees.some((m) => isAttacking(e, m, 1500) || (e.id === this.targetId && m.state.position.distanceTo(e.state.position) < 1200)) ||
+          escortees.some(
+            (m) => isAttacking(e, m, 1500) || (e.id === this.targetId && m.state.position.distanceTo(e.state.position) < 1200),
+          ) ||
           (r < 700 && isAttacking(e, self, 700));
       if (this.order === 'cover-me' && leader) inScope = isAttacking(e, leader, 1000) || (r < 500 && isAttacking(e, self, 600));
       if (!inScope) continue;
@@ -478,11 +508,25 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       if (damageSum(e) > 0.3 || e.damage.smoking) s += 0.25;
       if (task === 'defend' && e.spec.role !== 'fighter') s += isBomber(e) ? 0.9 : 0.5;
       // Interceptors are sent for the bombers: their escort, if it isn't attacking us or ours, can wait.
-      if (task === 'defend' && e.spec.role === 'fighter' && this.escortsBombers(e, world) && !isAttacking(e, self) && !(leader && isAttacking(e, leader)) && !world.aircraft.some((m) => m !== self && m.side === self.side && m.flightId === self.flightId && isAttacking(e, m))) s -= 0.3;
+      if (
+        task === 'defend' &&
+        e.spec.role === 'fighter' &&
+        this.escortsBombers(e, world) &&
+        !isAttacking(e, self) &&
+        !(leader && isAttacking(e, leader)) &&
+        !world.aircraft.some((m) => m !== self && m.side === self.side && m.flightId === self.flightId && isAttacking(e, m))
+      )
+        s -= 0.3;
       if (this.traits.style === 'energy' && e.state.position.y > self.state.position.y + 500) s -= 0.2;
       // Signatures: stragglers (nobody of his own within 800 m) and two-seaters.
       if (this.tactics.twoSeaterBias && e.spec.geometry.crew >= 2) s += this.tactics.twoSeaterBias;
-      if (this.tactics.stragglerBias && !world.aircraft.some((o) => o !== e && o.side === e.side && isAlive(o) && o.state.position.distanceToSquared(e.state.position) < 800 * 800)) s += this.tactics.stragglerBias;
+      if (
+        this.tactics.stragglerBias &&
+        !world.aircraft.some(
+          (o) => o !== e && o.side === e.side && isAlive(o) && o.state.position.distanceToSquared(e.state.position) < 800 * 800,
+        )
+      )
+        s += this.tactics.stragglerBias;
       // Spread targets across the flight.
       for (const a of world.aircraft) {
         if (a === self || a.side !== self.side) continue;
@@ -657,7 +701,15 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
    * Circle `wp` for its duration (or `seconds`) once within `reachM` of it, then go on to the
    * next. Returns false while still on the way there.
    */
-  private orbitWaypoint(self: AircraftEntity, wp: Waypoint, dist: number, reachM: number, seconds: number, radiusM: number, steer: SteerCommand): boolean {
+  private orbitWaypoint(
+    self: AircraftEntity,
+    wp: Waypoint,
+    dist: number,
+    reachM: number,
+    seconds: number,
+    radiusM: number,
+    steer: SteerCommand,
+  ): boolean {
     if (dist >= reachM && this.patrolUntil <= 0) return false;
     if (this.patrolUntil < 0) this.patrolUntil = this.now + (wp.duration ?? seconds);
     if (this.now >= this.patrolUntil) {
@@ -735,7 +787,10 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     // head-on break above still uses the true geometry, so this can't fly him into a ram.
     const seen = this.perception.contact(tgt.id);
     if (
-      TACTICS_FLAGS.memoryPursuit && seen && !seen.visible && this.now - this.hitAt > 1.5 &&
+      TACTICS_FLAGS.memoryPursuit &&
+      seen &&
+      !seen.visible &&
+      this.now - this.hitAt > 1.5 &&
       (seen.position.distanceTo(s.position) > 350 || cloudHides(s.position, ts.position, world))
     ) {
       const age = Math.min(this.now - seen.lastSeen, 8);
@@ -761,7 +816,11 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     if (r > 1500 && p.energyTactics > 0.5 && s.position.y < ts.position.y + 250 && this.now - this.hitAt > 5) {
       const back = _tmp2.copy(ts.velocity).setY(0);
       if (back.lengthSq() > 1) back.normalize();
-      const aim = ts.position.clone().addScaledVector(back, -350).add(new Vector3(0, 350, 0)).sub(s.position);
+      const aim = ts.position
+        .clone()
+        .addScaledVector(back, -350)
+        .add(new Vector3(0, 350, 0))
+        .sub(s.position);
       steer.dir.copy(aim);
       steer.maxG = 3;
       return true;
@@ -775,7 +834,10 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       // The lag point is a fraction of the range behind the target, so the nose stays on
       // the inside of its turn (a fixed 120 m would point outside it at longer range).
       if (r < 220 && closure > 18 && angleOff > 45 * DEG) {
-        const behind = ts.position.clone().addScaledVector(_tmp2.copy(ts.velocity).normalize(), -Math.min(60, 0.25 * r)).sub(s.position);
+        const behind = ts.position
+          .clone()
+          .addScaledVector(_tmp2.copy(ts.velocity).normalize(), -Math.min(60, 0.25 * r))
+          .sub(s.position);
         steer.dir.copy(behind);
         steer.aim = false;
       }
@@ -787,7 +849,10 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       // Intercept: aim at the predicted position.
       const vc = Math.max(20, closure);
       const tIntercept = clamp(r / vc, 0, 30);
-      steer.dir.copy(ts.position).addScaledVector(ts.velocity, tIntercept * 0.6).sub(s.position);
+      steer.dir
+        .copy(ts.position)
+        .addScaledVector(ts.velocity, tIntercept * 0.6)
+        .sub(s.position);
     }
     // Fragile types don't dive past their limit.
     if (s.velocity.length() > this.traits.maxSafeDiveSpeed * 0.95 && steer.dir.y < 0) {
@@ -900,7 +965,8 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
   /** Out-turned pilots (and, later, energy types) fly boom-and-zoom rather than turn. */
   private useBoomZoom(self: AircraftEntity, tgt: AircraftEntity): boolean {
     if (this.profile.t < 0.3 || this.tactics.commitment >= 1 || tgt.spec.role !== 'fighter') return false;
-    const want = (TACTICS_FLAGS.boomZoomEnergy && this.traits.style === 'energy') || (TACTICS_FLAGS.boomZoomOutTurned && outTurnedBy(self, tgt));
+    const want =
+      (TACTICS_FLAGS.boomZoomEnergy && this.traits.style === 'energy') || (TACTICS_FLAGS.boomZoomOutTurned && outTurnedBy(self, tgt));
     if (!want) return false;
     if (!TACTICS_FLAGS.boomZoomHighOnly) return true;
     // Only with the height already in hand: keep diving and zooming while the cycle lasts,
@@ -914,13 +980,22 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
    * above (and up-sun of) the target, dive through with one burst, zoom back up along the
    * pass instead of turning after him, and set up again.
    */
-  private steerBoomZoom(self: AircraftEntity, tgt: AircraftEntity, world: WorldQuery, steer: SteerCommand, r: number, f: Vector3, dt: number): void {
+  private steerBoomZoom(
+    self: AircraftEntity,
+    tgt: AircraftEntity,
+    world: WorldQuery,
+    steer: SteerCommand,
+    r: number,
+    f: Vector3,
+    dt: number,
+  ): void {
     const s = self.state;
     const ts = tgt.state;
     const p = this.profile;
     const tp = this.tactics;
     const dh = s.position.y - ts.position.y;
-    if (!this.bz || this.bz.targetId !== tgt.id) this.bz = { stage: dh > tp.heightAdv * 0.6 ? 'attack' : 'position', since: this.now, targetId: tgt.id };
+    if (!this.bz || this.bz.targetId !== tgt.id)
+      this.bz = { stage: dh > tp.heightAdv * 0.6 ? 'attack' : 'position', since: this.now, targetId: tgt.id };
     const bz = this.bz;
     const go = (stage: BoomZoomStage) => {
       bz.stage = stage;
@@ -971,7 +1046,10 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       if (fh.lengthSq() < 1) fh.set(f.x, 0, f.z);
       fh.normalize();
       const away = new Vector3(s.position.x - ts.position.x, 0, s.position.z - ts.position.z).normalize();
-      steer.dir.copy(fh).addScaledVector(away, 0.3).add(new Vector3(0, 0.9, 0));
+      steer.dir
+        .copy(fh)
+        .addScaledVector(away, 0.3)
+        .add(new Vector3(0, 0.9, 0));
       steer.speed = Infinity;
       steer.maxG = Math.min(p.maxG, 3.5);
       return;
@@ -985,7 +1063,10 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       steer.aim = true;
     } else {
       const closure = Math.max(20, -_rel.dot(_tmp2.copy(ts.velocity).sub(s.velocity)) / Math.max(r, 1));
-      steer.dir.copy(ts.position).addScaledVector(ts.velocity, clamp(r / closure, 0, 30) * 0.6).sub(s.position);
+      steer.dir
+        .copy(ts.position)
+        .addScaledVector(ts.velocity, clamp(r / closure, 0, 30) * 0.6)
+        .sub(s.position);
     }
     if (s.velocity.length() > this.traits.maxSafeDiveSpeed * 0.95 && steer.dir.y < 0) {
       steer.dir.normalize();
@@ -1065,10 +1146,13 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
     let obj: BalloonEntity | GroundTargetEntity | undefined;
     if (this.attackObjId != null) {
       const e = world.getEntity(this.attackObjId);
-      if (e && (e.kind === 'balloon' ? !e.destroyed && !e.burning : e.kind === 'ground' && !e.destroyed)) obj = e as BalloonEntity | GroundTargetEntity;
+      if (e && (e.kind === 'balloon' ? !e.destroyed && !e.burning : e.kind === 'ground' && !e.destroyed))
+        obj = e as BalloonEntity | GroundTargetEntity;
     }
     if (!obj) {
-      const list: (BalloonEntity | GroundTargetEntity)[] = balloon ? world.balloons.filter((b) => !b.destroyed && !b.burning) : world.groundTargets.filter((g) => !g.destroyed);
+      const list: (BalloonEntity | GroundTargetEntity)[] = balloon
+        ? world.balloons.filter((b) => !b.destroyed && !b.burning)
+        : world.groundTargets.filter((g) => !g.destroyed);
       let bd = 9000;
       for (const o of list) {
         if (o.side === self.side) continue;
@@ -1116,7 +1200,11 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
           const side = this.pulloutSide;
           const away = _tmp2.set(-_rel.x, 0, -_rel.z).normalize();
           const perp = new Vector3(-_rel.z * side, 0, _rel.x * side).normalize();
-          steer.dir.copy(away).add(perp).normalize().add(new Vector3(0, 0.25, 0));
+          steer.dir
+            .copy(away)
+            .add(perp)
+            .normalize()
+            .add(new Vector3(0, 0.25, 0));
           steer.maxG = Math.min(3.5, gCap);
           // Keep fighting speed between passes: the defending scouts arrive mid-attack.
           steer.minSpeed = this.traits.stallSpeed * 1.6;
@@ -1154,7 +1242,8 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       return true;
     }
     // Attack run: dive on the target, guns solution for a static target.
-    if (this.human && this.attackObjId != null) this.human.track(self, this.attackObjId, tp, ZERO, this.traits.fixedMuzzleVelocity || 800, this.now, this.dt, steer.dir);
+    if (this.human && this.attackObjId != null)
+      this.human.track(self, this.attackObjId, tp, ZERO, this.traits.fixedMuzzleVelocity || 800, this.now, this.dt, steer.dir);
     else {
       leadSolution(s.position, s.velocity, tp, ZERO, null, this.traits.fixedMuzzleVelocity || 800, 1, this.lead);
       steer.dir.copy(this.lead.dir);
@@ -1192,7 +1281,9 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       c.clearJam = true;
       this.nextJamPress = this.now + 1 / this.profile.jamClearRate;
     }
-    const usable = self.guns.some((gs) => self.spec.guns[gs.mountIndex]?.mount !== 'flexible' && !gs.jammed && (gs.roundsLeft > 0 || gs.sparesLeft > 0));
+    const usable = self.guns.some(
+      (gs) => self.spec.guns[gs.mountIndex]?.mount !== 'flexible' && !gs.jammed && (gs.roundsLeft > 0 || gs.sparesLeft > 0),
+    );
     if (!usable) return;
     const s = self.state;
     const f = forwardOf(s.orientation, new Vector3());
@@ -1227,7 +1318,16 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
         continue;
       }
       // Perceived error: the pilot's own (imperfect) solution.
-      leadSolution(s.position, s.velocity, e.state.position, e.state.velocity, e === cur ? this.targetAcc : null, mv, this.leadScale, this.lead);
+      leadSolution(
+        s.position,
+        s.velocity,
+        e.state.position,
+        e.state.velocity,
+        e === cur ? this.targetAcc : null,
+        mv,
+        this.leadScale,
+        this.lead,
+      );
       const err = angleBetween(f, this.lead.dir) + Math.abs(gauss(this.rng)) * p.aimNoiseRad * 0.5;
       const range = (e === cur ? p.fireRange : p.fireRange * 0.7) * this.tactics.fireRangeScale;
       if ((r < range && err < size + p.fireConeRad) || (r < range * 1.6 && err < size + p.fireConeRad * 0.3)) {
@@ -1241,7 +1341,12 @@ export class AIPilot implements AIController, Pilot, PilotStatus {
       }
     }
     // Ground/balloon run.
-    if (!want && (this.phase === 'attack-balloon' || this.phase === 'attack-ground') && this.attackStage === 'run' && this.attackObjId != null) {
+    if (
+      !want &&
+      (this.phase === 'attack-balloon' || this.phase === 'attack-ground') &&
+      this.attackStage === 'run' &&
+      this.attackObjId != null
+    ) {
       const o = world.getEntity(this.attackObjId);
       if (o && o.kind !== 'aircraft') {
         const r = o.position.distanceTo(s.position);

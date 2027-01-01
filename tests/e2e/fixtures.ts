@@ -3,7 +3,15 @@ import { disableGamepads, waitAnimations, waitFrames } from '../../tools/playtes
 
 export { expect, type CDPSession, type Page } from '@playwright/test';
 export {
-  FLIGHT_READY_TIMEOUT_MS, GAME_TIME_TIMEOUT_MS, waitAnimations, waitDefenseTime, waitFlightClock, waitFlightTime, waitForDefenseReady, waitForFlightReady, waitFrames,
+  FLIGHT_READY_TIMEOUT_MS,
+  GAME_TIME_TIMEOUT_MS,
+  waitAnimations,
+  waitDefenseTime,
+  waitFlightClock,
+  waitFlightTime,
+  waitForDefenseReady,
+  waitForFlightReady,
+  waitFrames,
 } from '../../tools/playtest/browser-automation.mjs';
 
 // Override the context, not just the initial page: new pages and reloads must also
@@ -30,11 +38,9 @@ export async function passFlyingSchool(page: Page): Promise<void> {
 
 /** Wait until the menus show this screen and its entrance has ended. */
 export async function expectScreen(page: Page, id: string): Promise<void> {
-  await page.waitForFunction(
-    (want) => document.querySelector('.rb-screen:not(.leaving)')?.getAttribute('data-screen') === want,
-    id,
-    { timeout: 15_000 },
-  );
+  await page.waitForFunction((want) => document.querySelector('.rb-screen:not(.leaving)')?.getAttribute('data-screen') === want, id, {
+    timeout: 15_000,
+  });
   await waitAnimations(page);
 }
 
@@ -43,14 +49,22 @@ export async function expectScreen(page: Page, id: string): Promise<void> {
  * happens in the page: a round trip per step could span enough slow frames to count as a hold.
  */
 export async function tapPad(page: Page, button: number, controller = 0): Promise<void> {
-  await page.evaluate(({ button, controller }) => new Promise<void>((done) => {
-    const set = (pressed: boolean) => Object.assign(navigator.getGamepads()[controller]!.buttons[button], { pressed, value: pressed ? 1 : 0 });
-    set(true);
-    requestAnimationFrame(() => setTimeout(() => { // after every callback of that frame
-      set(false);
-      done();
-    }));
-  }), { button, controller });
+  await page.evaluate(
+    ({ button, controller }) =>
+      new Promise<void>((done) => {
+        const set = (pressed: boolean) =>
+          Object.assign(navigator.getGamepads()[controller]!.buttons[button], { pressed, value: pressed ? 1 : 0 });
+        set(true);
+        requestAnimationFrame(() =>
+          setTimeout(() => {
+            // after every callback of that frame
+            set(false);
+            done();
+          }),
+        );
+      }),
+    { button, controller },
+  );
   await waitFrames(page);
 }
 

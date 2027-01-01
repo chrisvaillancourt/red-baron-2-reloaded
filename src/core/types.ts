@@ -348,17 +348,7 @@ export interface GunState {
   reloading: number; // s remaining on drum change
 }
 
-export type DamageZone =
-  | 'engine'
-  | 'fuelTank'
-  | 'pilot'
-  | 'gunner'
-  | 'leftWing'
-  | 'rightWing'
-  | 'tail'
-  | 'fuselage'
-  | 'controls'
-  | 'guns';
+export type DamageZone = 'engine' | 'fuelTank' | 'pilot' | 'gunner' | 'leftWing' | 'rightWing' | 'tail' | 'fuselage' | 'controls' | 'guns';
 
 export interface DamageState {
   /** 0 = pristine, 1 = destroyed, per zone. */
@@ -437,15 +427,7 @@ export interface BalloonEntity {
   observerBailed: boolean;
 }
 
-export type GroundTargetType =
-  | 'aa-gun'
-  | 'truck'
-  | 'artillery'
-  | 'hangar'
-  | 'tent-hangar'
-  | 'supply-dump'
-  | 'trench-mg'
-  | 'train';
+export type GroundTargetType = 'aa-gun' | 'truck' | 'artillery' | 'hangar' | 'tent-hangar' | 'supply-dump' | 'trench-mg' | 'train';
 
 export interface GroundTargetEntity {
   id: number;

@@ -24,7 +24,20 @@ await page.evaluate((tod) => {
   const s = window.__rb2.services;
   const settings = structuredClone(s.getSettings());
   settings.realism.invulnerable = true;
-  const mission = s.campaign.buildQuickMission({ playerAircraft: 'sopwith_camel', enemyAircraft: 'albatros_dv', enemyCount: 1, wingmen: 0, enemySkill: 'regular', wingmanSkill: 'regular', altitudeM: 1800, startPosition: 'head-on', timeOfDay: tod, cloudCover: 0.2, type: 'dogfight', date: '1917-07-10' });
+  const mission = s.campaign.buildQuickMission({
+    playerAircraft: 'sopwith_camel',
+    enemyAircraft: 'albatros_dv',
+    enemyCount: 1,
+    wingmen: 0,
+    enemySkill: 'regular',
+    wingmanSkill: 'regular',
+    altitudeM: 1800,
+    startPosition: 'head-on',
+    timeOfDay: tod,
+    cloudCover: 0.2,
+    type: 'dogfight',
+    date: '1917-07-10',
+  });
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;inset:0;z-index:50';
   document.body.appendChild(host);

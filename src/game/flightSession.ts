@@ -6,15 +6,7 @@
  */
 import { Vector3 } from 'three';
 import { createEventBus } from '../core/events';
-import type {
-  AircraftVisual,
-  AudioEngine,
-  CombatSystem,
-  EventBus,
-  FlightLauncher,
-  GameServices,
-  WorldRenderer,
-} from '../core/interfaces';
+import type { AircraftVisual, AudioEngine, CombatSystem, EventBus, FlightLauncher, GameServices, WorldRenderer } from '../core/interfaces';
 import type { AircraftEntity, CrewStationId, GameEvent, GameSettings, MissionDefinition, MissionResult } from '../core/types';
 import { crewStations } from '../data/crew';
 import { PlayerCrew } from './playerCrew';
@@ -227,7 +219,8 @@ export class FlightSession {
     this.container.appendChild(this.root);
     const loading = document.createElement('div');
     loading.textContent = 'Preparing aircraft…';
-    loading.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#efe6cf;font:18px Georgia,serif';
+    loading.style.cssText =
+      'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#efe6cf;font:18px Georgia,serif';
     this.root.appendChild(loading);
     this.canvas = document.createElement('canvas');
     this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;outline:none';
@@ -254,7 +247,13 @@ export class FlightSession {
     // Camera, input, overlays.
     this.rig = new CameraRig(settings.fov, 1, this.renderer.near, this.renderer.far);
     // Inherit the pad that owned menu navigation, so a lower-index pad cannot take the flight.
-    this.input = new InputManager(this.canvas, () => this.settings.controls, () => this.world, () => this.settings.realism.flightModel, connectedPad());
+    this.input = new InputManager(
+      this.canvas,
+      () => this.settings.controls,
+      () => this.world,
+      () => this.settings.realism.flightModel,
+      connectedPad(),
+    );
     this.input.attach();
     const player = this.world.player;
     this.crew = new PlayerCrew({
@@ -302,9 +301,7 @@ export class FlightSession {
     });
     this.updateTouch();
     // Event fan-out.
-    this.unsubs.push(
-      this.bus.onAny((e) => this.onEvent(e)),
-    );
+    this.unsubs.push(this.bus.onAny((e) => this.onEvent(e)));
     window.addEventListener('resize', this.onResize);
     document.addEventListener('visibilitychange', this.onVisibility);
     window.addEventListener('blur', this.onBlur);
@@ -328,7 +325,11 @@ export class FlightSession {
       foregroundOverlay: getErrorOverlay,
       mapCapturesInput: () => this.mapCaptures,
     });
-    this.bus.emit({ type: 'radio', from: '', text: `${mission.title}. ${this.touchActive ? 'Menu opens flight actions and the map.' : 'Esc for the menu, M for the map.'}` });
+    this.bus.emit({
+      type: 'radio',
+      from: '',
+      text: `${mission.title}. ${this.touchActive ? 'Menu opens flight actions and the map.' : 'Esc for the menu, M for the map.'}`,
+    });
     this.lastT = performance.now();
     this.started = true;
     this.raf = requestAnimationFrame(this.frame);
@@ -403,7 +404,12 @@ export class FlightSession {
   }
 
   private get inputCaptured(): boolean {
-    return this.hud.menuOpen || this.touchCapture || this.contextLost || ((this.touchCapable || this.touchActive) && (this.mapOpen || document.hidden));
+    return (
+      this.hud.menuOpen ||
+      this.touchCapture ||
+      this.contextLost ||
+      ((this.touchCapable || this.touchActive) && (this.mapOpen || document.hidden))
+    );
   }
 
   /** A touch-capable flight holds still under the map; a desktop pilot flies on under it. */
@@ -530,7 +536,12 @@ export class FlightSession {
     const home = getAerodrome(this.mission.homeAerodromeId);
     if (!p || !home || p.outcome !== null) return false;
     const heading = (home.runwayHeadingDeg * Math.PI) / 180;
-    const parked = this.modules.sim.createFlightState(p.spec, { x: home.x, z: home.z, altitude: this.world.groundHeightAt(home.x, home.z), heading, airspeed: 0 }, this.world.env, true);
+    const parked = this.modules.sim.createFlightState(
+      p.spec,
+      { x: home.x, z: home.z, altitude: this.world.groundHeightAt(home.x, home.z), heading, airspeed: 0 },
+      this.world.env,
+      true,
+    );
     Object.assign(p.state, parked);
     p.controls.throttle = 0;
     this.input.setThrottle(0);
@@ -741,7 +752,9 @@ export class FlightSession {
     }
     if (this.mapOpen && now >= this.mapRedrawAt) {
       this.mapRedrawAt = now + 200;
-      this.hud.showMap(buildMapView({ world: this.world, mission: this.mission, units: this.settings.units, waypointIndex: this.waypointIndex }));
+      this.hud.showMap(
+        buildMapView({ world: this.world, mission: this.mission, units: this.settings.units, waypointIndex: this.waypointIndex }),
+      );
     }
 
     if (this.director.ended) this.finish();
@@ -758,7 +771,9 @@ export class FlightSession {
     const padHint = this.controllerHint.update(time, pad, this.input.stationMode, this.input.bombsightMode, stick);
     if (pad) return padHint;
     if (time >= 20) return null;
-    return this.touchActive ? 'Touch stick to steer · FIRE shoots · MENU for views, crew and orders' : START_HINT + (crewStations(player.spec).length > 1 ? CREW_HINT : '');
+    return this.touchActive
+      ? 'Touch stick to steer · FIRE shoots · MENU for views, crew and orders'
+      : START_HINT + (crewStations(player.spec).length > 1 ? CREW_HINT : '');
   }
 
   private step(h: number): void {

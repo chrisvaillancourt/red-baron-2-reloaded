@@ -28,23 +28,59 @@ export interface TerrainPalette {
 export const PALETTES: Record<'winter' | 'spring' | 'summer' | 'autumn', TerrainPalette> = {
   spring: {
     fields: ['#6b8a40', '#78944a', '#6a5a42', '#8b7d58', '#587636', '#8f8c54'],
-    pasture: '#6e8f44', forest: '#58793f', forestDark: '#46633a', hedge: '#34502a', townGround: '#77705f',
-    mud: '#5c4c3b', chalk: '#ab9f89', road: '#a79d86', water: '#26393d', sand: '#c9bc9b', deadWood: '#5d554a',
+    pasture: '#6e8f44',
+    forest: '#58793f',
+    forestDark: '#46633a',
+    hedge: '#34502a',
+    townGround: '#77705f',
+    mud: '#5c4c3b',
+    chalk: '#ab9f89',
+    road: '#a79d86',
+    water: '#26393d',
+    sand: '#c9bc9b',
+    deadWood: '#5d554a',
   },
   summer: {
     fields: ['#a8935a', '#b5a472', '#5f7639', '#786448', '#4c632d', '#98905c'],
-    pasture: '#66823f', forest: '#51703b', forestDark: '#405c31', hedge: '#2e4526', townGround: '#7c7463',
-    mud: '#5f4e3b', chalk: '#b1a58d', road: '#b1a78e', water: '#25383c', sand: '#cfc2a0', deadWood: '#62594c',
+    pasture: '#66823f',
+    forest: '#51703b',
+    forestDark: '#405c31',
+    hedge: '#2e4526',
+    townGround: '#7c7463',
+    mud: '#5f4e3b',
+    chalk: '#b1a58d',
+    road: '#b1a78e',
+    water: '#25383c',
+    sand: '#cfc2a0',
+    deadWood: '#62594c',
   },
   autumn: {
     fields: ['#a2906a', '#6c5539', '#6f8044', '#586d33', '#86754f', '#968358'],
-    pasture: '#6c7f41', forest: '#6f6a3c', forestDark: '#585634', hedge: '#484828', townGround: '#76705f',
-    mud: '#584732', chalk: '#aa9e87', road: '#a79d86', water: '#24363a', sand: '#c7b998', deadWood: '#5a5246',
+    pasture: '#6c7f41',
+    forest: '#6f6a3c',
+    forestDark: '#585634',
+    hedge: '#484828',
+    townGround: '#76705f',
+    mud: '#584732',
+    chalk: '#aa9e87',
+    road: '#a79d86',
+    water: '#24363a',
+    sand: '#c7b998',
+    deadWood: '#5a5246',
   },
   winter: {
     fields: ['#5c4a35', '#667248', '#78705a', '#86826f', '#5b6d3e', '#665741'],
-    pasture: '#657146', forest: '#686250', forestDark: '#524e41', hedge: '#44432f', townGround: '#726d66',
-    mud: '#4e4031', chalk: '#a39884', road: '#9f9884', water: '#233437', sand: '#bfb498', deadWood: '#534c43',
+    pasture: '#657146',
+    forest: '#686250',
+    forestDark: '#524e41',
+    hedge: '#44432f',
+    townGround: '#726d66',
+    mud: '#4e4031',
+    chalk: '#a39884',
+    road: '#9f9884',
+    water: '#233437',
+    sand: '#bfb498',
+    deadWood: '#534c43',
   },
 };
 
@@ -509,32 +545,37 @@ export function createTerrainMaterial(
   mat.userData.uniforms = u;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u);
-    shader.vertexShader = VERT_PARS + shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
+    shader.vertexShader =
+      VERT_PARS +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
       vLand = aLand; vFront = aFront.x; vFresh = aFront.y;
       vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
-    );
-    shader.fragmentShader = FRAG_PARS + CLOUD_SHADOW_GLSL + shader.fragmentShader
-      .replace('#include <color_fragment>', '#include <color_fragment>\n tWater = 0.0;\n tBump = 0.0;\n' + FRAG_COLOR)
-      .replace(
-        '#include <lights_fragment_end>',
-        `#include <lights_fragment_end>
+      );
+    shader.fragmentShader =
+      FRAG_PARS +
+      CLOUD_SHADOW_GLSL +
+      shader.fragmentShader
+        .replace('#include <color_fragment>', '#include <color_fragment>\n tWater = 0.0;\n tBump = 0.0;\n' + FRAG_COLOR)
+        .replace(
+          '#include <lights_fragment_end>',
+          `#include <lights_fragment_end>
         {
           // Cumulus shadows darken only the sunlight (cloudShadows.ts).
           float cs = cloudShadow(vWPos.xz);
           reflectedLight.directDiffuse *= 1.0 - cs;
           reflectedLight.directSpecular *= 1.0 - cs;
         }`,
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.07, tWater);`,
-      )
-      .replace(
-        '#include <normal_fragment_begin>',
-        `#include <normal_fragment_begin>
+        )
+        .replace(
+          '#include <normal_fragment_begin>',
+          `#include <normal_fragment_begin>
         {
           // Bump from crater/trench pseudo-height (derivative-based).
           vec3 dpx = dFdx(-vViewPosition);
@@ -559,7 +600,7 @@ export function createTerrainMaterial(
             normal = normalize(mix(normal, wv, tWater * clamp(1.0 - length(fwidth(vWPos.xz)) / 3.0, 0.0, 1.0)));
           }
         }`,
-      );
+        );
   };
   mat.customProgramCacheKey = () => 'rb2-terrain-v6';
   return mat;

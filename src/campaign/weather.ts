@@ -55,7 +55,10 @@ export function randomTimeOfDay(rng: Rng): TimeOfDay {
 /** "Cloud 6/10 at 1,500 metres; wind from the west, 25 km/h." */
 export function describeWeather(w: Weather, imperial: boolean): string {
   const tenths = Math.round(w.cloudCover * 10);
-  const sky = tenths <= 1 ? 'Clear skies' : `Cloud ${tenths}/10 at ${imperial ? `${fmt(Math.round((w.cloudBaseM * 3.281) / 100) * 100)} feet` : `${fmt(w.cloudBaseM)} metres`}`;
+  const sky =
+    tenths <= 1
+      ? 'Clear skies'
+      : `Cloud ${tenths}/10 at ${imperial ? `${fmt(Math.round((w.cloudBaseM * 3.281) / 100) * 100)} feet` : `${fmt(w.cloudBaseM)} metres`}`;
   const [wx, , wz] = w.wind;
   const speed = Math.hypot(wx, wz);
   // Wind is quoted by where it blows FROM.

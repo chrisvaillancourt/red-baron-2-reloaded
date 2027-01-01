@@ -32,7 +32,8 @@ describe('flight recorder', () => {
     expect(t.fps).toBeNull();
     expect(t.timeCompression).toEqual({ realS: 0, simS: 0, maxScale: 1 });
     // The loss cause is set exactly when the player didn't come home intact.
-    const lost = result.playerOutcome !== 'in-flight' && result.playerOutcome !== 'landed-friendly' && result.playerOutcome !== 'disengaged';
+    const lost =
+      result.playerOutcome !== 'in-flight' && result.playerOutcome !== 'landed-friendly' && result.playerOutcome !== 'disengaged';
     expect(t.lossCause !== null).toBe(lost);
   });
 
@@ -83,7 +84,7 @@ describe('flight recorder', () => {
     core.dispose();
   });
 
-  it('counts late frames, the longest wait for one, and the game\'s own work in each', () => {
+  it("counts late frames, the longest wait for one, and the game's own work in each", () => {
     const core = new SimCore(headlessModules, buildQuickMission({ ...QUICK_DEFAULTS }, 1), () => DEFAULT_SETTINGS.realism);
     const rec = new FlightRecorder(core);
     const frame = (ms: number, work: number) => {

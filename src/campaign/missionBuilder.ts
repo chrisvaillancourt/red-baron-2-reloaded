@@ -68,7 +68,14 @@ export interface GenCtx {
 
 export function newCtx(
   seed: number,
-  o: { date: string; side: Side; nation: Nation; playerAircraft: AircraftId; difficulty: CareerDifficulty; unavailableAces?: Iterable<string> },
+  o: {
+    date: string;
+    side: Side;
+    nation: Nation;
+    playerAircraft: AircraftId;
+    difficulty: CareerDifficulty;
+    unavailableAces?: Iterable<string>;
+  },
 ): GenCtx {
   return {
     rng: new Rng(seed),
@@ -182,7 +189,13 @@ export function addFlight(ctx: GenCtx, f: FlightSpec & { role: AiRole }): Missio
 }
 
 export function addBalloon(ctx: GenCtx, side: Side, p: XZ): MissionBalloon {
-  const b: MissionBalloon = { id: `balloon-${ctx.balloons.length + 1}`, side, x: Math.round(p.x), z: Math.round(p.z), altitude: Math.round(ctx.rng.range(800, 1200)) };
+  const b: MissionBalloon = {
+    id: `balloon-${ctx.balloons.length + 1}`,
+    side,
+    x: Math.round(p.x),
+    z: Math.round(p.z),
+    altitude: Math.round(ctx.rng.range(800, 1200)),
+  };
   ctx.balloons.push(b);
   return b;
 }
@@ -213,16 +226,61 @@ export interface BombTargetSet {
  * target (src/ai bomb run, docs/ai.md "Bombers").
  */
 export const BOMB_TARGET_SETS: readonly BombTargetSet[] = [
-  { name: 'supply depot', what: 'dumps and lorries', targets: [['supply-dump', 0, 0, false], ['supply-dump', 0, 45, false], ['supply-dump', 0, -45, false], ['truck', 45, 20, false], ['truck', 50, -25, false]] },
-  { name: 'hangars', what: 'hangars', targets: [['hangar', 0, 0, false], ['hangar', 0, 50, false], ['hangar', 0, -50, false], ['tent-hangar', -60, 25, false]] },
-  { name: 'railhead', what: 'train and dumps', targets: [['train', 0, 0, true], ['supply-dump', 30, 55, false], ['supply-dump', 30, -55, false]] },
-  { name: 'artillery park', what: 'guns and their dump', targets: [['artillery', 0, -45, false], ['artillery', 0, -15, false], ['artillery', 0, 15, false], ['artillery', 0, 45, false], ['supply-dump', -50, 0, false]] },
+  {
+    name: 'supply depot',
+    what: 'dumps and lorries',
+    targets: [
+      ['supply-dump', 0, 0, false],
+      ['supply-dump', 0, 45, false],
+      ['supply-dump', 0, -45, false],
+      ['truck', 45, 20, false],
+      ['truck', 50, -25, false],
+    ],
+  },
+  {
+    name: 'hangars',
+    what: 'hangars',
+    targets: [
+      ['hangar', 0, 0, false],
+      ['hangar', 0, 50, false],
+      ['hangar', 0, -50, false],
+      ['tent-hangar', -60, 25, false],
+    ],
+  },
+  {
+    name: 'railhead',
+    what: 'train and dumps',
+    targets: [
+      ['train', 0, 0, true],
+      ['supply-dump', 30, 55, false],
+      ['supply-dump', 30, -55, false],
+    ],
+  },
+  {
+    name: 'artillery park',
+    what: 'guns and their dump',
+    targets: [
+      ['artillery', 0, -45, false],
+      ['artillery', 0, -15, false],
+      ['artillery', 0, 15, false],
+      ['artillery', 0, 45, false],
+      ['supply-dump', -50, 0, false],
+    ],
+  },
 ];
 
 /** How far a bomb target set may slide off its point, in metres: [along the run, to its right], nearest first. */
 const TARGET_SET_SLIDES: readonly (readonly [number, number])[] = [
   [0, 0],
-  ...[60, 120, 180].flatMap((d) => [[d, 0], [0, d], [0, -d], [-d, 0]] as const),
+  ...[60, 120, 180].flatMap(
+    (d) =>
+      [
+        [d, 0],
+        [0, d],
+        [0, -d],
+        [-d, 0],
+      ] as const,
+  ),
 ];
 
 /**
@@ -234,10 +292,15 @@ export function addBombTargets(ctx: GenCtx, set: BombTargetSet, c: XZ, dir: XZ, 
   const runHeading = heading({ x: 0, z: 0 }, dir);
   const at = (along: number, lat: number): XZ => ({ x: c.x + dir.x * along + right.x * lat, z: c.z + dir.z * along + right.z * lat });
   const onSide = ([da, dl]: readonly [number, number]) =>
-    set.targets.every(([, along, lat]) => { const p = at(along + da, lat + dl); return sideOfFrontAt(p.x, p.z, ctx.date) === side; });
+    set.targets.every(([, along, lat]) => {
+      const p = at(along + da, lat + dl);
+      return sideOfFrontAt(p.x, p.z, ctx.date) === side;
+    });
   const [da, dl] = TARGET_SET_SLIDES.find(onSide) ?? [0, 0];
-  return set.targets.map(([type, along, lat, across]) =>
-    addGround(ctx, type, side, ensureSide(ctx, at(along + da, lat + dl), side, fp), across ? runHeading + Math.PI / 2 : runHeading).id);
+  return set.targets.map(
+    ([type, along, lat, across]) =>
+      addGround(ctx, type, side, ensureSide(ctx, at(along + da, lat + dl), side, fp), across ? runHeading + Math.PI / 2 : runHeading).id,
+  );
 }
 
 export function addObjective(ctx: GenCtx, o: Omit<MissionObjective, 'id'>): MissionObjective {
@@ -268,7 +331,14 @@ export function nearestAerodrome(ctx: GenCtx, side: Side, p: XZ, exclude?: strin
  * after flying `playerPath` then `meet` (+`extra` seconds), give or take `jitter`. Keeps the first
  * contact within a few minutes of the start, as in RB2, instead of leaving the player alone for ten.
  */
-export function meetDelay(ctx: GenCtx, playerPath: readonly XZ[], meet: XZ, from: XZ, extra = 0, jitter: readonly [number, number] = [-45, 15]): number {
+export function meetDelay(
+  ctx: GenCtx,
+  playerPath: readonly XZ[],
+  meet: XZ,
+  from: XZ,
+  extra = 0,
+  jitter: readonly [number, number] = [-45, 15],
+): number {
   const v = cruiseSpeed(ctx.playerAircraft);
   const pts = [...playerPath, meet];
   let d = 0;

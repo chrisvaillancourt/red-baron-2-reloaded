@@ -53,7 +53,9 @@ describe('coefficient calibration (point mass)', () => {
     expect(detail).toContain('voisin_iii');
     expect(detail).toContain(`speed requested ${shipped.performance.maxSpeedKmh.toFixed(2)} km/h, achieved ${speed.toFixed(2)} km/h`);
     expect(detail).toContain(`climb requested 52.00 min, achieved ${co.predicted.timeTo3000Min.toFixed(2)} min`);
-    expect(detail).toContain(`ceiling requested ${shipped.performance.ceilingM.toFixed(2)} m, achieved ${co.predicted.ceilingM.toFixed(2)} m`);
+    expect(detail).toContain(
+      `ceiling requested ${shipped.performance.ceilingM.toFixed(2)} m, achieved ${co.predicted.ceilingM.toFixed(2)} m`,
+    );
     expect(co.lapseN).toBeCloseTo(0.55, 7);
     expect(detail).toContain('lapseN 0.550000 in [0.55, 2.6] (lower bound saturated)');
     expect(detail).toContain(`propDesignV/vMax ${(co.propDesignV / co.vMax).toFixed(6)} in [0.6, 1.8]`);

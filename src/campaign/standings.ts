@@ -28,7 +28,16 @@ export function aceStandings(p: CareerPilot, date = p.date): AceStanding[] {
     nation: p.nation,
     victories: confirmedVictories(p),
     isPlayer: true,
-    status: p.status === 'killed' ? 'killed' : p.status === 'captured' ? 'captured' : p.status === 'retired' || p.status === 'war-over' ? 'survived' : p.status === 'hospital' ? 'away' : 'active',
+    status:
+      p.status === 'killed'
+        ? 'killed'
+        : p.status === 'captured'
+          ? 'captured'
+          : p.status === 'retired' || p.status === 'war-over'
+            ? 'survived'
+            : p.status === 'hospital'
+              ? 'away'
+              : 'active',
   });
   return rows.sort((a, b) => b.victories - a.victories || (a.isPlayer ? -1 : b.isPlayer ? 1 : a.name.localeCompare(b.name)));
 }

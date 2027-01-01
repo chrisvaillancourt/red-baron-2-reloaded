@@ -34,11 +34,25 @@ export function buildMapView({ world, mission, units: unitsPref, waypointIndex }
     const near = p && a.state.position.distanceTo(p.state.position) < ENEMY_MAP_RANGE_M;
     if (a !== p && !friendly && !near) continue;
     const fwd = new Vector3(0, 0, -1).applyQuaternion(a.state.orientation);
-    markers.push({ kind: 'aircraft', x: a.state.position.x, z: a.state.position.z, side: a.side, heading: Math.atan2(fwd.x, -fwd.z), isPlayer: a === p });
+    markers.push({
+      kind: 'aircraft',
+      x: a.state.position.x,
+      z: a.state.position.z,
+      side: a.side,
+      heading: Math.atan2(fwd.x, -fwd.z),
+      isPlayer: a === p,
+    });
   }
   for (const b of world.balloons) markers.push({ kind: 'balloon', x: b.position.x, z: b.position.z, side: b.side, destroyed: b.destroyed });
   for (const g of world.groundTargets)
-    markers.push({ kind: 'ground', x: g.position.x, z: g.position.z, side: g.side, destroyed: g.destroyed, label: g.type.replace(/-/g, ' ') });
+    markers.push({
+      kind: 'ground',
+      x: g.position.x,
+      z: g.position.z,
+      side: g.side,
+      destroyed: g.destroyed,
+      label: g.type.replace(/-/g, ' '),
+    });
   const flight = p ? world.getFlight(p.flightId) : undefined;
   return {
     date: mission.date,

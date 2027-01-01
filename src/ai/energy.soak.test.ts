@@ -16,7 +16,9 @@ import { SimWorld } from './testing/realSimHarness';
 
 const SOAK = (process.env.AI_SOAK ?? '').split(',');
 const DIVE_S = finiteEnv('AI_EN_DIVE', process.env.AI_EN_DIVE, 12);
-const TYPES = (process.env.AI_EN_TYPES ?? 'albatros_dv,sopwith_camel,fokker_dri,spad_xiii,fokker_dvii,se5a,pfalz_diiia').split(',') as AircraftId[];
+const TYPES = (process.env.AI_EN_TYPES ?? 'albatros_dv,sopwith_camel,fokker_dri,spad_xiii,fokker_dvii,se5a,pfalz_diiia').split(
+  ',',
+) as AircraftId[];
 
 describe.skipIf(!SOAK.includes('energy'))('dive and zoom energy', () => {
   it('reports height regained per type', () => {
@@ -56,7 +58,17 @@ describe.skipIf(!SOAK.includes('energy'))('dive and zoom energy', () => {
         }
         if (ac.outcome || ac.damage.structuralFailure) break;
       }
-      lines.push([id.padEnd(14), top.toFixed(0), low.toFixed(0), high.toFixed(0), (high - 2500).toFixed(0), zoomEnd > 0 ? (zoomEnd - zoomStart).toFixed(1) : '-', ac.damage.structuralFailure ? 'STRUCTURAL' : ''].join(' | '));
+      lines.push(
+        [
+          id.padEnd(14),
+          top.toFixed(0),
+          low.toFixed(0),
+          high.toFixed(0),
+          (high - 2500).toFixed(0),
+          zoomEnd > 0 ? (zoomEnd - zoomStart).toFixed(1) : '-',
+          ac.damage.structuralFailure ? 'STRUCTURAL' : '',
+        ].join(' | '),
+      );
     }
     process.stdout.write(lines.join('\n') + '\n');
   }, 600_000);

@@ -15,7 +15,8 @@ function parse(file: string): Promise<Object3D> {
   return new Promise((res, rej) => new GLTFLoader().parse(ab, '', (g) => res(g.scene), rej));
 }
 
-const list = (loose: Loose[]) => loose.map((l) => `${l.mesh} at ${l.at.toArray().map((n) => n.toFixed(2))}: ${(l.gap * 100).toFixed(1)} cm short`);
+const list = (loose: Loose[]) =>
+  loose.map((l) => `${l.mesh} at ${l.at.toArray().map((n) => n.toFixed(2))}: ${(l.gap * 100).toFixed(1)} cm short`);
 
 describe('aircraft parts are joined up', () => {
   for (const spec of AIRCRAFT_LIST) {

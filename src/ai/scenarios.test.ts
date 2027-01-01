@@ -7,7 +7,13 @@ import { slotPosition, formationOffset } from './navigation';
 import { angleBetween, forwardOf } from './math';
 import { makeAircraft, runScenario, TestWorld, TEST_REALISM } from './testing/testWorld';
 
-function flight(id: string, side: 'allied' | 'central', waypoints: Waypoint[], task: MissionFlight['task'] = 'fighter-sweep', extra: Partial<MissionFlight> = {}): MissionFlight {
+function flight(
+  id: string,
+  side: 'allied' | 'central',
+  waypoints: Waypoint[],
+  task: MissionFlight['task'] = 'fighter-sweep',
+  extra: Partial<MissionFlight> = {},
+): MissionFlight {
   return {
     id,
     role: side === 'allied' ? 'friendly' : 'enemy',
@@ -23,7 +29,14 @@ function flight(id: string, side: 'allied' | 'central', waypoints: Waypoint[], t
 }
 
 function ai(ac: AircraftEntity, skill: SkillLevel, extra: Partial<Parameters<typeof createAIController>[1]> = {}): AIPilot {
-  return createAIController(ac, { role: ac.side === 'allied' ? 'friendly' : 'enemy', task: 'fighter-sweep', skill, realism: TEST_REALISM, controlLaw: 'generic', ...extra });
+  return createAIController(ac, {
+    role: ac.side === 'allied' ? 'friendly' : 'enemy',
+    task: 'fighter-sweep',
+    skill,
+    realism: TEST_REALISM,
+    controlLaw: 'generic',
+    ...extra,
+  });
 }
 
 describe('AI scenarios (point-mass physics)', () => {
@@ -68,7 +81,11 @@ describe('AI scenarios (point-mass physics)', () => {
     runScenario(world, ctls, 300, {
       onStep: (t) => {
         if (t < 40 || Math.round(t * 120) % 60 !== 0) return;
-        for (const [w, slot] of [[w1, 1], [w2, 2]] as const) errs.push(slotPosition(lead, formationOffset(slot)).distanceTo(w.state.position));
+        for (const [w, slot] of [
+          [w1, 1],
+          [w2, 2],
+        ] as const)
+          errs.push(slotPosition(lead, formationOffset(slot)).distanceTo(w.state.position));
       },
     });
     for (const a of world.aircraft) expect(a.outcome).toBeNull();
@@ -85,11 +102,27 @@ describe('AI scenarios (point-mass physics)', () => {
       const world = new TestWorld({ frontX: 50000 });
       const type: AircraftId = 'sopwith_camel';
       const a = makeAircraft({ aircraftId: type, side: 'allied', x: 0, z: 800, alt: 1500, heading: 0, flightId: 'a', skill: 'ace' });
-      const n = makeAircraft({ aircraftId: type, side: 'central', x: 150, z: -800, alt: 1500, heading: Math.PI, flightId: 'n', skill: 'novice' });
+      const n = makeAircraft({
+        aircraftId: type,
+        side: 'central',
+        x: 150,
+        z: -800,
+        alt: 1500,
+        heading: Math.PI,
+        flightId: 'n',
+        skill: 'novice',
+      });
       world.aircraft.push(a, n);
       const ca = ai(a, 'ace', { seed: seed * 11 + 1 });
       const cn = ai(n, 'novice', { seed: seed * 11 + 2 });
-      runScenario(world, new Map<number, AIController>([[a.id, ca], [n.id, cn]]), 120);
+      runScenario(
+        world,
+        new Map<number, AIController>([
+          [a.id, ca],
+          [n.id, cn],
+        ]),
+        120,
+      );
       aceTime += ca.stats.gunsSolutionTime;
       novTime += cn.stats.gunsSolutionTime;
       expect(a.outcome).toBeNull();
@@ -105,8 +138,30 @@ describe('AI scenarios (point-mass physics)', () => {
     const pairs: AircraftEntity[] = [];
     const skills: SkillLevel[] = ['novice', 'regular', 'veteran', 'ace'];
     for (let i = 0; i < 4; i++) {
-      pairs.push(makeAircraft({ aircraftId: 'fokker_dri', side: 'central', x: i * 200, z: -900, alt: 750, heading: Math.PI, flightId: 'c', skill: skills[i] }));
-      pairs.push(makeAircraft({ aircraftId: 'spad_xiii', side: 'allied', x: i * 200, z: 900, alt: 700, heading: 0, flightId: 'a', skill: skills[3 - i] }));
+      pairs.push(
+        makeAircraft({
+          aircraftId: 'fokker_dri',
+          side: 'central',
+          x: i * 200,
+          z: -900,
+          alt: 750,
+          heading: Math.PI,
+          flightId: 'c',
+          skill: skills[i],
+        }),
+      );
+      pairs.push(
+        makeAircraft({
+          aircraftId: 'spad_xiii',
+          side: 'allied',
+          x: i * 200,
+          z: 900,
+          alt: 700,
+          heading: 0,
+          flightId: 'a',
+          skill: skills[3 - i],
+        }),
+      );
     }
     world.aircraft.push(...pairs);
     const ctls = new Map<number, AIController>(pairs.map((p, i) => [p.id, ai(p, p.skill, { seed: i + 1 })]));
@@ -132,7 +187,17 @@ describe('AI scenarios (point-mass physics)', () => {
   it('balloon attack: dives on and flames an enemy balloon, then survives the pull-out', () => {
     const wps: Waypoint[] = [{ x: 6000, z: -3000, altitude: 1200, action: 'attack-balloon' }];
     const world = new TestWorld({ frontX: 3000, flights: [flight('a', 'allied', wps, 'balloon-attack')] });
-    world.balloons.push({ id: 900, kind: 'balloon', side: 'central', position: new Vector3(6200, 50 + 800, -3100), anchor: new Vector3(6200, 50, -3100), health: 1, burning: false, destroyed: false, observerBailed: false });
+    world.balloons.push({
+      id: 900,
+      kind: 'balloon',
+      side: 'central',
+      position: new Vector3(6200, 50 + 800, -3100),
+      anchor: new Vector3(6200, 50, -3100),
+      health: 1,
+      burning: false,
+      destroyed: false,
+      observerBailed: false,
+    });
     const ac = makeAircraft({ aircraftId: 'sopwith_camel', side: 'allied', x: 0, z: 0, alt: 1200, heading: Math.PI / 2, flightId: 'a' });
     world.aircraft.push(ac);
     const ctl = ai(ac, 'veteran', { task: 'balloon-attack' });
@@ -154,12 +219,22 @@ describe('AI scenarios (point-mass physics)', () => {
   });
 
   it('two-seater picks a rear-gunner target through the injected hook', () => {
-    const world = new TestWorld({ frontX: 50000, flights: [flight('r', 'central', [{ x: 0, z: -20000, altitude: 2000, action: 'fly' }], 'recon')] });
+    const world = new TestWorld({
+      frontX: 50000,
+      flights: [flight('r', 'central', [{ x: 0, z: -20000, altitude: 2000, action: 'fly' }], 'recon')],
+    });
     const r = makeAircraft({ aircraftId: 'rumpler_civ', side: 'central', x: 0, z: 0, alt: 2000, heading: 0, flightId: 'r' });
     const f = makeAircraft({ aircraftId: 'se5a', side: 'allied', x: 0, z: 350, alt: 2000, heading: 0, flightId: 'a', speed: 60 });
     world.aircraft.push(r, f);
     const calls: (number | null)[] = [];
-    const ctl = createAIController(r, { role: 'enemy', task: 'recon', skill: 'regular', realism: TEST_REALISM, controlLaw: 'generic', setGunnerTarget: (_ac, id) => calls.push(id) });
+    const ctl = createAIController(r, {
+      role: 'enemy',
+      task: 'recon',
+      skill: 'regular',
+      realism: TEST_REALISM,
+      controlLaw: 'generic',
+      setGunnerTarget: (_ac, id) => calls.push(id),
+    });
     runScenario(world, new Map([[r.id, ctl]]), 3);
     expect(calls).toContain(f.id);
   });

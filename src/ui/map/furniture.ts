@@ -9,7 +9,7 @@ function noise(): HTMLCanvasElement {
   const g = c.getContext('2d')!;
   const img = g.createImageData(160, 160);
   let seed = 1234567;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < img.data.length; i += 4) {
     const v = rnd();
     img.data[i] = 90;

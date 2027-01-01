@@ -46,7 +46,16 @@ function raid(seed = 1, withEnemy = false, type: AircraftId = 'dh4') {
     // Two scouts coming to meet the formation as it crosses the lines.
     world.addFlight(routeFlight('e', 'central', 'fokker_dvii', [], { task: 'defend' }));
     for (const dz of [0, 60]) {
-      enemy = world.addAircraft({ aircraftId: 'fokker_dvii', side: 'central', x: 2500, z: 400 + dz, alt: 2300, heading: -east, flightId: 'e', skill: 'veteran' });
+      enemy = world.addAircraft({
+        aircraftId: 'fokker_dvii',
+        side: 'central',
+        x: 2500,
+        z: 400 + dz,
+        alt: 2300,
+        heading: -east,
+        flightId: 'e',
+        skill: 'veteran',
+      });
       world.addAI(enemy, 'veteran', { role: 'enemy', task: 'defend' });
     }
   }
@@ -71,21 +80,31 @@ describe('AI bombers on the real flight model', { timeout: 60_000 }, () => {
         for (const e of world.events.splice(0)) {
           if (e.type === 'bomb-released') {
             released.set(e.aircraftId, [...(released.get(e.aircraftId) ?? []), t]);
-            if (e.aircraftId === lead.id && rallyDistAtRelease === Infinity) rallyDistAtRelease = Math.hypot(rally.x - lead.state.position.x, rally.z - lead.state.position.z);
+            if (e.aircraftId === lead.id && rallyDistAtRelease === Infinity)
+              rallyDistAtRelease = Math.hypot(rally.x - lead.state.position.x, rally.z - lead.state.position.z);
           }
           if (e.type === 'bomb-exploded') bursts.push(e);
         }
         return bursts.length >= 12 && t > (released.get(lead.id)?.[0] ?? Infinity) + 90;
       },
     });
-    if (process.env.BOMB_DEBUG) process.stdout.write(bursts.map((b) => `burst ${b.shooterId} x=${b.position.x.toFixed(1)} z=${b.position.z.toFixed(1)} hit=${b.damagedTargetIds.length}`).join('\n') + '\n' + [...released].map(([k, v]) => `rel ${k}: ${v.map((t) => t.toFixed(2)).join(',')}`).join('\n') + '\n');
+    if (process.env.BOMB_DEBUG)
+      process.stdout.write(
+        bursts
+          .map((b) => `burst ${b.shooterId} x=${b.position.x.toFixed(1)} z=${b.position.z.toFixed(1)} hit=${b.damagedTargetIds.length}`)
+          .join('\n') +
+          '\n' +
+          [...released].map(([k, v]) => `rel ${k}: ${v.map((t) => t.toFixed(2)).join(',')}`).join('\n') +
+          '\n',
+      );
     const dropped = bombers.map((b) => getBombStats(b).dropped);
     expect(dropped, 'every bomber dropped its four bombs').toEqual([4, 4, 4]);
     // Within blast range: a 112 lb bomb's charge (16 kg) still damages a dump out to Z = 7 from
     // its walls (docs/sim.md "Blast"), about 18 m. (A burst on a dump already destroyed
     // reaches no live target, so count by distance, not `damagedTargetIds`.)
     const reach = 7 * Math.cbrt(lead.spec.bombs![0].explosiveKg);
-    const fromWalls = (p: Vector3, d: GroundTargetEntity) => Math.hypot(Math.max(0, Math.abs(p.x - d.position.x) - 5), Math.max(0, Math.abs(p.z - d.position.z) - 5));
+    const fromWalls = (p: Vector3, d: GroundTargetEntity) =>
+      Math.hypot(Math.max(0, Math.abs(p.x - d.position.x) - 5), Math.max(0, Math.abs(p.z - d.position.z) - 5));
     const onTarget = bursts.filter((b) => dumps.some((d) => fromWalls(b.position, d) < reach)).length;
     expect(bursts.length).toBe(12);
     expect(onTarget, `${onTarget} of 12 bursts reached a target`).toBeGreaterThanOrEqual(7);
@@ -124,7 +143,8 @@ describe('AI bombers on the real flight model', { timeout: 60_000 }, () => {
     const drops = (atSight: boolean) => {
       const { world, lead, wings } = raid();
       for (const w of wings) w.outcome = 'disengaged'; // alone
-      if (atSight) lead.stationInputs = { station: 'observer', aim: new Vector3(0, -1, 0), fire: false, releaseBomb: false, clearJam: false };
+      if (atSight)
+        lead.stationInputs = { station: 'observer', aim: new Vector3(0, -1, 0), fire: false, releaseBomb: false, clearJam: false };
       let minMiss = Infinity;
       runSim(world, 260, {
         onStep: () => void (minMiss = Math.min(minMiss, Math.abs(lead.state.position.z))),
@@ -161,7 +181,8 @@ describe('AI bombers on the real flight model', { timeout: 60_000 }, () => {
         },
       });
       const ctl = world.controllers.get(lead.id)!;
-      if (process.env.BOMB_DEBUG) process.stdout.write(`case ${c.x},${c.z} t=${world.time.toFixed(0)} release=${firstRelease.toFixed(0)} ${ctl.debugState}\n`);
+      if (process.env.BOMB_DEBUG)
+        process.stdout.write(`case ${c.x},${c.z} t=${world.time.toFixed(0)} release=${firstRelease.toFixed(0)} ${ctl.debugState}\n`);
       expect(getBombStats(lead).dropped, `from (${c.x}, ${c.z}): bombs dropped (${ctl.debugState})`).toBe(4);
       // On the target area, not wherever he gave up.
       const near = bursts.filter((b) => dumps.some((d) => Math.hypot(b.x - d.position.x, b.z - d.position.z) < 300)).length;
@@ -221,7 +242,12 @@ describe('AI bombers on the real flight model', { timeout: 60_000 }, () => {
           // Breaking off to defend while a formation-mate is still flying beside him.
           for (const b of bombers) {
             if (b.outcome !== null || world.controllers.get(b.id)!.phase !== 'defend') continue;
-            if (bombers.some((o) => o !== b && o.outcome === null && !o.damage.destroyed && o.state.position.distanceTo(b.state.position) < 600)) defended++;
+            if (
+              bombers.some(
+                (o) => o !== b && o.outcome === null && !o.damage.destroyed && o.state.position.distanceTo(b.state.position) < 600,
+              )
+            )
+              defended++;
           }
           if (lead.outcome === null && !done) {
             wings.forEach((w, i) => {
@@ -235,7 +261,10 @@ describe('AI bombers on the real flight model', { timeout: 60_000 }, () => {
         },
       });
       if (getBombStats(lead).dropped === 4) leaderBombed++;
-      if (process.env.BOMB_DEBUG) process.stdout.write(`seed ${seed} hits ${world.eventsOf('bullet-hit').length} enemy ${world.aircraft.find((a) => a.side === 'central')?.outcome} bombers ${bombers.map((b) => b.outcome ?? 'ok').join(',')} states ${bombers.map((b) => world.controllers.get(b.id)!.debugState).join('|')}\n`);
+      if (process.env.BOMB_DEBUG)
+        process.stdout.write(
+          `seed ${seed} hits ${world.eventsOf('bullet-hit').length} enemy ${world.aircraft.find((a) => a.side === 'central')?.outcome} bombers ${bombers.map((b) => b.outcome ?? 'ok').join(',')} states ${bombers.map((b) => world.controllers.get(b.id)!.debugState).join('|')}\n`,
+        );
     }
     expect(defended, 'steps any bomber spent breaking off to defend').toBe(0);
     expect(slotErr / n, 'mean slot error up to the release').toBeLessThan(60);

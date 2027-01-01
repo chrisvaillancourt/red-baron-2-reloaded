@@ -21,8 +21,10 @@ type TestWorld = WorldQuery & { time: number };
 const world = (...aircraft: AircraftEntity[]) => ({ time: 0, aircraft, balloons: [], groundTargets: [] }) as unknown as TestWorld;
 const pos = new Vector3();
 /** One Bristol round from mount 0 (the pilot's Vickers) or 1 (the observer's Lewis). */
-const shot = (t: AimTracker, shooterId: number, mountIndex: 0 | 1) => t.onEvent({ type: 'gun-fired', shooterId, gun: mountIndex ? 'lewis' : 'vickers', position: pos, mountIndex });
-const hit = (t: AimTracker, mountIndex: 0 | 1) => t.onEvent({ type: 'bullet-hit', shooterId: 1, targetId: 2, position: pos, zone: 'fuselage', mountIndex });
+const shot = (t: AimTracker, shooterId: number, mountIndex: 0 | 1) =>
+  t.onEvent({ type: 'gun-fired', shooterId, gun: mountIndex ? 'lewis' : 'vickers', position: pos, mountIndex });
+const hit = (t: AimTracker, mountIndex: 0 | 1) =>
+  t.onEvent({ type: 'bullet-hit', shooterId: 1, targetId: 2, position: pos, zone: 'fuselage', mountIndex });
 /** One second of 30 Hz samples, with the pilot's Vickers firing a round every other sample. */
 function secondOfFire(t: AimTracker, w: TestWorld, firing = true) {
   for (let i = 0; i < 30; i++) {

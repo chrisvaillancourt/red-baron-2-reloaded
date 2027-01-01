@@ -149,7 +149,11 @@ export function medalDisplay(medalId: string, nation: Nation = 'britain'): Medal
     catalog.medals[medalId] ?? {
       name: prettifyId(medalId),
       nation,
-      ribbon: [[hashColour(medalId, 7), 2], [hashColour(medalId, 13), 1], [hashColour(medalId, 7), 2]],
+      ribbon: [
+        [hashColour(medalId, 7), 2],
+        [hashColour(medalId, 13), 1],
+        [hashColour(medalId, 7), 2],
+      ],
       shape: 'disc',
       metal: '#b89a60',
       precedence: 0,
@@ -166,28 +170,32 @@ export const NATION_INFO: Record<Nation, { service: string; adjective: string; s
     service: 'Luftstreitkräfte',
     adjective: 'German',
     short: 'Germany',
-    blurb: 'The Imperial German Air Service. Fight mostly over your own lines, where victories are easier to confirm and a forced landing need not mean captivity. Jagdstaffeln hunt in packs; outnumbered, but often better equipped.',
+    blurb:
+      'The Imperial German Air Service. Fight mostly over your own lines, where victories are easier to confirm and a forced landing need not mean captivity. Jagdstaffeln hunt in packs; outnumbered, but often better equipped.',
     motto: 'Gott mit uns',
   },
   britain: {
     service: 'Royal Flying Corps',
     adjective: 'British',
     short: 'Britain',
-    blurb: 'The RFC (and from April 1918 the Royal Air Force) carries the war to the enemy: offensive patrols deep over German lines, into the prevailing westerly wind. Heavy losses, dogged spirit.',
+    blurb:
+      'The RFC (and from April 1918 the Royal Air Force) carries the war to the enemy: offensive patrols deep over German lines, into the prevailing westerly wind. Heavy losses, dogged spirit.',
     motto: 'Per ardua ad astra',
   },
   france: {
     service: 'Aéronautique Militaire',
     adjective: 'French',
     short: 'France',
-    blurb: 'The birthplace of the fighter pilot and the "ace". The escadrilles de chasse fly Nieuports and SPADs, and the Cigognes of Groupe de Combat 12 are the elite of the service.',
+    blurb:
+      'The birthplace of the fighter pilot and the "ace". The escadrilles de chasse fly Nieuports and SPADs, and the Cigognes of Groupe de Combat 12 are the elite of the service.',
     motto: 'Honneur et Patrie',
   },
   usa: {
     service: 'U.S. Air Service',
     adjective: 'American',
     short: 'United States',
-    blurb: 'Latecomers with something to prove. The Aero Squadrons of the AEF arrive at the front in 1918, green but eager, flying French-built Nieuports and SPADs and British Camels.',
+    blurb:
+      'Latecomers with something to prove. The Aero Squadrons of the AEF arrive at the front in 1918, green but eager, flying French-built Nieuports and SPADs and British Camels.',
     motto: 'Hat in the Ring',
   },
 };
@@ -209,16 +217,56 @@ export function serviceName(nation: Nation, date?: string, squadronId?: string):
 
 /** Period highlights for the pilot-creation date slider. */
 export const WAR_PERIODS: { from: string; title: string; text: string }[] = [
-  { from: '1915-07-01', title: 'The Fokker Scourge', text: 'The Eindecker\'s synchronised gun makes Allied two-seaters "Fokker fodder". Immelmann and Boelcke write the first rules of air fighting.' },
-  { from: '1916-02-01', title: 'The Tide Turns', text: 'D.H.2 pushers and nimble Nieuports end the Fokker\'s reign. Over the Somme the Allies win control of the air.' },
-  { from: '1916-07-01', title: 'Battle of the Somme', text: 'The greatest battle yet. The RFC flies relentlessly over the lines; in September Boelcke\'s new Jagdstaffel 2 arrives with the Albatros.' },
-  { from: '1917-01-01', title: 'The Albatros Ascendancy', text: 'Twin-gunned Albatros scouts outclass the Allied machines. Richthofen takes command of Jasta 11 at Douai.' },
-  { from: '1917-04-01', title: 'Bloody April', text: 'Over Arras the RFC loses a third of its strength in a month. The average life of a new British pilot is counted in days.' },
-  { from: '1917-06-01', title: 'Messines and the Flying Circus', text: 'Messines Ridge is blown on 7 June. The S.E.5a and Camel reach the front, and Richthofen\'s new Jagdgeschwader I - the Flying Circus - hunts over Flanders.' },
-  { from: '1917-07-31', title: 'Third Ypres', text: 'The Flanders offensive grinds towards Passchendaele through rain and mud. Low-flying scouts support the infantry; the sky is contested daily.' },
-  { from: '1917-11-20', title: 'Cambrai', text: 'Tanks break the Hindenburg Line; low-flying scouts strafe trenches in fog and rain. The first Fokker Dr.I triplanes join the Flying Circus.' },
-  { from: '1918-03-21', title: 'The Kaiserschlacht', text: 'Germany\'s great spring offensive drives west towards Amiens. Aerodromes are overrun; the Red Baron falls on 21 April.' },
-  { from: '1918-08-08', title: 'The Hundred Days', text: 'The Allied counter-offensive begins at Amiens. The Fokker D.VII is formidable, but fuel and pilots are running out.' },
+  {
+    from: '1915-07-01',
+    title: 'The Fokker Scourge',
+    text: 'The Eindecker\'s synchronised gun makes Allied two-seaters "Fokker fodder". Immelmann and Boelcke write the first rules of air fighting.',
+  },
+  {
+    from: '1916-02-01',
+    title: 'The Tide Turns',
+    text: "D.H.2 pushers and nimble Nieuports end the Fokker's reign. Over the Somme the Allies win control of the air.",
+  },
+  {
+    from: '1916-07-01',
+    title: 'Battle of the Somme',
+    text: "The greatest battle yet. The RFC flies relentlessly over the lines; in September Boelcke's new Jagdstaffel 2 arrives with the Albatros.",
+  },
+  {
+    from: '1917-01-01',
+    title: 'The Albatros Ascendancy',
+    text: 'Twin-gunned Albatros scouts outclass the Allied machines. Richthofen takes command of Jasta 11 at Douai.',
+  },
+  {
+    from: '1917-04-01',
+    title: 'Bloody April',
+    text: 'Over Arras the RFC loses a third of its strength in a month. The average life of a new British pilot is counted in days.',
+  },
+  {
+    from: '1917-06-01',
+    title: 'Messines and the Flying Circus',
+    text: "Messines Ridge is blown on 7 June. The S.E.5a and Camel reach the front, and Richthofen's new Jagdgeschwader I - the Flying Circus - hunts over Flanders.",
+  },
+  {
+    from: '1917-07-31',
+    title: 'Third Ypres',
+    text: 'The Flanders offensive grinds towards Passchendaele through rain and mud. Low-flying scouts support the infantry; the sky is contested daily.',
+  },
+  {
+    from: '1917-11-20',
+    title: 'Cambrai',
+    text: 'Tanks break the Hindenburg Line; low-flying scouts strafe trenches in fog and rain. The first Fokker Dr.I triplanes join the Flying Circus.',
+  },
+  {
+    from: '1918-03-21',
+    title: 'The Kaiserschlacht',
+    text: "Germany's great spring offensive drives west towards Amiens. Aerodromes are overrun; the Red Baron falls on 21 April.",
+  },
+  {
+    from: '1918-08-08',
+    title: 'The Hundred Days',
+    text: 'The Allied counter-offensive begins at Amiens. The Fokker D.VII is formidable, but fuel and pilots are running out.',
+  },
 ];
 
 export function warPeriodFor(date: string): (typeof WAR_PERIODS)[number] {

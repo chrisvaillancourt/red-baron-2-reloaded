@@ -24,10 +24,16 @@ async function render(name: string, seconds: number, build: (ctx: OfflineAudioCo
   limiter.output.connect(ctx.destination);
   build(ctx, limiter.input);
   const buf = await ctx.startRendering();
-  let peak = 0, sum = 0, nans = 0, n = 0;
+  let peak = 0,
+    sum = 0,
+    nans = 0,
+    n = 0;
   for (let c = 0; c < buf.numberOfChannels; c++) {
     for (const v of buf.getChannelData(c)) {
-      if (!Number.isFinite(v)) { nans++; continue; }
+      if (!Number.isFinite(v)) {
+        nans++;
+        continue;
+      }
       peak = Math.max(peak, Math.abs(v));
       sum += v * v;
       n++;

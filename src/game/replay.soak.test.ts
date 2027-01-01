@@ -54,11 +54,17 @@ describe.skipIf(!FILE)('flight report replay', () => {
     ];
     for (const e of report.enemies) {
       const p = e.firstPass;
-      out.push(`  enemy ${e.callsign} (${e.skill}${e.aceId ? `, ${e.aceId}` : ''}) ${e.outcome}: ${p ? `first pass t=${p.t}s at ${p.atPlayer ? 'player' : 'another'} dh=${p.heightAdvM}m${p.above ? ' above' : ''}${p.upSun ? ' up-sun' : ''} ${p.seen === false ? 'unseen' : p.seen ? 'seen' : 'seen?'}` : 'never fired'}`);
+      out.push(
+        `  enemy ${e.callsign} (${e.skill}${e.aceId ? `, ${e.aceId}` : ''}) ${e.outcome}: ${p ? `first pass t=${p.t}s at ${p.atPlayer ? 'player' : 'another'} dh=${p.heightAdvM}m${p.above ? ' above' : ''}${p.upSun ? ' up-sun' : ''} ${p.seen === false ? 'unseen' : p.seen ? 'seen' : 'seen?'}` : 'never fired'}`,
+      );
     }
     const runs: AutoplayReport[] = [];
     for (let r = 0; r < REPS; r++) {
-      const rep = runAutoplay(missionFromReport(report), { realism: realismFromReport(report), maxTime: MAX_TIME, modules: seededHeadlessModules(r) });
+      const rep = runAutoplay(missionFromReport(report), {
+        realism: realismFromReport(report),
+        maxTime: MAX_TIME,
+        modules: seededHeadlessModules(r),
+      });
       expect(rep.badSpawns).toEqual([]);
       runs.push(rep);
       const a = rep.aim;
@@ -76,7 +82,10 @@ describe.skipIf(!FILE)('flight report replay', () => {
     const xr = sum((x) => x.aim.crewRoundsFired);
     const xh = sum((x) => x.aim.crewHits);
     out.push(
-      `CALIB pilot=${runs[0]?.humanPilot ? 'human' : 'ai'} runs=${runs.length} player ${fh}/${fr} (${pct(fh, fr)}) crew ${xh}/${xr} (${pct(xh, xr)}) all ${sum((x) => x.result.hits)}/${sum((x) => x.result.roundsFired)} (${pct(sum((x) => x.result.hits), sum((x) => x.result.roundsFired))}) ` +
+      `CALIB pilot=${runs[0]?.humanPilot ? 'human' : 'ai'} runs=${runs.length} player ${fh}/${fr} (${pct(fh, fr)}) crew ${xh}/${xr} (${pct(xh, xr)}) all ${sum((x) => x.result.hits)}/${sum((x) => x.result.roundsFired)} (${pct(
+        sum((x) => x.result.hits),
+        sum((x) => x.result.roundsFired),
+      )}) ` +
         `| per run: player rounds ${(fr / runs.length).toFixed(0)}, crew rounds ${(xr / runs.length).toFixed(0)} | trigger err p50 ${histQuantile(hist, 0.5)} p90 ${histQuantile(hist, 0.9)} deg | cone->shot p50 ${median(runs.flatMap((x) => x.aim.coneToShotS))} s | firing range p50 ${rangeP50 === '-' ? '-' : `${(parseFloat(rangeP50) * 50).toFixed(0)}${rangeP50.endsWith('+') ? '+' : ''}`} m`,
     );
     out.push(FAIRNESS_HEADER, fairnessLine(`replay ${report.mission.id}`.slice(0, 30), runs));

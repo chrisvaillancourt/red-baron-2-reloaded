@@ -14,7 +14,15 @@ import { makeSkillProfile } from './skill';
 import { runSim, SimWorld } from './testing/realSimHarness';
 import { traitsFor } from './traits';
 
-const maneuver = (kind: Maneuver['kind'], side: 1 | -1, start: number, until: number): Maneuver => ({ kind, side, start, until, heading0: 0, nextReverse: 0, low: false });
+const maneuver = (kind: Maneuver['kind'], side: 1 | -1, start: number, until: number): Maneuver => ({
+  kind,
+  side,
+  start,
+  until,
+  heading0: 0,
+  nextReverse: 0,
+  low: false,
+});
 
 describe('DefenceStreak', () => {
   it('counts the next manoeuvre against the same attacker from the end of the last, not its start', () => {
@@ -45,7 +53,13 @@ function plane(id: AircraftId, pos: Vector3, fwd: Vector3): AircraftEntity {
     id: 1,
     kind: 'aircraft',
     spec: AIRCRAFT[id],
-    state: { position: pos, velocity: f.clone().multiplyScalar(50), orientation: new Quaternion().setFromUnitVectors(new Vector3(0, 0, -1), f), airspeed: 50, heightAboveGround: 2000 },
+    state: {
+      position: pos,
+      velocity: f.clone().multiplyScalar(50),
+      orientation: new Quaternion().setFromUnitVectors(new Vector3(0, 0, -1), f),
+      airspeed: 50,
+      heightAboveGround: 2000,
+    },
   } as unknown as AircraftEntity;
 }
 
@@ -61,7 +75,13 @@ describe('the reversal', () => {
     const profile = makeSkillProfile(0.7);
     for (const lastSide of [1, -1] as const) {
       for (let seed = 1; seed <= 20; seed++) {
-        const m = chooseDefensive(self, att, traits, profile, 2000, 0, makeRng(seed), undefined, false, { level: 2, lastKind: 'break', lastSide, mode: 'brake', reversal: true });
+        const m = chooseDefensive(self, att, traits, profile, 2000, 0, makeRng(seed), undefined, false, {
+          level: 2,
+          lastKind: 'break',
+          lastSide,
+          mode: 'brake',
+          reversal: true,
+        });
         expect(m.kind).toBe('reversal');
         expect(m.side, `seed ${seed}, last side ${lastSide}`).toBe(-lastSide);
       }

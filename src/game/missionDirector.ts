@@ -4,14 +4,7 @@
  */
 import { Vector3 } from 'three';
 import type { EventBus } from '../core/interfaces';
-import type {
-  AircraftEntity,
-  AircraftOutcome,
-  MissionObjective,
-  MissionResult,
-  PilotFate,
-  VictoryClaim,
-} from '../core/types';
+import type { AircraftEntity, AircraftOutcome, MissionObjective, MissionResult, PilotFate, VictoryClaim } from '../core/types';
 import { getBombStats } from '../sim';
 import { objectiveRule, type ObjectiveRule } from './objectives';
 import { isLost, lossFate, playerFate } from './outcomes';
@@ -109,7 +102,13 @@ export class MissionDirector {
         if (player) {
           const shooter = world.getEntity(e.shooterId);
           const target = world.getEntity(e.targetId);
-          if (shooter?.kind === 'aircraft' && shooter.flightId === player.flightId && target?.kind === 'aircraft' && target.side !== player.side) this.flightHits++;
+          if (
+            shooter?.kind === 'aircraft' &&
+            shooter.flightId === player.flightId &&
+            target?.kind === 'aircraft' &&
+            target.side !== player.side
+          )
+            this.flightHits++;
         }
         let set = this.attackers.get(e.targetId);
         if (!set) this.attackers.set(e.targetId, (set = new Set()));
@@ -170,7 +169,7 @@ export class MissionDirector {
         shared,
       });
       const mate = this.nearestFlightMate();
-      this.radio(mate ?? 'Wingman', victim.aceId ? `You got ${victim.callsign}! Magnificent!` : 'Good shooting! He\'s going down!');
+      this.radio(mate ?? 'Wingman', victim.aceId ? `You got ${victim.callsign}! Magnificent!` : "Good shooting! He's going down!");
     } else if (player && killer.flightId === player.flightId) {
       this.wingmanKills.set(killer.callsign, (this.wingmanKills.get(killer.callsign) ?? 0) + 1);
       this.radio(killer.callsign, `${killer.callsign}: got one!`);
@@ -226,7 +225,8 @@ export class MissionDirector {
     const p = this.world.player;
     if (!p) return { ok: true };
     if (p.outcome !== null) return { ok: true };
-    if (this.nearestEnemyDistance() < END_FLIGHT_SAFE_RANGE_M) return { ok: false, reason: 'Enemy aircraft are too close to end the flight.' };
+    if (this.nearestEnemyDistance() < END_FLIGHT_SAFE_RANGE_M)
+      return { ok: false, reason: 'Enemy aircraft are too close to end the flight.' };
     if (this.world.sideOfFrontAt(p.state.position.x, p.state.position.z) !== p.side)
       return { ok: false, reason: 'You are over enemy lines. Cross back to our side first.' };
     return { ok: true };

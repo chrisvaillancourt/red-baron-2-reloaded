@@ -18,7 +18,9 @@ page.on('console', (m) => m.type() === 'error' && !m.text().startsWith('Failed t
 
 const screen = () => page.evaluate(() => document.querySelector('.rb-screen:not(.leaving)')?.getAttribute('data-screen'));
 const expectScreen = async (id) => {
-  await page.waitForFunction((want) => document.querySelector('.rb-screen:not(.leaving)')?.getAttribute('data-screen') === want, id, { timeout: 5000 });
+  await page.waitForFunction((want) => document.querySelector('.rb-screen:not(.leaving)')?.getAttribute('data-screen') === want, id, {
+    timeout: 5000,
+  });
   await page.waitForTimeout(350);
 };
 const snap = async (n) => shots && page.screenshot({ path: `${shots}/flow-${n}.png` });
@@ -128,7 +130,8 @@ await expectScreen('quick');
 await page.selectOption('select[aria-label="Your aircraft"]', 'fokker_dri');
 await page.waitForTimeout(200);
 const enemy = await page.locator('select[aria-label="Enemy aircraft"]').inputValue();
-if (!['sopwith_camel', 'se5a', 'sopwith_triplane', 'spad_xiii', 'nieuport_17', 'sopwith_pup', 'spad_vii', 'bristol_f2b'].includes(enemy)) throw new Error(`enemy not Allied: ${enemy}`);
+if (!['sopwith_camel', 'se5a', 'sopwith_triplane', 'spad_xiii', 'nieuport_17', 'sopwith_pup', 'spad_vii', 'bristol_f2b'].includes(enemy))
+  throw new Error(`enemy not Allied: ${enemy}`);
 await page.click('.ace-pick .choice:nth-child(2)');
 await page.click('text=To the briefing');
 await expectScreen('briefing');

@@ -43,7 +43,11 @@ describe('drawEverythingOnce', () => {
   it('restores the scene when drawing throws', () => {
     const { s, terrain, state } = scene();
     const before = state();
-    expect(() => drawEverythingOnce(s, terrain, () => { throw new Error('context lost'); })).toThrow('context lost');
+    expect(() =>
+      drawEverythingOnce(s, terrain, () => {
+        throw new Error('context lost');
+      }),
+    ).toThrow('context lost');
     expect(state()).toEqual(before);
   });
 });

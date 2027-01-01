@@ -36,7 +36,11 @@ function load(): QuickMissionOptions {
 }
 
 function aircraftSelect(list: AircraftSpec[], value: AircraftId, onChange: (id: AircraftId) => void, label: string): HTMLSelectElement {
-  const sel = h('select', { class: 'input', 'aria-label': label, onChange: (e: Event) => onChange((e.target as HTMLSelectElement).value as AircraftId) });
+  const sel = h('select', {
+    class: 'input',
+    'aria-label': label,
+    onChange: (e: Event) => onChange((e.target as HTMLSelectElement).value as AircraftId),
+  });
   const groups: [string, AircraftSpec[]][] = [
     ['Central Powers', list.filter((s) => sideOf(s) === 'central')],
     ['Allies', list.filter((s) => sideOf(s) === 'allied')],
@@ -110,7 +114,11 @@ export const quickScreen: ScreenFactory = (ctx) => {
       // Pick a contemporary enemy from the other side.
       const mine = AIRCRAFT[id];
       const foes = AIRCRAFT_LIST.filter((s) => sideOf(s) !== sideOf(mine) && s.role === 'fighter');
-      foes.sort((a, b) => Math.abs(Date.parse(a.introduced) - Date.parse(mine.introduced)) - Math.abs(Date.parse(b.introduced) - Date.parse(mine.introduced)));
+      foes.sort(
+        (a, b) =>
+          Math.abs(Date.parse(a.introduced) - Date.parse(mine.introduced)) -
+          Math.abs(Date.parse(b.introduced) - Date.parse(mine.introduced)),
+      );
       o.enemyAircraft = foes[0]?.id ?? o.enemyAircraft;
       o.enemyAceId = undefined;
       rebuildEnemySelect();
@@ -146,8 +154,18 @@ export const quickScreen: ScreenFactory = (ctx) => {
     playerHead,
     playerSelHost,
     seatField,
-    h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Wingmen'), countSeg(o.wingmen, 3, 0, (n) => (o.wingmen = n))),
-    h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Wingman skill'), skillSeg(o.wingmanSkill, (s) => (o.wingmanSkill = s))),
+    h(
+      'div',
+      { class: 'field' },
+      h('span', { class: 'field-label' }, 'Wingmen'),
+      countSeg(o.wingmen, 3, 0, (n) => (o.wingmen = n)),
+    ),
+    h(
+      'div',
+      { class: 'field' },
+      h('span', { class: 'field-label' }, 'Wingman skill'),
+      skillSeg(o.wingmanSkill, (s) => (o.wingmanSkill = s)),
+    ),
     playerSpec,
   );
 
@@ -158,7 +176,9 @@ export const quickScreen: ScreenFactory = (ctx) => {
   const altVal = h('span', { class: 'typed' });
   const paintAlt = () => (altVal.textContent = formatAltitude(o.altitudeM, units().system));
   const cloudVal = h('span', { class: 'typed' });
-  const paintCloud = () => (cloudVal.textContent = o.cloudCover < 0.15 ? 'Clear' : o.cloudCover < 0.45 ? 'Scattered' : o.cloudCover < 0.75 ? 'Broken' : 'Overcast');
+  const paintCloud = () =>
+    (cloudVal.textContent =
+      o.cloudCover < 0.15 ? 'Clear' : o.cloudCover < 0.45 ? 'Scattered' : o.cloudCover < 0.75 ? 'Broken' : 'Overcast');
   paintAlt();
   paintCloud();
   // Bombing raids only: fighters escorting the player's flight.
@@ -218,7 +238,14 @@ export const quickScreen: ScreenFactory = (ctx) => {
       'div',
       { class: 'field' },
       h('div', { class: 'row', style: 'justify-content:space-between' }, h('span', { class: 'field-label' }, 'Altitude'), altVal),
-      rangeInput({ min: 300, max: 5500, step: 100, value: o.altitudeM, label: 'Altitude', onInput: (v) => ((o.altitudeM = v), paintAlt(), save()) }),
+      rangeInput({
+        min: 300,
+        max: 5500,
+        step: 100,
+        value: o.altitudeM,
+        label: 'Altitude',
+        onInput: (v) => ((o.altitudeM = v), paintAlt(), save()),
+      }),
     ),
     h(
       'div',
@@ -240,7 +267,14 @@ export const quickScreen: ScreenFactory = (ctx) => {
       'div',
       { class: 'field' },
       h('div', { class: 'row', style: 'justify-content:space-between' }, h('span', { class: 'field-label' }, 'Cloud'), cloudVal),
-      rangeInput({ min: 0, max: 1, step: 0.05, value: o.cloudCover, label: 'Cloud cover', onInput: (v) => ((o.cloudCover = v), paintCloud(), save()) }),
+      rangeInput({
+        min: 0,
+        max: 1,
+        step: 0.05,
+        value: o.cloudCover,
+        label: 'Cloud cover',
+        onInput: (v) => ((o.cloudCover = v), paintCloud(), save()),
+      }),
     ),
     h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Face a famous ace (leads the enemy flight)'), acePick),
   );
@@ -264,17 +298,35 @@ export const quickScreen: ScreenFactory = (ctx) => {
     // The mission is dated by the shared service window, or by the player's type if there is none.
     anachronism.hidden = servedTogether(AIRCRAFT[o.playerAircraft], s);
     setChildren(enemyHead, svg(nationalInsignia(insigniaFor(s.nation, s.introduced), 28)), 'The enemy');
-    setChildren(enemySpec, specSheet(s, units(), composeLivery({ aircraftId: s.id, nation: s.nation, date: s.introduced, aceId: o.enemyAceId })));
+    setChildren(
+      enemySpec,
+      specSheet(s, units(), composeLivery({ aircraftId: s.id, nation: s.nation, date: s.introduced, aceId: o.enemyAceId })),
+    );
     const enemyGerman = s.nation === 'germany';
     const aces = getUiCatalog().aces.filter((a) => (a.nation === 'germany') === enemyGerman);
     // The list is rebuilt on every pick; keep keyboard focus on the chosen entry.
     const hadFocus = acePick.contains(document.activeElement);
     const choices = [
-      h('button', { type: 'button', class: 'choice', 'aria-pressed': String(!o.enemyAceId), onClick: () => ((o.enemyAceId = undefined), renderEnemy(), save()) }, h('span', null, 'No named ace'), h('span', { class: 'muted' }, '')),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'choice',
+          'aria-pressed': String(!o.enemyAceId),
+          onClick: () => ((o.enemyAceId = undefined), renderEnemy(), save()),
+        },
+        h('span', null, 'No named ace'),
+        h('span', { class: 'muted' }, ''),
+      ),
       ...aces.map((a) =>
         h(
           'button',
-          { type: 'button', class: 'choice', 'aria-pressed': String(o.enemyAceId === a.id), onClick: () => ((o.enemyAceId = a.id), renderEnemy(), save()) },
+          {
+            type: 'button',
+            class: 'choice',
+            'aria-pressed': String(o.enemyAceId === a.id),
+            onClick: () => ((o.enemyAceId = a.id), renderEnemy(), save()),
+          },
           h('span', null, a.name),
           h('span', { class: 'muted typed' }, `${a.victories} victories`),
         ),
@@ -291,8 +343,18 @@ export const quickScreen: ScreenFactory = (ctx) => {
     { class: 'paper tilt-r' },
     enemyHead,
     enemySelHost,
-    h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Number of enemies'), countSeg(o.enemyCount, 8, 1, (n) => (o.enemyCount = n))),
-    h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Enemy skill'), skillSeg(o.enemySkill, (s) => (o.enemySkill = s))),
+    h(
+      'div',
+      { class: 'field' },
+      h('span', { class: 'field-label' }, 'Number of enemies'),
+      countSeg(o.enemyCount, 8, 1, (n) => (o.enemyCount = n)),
+    ),
+    h(
+      'div',
+      { class: 'field' },
+      h('span', { class: 'field-label' }, 'Enemy skill'),
+      skillSeg(o.enemySkill, (s) => (o.enemySkill = s)),
+    ),
     enemySpec,
   );
 

@@ -52,7 +52,10 @@ describe.skipIf(!SOAK.includes('route'))('soak: route + patrol for every type', 
       const ac = world.addAircraft({ aircraftId: spec.id, side, x: 0, z: 0, alt: 1500, heading: 0, flightId: 'a' });
       const ctl = world.addAI(ac, 'regular');
       const minDist = wps.map(() => Infinity);
-      let stallT = 0, minAgl = Infinity, maxG = 0, minV = Infinity;
+      let stallT = 0,
+        minAgl = Infinity,
+        maxG = 0,
+        minV = Infinity;
       runSim(world, 700, {
         onStep: () => {
           const p = ac.state.position;
@@ -76,7 +79,27 @@ describe.skipIf(!SOAK.includes('combat'))('soak: combat matrix', () => {
   it('fights', () => {
     const rows: string[] = [];
     for (const [a, sa, b, sb, n] of MATCHUPS) {
-      let aWins = 0, bWins = 0, draws = 0, tSum = 0, tEnd = 0, kills = 0, fA = 0, fB = 0, hA = 0, hB = 0, struct = 0, selfStruct = 0, crashes = 0, coll = 0; let shot = 0, solA = 0, solB = 0, firA = 0, firB = 0, defA = 0, defB = 0;
+      let aWins = 0,
+        bWins = 0,
+        draws = 0,
+        tSum = 0,
+        tEnd = 0,
+        kills = 0,
+        fA = 0,
+        fB = 0,
+        hA = 0,
+        hB = 0,
+        struct = 0,
+        selfStruct = 0,
+        crashes = 0,
+        coll = 0;
+      let shot = 0,
+        solA = 0,
+        solB = 0,
+        firA = 0,
+        firB = 0,
+        defA = 0,
+        defB = 0;
       const outcomes: Record<string, number> = {};
       for (let seed = 1; seed <= SEEDS; seed++) {
         const r = combatRun({ a, sa, b, sb, n, seed });
@@ -86,10 +109,22 @@ describe.skipIf(!SOAK.includes('combat'))('soak: combat matrix', () => {
         tSum += r.firstKill ?? 600;
         tEnd += r.endTime;
         kills += r.kills;
-        fA += r.firedA; fB += r.firedB; hA += r.hitsA; hB += r.hitsB;
-        struct += r.struct; selfStruct += r.selfStruct; crashes += r.selfCrashes; coll += r.collisions;
+        fA += r.firedA;
+        fB += r.firedB;
+        hA += r.hitsA;
+        hB += r.hitsB;
+        struct += r.struct;
+        selfStruct += r.selfStruct;
+        crashes += r.selfCrashes;
+        coll += r.collisions;
         for (const [k, v] of Object.entries(r.outcomes)) outcomes[k] = (outcomes[k] ?? 0) + v;
-        shot += r.firstShot ?? 600; solA += r.statsA.solution; solB += r.statsB.solution; firA += r.statsA.firing; firB += r.statsB.firing; defA += r.statsA.defend; defB += r.statsB.defend;
+        shot += r.firstShot ?? 600;
+        solA += r.statsA.solution;
+        solB += r.statsB.solution;
+        firA += r.statsA.firing;
+        firB += r.statsB.firing;
+        defA += r.statsA.defend;
+        defB += r.statsB.defend;
       }
       const pct = (h: number, f: number) => ((100 * h) / Math.max(1, f)).toFixed(1);
       rows.push(
@@ -104,16 +139,58 @@ describe.skipIf(!SOAK.includes('terrain'))('soak: 30 min of low-level mixed dogf
   it('never flies into the ground', () => {
     const rows: string[] = [];
     const hills = (x: number, z: number) => 200 + 220 * Math.sin(x / 1300) * Math.cos(z / 1100) + 80 * Math.sin((x + z) / 500);
-    const allied: AircraftId[] = ['se5a', 'sopwith_camel', 'spad_xiii', 'nieuport_17', 'sopwith_pup', 'bristol_f2b', 'airco_dh2', 'sopwith_triplane'];
-    const central: AircraftId[] = ['albatros_dv', 'fokker_dri', 'fokker_dvii', 'pfalz_diiia', 'albatros_diii', 'fokker_eiii', 'halberstadt_clii', 'fokker_dviii'];
+    const allied: AircraftId[] = [
+      'se5a',
+      'sopwith_camel',
+      'spad_xiii',
+      'nieuport_17',
+      'sopwith_pup',
+      'bristol_f2b',
+      'airco_dh2',
+      'sopwith_triplane',
+    ];
+    const central: AircraftId[] = [
+      'albatros_dv',
+      'fokker_dri',
+      'fokker_dvii',
+      'pfalz_diiia',
+      'albatros_diii',
+      'fokker_eiii',
+      'halberstadt_clii',
+      'fokker_dviii',
+    ];
     const skills: SkillLevel[] = ['novice', 'regular', 'veteran', 'ace'];
-    let simTime = 0, selfCrashes = 0, kills = 0;
+    let simTime = 0,
+      selfCrashes = 0,
+      kills = 0;
     for (let run = 0; run < 10; run++) {
       const world = new SimWorld({ ground: hills, frontX: 1e9, seed: run + 1 });
       const all = [];
       for (let i = 0; i < 4; i++) {
-        all.push(world.addAircraft({ aircraftId: central[(run + i) % 8], side: 'central', x: i * 200, z: -900, alt: 700 + 60 * i, heading: Math.PI, flightId: 'c', skill: skills[(run + i) % 4] }));
-        all.push(world.addAircraft({ aircraftId: allied[(run + 2 * i) % 8], side: 'allied', x: i * 200, z: 900, alt: 650 + 60 * i, heading: 0, flightId: 'a', skill: skills[(run + 3 - i) % 4] }));
+        all.push(
+          world.addAircraft({
+            aircraftId: central[(run + i) % 8],
+            side: 'central',
+            x: i * 200,
+            z: -900,
+            alt: 700 + 60 * i,
+            heading: Math.PI,
+            flightId: 'c',
+            skill: skills[(run + i) % 4],
+          }),
+        );
+        all.push(
+          world.addAircraft({
+            aircraftId: allied[(run + 2 * i) % 8],
+            side: 'allied',
+            x: i * 200,
+            z: 900,
+            alt: 650 + 60 * i,
+            heading: 0,
+            flightId: 'a',
+            skill: skills[(run + 3 - i) % 4],
+          }),
+        );
       }
       all.forEach((a, i) => world.addAI(a, a.skill, { seed: run * 50 + i }));
       const tap = historyTap(rows, `run ${run}`);
@@ -122,7 +199,9 @@ describe.skipIf(!SOAK.includes('terrain'))('soak: 30 min of low-level mixed dogf
       const bad = all.filter((a) => (a.outcome === 'crashed' || a.outcome === 'ditched') && a.damage.lastAttackerId === null);
       selfCrashes += bad.length;
       kills += world.eventsOf('aircraft-destroyed').length;
-      rows.push(`run ${run}: self-crashes ${bad.map((a) => `${a.spec.id}/${a.skill}`).join(',') || 'none'}; destroyed ${world.eventsOf('aircraft-destroyed').length}`);
+      rows.push(
+        `run ${run}: self-crashes ${bad.map((a) => `${a.spec.id}/${a.skill}`).join(',') || 'none'}; destroyed ${world.eventsOf('aircraft-destroyed').length}`,
+      );
     }
     rows.push(`TOTAL sim ${(simTime / 60).toFixed(0)} min, self-crashes ${selfCrashes}, destroyed ${kills}`);
     report(rows.filter((r) => !r.startsWith('  t=') || process.env.AI_VERBOSE));

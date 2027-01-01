@@ -116,7 +116,10 @@ export function segmented<T extends string>(options: { value: T; label: string }
       o.label,
     ),
   );
-  roveTabStop(btns, options.findIndex((o) => o.value === value));
+  roveTabStop(
+    btns,
+    options.findIndex((o) => o.value === value),
+  );
   el.append(...btns);
   return el;
 }
@@ -158,11 +161,26 @@ export function rangeInput(opts: {
 }
 
 export function optRow(name: string, desc: string | null, control: Child): HTMLElement {
-  return h('div', { class: 'opt-row' }, h('div', { class: 'o-name' }, name), desc && h('div', { class: 'o-desc' }, desc), h('div', { class: 'o-ctl' }, control));
+  return h(
+    'div',
+    { class: 'opt-row' },
+    h('div', { class: 'o-name' }, name),
+    desc && h('div', { class: 'o-desc' }, desc),
+    h('div', { class: 'o-ctl' }, control),
+  );
 }
 
-export function selectInput<T extends string>(options: { value: T; label: string }[], value: T, onChange: (v: T) => void, label?: string): HTMLSelectElement {
-  const el = h('select', { class: 'input', 'aria-label': label, onChange: (e: Event) => onChange((e.target as HTMLSelectElement).value as T) });
+export function selectInput<T extends string>(
+  options: { value: T; label: string }[],
+  value: T,
+  onChange: (v: T) => void,
+  label?: string,
+): HTMLSelectElement {
+  const el = h('select', {
+    class: 'input',
+    'aria-label': label,
+    onChange: (e: Event) => onChange((e.target as HTMLSelectElement).value as T),
+  });
   for (const o of options) el.append(h('option', { value: o.value }, o.label));
   el.value = value;
   return el;

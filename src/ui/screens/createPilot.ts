@@ -46,12 +46,25 @@ export const createPilotScreen: ScreenFactory = (ctx) => {
   });
 
   // --- Left: the form
-  const firstIn = h('input', { class: 'input', value: first, maxlength: '24', 'aria-label': 'First name', onInput: (e: Event) => ((first = (e.target as HTMLInputElement).value), validate()) });
-  const lastIn = h('input', { class: 'input', value: last, maxlength: '28', 'aria-label': 'Surname', onInput: (e: Event) => ((last = (e.target as HTMLInputElement).value), validate()) });
+  const firstIn = h('input', {
+    class: 'input',
+    value: first,
+    maxlength: '24',
+    'aria-label': 'First name',
+    onInput: (e: Event) => ((first = (e.target as HTMLInputElement).value), validate()),
+  });
+  const lastIn = h('input', {
+    class: 'input',
+    value: last,
+    maxlength: '28',
+    'aria-label': 'Surname',
+    onInput: (e: Event) => ((last = (e.target as HTMLInputElement).value), validate()),
+  });
 
   const nationWrap = h('div', { class: 'nations', role: 'radiogroup', 'aria-label': 'Service' });
   const renderNations = () =>
-    setChildren(nationWrap, 
+    setChildren(
+      nationWrap,
       ...NATIONS.map((n) =>
         h(
           'button',
@@ -112,16 +125,27 @@ export const createPilotScreen: ScreenFactory = (ctx) => {
   const periodCard = h('div', { class: 'period-card' });
   const renderPeriod = () => {
     const p = warPeriodFor(date);
-    setChildren(periodCard, h('h4', null, p.title), h('p', null, p.text), h('p', { class: 'muted', style: 'margin-top:.4em;font-size:.8em' }, NATION_INFO[nation].blurb));
+    setChildren(
+      periodCard,
+      h('h4', null, p.title),
+      h('p', null, p.text),
+      h('p', { class: 'muted', style: 'margin-top:.4em;font-size:.8em' }, NATION_INFO[nation].blurb),
+    );
   };
 
   const diffWrap = h('div', { class: 'difficulty' });
   const renderDiff = () =>
-    setChildren(diffWrap, 
+    setChildren(
+      diffWrap,
       ...DIFFICULTIES.map((d) =>
         h(
           'button',
-          { type: 'button', class: 'choice', 'aria-pressed': String(d.id === difficulty), onClick: () => ((difficulty = d.id), renderDiff()) },
+          {
+            type: 'button',
+            class: 'choice',
+            'aria-pressed': String(d.id === difficulty),
+            onClick: () => ((difficulty = d.id), renderDiff()),
+          },
           h('h4', null, d.title),
           h('p', null, d.text),
         ),
@@ -142,16 +166,24 @@ export const createPilotScreen: ScreenFactory = (ctx) => {
       h(
         'div',
         { class: 'field full' },
-        h('div', { class: 'row', style: 'justify-content:space-between' }, h('span', { class: 'field-label' }, 'Service'),
-          h('button', {
-            type: 'button',
-            class: 'btn small',
-            onClick: () => {
-              first = firstIn.value = pick(FIRST_NAMES[nation]);
-              last = lastIn.value = pick(LAST_NAMES[nation]);
-              validate();
+        h(
+          'div',
+          { class: 'row', style: 'justify-content:space-between' },
+          h('span', { class: 'field-label' }, 'Service'),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn small',
+              onClick: () => {
+                first = firstIn.value = pick(FIRST_NAMES[nation]);
+                last = lastIn.value = pick(LAST_NAMES[nation]);
+                validate();
+              },
             },
-          }, 'Random name')),
+            'Random name',
+          ),
+        ),
         nationWrap,
       ),
       h('div', { class: 'field full' }, h('span', { class: 'field-label' }, 'Report to the front on'), dateReadout, slider, periodCard),
@@ -169,24 +201,46 @@ export const createPilotScreen: ScreenFactory = (ctx) => {
     }
     const auto = h(
       'button',
-      { type: 'button', class: 'choice', 'aria-pressed': String(!squadronId), onClick: () => ((squadronId = undefined), renderSquadrons()) },
+      {
+        type: 'button',
+        class: 'choice',
+        'aria-pressed': String(!squadronId),
+        onClick: () => ((squadronId = undefined), renderSquadrons()),
+      },
       h('div', { class: 'sq-badge', style: 'display:grid;place-items:center;font-size:2em' }, '?'),
       h('div', { class: 'sq-name' }, 'Assignment by headquarters'),
       h('div', { class: 'sq-meta' }, 'Let the service decide where you are needed.'),
     );
-    setChildren(sqList, 
+    setChildren(
+      sqList,
       auto,
       ...squadrons.map((sq) =>
         h(
           'button',
-          { type: 'button', class: 'choice', 'aria-pressed': String(sq.id === squadronId), onClick: () => ((squadronId = sq.id), renderSquadrons()) },
+          {
+            type: 'button',
+            class: 'choice',
+            'aria-pressed': String(sq.id === squadronId),
+            onClick: () => ((squadronId = sq.id), renderSquadrons()),
+          },
           svg(squadronBadge(sq, 56)),
-          h('div', { class: 'sq-name' }, sq.name, sq.motto ? h('span', { class: 'muted', style: 'font-weight:400;font-style:italic;font-size:.8em' }, `  “${sq.motto}”`) : null),
+          h(
+            'div',
+            { class: 'sq-name' },
+            sq.name,
+            sq.motto ? h('span', { class: 'muted', style: 'font-weight:400;font-style:italic;font-size:.8em' }, `  “${sq.motto}”`) : null,
+          ),
           h('div', { class: 'sq-meta' }, `Flying ${equipmentOn(sq, date).join(', ') || '—'}`, acesLine(sq, date)),
           h('div', { class: 'sq-desc' }, sq.description),
         ),
       ),
-      squadrons.length === 0 ? h('p', { class: 'typed muted' }, `No ${NATION_INFO[nation].adjective} fighter squadrons were at this part of the front on ${formatDate(date)}. Choose a later date.`) : null,
+      squadrons.length === 0
+        ? h(
+            'p',
+            { class: 'typed muted' },
+            `No ${NATION_INFO[nation].adjective} fighter squadrons were at this part of the front on ${formatDate(date)}. Choose a later date.`,
+          )
+        : null,
     );
     enlistBtn.disabled = squadrons.length === 0 || !valid();
     warn.textContent = squadrons.length === 0 ? 'No squadron available on this date.' : '';
@@ -215,7 +269,15 @@ export const createPilotScreen: ScreenFactory = (ctx) => {
         if (!valid()) return;
         try {
           // A random posting seed: two John Smiths enlisting on the same day needn't share a squadron.
-          const p = campaign.createPilot({ firstName: first.trim(), lastName: last.trim(), nation, startDate: date, squadronId, difficulty, postingSeed: Math.floor(Math.random() * 2 ** 31) });
+          const p = campaign.createPilot({
+            firstName: first.trim(),
+            lastName: last.trim(),
+            nation,
+            startDate: date,
+            squadronId,
+            difficulty,
+            postingSeed: Math.floor(Math.random() * 2 ** 31),
+          });
           ctx.services.audio.playUi('stamp');
           ctx.router.replace('hq', { pilotId: p.id, welcome: true });
         } catch (e) {

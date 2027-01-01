@@ -37,7 +37,7 @@ function duel(player: AircraftId, enemy: AircraftId, level: FlightModelLevel, se
     x: 150 + ((j * 137) % 400) - (j ? 200 : 0),
     z: -700 - ((j * 211) % 300),
     alt: 1850 + ((j * 53) % 160) - (j ? 80 : 0),
-    heading: Math.PI * 0.9 + (j ? (((j * 0.37) % 0.6) - 0.3) : 0),
+    heading: Math.PI * 0.9 + (j ? ((j * 0.37) % 0.6) - 0.3 : 0),
     skill: 'regular',
   });
   w.addAI(e, 'regular');
@@ -54,7 +54,11 @@ function duel(player: AircraftId, enemy: AircraftId, level: FlightModelLevel, se
     const rel = e.state.position.clone().sub(ac.state.position);
     const dist = rel.length();
     const tof = dist / (mv + ac.state.airspeed);
-    const lead = e.state.position.clone().addScaledVector(e.state.velocity.clone().sub(ac.state.velocity), tof).sub(ac.state.position).normalize();
+    const lead = e.state.position
+      .clone()
+      .addScaledVector(e.state.velocity.clone().sub(ac.state.velocity), tof)
+      .sub(ac.state.position)
+      .normalize();
     const maxStep = 2.5 * dt; // rad/s of mouse movement
     const ang = aim.angleTo(lead);
     if (ang > 1e-4) aim.lerp(lead, Math.min(1, maxStep / ang)).normalize();
@@ -89,23 +93,25 @@ const ENV = (globalThis as { process?: { env: Record<string, string | undefined>
 const SOAK = !!ENV.MOUSEAIM_SOAK;
 /** MOUSEAIM_PAIRS=fokker_eiii:airco_dh2,... narrows a soak run to chosen matchups. */
 const PAIRS = ENV.MOUSEAIM_PAIRS?.split(',').map((p) => p.split(':') as [AircraftId, AircraftId]);
-const TYPES: [AircraftId, AircraftId][] = PAIRS ?? (SOAK
-  ? [
-      ['sopwith_camel', 'albatros_dv'],
-      ['se5a', 'albatros_dv'],
-      ['spad_xiii', 'fokker_dvii'],
-      ['airco_dh2', 'fokker_eiii'],
-      ['nieuport_17', 'albatros_diii'],
-      ['bristol_f2b', 'albatros_dv'],
-      ['fokker_dri', 'sopwith_camel'],
-      ['albatros_dv', 'se5a'],
-      ['fokker_eiii', 'airco_dh2'],
-      ['fokker_dvii', 'spad_xiii'],
-    ]
-  : [
-      ['sopwith_camel', 'albatros_dv'],
-      ['fokker_dri', 'sopwith_camel'],
-    ]);
+const TYPES: [AircraftId, AircraftId][] =
+  PAIRS ??
+  (SOAK
+    ? [
+        ['sopwith_camel', 'albatros_dv'],
+        ['se5a', 'albatros_dv'],
+        ['spad_xiii', 'fokker_dvii'],
+        ['airco_dh2', 'fokker_eiii'],
+        ['nieuport_17', 'albatros_diii'],
+        ['bristol_f2b', 'albatros_dv'],
+        ['fokker_dri', 'sopwith_camel'],
+        ['albatros_dv', 'se5a'],
+        ['fokker_eiii', 'airco_dh2'],
+        ['fokker_dvii', 'spad_xiii'],
+      ]
+    : [
+        ['sopwith_camel', 'albatros_dv'],
+        ['fokker_dri', 'sopwith_camel'],
+      ]);
 
 const ROWS: string[] = [];
 afterAll(async () => {
@@ -132,7 +138,10 @@ describe('mouse-aim on the real sim', () => {
           crashed: runs.some((x) => x.crashed),
           kills: runs.reduce((t, x) => t + x.kills, 0),
         };
-        if (SOAK) ROWS.push(`${a.padEnd(16)} vs ${b.padEnd(14)} ${level.padEnd(9)} inRange ${r.inRange.toFixed(0)}s on3 ${(r.onTarget3 * 100).toFixed(0)}% on6 ${(r.onTarget6 * 100).toFixed(0)}% stall ${r.stalledS.toFixed(1)}s maxG ${r.maxG.toFixed(1)} kills ${r.kills}/${seeds} broke ${r.broke} crash ${r.crashed}`);
+        if (SOAK)
+          ROWS.push(
+            `${a.padEnd(16)} vs ${b.padEnd(14)} ${level.padEnd(9)} inRange ${r.inRange.toFixed(0)}s on3 ${(r.onTarget3 * 100).toFixed(0)}% on6 ${(r.onTarget6 * 100).toFixed(0)}% stall ${r.stalledS.toFixed(1)}s maxG ${r.maxG.toFixed(1)} kills ${r.kills}/${seeds} broke ${r.broke} crash ${r.crashed}`,
+          );
         expect(r.broke).toBe(false);
         expect(r.crashed).toBe(false);
         expect(r.stalledS).toBeLessThan(6);

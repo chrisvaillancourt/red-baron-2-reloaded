@@ -98,7 +98,11 @@ export function applyResult(p: CareerPilot, mission: MissionDefinition, result: 
         const captured = sideOfFrontAt(c.x, c.z, missionDate) === p.side && rng.chance(0.35);
         p.alteredAces = { ...(p.alteredAces ?? {}), [c.victimAceId]: { fate: captured ? 'captured' : 'killed', date: missionDate } };
         if (ace) {
-          narrative.push(captured ? `Your victim came down alive on our side of the lines. He was ${aceNamesOn(ace, missionDate).display} - and he is now a prisoner of war.` : `Word came through tonight from across the lines: the pilot you brought down was ${aceNamesOn(ace, missionDate).display}. He did not survive.`);
+          narrative.push(
+            captured
+              ? `Your victim came down alive on our side of the lines. He was ${aceNamesOn(ace, missionDate).display} - and he is now a prisoner of war.`
+              : `Word came through tonight from across the lines: the pilot you brought down was ${aceNamesOn(ace, missionDate).display}. He did not survive.`,
+          );
           headline = `${ace.nickname ? ace.nickname.toUpperCase() : ace.lastName.toUpperCase()} ${captured ? 'TAKEN PRISONER' : 'FALLS'} - ${p.lastName.toUpperCase()} VICTORIOUS`;
         }
       }
@@ -111,7 +115,8 @@ export function applyResult(p: CareerPilot, mission: MissionDefinition, result: 
     if (loss.aceId && (loss.fate === 'killed' || loss.fate === 'captured')) {
       p.alteredAces = { ...(p.alteredAces ?? {}), [loss.aceId]: { fate: loss.fate, date: missionDate } };
       const ace = getAce(loss.aceId);
-      if (ace) narrative.push(`${aceNamesOn(ace, missionDate).display} failed to return from the patrol. The whole squadron feels his loss.`);
+      if (ace)
+        narrative.push(`${aceNamesOn(ace, missionDate).display} failed to return from the patrol. The whole squadron feels his loss.`);
     }
   }
   // Any other ace brought down in the fight (by a wingman, a gunner, flak) is out of the war too.
@@ -149,7 +154,10 @@ export function applyResult(p: CareerPilot, mission: MissionDefinition, result: 
   }
   for (const milestone of [5, 10, 20, 30, 40, 50, 60, 70, 80]) {
     if (priorVictories < milestone && total >= milestone && !headline) {
-      headline = milestone === 5 ? `NEW ACE: ${rankBefore?.abbrev ?? ''} ${p.lastName.toUpperCase()} SCORES FIFTH VICTORY` : `${p.lastName.toUpperCase()} DOWNS HIS ${milestone}TH ENEMY`;
+      headline =
+        milestone === 5
+          ? `NEW ACE: ${rankBefore?.abbrev ?? ''} ${p.lastName.toUpperCase()} SCORES FIFTH VICTORY`
+          : `${p.lastName.toUpperCase()} DOWNS HIS ${milestone}TH ENEMY`;
     }
   }
 
@@ -157,10 +165,21 @@ export function applyResult(p: CareerPilot, mission: MissionDefinition, result: 
   if (fate !== 'killed' && fate !== 'captured') {
     narrative.unshift(
       result.aborted
-        ? rng.pick(['You broke off and came home before the job was done. The CO wants a written explanation.', 'The patrol was abandoned. There will be questions from Wing.'])
+        ? rng.pick([
+            'You broke off and came home before the job was done. The CO wants a written explanation.',
+            'The patrol was abandoned. There will be questions from Wing.',
+          ])
         : result.missionSuccess
-        ? rng.pick(['The CO was pleased with the day\'s work.', 'A good show, the CO said - the mission was carried out as ordered.', 'Headquarters has signalled its satisfaction with the patrol.'])
-        : rng.pick(['The mission was not accomplished. The CO said little, which was worse than a dressing-down.', 'The objective was not achieved; we shall have to go again.', 'A bad day. The squadron failed in its task.']),
+          ? rng.pick([
+              "The CO was pleased with the day's work.",
+              'A good show, the CO said - the mission was carried out as ordered.',
+              'Headquarters has signalled its satisfaction with the patrol.',
+            ])
+          : rng.pick([
+              'The mission was not accomplished. The CO said little, which was worse than a dressing-down.',
+              'The objective was not achieved; we shall have to go again.',
+              'A bad day. The squadron failed in its task.',
+            ]),
     );
   }
   if (result.missionSuccess) fame += 1;
@@ -180,7 +199,9 @@ export function applyResult(p: CareerPilot, mission: MissionDefinition, result: 
     case 'killed':
       p.status = 'killed';
       careerEnded = true;
-      narrative.push(`${rankBefore?.title ?? ''} ${p.firstName} ${p.lastName} was killed in action on ${formatLongDate(missionDate, lang)}${squadron ? `, flying with ${squadron.name}` : ''}. ${total ? `He had ${total} confirmed victor${total === 1 ? 'y' : 'ies'}.` : ''}`.trim());
+      narrative.push(
+        `${rankBefore?.title ?? ''} ${p.firstName} ${p.lastName} was killed in action on ${formatLongDate(missionDate, lang)}${squadron ? `, flying with ${squadron.name}` : ''}. ${total ? `He had ${total} confirmed victor${total === 1 ? 'y' : 'ies'}.` : ''}`.trim(),
+      );
       if (p.fame >= 30) headline = `${p.lastName.toUpperCase()} KILLED IN ACTION`;
       break;
     case 'captured':
@@ -201,7 +222,11 @@ export function applyResult(p: CareerPilot, mission: MissionDefinition, result: 
         p.status = 'hospital';
         p.hospitalDays = hd;
         days += hd;
-        narrative.push(hd < 14 ? `A flesh wound - ${hd} days in hospital, then back to the squadron.` : `You were badly hurt and spend ${hd} days in hospital before returning to duty.`);
+        narrative.push(
+          hd < 14
+            ? `A flesh wound - ${hd} days in hospital, then back to the squadron.`
+            : `You were badly hurt and spend ${hd} days in hospital before returning to duty.`,
+        );
       }
       fame += 1;
       break;
@@ -237,7 +262,11 @@ export function applyResult(p: CareerPilot, mission: MissionDefinition, result: 
     const threshold = p.nation === 'germany' ? 5 : 10;
     if (!p.personalLivery && total >= threshold) {
       p.personalLivery = personalLivery(p, rng);
-      narrative.push(p.nation === 'germany' ? 'The Staffelführer has given you leave to paint your machine in your own colours.' : 'The CO turns a blind eye to the new paint on your machine\'s nose.');
+      narrative.push(
+        p.nation === 'germany'
+          ? 'The Staffelführer has given you leave to paint your machine in your own colours.'
+          : "The CO turns a blind eye to the new paint on your machine's nose.",
+      );
     }
   }
 
@@ -253,14 +282,18 @@ export function applyResult(p: CareerPilot, mission: MissionDefinition, result: 
     if (p.alteredAces?.[ace.id]) continue;
     const same = NATION_SIDE[ace.nation] === p.side;
     if (narrative.filter((n) => n.startsWith('News')).length >= 2) break;
-    narrative.push(`News ${same ? 'reached the mess' : 'came from across the lines'}: ${aceNamesOn(ace, missionDate).display} has been ${ace.fate.kind === 'killed' ? 'killed' : 'taken prisoner'}. ${ace.fate.note}`);
+    narrative.push(
+      `News ${same ? 'reached the mess' : 'came from across the lines'}: ${aceNamesOn(ace, missionDate).display} has been ${ace.fate.kind === 'killed' ? 'killed' : 'taken prisoner'}. ${ace.fate.note}`,
+    );
   }
 
   let transferToSquadronId: string | undefined;
   if (!careerEnded && newDate >= ARMISTICE) {
     p.status = 'war-over';
     careerEnded = true;
-    narrative.push('At eleven o\'clock on the morning of 11 November 1918, the guns fell silent. The war is over - and you have survived it.');
+    narrative.push(
+      "At eleven o'clock on the morning of 11 November 1918, the guns fell silent. The war is over - and you have survived it.",
+    );
     headline = headline ?? 'ARMISTICE SIGNED - THE WAR IS OVER';
   } else if (!careerEnded && squadron) {
     if (!squadronActiveOn(squadron, newDate)) {
@@ -268,7 +301,9 @@ export function applyResult(p: CareerPilot, mission: MissionDefinition, result: 
       if (succ) {
         transferToSquadronId = succ.id;
         p.squadronId = succ.id;
-        narrative.push(`${squadron.shortName} has been disbanded. You are posted to ${succ.name} at ${squadronBaseOn(succ, newDate).name}.`);
+        narrative.push(
+          `${squadron.shortName} has been disbanded. You are posted to ${succ.name} at ${squadronBaseOn(succ, newDate).name}.`,
+        );
       }
     } else {
       const before = squadronBaseOn(squadron, missionDate);
@@ -287,7 +322,12 @@ export function applyResult(p: CareerPilot, mission: MissionDefinition, result: 
     outcome: fate,
     claims: claims.length,
     confirmed: confirmedNow,
-    notes: [result.missionSuccess ? 'Mission successful.' : 'Mission failed.', result.friendlyLosses.length ? `${result.friendlyLosses.length} squadron loss${result.friendlyLosses.length > 1 ? 'es' : ''}.` : ''].filter(Boolean).join(' '),
+    notes: [
+      result.missionSuccess ? 'Mission successful.' : 'Mission failed.',
+      result.friendlyLosses.length ? `${result.friendlyLosses.length} squadron loss${result.friendlyLosses.length > 1 ? 'es' : ''}.` : '',
+    ]
+      .filter(Boolean)
+      .join(' '),
   });
   p.updatedAt = new Date().toISOString();
 

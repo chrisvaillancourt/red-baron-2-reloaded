@@ -103,23 +103,40 @@ export class SoundBank {
     const sr = this.ctx.sampleRate;
     const [kind, arg] = id.split(':') as [string, string | undefined];
     switch (kind) {
-      case 'gun': return gunShot(arg as GunType, sr, seed);
-      case 'hit': return hitSound(arg as HitMaterial, sr, seed);
-      case 'whizz': return whizz(sr, seed);
-      case 'flak': return flakCrump(sr, seed);
-      case 'explosion': return explosion(sr, seed, 3);
-      case 'explosion-small': return explosion(sr, seed + 50, 1.6);
-      case 'whoomph': return balloonWhoomph(sr, seed);
-      case 'crash': return crashCrunch(sr, seed);
-      case 'jam': return jamClunk(sr, seed);
-      case 'hammer': return hammerClank(sr, seed);
-      case 'latch': return latchClick(sr, seed, 1);
-      case 'dryclick': return latchClick(sr, seed + 7, 1.8);
-      case 'scrape': return drumScrape(sr, seed);
-      case 'bomb-release': return bombRelease(sr, seed);
-      case 'bomb-whistle': return bombWhistle(sr, seed);
-      case 'bomb-burst': return bombBurst(sr, seed);
-      case 'ui': return uiSound(arg as UiSound, sr, seed);
+      case 'gun':
+        return gunShot(arg as GunType, sr, seed);
+      case 'hit':
+        return hitSound(arg as HitMaterial, sr, seed);
+      case 'whizz':
+        return whizz(sr, seed);
+      case 'flak':
+        return flakCrump(sr, seed);
+      case 'explosion':
+        return explosion(sr, seed, 3);
+      case 'explosion-small':
+        return explosion(sr, seed + 50, 1.6);
+      case 'whoomph':
+        return balloonWhoomph(sr, seed);
+      case 'crash':
+        return crashCrunch(sr, seed);
+      case 'jam':
+        return jamClunk(sr, seed);
+      case 'hammer':
+        return hammerClank(sr, seed);
+      case 'latch':
+        return latchClick(sr, seed, 1);
+      case 'dryclick':
+        return latchClick(sr, seed + 7, 1.8);
+      case 'scrape':
+        return drumScrape(sr, seed);
+      case 'bomb-release':
+        return bombRelease(sr, seed);
+      case 'bomb-whistle':
+        return bombWhistle(sr, seed);
+      case 'bomb-burst':
+        return bombBurst(sr, seed);
+      case 'ui':
+        return uiSound(arg as UiSound, sr, seed);
     }
     throw new Error(`Unknown sound ${id}`);
   }

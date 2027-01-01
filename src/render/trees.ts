@@ -42,7 +42,8 @@ function paint(g: BufferGeometry, c: Color): BufferGeometry {
 /** Vertex colours darkening toward the bottom of the crown (cheap self-shadowing). */
 function paintCrown(g: BufferGeometry): BufferGeometry {
   const p = g.getAttribute('position');
-  let y0 = Infinity, y1 = -Infinity;
+  let y0 = Infinity,
+    y1 = -Infinity;
   for (let i = 0; i < p.count; i++) {
     y0 = Math.min(y0, p.getY(i));
     y1 = Math.max(y1, p.getY(i));
@@ -64,7 +65,7 @@ function paintCrown(g: BufferGeometry): BufferGeometry {
 function jitterSphere(g: BufferGeometry, amount: number, seed: number): BufferGeometry {
   const p = g.getAttribute('position');
   let s = seed;
-  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
   // Jitter shared positions consistently (non-indexed geometry duplicates vertices).
   const map = new Map<string, number>();
   for (let i = 0; i < p.count; i++) {
@@ -87,7 +88,11 @@ const BARK = new Color('#4a3b2c');
 
 function broadleaf(detail: boolean): BufferGeometry {
   const trunk = paint(new CylinderGeometry(0.18, 0.28, 3.2, detail ? 6 : 4).translate(0, 1.6, 0), BARK);
-  const crown = paintCrown(jitterSphere(new IcosahedronGeometry(1, detail ? 1 : 0), 0.35, 11).scale(3.2, 3.6, 3.2).translate(0, 5.6, 0));
+  const crown = paintCrown(
+    jitterSphere(new IcosahedronGeometry(1, detail ? 1 : 0), 0.35, 11)
+      .scale(3.2, 3.6, 3.2)
+      .translate(0, 5.6, 0),
+  );
   if (detail) {
     const c2 = paintCrown(jitterSphere(new IcosahedronGeometry(1, 1), 0.4, 23).scale(2.2, 2.4, 2.2).translate(1.4, 4.4, 0.6));
     return mergeGeometries([ni(trunk), ni(crown), ni(c2)]);
@@ -110,15 +115,18 @@ function clusteredBroadleaf(): BufferGeometry {
     [2.1, 2.2, 1.9, 0.2, 4.8, -1.5, 53],
   ];
   for (const [sx, sy, sz, x, y, z, seed] of lobes) {
-    parts.push(paintCrown(jitterSphere(new IcosahedronGeometry(1, 1), 0.45, seed)
-      .scale(sx, sy, sz).translate(x, y, z)));
+    parts.push(paintCrown(jitterSphere(new IcosahedronGeometry(1, 1), 0.45, seed).scale(sx, sy, sz).translate(x, y, z)));
   }
   return mergeGeometries(parts.map(ni));
 }
 
 function poplar(detail: boolean): BufferGeometry {
   const trunk = paint(new CylinderGeometry(0.15, 0.25, 2.5, detail ? 6 : 4).translate(0, 1.25, 0), BARK);
-  const crown = paintCrown(jitterSphere(new IcosahedronGeometry(1, detail ? 1 : 0), 0.25, 5).scale(1.5, 7, 1.5).translate(0, 8.5, 0));
+  const crown = paintCrown(
+    jitterSphere(new IcosahedronGeometry(1, detail ? 1 : 0), 0.25, 5)
+      .scale(1.5, 7, 1.5)
+      .translate(0, 8.5, 0),
+  );
   return mergeGeometries([ni(trunk), ni(crown)]);
 }
 
@@ -177,11 +185,15 @@ export class TreeLayer {
     const bare = this.bareUniform;
     this.material.onBeforeCompile = (sh) => {
       sh.uniforms.uBare = bare;
-      sh.vertexShader = 'attribute float crown;\nvarying float vCrown;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrown = crown;');
-      sh.fragmentShader = 'uniform float uBare;\nvarying float vCrown;\n' + sh.fragmentShader.replace(
-        '#include <color_fragment>',
-        '#include <color_fragment>\ndiffuseColor.a = mix(1.0, 0.38, uBare * vCrown);',
-      );
+      sh.vertexShader =
+        'attribute float crown;\nvarying float vCrown;\n' +
+        sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrown = crown;');
+      sh.fragmentShader =
+        'uniform float uBare;\nvarying float vCrown;\n' +
+        sh.fragmentShader.replace(
+          '#include <color_fragment>',
+          '#include <color_fragment>\ndiffuseColor.a = mix(1.0, 0.38, uBare * vCrown);',
+        );
     };
     this.material.customProgramCacheKey = () => 'rb2-trees-v1';
     this.pool = new WorkerPool({
@@ -286,7 +298,8 @@ export class TreeLayer {
     const R = this.q.treeRadius;
     let missing = 0;
     const wanted: MissingCell[] = [];
-    const cx = Math.floor(cam.x / CELL), cz = Math.floor(cam.z / CELL);
+    const cx = Math.floor(cam.x / CELL),
+      cz = Math.floor(cam.z / CELL);
     const rc = Math.ceil(R / CELL);
     const heightFade = cam.y - terrainHeightAt(cam.x, cam.z);
     this.agl = heightFade;
@@ -295,7 +308,8 @@ export class TreeLayer {
     this.drawRadius = effR;
     for (let i = -rc; i <= rc; i++)
       for (let j = -rc; j <= rc; j++) {
-        const x = (cx + i + 0.5) * CELL, z = (cz + j + 0.5) * CELL;
+        const x = (cx + i + 0.5) * CELL,
+          z = (cz + j + 0.5) * CELL;
         const d = Math.hypot(x - cam.x, z - cam.z);
         if (d > effR + CELL) continue;
         const key = `${cx + i},${cz + j}`;

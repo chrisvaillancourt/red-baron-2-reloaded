@@ -19,7 +19,10 @@ function view(args: Parameters<typeof buildMapView>[0]): MapView & { markers: Ma
 }
 
 function setup(o: Partial<QuickMissionOptions> = {}, seed = 2024) {
-  const mission = buildQuickMission({ ...QUICK_DEFAULTS, playerAircraft: 'sopwith_camel', enemyAircraft: 'albatros_dv', wingmen: 2, enemyCount: 2, cloudCover: 0, ...o }, seed);
+  const mission = buildQuickMission(
+    { ...QUICK_DEFAULTS, playerAircraft: 'sopwith_camel', enemyAircraft: 'albatros_dv', wingmen: 2, enemyCount: 2, cloudCover: 0, ...o },
+    seed,
+  );
   const core = new SimCore(headlessModules, mission, realism);
   const world = core.world;
   const player = world.player!;
@@ -91,7 +94,13 @@ describe('buildMapView', () => {
     const ground = v.markers.filter((m) => m.kind === 'ground');
     expect(ground).toHaveLength(t.world.groundTargets.length);
     t.world.groundTargets.forEach((g, i) => {
-      expect(ground[i]).toMatchObject({ x: g.position.x, z: g.position.z, side: g.side, destroyed: g.destroyed, label: g.type.replace(/-/g, ' ') });
+      expect(ground[i]).toMatchObject({
+        x: g.position.x,
+        z: g.position.z,
+        side: g.side,
+        destroyed: g.destroyed,
+        label: g.type.replace(/-/g, ' '),
+      });
     });
     expect(ground[0]).toMatchObject({ label: 'tent hangar', destroyed: true });
     const kinds = v.markers.map((m) => m.kind);
@@ -105,7 +114,9 @@ describe('buildMapView', () => {
     const v = view({ world: t.world, mission: t.mission, units: 'auto', waypointIndex: 0 });
     const balloons = v.markers.filter((m) => m.kind === 'balloon');
     expect(balloons).toHaveLength(t.world.balloons.length);
-    t.world.balloons.forEach((b, i) => expect(balloons[i]).toMatchObject({ x: b.position.x, z: b.position.z, side: b.side, destroyed: b.destroyed }));
+    t.world.balloons.forEach((b, i) =>
+      expect(balloons[i]).toMatchObject({ x: b.position.x, z: b.position.z, side: b.side, destroyed: b.destroyed }),
+    );
     const kinds = v.markers.map((m) => m.kind);
     expect(kinds.lastIndexOf('aircraft')).toBeLessThan(kinds.indexOf('balloon'));
     if (kinds.includes('ground')) expect(kinds.lastIndexOf('balloon')).toBeLessThan(kinds.indexOf('ground'));

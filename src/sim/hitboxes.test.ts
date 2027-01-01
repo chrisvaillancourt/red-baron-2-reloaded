@@ -25,8 +25,14 @@ describe('hit boxes', () => {
       // Types with their own stations or two engines get tagged boxes (the next tests).
       if (spec.crewStations || (spec.performance.engineCount ?? 1) > 1) continue;
       const hm = getHitModel(spec);
-      expect(hm.zones.filter((z) => z.zone === 'engine'), spec.id).toHaveLength(1);
-      expect(hm.zones.filter((z) => z.zone === 'gunner'), spec.id).toHaveLength(spec.geometry.crew >= 2 ? 1 : 0);
+      expect(
+        hm.zones.filter((z) => z.zone === 'engine'),
+        spec.id,
+      ).toHaveLength(1);
+      expect(
+        hm.zones.filter((z) => z.zone === 'gunner'),
+        spec.id,
+      ).toHaveLength(spec.geometry.crew >= 2 ? 1 : 0);
       for (const z of hm.zones) {
         expect(z.crewIndex, spec.id).toBeUndefined();
         expect(z.station, spec.id).toBeUndefined();
@@ -100,7 +106,10 @@ describe('hit boxes', () => {
     expect(engines.some((e) => inside(e, [0, 0, (e.min[2] + e.max[2]) / 2]))).toBe(false);
   });
   it('uses explicit prone posture at a gunless bombsight, without relying on the station id', () => {
-    const spec = { ...TEST_TWIN, crewStations: TEST_TWIN.crewStations!.map((s) => s.id === 'observer' ? { ...s, posture: 'prone' as const } : s) };
+    const spec = {
+      ...TEST_TWIN,
+      crewStations: TEST_TWIN.crewStations!.map((s) => (s.id === 'observer' ? { ...s, posture: 'prone' as const } : s)),
+    };
     const station = crewStations(spec).find((s) => s.id === 'observer')!;
     const [, y, z] = station.eye!;
     const occupied = (b: ZoneBox) => b.station === station.id;
@@ -116,12 +125,20 @@ describe('hit boxes', () => {
       if (!eye) continue;
       const [x, y, z] = eye;
       for (const height of [-0.9, 0]) {
-        const trace = traceRound(model, { x: x - 2, y: y + height, z }, { x: x + 2, y: y + height, z }, (b) => station.crewIndex === 0 ? b.zone === 'pilot' : b.station === station.id, true);
-        expect(trace?.damaged.map((h) => h.zone), station.id).toEqual([station.crewIndex === 0 ? 'pilot' : 'gunner']);
+        const trace = traceRound(
+          model,
+          { x: x - 2, y: y + height, z },
+          { x: x + 2, y: y + height, z },
+          (b) => (station.crewIndex === 0 ? b.zone === 'pilot' : b.station === station.id),
+          true,
+        );
+        expect(
+          trace?.damaged.map((h) => h.zone),
+          station.id,
+        ).toEqual([station.crewIndex === 0 ? 'pilot' : 'gunner']);
       }
     }
   });
-
 });
 
 describe('a round through the airframe', () => {

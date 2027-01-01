@@ -5,7 +5,15 @@
  */
 import { Vector3 } from 'three';
 import type { WorldQuery } from '../../core/interfaces';
-import type { AircraftEntity, AircraftId, AircraftSpec, BalloonEntity, GameEvent, GroundTargetEntity, RealismSettings } from '../../core/types';
+import type {
+  AircraftEntity,
+  AircraftId,
+  AircraftSpec,
+  BalloonEntity,
+  GameEvent,
+  GroundTargetEntity,
+  RealismSettings,
+} from '../../core/types';
 import { createEventBus } from '../../core/events';
 import { getAircraft } from '../../data/aircraft';
 import { createFlightEnvironment } from '../atmosphere';
@@ -34,7 +42,11 @@ export function scenario(opts: ScenarioOptions = {}) {
   const events: GameEvent[] = [];
   bus.onAny((e) => events.push(e));
   const r = realism(opts.realism);
-  const combat = createCombatSystem(bus, () => r, { rng: createRng(opts.seed ?? 42), flak: opts.flak ?? false, groundFire: opts.groundFire ?? false });
+  const combat = createCombatSystem(bus, () => r, {
+    rng: createRng(opts.seed ?? 42),
+    flak: opts.flak ?? false,
+    groundFire: opts.groundFire ?? false,
+  });
   const aircraft: AircraftEntity[] = [];
   const balloons: BalloonEntity[] = [];
   const groundTargets: GroundTargetEntity[] = [];
@@ -51,14 +63,37 @@ export function scenario(opts: ScenarioOptions = {}) {
     getFlight: () => undefined,
     env,
   };
-  const add = (id: number, type: AircraftId | AircraftSpec, x: number, z: number, alt: number, heading = 0, nation?: AircraftEntity['nation']) => {
+  const add = (
+    id: number,
+    type: AircraftId | AircraftSpec,
+    x: number,
+    z: number,
+    alt: number,
+    heading = 0,
+    nation?: AircraftEntity['nation'],
+  ) => {
     const spec = typeof type === 'string' ? getAircraft(type) : type;
     const ac = createAircraftEntity({ id, spec, env, nation, start: { x, z, altitude: alt, heading, airspeed: 45 } });
     aircraft.push(ac);
     return ac;
   };
-  const addGround = (id: number, type: GroundTargetEntity['type'], x: number, z: number, targetSide: GroundTargetEntity['side'] = 'central') => {
-    const gt: GroundTargetEntity = { id, kind: 'ground', type, side: targetSide, position: new Vector3(x, groundH, z), heading: 0, health: 1, destroyed: false };
+  const addGround = (
+    id: number,
+    type: GroundTargetEntity['type'],
+    x: number,
+    z: number,
+    targetSide: GroundTargetEntity['side'] = 'central',
+  ) => {
+    const gt: GroundTargetEntity = {
+      id,
+      kind: 'ground',
+      type,
+      side: targetSide,
+      position: new Vector3(x, groundH, z),
+      heading: 0,
+      health: 1,
+      destroyed: false,
+    };
     groundTargets.push(gt);
     return gt;
   };

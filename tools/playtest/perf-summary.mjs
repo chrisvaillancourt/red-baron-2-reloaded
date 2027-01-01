@@ -27,7 +27,10 @@ export function summarizeFlight(frames) {
   const at = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
   const work = frames.map((f) => f.work).sort((a, b) => a - b);
   const pct = (q) => round(at(work, q));
-  const gaps = frames.slice(1).map((f) => f.gap).sort((a, b) => a - b); // the first frame follows nothing
+  const gaps = frames
+    .slice(1)
+    .map((f) => f.gap)
+    .sort((a, b) => a - b); // the first frame follows nothing
   const fps = (q) => (gaps.length ? round(1000 / at(gaps, q)) : 0);
   const seconds = (frames.at(-1).t - frames[0].t) / 1000;
   let grown = 0;
@@ -46,7 +49,9 @@ export function summarizeFlight(frames) {
     // Gaps catch what `work` can't see: the GPU process compiling, or a garbage collection between frames.
     late: frames.filter((f) => f.gap > LATE_MS).map((f) => ({ t: Math.round(f.t), ms: round(f.gap) })),
     longestGapMs: round(frames.reduce((m, f) => Math.max(m, f.gap), 0)),
-    pauses: frames.filter((f) => f.work > PAUSE_MS).sort((a, b) => b.work - a.work)
+    pauses: frames
+      .filter((f) => f.work > PAUSE_MS)
+      .sort((a, b) => b.work - a.work)
       .map((f) => ({ t: Math.round(f.t), ms: round(f.work), shaders: f.shaders })),
     shaders: frames.flatMap((f) => f.shaders.map((name) => ({ t: Math.round(f.t), name }))),
     allocMBPerSecond: seconds > 0 ? round(grown / MB / seconds) : 0,
@@ -67,7 +72,10 @@ export function judgeFlight(s, limits, wantedSeconds) {
   if (pauses > limits.pausesPerMinute) failures.push(`${pauses} pauses over ${PAUSE_MS} ms a minute, limit ${limits.pausesPerMinute}`);
   const dropped = perMinute(s.late.length);
   if (dropped > limits.droppedPerMinute) failures.push(`${dropped} gaps over ${LATE_MS} ms a minute, limit ${limits.droppedPerMinute}`);
-  if (s.shaders.length > limits.shaderCompiles) failures.push(`${s.shaders.length} shaders compiled in flight, limit ${limits.shaderCompiles}: ${s.shaders.map((x) => x.name).join(', ')}`);
+  if (s.shaders.length > limits.shaderCompiles)
+    failures.push(
+      `${s.shaders.length} shaders compiled in flight, limit ${limits.shaderCompiles}: ${s.shaders.map((x) => x.name).join(', ')}`,
+    );
   // The limit is for 60 Hz. Drawing 60 more frames a second made 15 MB/s more garbage (24 to 39, Q-16).
   const alloc = Math.round(limits.allocMBPerSecond + 15 * Math.max(0, s.frames / s.seconds / 60 - 1));
   if (s.allocMBPerSecond > alloc) failures.push(`${s.allocMBPerSecond} MB/s allocated, limit ${alloc}`);

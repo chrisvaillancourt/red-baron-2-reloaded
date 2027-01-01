@@ -6,7 +6,11 @@ import { DEFAULT_STICK_BUTTONS } from '../../game/stickButtons';
 import { joystickOptions } from './joystickOptions';
 
 const stick = {
-  id: 'Logitech Extreme 3D (Vendor: 046d Product: c215)', index: 0, connected: true, mapping: '', axes: new Array(10).fill(0),
+  id: 'Logitech Extreme 3D (Vendor: 046d Product: c215)',
+  index: 0,
+  connected: true,
+  mapping: '',
+  axes: new Array(10).fill(0),
   buttons: Array.from({ length: 12 }, () => ({ pressed: false, value: 0 })),
 };
 let pads: unknown[] = [];
@@ -15,12 +19,14 @@ const toast = vi.fn();
 const own = Object.getOwnPropertyDescriptor(navigator, 'getGamepads');
 
 function open(): void {
-  document.body.replaceChildren(joystickOptions({
-    settings: () => settings,
-    updateSettings: (mutate) => mutate(settings),
-    toast,
-    confirm: async () => true,
-  }));
+  document.body.replaceChildren(
+    joystickOptions({
+      settings: () => settings,
+      updateSettings: (mutate) => mutate(settings),
+      toast,
+      confirm: async () => true,
+    }),
+  );
 }
 beforeEach(() => {
   settings = structuredClone(DEFAULT_SETTINGS);
@@ -39,7 +45,9 @@ const select = (n: number) => row(n).querySelector('select')!;
 
 it('shows the layout, says what changes at a gun, and lights the row of a pressed button', async () => {
   open();
-  await expect.element(page.getByRole('status')).toHaveTextContent('No joystick seen yet. Plug in a Logitech Extreme 3D and press any button on it.');
+  await expect
+    .element(page.getByRole('status'))
+    .toHaveTextContent('No joystick seen yet. Plug in a Logitech Extreme 3D and press any button on it.');
   expect([1, 2, 7].map((n) => select(n).value)).toEqual(['fire', 'viewToggle', 'nextTarget']);
   expect(row(5).textContent).toContain('At a gun: previous crew station');
   expect(row(2).textContent).toContain('In the bombsight: release bomb');
@@ -49,14 +57,24 @@ it('shows the layout, says what changes at a gun, and lights the row of a presse
   expect(row(7).classList.contains('pressed')).toBe(true);
   expect(row(8).classList.contains('pressed')).toBe(false);
   settings.controls.gamepadEnabled = false;
-  await expect.element(page.getByRole('status')).toHaveTextContent('Logitech Extreme 3D connected, but Gamepad is off under Controls, so it won’t fly.');
+  await expect
+    .element(page.getByRole('status'))
+    .toHaveTextContent('Logitech Extreme 3D connected, but Gamepad is off under Controls, so it won’t fly.');
 });
 
 it('a choice is saved, swaps with the button that had it, and keeps the focus', async () => {
   open();
   select(2).focus();
   await userEvent.selectOptions(select(2), 'nextTarget');
-  expect(settings.controls.stickButtons!.slice(0, 7)).toEqual(['fire', 'nextTarget', 'blip', 'clearJam', 'viewPadlock', 'padlockNearest', 'viewToggle']);
+  expect(settings.controls.stickButtons!.slice(0, 7)).toEqual([
+    'fire',
+    'nextTarget',
+    'blip',
+    'clearJam',
+    'viewPadlock',
+    'padlockNearest',
+    'viewToggle',
+  ]);
   expect(select(7).value).toBe('viewToggle');
   expect(row(7).textContent).toContain('In the bombsight: release bomb');
   expect(row(2).textContent).not.toContain('In the bombsight');

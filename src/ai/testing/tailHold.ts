@@ -45,7 +45,19 @@ export interface TailHoldAcc {
   kindsSum: number;
 }
 
-export const zeroTailHold = (): TailHoldAcc => ({ held: 0, circle: 0, flat: 0, bankSum: 0, dh: 0, longest: 0, states: new Map(), stretches: 0, hitsByState: new Map(), episodes: 0, kindsSum: 0 });
+export const zeroTailHold = (): TailHoldAcc => ({
+  held: 0,
+  circle: 0,
+  flat: 0,
+  bankSum: 0,
+  dh: 0,
+  longest: 0,
+  states: new Map(),
+  stretches: 0,
+  hitsByState: new Map(),
+  episodes: 0,
+  kindsSum: 0,
+});
 
 /** Shortest tail-hold counted as an episode for the variety count, s. */
 const EPISODE_MIN_S = 3;
@@ -117,7 +129,20 @@ export class TailHoldTracker {
       const key = this.keyOf(a);
       if (key == null) continue;
       let tr = this.tracks.get(a.id);
-      if (!tr) this.tracks.set(a.id, (tr = { rates: [], lastHeading: null, lastY: a.state.position.y, holder: null, since: 0, heldKey: null, heldState: '-', kinds: new Set() }));
+      if (!tr)
+        this.tracks.set(
+          a.id,
+          (tr = {
+            rates: [],
+            lastHeading: null,
+            lastY: a.state.position.y,
+            holder: null,
+            since: 0,
+            heldKey: null,
+            heldState: '-',
+            kinds: new Set(),
+          }),
+        );
       const v = a.state.velocity;
       const h = headingOf(v);
       const rate = tr.lastHeading == null ? 0 : wrapPi(h - tr.lastHeading) / dt;
@@ -189,7 +214,10 @@ export function tailHoldLine(key: string, g: TailHoldAcc, runs: number): string 
   const top = [...g.states]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 6)
-    .map(([k, s]) => `${k} ${Math.round((100 * s) / Math.max(g.held, 1e-9))}% (${((g.hitsByState.get(k) ?? 0) / Math.max(s, 1e-9)).toFixed(2)} hits/s)`)
+    .map(
+      ([k, s]) =>
+        `${k} ${Math.round((100 * s) / Math.max(g.held, 1e-9))}% (${((g.hitsByState.get(k) ?? 0) / Math.max(s, 1e-9)).toFixed(2)} hits/s)`,
+    )
     .join(', ');
   const hits = [...g.hitsByState.values()].reduce((a, b) => a + b, 0);
   return [

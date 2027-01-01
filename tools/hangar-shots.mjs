@@ -9,7 +9,9 @@ const shots = JSON.parse(json);
 const browser = await chromium.launch(automationLaunchOptions());
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const errors = [];
-page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text()); });
+page.on('console', (m) => {
+  if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text());
+});
 page.on('pageerror', (e) => errors.push(String(e)));
 await page.goto(`${base}/dev/hangar.html`);
 await page.waitForFunction(() => window.__hangar && window.__hangar.ready(), null, { timeout: 30000 });
