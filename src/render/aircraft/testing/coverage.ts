@@ -4,10 +4,7 @@
  * from many directions, each with its own rule for which side of a triangle is drawn.
  */
 import { Matrix4, Vector3, type Mesh, type Object3D } from 'three';
-import type { DistantShape } from '../distant';
-
-/** Left out of the distant version on purpose: too thin or small to see at its size (distant.ts). */
-const SMALL_PARTS = /^(Gauge_|Wires|Guns|Gun_|Muzzle_|Pilot|Gunner|PropBlades|Bomb|Fixed_|\w*Detail)/;
+import { LEFT_OUT as SMALL_PARTS, type DistantShape } from '../distant';
 /** What the detailed model draws on both sides (aircraftVisual.ts: these liveries, and the shared leather). */
 const DETAILED_BOTH_SIDES = new Set(['Livery_Fuselage', 'Livery_Tail', 'Livery_Cowling', 'Leather']);
 

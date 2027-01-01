@@ -79,7 +79,7 @@ const PARTS: readonly BreakingPart[] = ['leftWing', 'rightWing', 'tail'];
  * stay: they close the opening in the fuselage, which would otherwise show the sky. `Fixed_` meshes are
  * the merged copies of fixed parts (parts.ts); the shape is built from the originals instead.
  */
-const LEFT_OUT = /^(Gauge_|Wires|Guns|Gun_|Muzzle_|Pilot|Gunner|PropBlades|Bomb|Fixed_|\w*Detail)/;
+export const LEFT_OUT = /^(Gauge_|Wires|Guns|Gun_|Muzzle_|Pilot|Gunner|PropBlades|Bomb|Fixed_|\w*Detail)/;
 const LEFT_OUT_MATERIALS = /^(Glass|Gauge)/;
 
 /**
