@@ -600,6 +600,8 @@ interface Ctx {
   trenchInk: F;
   /** Wood cover. */
   fw: F;
+  /** When a thaw takes a field's snow, 0 first .. 1 last: dark plowed soil first, pasture last, each field its own. */
+  melt: F;
 }
 
 const col3 = (ctx: Ctx, k: PaletteKey): V3 => ctx.c[k].node;
@@ -1019,6 +1021,17 @@ function fieldsRich(ctx: Ctx): void {
   fieldCol.assign(mix(fieldCol, mix(mud.mul(0.5), col3(ctx, 'water').mul(1.2), 0.6), pond.mul(0.85)));
   ctx.water.assign(max(ctx.water, pond.mul(0.8)));
   ctx.col.assign(fieldCol);
+  ctx.melt.assign(
+    clamp(
+      fract(fid.mul(53.1))
+        .mul(0.45)
+        .add(0.35)
+        .sub(ctx.soil.mul(0.3))
+        .add(select(isPasture, float(0.15), float(0))),
+      0.02,
+      0.98,
+    ),
+  );
 
   // Margins: a ragged verge where the crop thins out, grassy, and hedges on some edges.
   const edgeAA = max(px.mul(0.75), 0.4).toVar();
@@ -1108,11 +1121,20 @@ function seasonGround(ctx: Ctx, m: V4, n: V3 | undefined): void {
     const sn = S.snow;
     const th = S.thaw;
     const fineK = fade(px, 4, 12);
-    const patchN = tblob(p.div(42).add(5))
-      .mul(0.6)
-      .add(mix(float(0.5), tnoise(p.div(8).add(2)), fineK).mul(0.4));
-    // A thaw opens patches; fresh snow lies whole, scoured thinner in broad streaks by the wind.
-    const cover = mix(float(1), smoothstep(th.mul(1.05).sub(0.1), th.mul(1.05).add(0.05), patchN), smoothstep(0, 0.12, th)).toVar();
+    const thK = smoothstep(0, 0.12, th).toVar();
+    // A thaw takes the snow field by field (ctx.melt), dark plowed soil first and pasture last; it lingers in the
+    // furrows, along the hedges and on slopes away from the sun, so from above it thins to streaks that follow the
+    // fields. Every term is a filtered mean already, so far off a field fades evenly instead of sparkling.
+    let linger: F = ctx.trough.mul(0.22).add(ctx.hedgeNear.mul(0.3));
+    if (n) linger = linger.add(smoothstep(0.02, 0.14, n.z.negate()).mul(0.2));
+    const within = tnoise(p.div(24).add(ctx.melt.mul(31)))
+      .sub(0.5)
+      .mul(0.12)
+      .mul(fade(px, 8, 30));
+    const keep = ctx.melt.mul(0.85).add(linger).add(within);
+    const thawed = smoothstep(th.sub(0.06), th.add(0.06), keep);
+    // Fresh snow lies whole, scoured thinner in broad streaks by the wind.
+    const cover = mix(float(1), thawed, thK).toVar();
     cover.mulAssign(float(1).sub(smoothstep(0.55, 0.85, tblob(p.div(230).add(vec2(p.y.div(900), 0)))).mul(0.22)));
     if (n) {
       // Thinner on slopes toward the sun.
@@ -1123,7 +1145,8 @@ function seasonGround(ctx: Ctx, m: V4, n: V3 | undefined): void {
     // Even a full cover leaves the plow's ridges and the stubble a little grey; thin or thawing snow shows more.
     const show = clamp(float(1).sub(sn).mul(0.5).add(th.mul(0.4)).add(0.5), 0, 1);
     cover.mulAssign(float(1).sub(ctx.exposed.mul(show).mul(0.9)));
-    cover.mulAssign(float(1).sub(ctx.hedgeNear.mul(0.75)));
+    // The hedge's foot shows a little under a whole cover (a thaw keeps snow there: linger above).
+    cover.mulAssign(float(1).sub(ctx.hedgeNear.mul(float(1).sub(thK).mul(0.3))));
     cover.mulAssign(float(1).sub(ctx.trenchInk.mul(0.85)));
     cover.mulAssign(float(1).sub(ctx.fw.mul(0.6)));
     cover.mulAssign(float(1).sub(river));
@@ -1571,6 +1594,7 @@ export function groundPattern(u: GroundUniforms, i: GroundInput): GroundOutput {
     hedgeNear: float(0).toVar(),
     trenchInk: float(0).toVar(),
     fw: float(0).toVar(),
+    melt: float(0.5).toVar(),
   };
   if (u.rich) fieldsRich(ctx);
   else fields(ctx);
