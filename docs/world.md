@@ -119,12 +119,12 @@ overcast are ray-marched; Low keeps the sprite puffs and decks. `CloudLayer` (`c
 
 * **The shape** (`cloudShape.ts`). `CloudMap` writes the AI's bodies (`CloudField.bodiesInCell`) into a 512² half-float map
   in the drifting frame, rebuilt when the camera has moved 3 km (a few ms): for each texel, how far inside the nearest body's
-  ellipse it is (the AI's own `1 - dx² - dz²`), that body's middle and half thickness, and the distance to the nearest cloud,
-  so a ray jumps over empty air. `1.5 (c - dy²)` is then exactly `CloudField.densityAt` for that body. Each body is also a heap
+  ellipse it is (the AI's own `1 - dx² - dz²`), that body's middle and half thickness, and the relief (below); a second,
+  two-channel map (`aux`) holds the distance to the nearest cloud, the one number a ray reads in empty air before it jumps,
+  and how far downwind in its body the texel is. `1.5 (c - dy²)` is then exactly `CloudField.densityAt` for that body. Each body is also a heap
   of 6 to 18 domes (`bodyDomes`, placed as the sprite puffs were: a crown near the middle, an inner and an outer ring, each
-  dome standing on the flat base with its crown near the ellipsoid's height over it, some above and some below). A second map
-  (`relief`, RG half float) holds how far the heap's top lies above or below the ellipsoid's top there, less its mean over the
-  body, and how far downwind in the body the texel is. The upper part of the envelope is lifted by 0.6 of that relief
+  dome standing on the flat base with its crown near the ellipsoid's height over it, some above and some below). The relief is
+  how far the heap's top lies above or below the ellipsoid's top there, less its mean over the body. The upper part of the envelope is lifted by 0.6 of that relief
   (`HEAP.relief`), so a cloud's top is crowns with creases between them while its bulk, and what hides an aircraft, stays the
   AI's. Two octaves of a tiling Perlin–Worley volume push the surface in and out (more at the top), a cellular volume thins the
   edge into wisps (more at the base, and twice as much on the downwind side, whose edge is also softer), and the base is cut
