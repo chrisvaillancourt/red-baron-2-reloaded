@@ -1,28 +1,39 @@
-# The Playwright suite on every pull request (DECISIONS D-133). These machines have no graphics
+# The Playwright suite on every pull request (DECISIONS D-133). Those machines have no graphics
 # card, so playwright.config.ts draws less. Frame rate, stutter and looks are still checked on a
 # real GPU. Actions are pinned by commit SHA, as in deploy.yml.
+#
+# Started by hand, it runs on GitHub's Macs, which have a GPU and draw every frame at full graphics.
+# That is for a change to rendering, three.js or Vite (D-139). Use "Run workflow" on its Actions page, or:
+#   gh workflow run browser-tests.yml --ref <branch>
 name: Browser tests
 
 on:
   pull_request:
     paths-ignore: ['**/*.md', 'playtests/**']
   workflow_dispatch:
+    inputs:
+      machines:
+        description: Macs draw with a real GPU; Linux is what pull requests use
+        type: choice
+        options: [mac, linux]
+        default: mac
 
 permissions:
   contents: read
 
 jobs:
   e2e:
-    runs-on: ubuntu-26.04
+    # A pull request has no inputs, so it gets Linux here and below.
+    runs-on: ${{ inputs.machines == 'mac' && 'macos-26' || 'ubuntu-26.04' }}
     timeout-minutes: 30
     concurrency:
-      group: ${{ github.workflow }}-${{ matrix.shard }}-${{ github.event.pull_request.number || github.ref }}
+      group: ${{ github.workflow }}-${{ inputs.machines }}-${{ matrix.shard }}-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
     strategy:
-      # One slow frame loop per machine, so the suite is spread over several.
+      # One slow frame loop per machine, so the suite is spread over several. GitHub runs five Macs at once.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: ${{ fromJSON(inputs.machines == 'mac' && '[1, 2, 3, 4, 5]' || '[1, 2, 3, 4, 5, 6]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,9 +44,9 @@ jobs:
           cache: true
       - run: pnpm install --frozen-lockfile
       # Uses the runner's preinstalled Google Chrome.
-      - run: pnpm e2e --shard=${{ matrix.shard }}/6
+      - run: pnpm e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
-          E2E_SWIFTSHADER: '1'
+          E2E_SWIFTSHADER: ${{ inputs.machines != 'mac' && '1' || '' }}
       # What the page held when a test failed, and the pictures up to then.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

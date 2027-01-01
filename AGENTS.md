@@ -28,6 +28,7 @@ Shared project policy lives here. `CLAUDE.md` contains only an import of this fi
   checks this, and that they import nothing from `render`, `audio`, `ui` or `game`.
 - Tests: Vitest, co-located as `*.test.ts`. `pnpm test`, `pnpm typecheck`, `pnpm lint` and
   `pnpm format:check` must pass before commit. `pnpm format` fixes the layout.
+  While editing, run `pnpm test:fast` (seconds: no simulated flights or tool tests); save the full `pnpm test` for each commit.
   DOM behaviour in `src/ui` (focus, Tab order, layout-based visibility, keyboard events) goes in
   `*.dom.test.ts`, which runs in headless installed Chrome (Vitest browser mode, D-120). It is
   not GPU work. Failure screenshots land in the ignored `.vitest/`.

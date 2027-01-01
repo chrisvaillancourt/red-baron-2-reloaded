@@ -103,6 +103,8 @@ Both launcher directions reject overlapping flight/defense sessions.
 * `pnpm test:fast` — the unit tests without the minutes of simulated flight (`SIM_TESTS` in `vite.config.ts`), in a few seconds
 * `pnpm check` — complete CPU gate: layout, typecheck, lint, all unit/tool tests, then production bundling; typechecks once
 * `pnpm e2e` — Playwright browser tests (also run on each pull request, without a GPU: D-133); `pnpm e2e:soak` — 20-flight leak soak
+* `gh workflow run browser-tests.yml --ref <branch>` — the same browser tests on GitHub's Macs, with a GPU and full graphics, for a pushed change to rendering, three.js or Vite (D-139)
+* `gh run view <id>` — for a run of the browser tests, also each machine's total and slowest tests
 * `pnpm build && pnpm preview --port 5325` then `pnpm prodcheck 5325` — production-build check
 * `blender --background --factory-startup --python tools/blender/build_models.py` — regenerate models
 * `pnpm test:tools` — only the Node-based `tools/dev/*.test.mjs` regressions
