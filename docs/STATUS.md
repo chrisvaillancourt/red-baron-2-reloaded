@@ -35,7 +35,8 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 
 Each waits for the owner's word:
 
-- **Defer:** the bugs found during and after the refactors, H-35 and H-39 to H-42, each until its trigger.
+- **Decide:** gusts that change with time (H-35). The one-line fix works, but the air gets rougher and fewer bombing raids succeed.
+- **Defer:** the other bugs found during and after the refactors, H-39 to H-42, each until its trigger.
 
 Other open contracts: [BACKLOG](BACKLOG.md). Visual follow-ups from the visuals pass are parked as H-32 to H-34 in
 [DEFERRED-TODOS](DEFERRED-TODOS.md#historical-conditional-ideas-preserve-individually-do-not-redispatch).
