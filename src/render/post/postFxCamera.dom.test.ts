@@ -21,7 +21,7 @@ it('looks through another camera without building a shader again (a replay chang
   const away = new PerspectiveCamera(50, 1, 0.1, 100);
   away.position.set(0, 0, 3);
   away.rotation.y = Math.PI;
-  const fx = new PostFx({ effects: false, bloom: false, bloomStrength: 0, bloomThreshold: 1, vignette: 0, grain: 0 } as never);
+  const fx = new PostFx({ effects: false, bloom: false, bloomStrength: 0, bloomThreshold: 1, vignette: 0, grain: 0 });
   const middle = () => {
     const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }).getContext('2d')!;
     c.drawImage(renderer.domElement, 0, 0);
