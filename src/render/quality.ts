@@ -22,6 +22,8 @@ export interface QualityPreset {
   postFx: boolean;
   /** Soft glow on bright pixels (sun, fire, flashes); needs postFx. */
   bloom: boolean;
+  /** The far shadow map of still scenery (sunShadows.ts): texels a side and metres of ground each way, or null for none. */
+  farShadow: { size: number; reach: number } | null;
   /** Texels a side of each level of the painted ground (terrain/paintedGround.ts); phones use 1024 whatever the preset. */
   paintedSize: number;
 }
@@ -46,6 +48,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     antialias: false,
     postFx: false,
     bloom: false,
+    farShadow: null,
     paintedSize: 1024,
   },
   medium: {
@@ -67,6 +70,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     antialias: true,
     postFx: true,
     bloom: false,
+    farShadow: null,
     paintedSize: 1536,
   },
   high: {
@@ -88,6 +92,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     antialias: true,
     postFx: true,
     bloom: true,
+    farShadow: { size: 4096, reach: 4000 },
     paintedSize: 1536,
   },
   ultra: {
@@ -109,6 +114,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     antialias: true,
     postFx: true,
     bloom: true,
+    farShadow: { size: 4096, reach: 5000 },
     paintedSize: 2048,
   },
 };

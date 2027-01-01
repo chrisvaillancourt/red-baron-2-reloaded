@@ -57,6 +57,7 @@ import { PALETTES } from './terrain/terrainMaterial';
 import { createTerrainNodeMaterial, type TerrainNodeMaterial } from './terrain/terrainNodeMaterial';
 import { createDetailTexture } from './terrain/detailTexture';
 import { TerrainSystem } from './terrain/terrainSystem';
+import { SunShadows } from './sunShadows';
 import { TownLayer } from './towns';
 import { TreeLayer } from './trees';
 import { terrainHeightAt } from '../world/terrain';
@@ -117,6 +118,8 @@ export class WorldRendererImpl implements WorldRenderer {
   private readonly aerodromes: AerodromeLayer;
   private readonly clouds: CloudLayer;
   private readonly cloudShadows = new CloudShadows();
+  /** The near and far shadow maps (sunShadows.ts), or null on presets without shadows. */
+  readonly sunShadows: SunShadows | null;
   private readonly rivers: RiverRibbons;
   private readonly roads: RoadRibbons;
   private readonly tmpColor = new Color();
@@ -244,6 +247,12 @@ export class WorldRendererImpl implements WorldRenderer {
     this.scene.add(this.clouds.group);
     this.effects = new EffectsSystem(this.quality.maxParticles, (x, z) => this.sideOfGround(x, z));
     this.scene.add(this.effects.group);
+    if (this.quality.shadows) {
+      this.sunShadows = new SunShadows(this.sun, this.quality.farShadow);
+      this.sunShadows.addStill(this.trees.group, 'all');
+      this.sunShadows.addStill(this.towns.group, 'all');
+      this.sunShadows.addStill(this.aerodromes.group, 'flagged');
+    } else this.sunShadows = null;
 
     this.setEnvironment(this.date, 'morning', DEFAULT_WEATHER);
     if (import.meta.env?.DEV) (globalThis as unknown as { __rb2render?: WorldRendererImpl }).__rb2render = this;
@@ -258,6 +267,7 @@ export class WorldRendererImpl implements WorldRenderer {
     const hour = hourForTimeOfDay(date, timeOfDay);
     const sun = sunPosition(date, hour);
     this.sunDirection.set(...sun.direction);
+    this.sunShadows?.setSun(this.sunDirection);
     const overcast = Math.max(0, (weather.cloudCover - 0.55) / 0.45);
     const p = this.skyParams;
     p.sunDirection.copy(this.sunDirection);
@@ -362,14 +372,18 @@ export class WorldRendererImpl implements WorldRenderer {
     T('terrain', () => this.terrain.update(camera));
     this.sea.update(dt, camera);
     this.terrainMaterial.update(this.time, camera, this.renderer.domElement.height);
-    // Shadow frustum follows the camera.
-    this.sun.position.copy(cam).addScaledVector(this.sunDirection, 2000);
-    this.sun.target.position.copy(cam);
-    this.sun.target.updateMatrixWorld();
+    // The near shadow map follows the camera in whole texels; the far one is placed when it is due (sunShadows.ts).
+    const groundY = Math.max(0, terrainHeightAt(cam.x, cam.z));
+    if (this.sunShadows) this.sunShadows.update(cam, groundY);
+    else {
+      this.sun.position.copy(cam).addScaledVector(this.sunDirection, 2000);
+      this.sun.target.position.copy(cam);
+      this.sun.target.updateMatrixWorld();
+    }
     // The shadow box must reach the ground below the camera: with a reversed depth
     // buffer, fragments beyond the shadow camera's far plane read as shadowed.
     {
-      const agl = Math.max(0, cam.y - Math.max(0, terrainHeightAt(cam.x, cam.z)));
+      const agl = Math.max(0, cam.y - groundY);
       const far = Math.min(40_000, Math.max(4000, 2000 + (agl + 400) / Math.max(0.12, this.sunDirection.y) + 400));
       const sc = this.sun.shadow.camera;
       if (Math.abs(sc.far - far) > far * 0.08) {
@@ -500,6 +514,8 @@ export class WorldRendererImpl implements WorldRenderer {
       cam.updateMatrixWorld();
       for (let i = 0; i < 20 && !painted.idle; i++) painted.update(this.renderer, cam, this.terrain.group, Infinity);
     }
+    // And the far shadow map, with all that streamed in.
+    this.sunShadows?.drawFarNow();
   }
 
   /**
@@ -516,12 +532,16 @@ export class WorldRendererImpl implements WorldRenderer {
     try {
       await this.renderer.compileAsync(this.scene, camera);
       if (this.overlay) await this.renderer.compileAsync(this.overlay.scene, this.overlay.camera);
+      // Draw the far shadow map in this frame too, so its pipelines are built here.
+      this.sunShadows?.drawFarNow();
       if (!this.deviceLost) this.render(camera);
     } finally {
       undoOverlay();
       undo();
     }
     if (this.deviceLost) return;
+    // What was revealed was drawn into the far map too: draw it again as the flight sees it.
+    this.sunShadows?.drawFarNow();
     this.render(camera); // never leave that frame on the screen
     await waitForGpu(this.renderer);
   }
@@ -571,6 +591,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.effects.dispose();
     this.clouds.dispose();
     this.cloudShadows.dispose();
+    this.sunShadows?.dispose();
     this.renderer.onDeviceLost = () => {};
     releaseRenderer(this.renderer);
   }

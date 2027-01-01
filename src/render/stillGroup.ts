@@ -36,6 +36,8 @@ function freeze(o: Object3D): void {
 export class StillGroup extends Group {
   /** Set until the first frame has placed the group and all it holds. */
   private unplaced = true;
+  /** Counts every add and remove: what it holds changed (the far shadow map redraws on it, `sunShadows.ts`). */
+  version = 0;
 
   constructor(name = '') {
     super();
@@ -50,6 +52,7 @@ export class StillGroup extends Group {
       return this;
     }
     super.add(...objects);
+    this.version++;
     for (const o of objects) {
       if (o.parent !== this) continue;
       o.traverse((x) => {
@@ -57,6 +60,12 @@ export class StillGroup extends Group {
       });
       if (!this.unplaced) o.updateWorldMatrix(false, true);
     }
+    return this;
+  }
+
+  override remove(...objects: Object3D[]): this {
+    super.remove(...objects);
+    this.version++;
     return this;
   }
 
