@@ -1899,3 +1899,15 @@ and since D-133 a pull request also waited 6 to 11 minutes for the browser tests
   had seven times the work of another. Playwright divides by number of tests, not by time, so more machines would help little.
 - **Times vary by half between GitHub's machines:** the same tests took 415 s on one and 627 s on another that started in the same
   second. Compare several runs before calling a check slower.
+
+## D-XXX — Without a GPU, the browser tests draw only what is looked at
+
+In CI the processor draws every pixel (D-133), and hardly any test looks at a frame. Seven tests took 112 s on the M3 Max
+drawing every frame, and 77 s drawing on demand.
+
+- **`page.screenshot` and `drawing()` turn drawing on** (`tests/e2e/fixtures.ts`); the rest of the time the page's draws to the
+  screen do nothing. The game's own code runs in full. On a GPU every frame is still drawn.
+- **A broken shader still fails a test,** because three.js compiles shaders either way: an undeclared variable put in the sky
+  shader failed a crew test that draws nothing. A bad draw call never failed one; Chrome logs it as a warning, and the specs read errors.
+- **Draws into a texture stay on,** because the game does those once and keeps the result (the sky's reflections).
+- **Airfield Defense takes a picture now,** or CI would never draw that scene.

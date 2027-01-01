@@ -1,4 +1,4 @@
-import { expect, test as base, type Locator, type Page } from '@playwright/test';
+import { expect, test as base, type Browser, type Locator, type Page } from '@playwright/test';
 import { disableGamepads, waitAnimations, waitFrames } from '../../tools/playtest/browser-automation.mjs';
 
 export { expect, type CDPSession, type Page } from '@playwright/test';
@@ -14,9 +14,70 @@ export {
   waitFrames,
 } from '../../tools/playtest/browser-automation.mjs';
 
+type DrawWindow = Window & { __drawing?: boolean };
+
+/**
+ * Leave out every draw to the screen unless `__drawing` is set. The game's own code still runs, and its shaders are still
+ * compiled. Drawing into a texture stays on, because the game does that once and keeps the result.
+ */
+const DRAW_ON_DEMAND = () => {
+  const gl = WebGL2RenderingContext.prototype;
+  const intoTexture = new WeakMap<WebGL2RenderingContext, boolean>();
+  const bind = gl.bindFramebuffer;
+  gl.bindFramebuffer = function (target, framebuffer) {
+    if (target !== this.READ_FRAMEBUFFER) intoTexture.set(this, framebuffer !== null);
+    bind.call(this, target, framebuffer);
+  };
+  const methods = gl as unknown as Record<string, (...args: unknown[]) => void>;
+  for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements']) {
+    const draw = methods[name];
+    methods[name] = function (this: WebGL2RenderingContext, ...args) {
+      if ((window as DrawWindow).__drawing || intoTexture.get(this)) draw.apply(this, args);
+    };
+  }
+};
+
+/**
+ * Run something that looks at the picture. Without a GPU the processor draws every pixel, which was a third or more of
+ * the browser tests' time, and almost no frame is looked at. So the page draws only in here, and for `page.screenshot`.
+ * On a GPU every frame is drawn anyway.
+ */
+export async function drawing<T>(page: Page, look: () => Promise<T>): Promise<T> {
+  if (!process.env.E2E_SWIFTSHADER) return look();
+  const set = (on: boolean) => page.evaluate((on) => void ((window as DrawWindow).__drawing = on), on);
+  await set(true);
+  await waitFrames(page, 2);
+  try {
+    return await look();
+  } finally {
+    await set(false);
+  }
+}
+
+/** Every context of this browser, the specs' own ones too, draws on demand. */
+function drawOnDemand(browser: Browser): void {
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (options) => {
+    const context = await newContext(options);
+    await context.addInitScript(DRAW_ON_DEMAND);
+    context.on('page', (page) => {
+      const screenshot = page.screenshot.bind(page);
+      page.screenshot = (options) => drawing(page, () => screenshot(options));
+    });
+    return context;
+  };
+}
+
 // Override the context, not just the initial page: new pages and reloads must also
 // see no physical controller before any app code reads its buttons or axes (F-60).
-export const test = base.extend({
+export const test = base.extend<object, { browser: Browser }>({
+  browser: [
+    async ({ browser }, use) => {
+      if (process.env.E2E_SWIFTSHADER) drawOnDemand(browser);
+      await use(browser);
+    },
+    { scope: 'worker' },
+  ],
   context: async ({ context }, use) => {
     await disableGamepads(context);
     await use(context);

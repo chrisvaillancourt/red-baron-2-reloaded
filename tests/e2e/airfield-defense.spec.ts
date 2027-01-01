@@ -26,6 +26,7 @@ test('mouse chords release fire independently; pause releases capture and freeze
   const fov = await page.evaluate(() => window.__rb2Defense!.scene!.camera.fov);
   await page.mouse.up({ button: 'right' });
   await expect.poll(() => page.evaluate(() => window.__rb2Defense!.scene!.camera.fov)).toBeGreaterThan(fov);
+  await page.screenshot({ path: 'test-results/defense-guns.png' }); // The one drawn picture of this scene in CI.
 
   await page.keyboard.down('Space');
   await page.keyboard.press('Escape');
