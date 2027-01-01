@@ -74,11 +74,12 @@ const PARTS: readonly BreakingPart[] = ['leftWing', 'rightWing', 'tail'];
 
 /**
  * Parts nobody can see when the wingspan is a dozen pixels: the gauges, wires, guns, crew, bombs and
- * their racks, and propeller blades (the discs stand in for them). The coaming and the cockpit's tub
+ * their racks, propeller blades (the discs stand in for them) and the small `…Detail` parts of the finer
+ * models (cockpit fittings, engine valve gear, rotary fins, shock cords). The coaming and the cockpit's tub
  * stay: they close the opening in the fuselage, which would otherwise show the sky. `Fixed_` meshes are
  * the merged copies of fixed parts (parts.ts); the shape is built from the originals instead.
  */
-const LEFT_OUT = /^(Gauge_|Wires|Guns|Gun_|Muzzle_|Pilot|Gunner|PropBlades|Bomb|Fixed_)/;
+const LEFT_OUT = /^(Gauge_|Wires|Guns|Gun_|Muzzle_|Pilot|Gunner|PropBlades|Bomb|Fixed_|\w*Detail(_\d+)?$)/;
 const LEFT_OUT_MATERIALS = /^(Glass|Gauge)/;
 
 /**

@@ -30,6 +30,7 @@ into a menu half (bound at boot) and a flight half (a lazily loaded chunk).
 | `autoplay.ts` | Autoplayer: `runAutoplay(mission)` flies a mission headlessly with the player's aircraft on an AI controller; `headlessModules`. |
 | `flightRecorder.ts` | `FlightRecorder`: the flight report's statistics (`MissionResult.telemetry`): hits taken, loss cause, combat time, each enemy's first pass, gunnery (`aimStats.ts`), time at each crew station, time compression, fps. See "Flight report". |
 | `flightDisplay.ts` | What a flight was drawn on, for its report: view size, pixel ratio, browser name, battery. |
+| `replay/` | The flight on tape, watching it again, and photo mode. See "Replay and photo mode". |
 | `aimStats.ts` | `AimTracker`: the player's gunnery by mount, aim error with the trigger held, firing range and time to the first shot (flight recorder and autoplayer). |
 | `lossCause.ts` | `LossCauseTracker`: what took the player out. Shared by the autoplayer and the recorder. |
 | `world.ts` | `buildWorld`: entities from a `MissionDefinition` (formation offsets, ground starts, spawn delays), `WorldQuery`. |
@@ -553,6 +554,104 @@ and repeats exactly: a headless flight is deterministic. Runs 1 and up use
 controller. `runAutoplay` takes `modules` for this. `--browser` launches the
 mission in a running dev server through `window.__rb2.services.launcher.fly`.
 
+
+## Replay and photo mode
+
+Step 9 of the visuals plan (docs/visuals.md), the part that doesn't wait for the new renderer.
+Not the flight-report replay above: that flies the mission again with the autoplayer, and
+this shows the player's own flight as it was. Airfield Defense keeps no tape.
+
+**How a player uses it.** "Watch the flight" on the debrief's combat report plays the flight
+that just ended, in quick missions and in a career. "Photo mode" on the pause card (on a touch screen: Menu, then Pause), and on the
+replay's bar, stops the picture for a photograph; "Save picture" downloads it as a PNG.
+
+**The tape** (`replay/tape.ts`, `tapeRecorder.ts`). `FlightSession` starts it in `setup()`
+(`startTaping`, `replay/lastTape.ts`), calls `afterStep()` after each sim step, and keeps it
+in `teardown(true)` when the flight ends with a debrief. Starting a flight lets the last tape go.
+The recorder is pure: it reads `SimCore`'s world, combat and bus, and writes typed arrays sized
+once, so a frame allocates nothing (`tape.test.ts` counts the garbage collections).
+
+- Frames, 20 a second of flight time: each aircraft's position, orientation, velocity and
+  angular velocity, engine rpm, airspeed, angle of attack, sideslip and g, fuel, controls, the
+  guns fired since the last frame,
+  each gun station's aim, damage by zone, fire and smoke, crew, engines, bombs
+  aboard, outcome and whether it is in play; balloons' position and state; ground targets'
+  state; where the frame's bombs in flight are in the bomb ring. Damage, health and fuel take a
+  byte each, with the ends exact: 255 only at 1 and above (an engine at 0.9999999999999999 is not
+  dead), 0 only at 0 and below.
+- Tracers: each as it left the gun, and the frame by which it had ended (within one frame).
+- Events: those that set off effects and sounds (`eventCodec.ts`), with their times. Radio,
+  objectives and the mission's end are left out.
+- Bounded: 30 MB in all (`BUDGET_BYTES`). The rings of events (98,304), tracers (49,152) and
+  bombs come first, about 6 MB. The bomb ring has room for every bomb aboard at take-off to fall
+  for 45 s (`BOMB_FALL_S`; at least 16,384 records, at most 8 MB), so a raid keeps all its bombs:
+  five Breguets' 160 take about 5.5 MB. The frame ring gets the rest, up to 15 minutes
+  (`WINDOW_S`). A single-seater takes about 60 bytes a frame (3 more for each gun station of the
+  flight's most crewed aircraft), so a dogfight of five keeps 15 minutes
+  in about 6 MB of frames, about 20 aircraft still fit 15 minutes, and 30 get about 10. Each ring drops its oldest records first, and
+  `startTime` is the first moment all of them still cover.
+
+**Playback** (`tapePlayer.ts`, `tracks.ts`). `TapePlayer` makes entities of the flight's own
+shapes and puts them at any time: positions by cubic Hermite from the recorded velocities,
+orientations by each sample's angular velocity blended between the two (plain slerp was off by
+half a degree in a snap roll), and everything discrete from the last sample. Tracers are flown
+from the gun with the round's own drag and gravity at the sim's step, and bombs on from the last
+sample with the sim's own `stepBomb` (drag and wind), within a millimetre of where they fell
+(`bombs.test.ts`). `advance(t, emit)` hands
+each event between the last time and `t` over once, in order; `seek(t)` moves without any.
+`tape.test.ts` flies a dogfight in Node and checks the playback against the flight at every
+fifth step: flying aircraft within 2 cm and 1° at worst (0.2° at the 99th percentile), wrecks within
+1 m (one that strikes the ground between two samples), the same after jumps in any order.
+
+**Watching** (`replaySession.ts`, `replayScene.ts`, `replayWorld.ts`). `FlightLauncher.replay`
+(`src/core/interfaces.ts`) mounts a `ReplaySession`, which builds a world renderer, the aircraft
+visuals and the audio as a flight does, and feeds them through `WorldQuery` (`replayWorld`),
+`AircraftEntity` views and `handleEvent`. Nothing is simulated again. A jump back runs
+`ReplayScene.rewind()`: `WorldRenderer.clearEffects()` takes away smoke, fire and craters, and
+each aircraft visual that shows more damage than the new time had (bullet holes, a lost wing),
+each wrecked ground target, each burnt balloon and each balloon whose observer had not yet jumped is made again. A jump asked for during that
+waits, and the last one asked for wins. The replay registers as the flight in progress
+(`activeFlight.ts`), so error recovery ends it; a failing frame or jump, or a lost graphics card, ends it
+too, and the player is back at the debrief with a note. It is silent while paused, at its end
+and in photo mode.
+
+**Cameras** (`replayCameras.ts`): orbit around any aircraft, the game's own chase and fly-by
+(`CameraRig`), the cockpit, and a free camera; a change glides over 0.8 s.
+
+**Photo mode** (`photoMode.ts`, `livePhoto.ts`, `savePicture.ts`). The world stands still,
+the HUD goes, and the camera orbits or flies free near one aircraft, with field of view and roll.
+From a paused flight it can't tell the pilot more than his views do: the camera stays within
+80 m of his own aircraft (`LIVE_REACH_M`), the lens no narrower than 45° (`LIVE_MIN_FOV`), no
+labels are drawn and no time passes; Back returns to the pause card at the same moment. From
+the replay the reach is 2 km and the lens 15°. "Save picture" draws one picture at
+`devicePixelRatio` through `WorldRenderer.resize` and reads it with `canvas.toBlob` in the same
+task, then puts the size back.
+
+**Controls.** The bar's buttons take Tab, the arrows and a controller's D-pad and A, as the
+game's other cards do (`src/ui/nav.ts`); Esc or B leaves photo mode, then the replay. With the
+controller switched off in Options, none of it reads the controller, and a flight stick never turns
+the camera. Photo mode takes the input while it is open, so the replay's camera is where it was
+when the player comes back. After the replay, the debrief's Continue has the focus.
+
+| Input | Replay | Photo mode |
+|---|---|---|
+| Drag (mouse, one finger) | Turn the camera | Turn the camera |
+| Wheel, pinch | Zoom (orbit), forward (free) | The same |
+| W A S D, R F | Fly the free camera | Fly the free camera |
+| Q E | | Roll |
+| K, or Space on the picture | Play or pause | |
+| J / L | Back or on 10 s | |
+| , / . | Slower or faster (¼× to 4×) | |
+| T / Shift+T, [ / ], LB / RB | Next or previous aircraft | Orbit or free (LB / RB) |
+| F1–F5 | Cockpit, chase, fly-by, orbit, free | |
+| P | Photo mode | |
+| Right stick, LT / RT | Turn; zoom or fly | The same |
+| X / Y | Play or pause / next camera | — / orbit or free |
+
+**Tests.** `replay/tape.test.ts` (above); `tests/e2e/replay.spec.ts`: photo mode from the pause
+card and back to the same moment, a saved PNG at the screen's size from both ways in, the
+replay's cameras, jumps and speeds, Tab order, a controller, and leaving to the debrief. With
+`REPLAY_SHOTS=<dir>` it keeps its pictures there.
 
 ## Robustness
 

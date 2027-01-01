@@ -1984,5 +1984,42 @@ Part of step 6 of the [visuals plan](docs/visuals.md#6-ground). From the air, pl
 - **The ground behind the houses is gardens in long strips,** mostly the same use and tone as the next one. Small squares in mixed tones looked like a checkerboard from the air.
 - **Hedges grow where the ground shader paints field edges,** so `src/world/fields.ts` repeats the shader's field pattern. `tools/dev/fields-vs-shader.mjs` compares the two;
   a change to either needs the other.
+- **Fields are hashed with integers.** The shader (`src/render/terrain/fieldPattern.ts`) decides everything about a furlong or a field with 32-bit integer hashes, and
+  turns strips about the furlong's own corner. So every graphics card paints the same fields, and `fields.ts` matches them. The old hash moved strips by meters from card to
+  card. `fieldPattern.dom.test.ts` fails when the two drift apart. Fields have the same kinds and sizes as before, but each place has new ones.
+- **Nothing of a place stands on an aerodrome in use.** Its field and camp (620 m) and its approaches (300 m wide, 450 m past each end) are kept clear.
+- **Loading waits only for what is near:** town tiles within the distance of their gardens and lanes, and hedges within 450 m. The rest arrives in flight.
 - **Nothing in the simulation changed.** Aircraft still can't hit houses or hedges, and the AI doesn't know them.
 - **It costs about 0.1 ms a frame** on High. Lanes, gardens and garden hedges are drawn only near a place, by preset.
+
+## D-143 — A flight is taped, and the replay draws the tape
+
+Part of step 9 of the [visuals plan](docs/visuals.md#9-showing-it-off). The older replay tools fly the mission again, and the same mission never
+goes the same way twice for a human pilot. So the flight is recorded and the replay simulates nothing
+([how it works](docs/game.md#replay-and-photo-mode)).
+
+- **Twenty samples a second, with each aircraft's turning rate.** Between samples, aircraft stay within 2 cm and 1° of where they really were.
+  Without the turning rate, orientations were up to 0.95° off, most of it in hard rolls.
+- **30 MB at most, and the last 15 minutes** of a longer flight. Recording takes about 0.3 µs for each step of the simulation and no memory while flying.
+- **Falling bombs** have their own store, sized for every bomb aboard at take-off falling for 45 s (8 MB at most), so a big raid doesn't shorten the
+  replay or lose bombs from it.
+- **Pausing changes nothing in the picture.** Only a camera that moves while time stands still, in photo mode or a paused replay, draws tracers without their smear.
+- **Jumping back** clears the effects and builds again only the aircraft, targets and balloons that show damage from later on.
+- **Photo mode in a flight can't be used to scout.** Time stands still, the camera stays within 80 m of the player's own aircraft, and it can't zoom in
+  past 45°. In a replay it may go 2 km and zoom to 15°.
+- **Airfield Defense keeps no tape.**
+
+## D-148 — Finer aircraft up close, with a clear view ahead
+
+Step 8 of the [visuals plan](docs/visuals.md#8-aircraft-up-close).
+
+- **Close-up parts are meshes of their own** whose names end in `Detail`. The distant version of an aircraft (D-142) leaves out every such mesh. It still grew by a fifth,
+  because the rounder cockpit rim and cowling close openings there too.
+- **A model may have up to 24,000 triangles.** The largest, the Gotha, has 16,096.
+- **Nothing may hide the target.** The pilot aims along the line from the eye to the point where the guns meet, 150 m ahead. `aimLine.test.ts` checks that nothing opaque crosses that line, and
+  that no more than 35% of the 2.5 degrees around it is hidden. British pilots had the Aldis sight's tube on the line itself. There it hid 60%, so ours lies 1.5 degrees below it.
+  Guns take no bullet holes, because a hole is larger than a sight and covered the target.
+- **Surface detail is in material maps,** not in triangles or shader code: wing ribs and sagging fabric in a normal map, name plates and screws in a small texture made at start-up.
+  They add nothing to the download and survive the move to WebGPU.
+- **Normals are stored as bytes,** which three reads without a decoder, and turned back into full numbers as a model loads. All models together are 17 MB, from 11 MB before this step; without it they would be 21.
+- **Instrument names, screws and sights follow general practice of the period,** not research for each type.

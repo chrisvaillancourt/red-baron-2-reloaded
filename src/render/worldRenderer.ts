@@ -334,7 +334,14 @@ export class WorldRendererImpl implements WorldRenderer {
     this.scene.add(this.sky);
   }
 
-  update(dt: number, camera: Camera, world: WorldQuery, bullets: readonly BulletView[], bombs?: readonly BombView[]): void {
+  update(
+    dt: number,
+    camera: Camera,
+    world: WorldQuery,
+    bullets: readonly BulletView[],
+    bombs?: readonly BombView[],
+    cameraMoved = false,
+  ): void {
     this.debugCameraHook?.(camera);
     camera.updateMatrixWorld();
     this.time += dt;
@@ -382,7 +389,7 @@ export class WorldRendererImpl implements WorldRenderer {
       this.clouds.update(dt, camera, world.time);
       this.cloudShadows.update(cam, world.time);
     });
-    T('effects', () => this.effects.update(dt, camera, world, bullets, bombs));
+    T('effects', () => this.effects.update(dt, camera, world, bullets, bombs, cameraMoved));
     this.syncBalloons(world, dt);
     // In-cloud whiteout: thicken fog when the camera is inside a cloud.
     const inside = this.clouds.densityAt(cam);
@@ -397,7 +404,8 @@ export class WorldRendererImpl implements WorldRenderer {
     for (const b of world.balloons) {
       const v = this.balloonVisuals.get(b.id);
       if (!v) continue;
-      syncBalloonVisual(v, b, this.time, world.groundHeightAt(b.anchor.x, b.anchor.z));
+      // Mission time: a replay jumps back in it, and a burning balloon or a parachute must follow.
+      syncBalloonVisual(v, b, world.time, world.groundHeightAt(b.anchor.x, b.anchor.z));
       const burn = balloonBurnState(v);
       if (burn && v.visible) this.effects.balloonFire(burn.pos, burn.intensity, dt);
     }
@@ -405,6 +413,10 @@ export class WorldRendererImpl implements WorldRenderer {
 
   handleEvent(e: GameEvent): void {
     this.effects.handleEvent(e);
+  }
+
+  clearEffects(): void {
+    this.effects.clear();
   }
 
   /** Dev/QA: called with the game camera just before rendering (screenshot rigs). */

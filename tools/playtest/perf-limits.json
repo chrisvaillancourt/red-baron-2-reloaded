@@ -17,7 +17,7 @@
         "triangles": 532617
       },
       "fight": {
-        "drawCalls": 350,
+        "drawCalls": 352,
         "triangles": 549159
       },
       "down": {
@@ -30,7 +30,7 @@
       },
       "woods": {
         "drawCalls": 203,
-        "triangles": 480843
+        "triangles": 494169
       },
       "hedges": {
         "drawCalls": 125,
@@ -39,16 +39,16 @@
     },
     "medium": {
       "cockpit": {
-        "drawCalls": 392,
+        "drawCalls": 396,
         "triangles": 862829
       },
       "chase": {
-        "drawCalls": 414,
+        "drawCalls": 418,
         "triangles": 869754
       },
       "fight": {
-        "drawCalls": 507,
-        "triangles": 883877
+        "drawCalls": 520,
+        "triangles": 900047
       },
       "down": {
         "drawCalls": 239,
@@ -77,7 +77,7 @@
         "triangles": 1027150
       },
       "fight": {
-        "drawCalls": 549,
+        "drawCalls": 554,
         "triangles": 1029038
       },
       "down": {

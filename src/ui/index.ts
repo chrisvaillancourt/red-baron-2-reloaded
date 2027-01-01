@@ -104,6 +104,7 @@ export function createUi(root: HTMLElement, services: GameServices, opts: UiOpti
   let screen: Screen | null = null;
   let currentId: ScreenId = opts.initialScreen ?? 'title';
   let session: 'flight' | 'defense' | null = null;
+  let replayHost: HTMLElement | null = null;
   let defenseHost: HTMLElement | null = null;
   let disposed = false;
   let visible = true;
@@ -254,6 +255,39 @@ export function createUi(root: HTMLElement, services: GameServices, opts: UiOpti
     }
   }
 
+  /** The replay of the last flight, over the screen that offered it (the debrief), which waits beneath. */
+  async function watch(): Promise<void> {
+    const replay = services.launcher.replay;
+    if (disposed || session || !replay?.available()) return;
+    session = 'flight';
+    const host = h('div', { class: 'rb-flight-host', dataset: { session: 'replay' } });
+    replayHost = host;
+    (opts.flightHost ?? document.body).append(host);
+    layer.hidden = true;
+    nav.setActive(false);
+    services.audio.playMusic('none');
+    try {
+      await replay.watch(services.getSettings(), host);
+    } catch (err) {
+      console.error('[ui] replay failed', err);
+      if (!disposed) toast('The replay stopped.');
+    } finally {
+      host.remove();
+      replayHost = null;
+      session = null;
+      if (!disposed) {
+        layer.hidden = !visible;
+        nav.setActive(visible);
+        services.audio.playMusic(screen?.music ?? 'menu');
+        // The screen's own next step (the debrief's Continue), not "Watch the flight" again.
+        requestAnimationFrame(() => {
+          if (disposed || session || !visible) return;
+          nav.focusFirst(layer.querySelector<HTMLElement>('[data-autofocus]'));
+        });
+      }
+    }
+  }
+
   async function defend(options: DefenseOptions): Promise<DefenseResult | null> {
     if (disposed || session) return null;
     const launcher = services.defense;
@@ -309,6 +343,8 @@ export function createUi(root: HTMLElement, services: GameServices, opts: UiOpti
     toast,
     fly,
     defend,
+    canWatch: () => !!services.launcher.replay?.available(),
+    watch,
   };
 
   // UI sounds + audio unlock on first gesture.
@@ -359,6 +395,7 @@ export function createUi(root: HTMLElement, services: GameServices, opts: UiOpti
         if (session === 'defense') abortActiveDefense(new Error('Defense menu disposed'));
       } finally {
         defenseHost?.remove();
+        replayHost?.remove();
         screen?.dispose?.();
         nav.dispose();
         unsubPad();

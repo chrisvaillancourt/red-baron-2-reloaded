@@ -189,11 +189,25 @@ export interface WorldRenderer {
   setEnvironment(date: string, timeOfDay: TimeOfDay, weather: Weather): void;
   /**
    * Stream terrain tiles and update effects around the camera. `bombs` (optional): the
-   * combat system's bombs in flight (`CombatSystem.bombs`), drawn as they fall.
+   * combat system's bombs in flight (`CombatSystem.bombs`), drawn as they fall. `cameraMoved`
+   * (optional): the camera moves while time stands still (photo mode, a paused replay), so tracers
+   * are drawn without the eye's persistence; an ordinary pause leaves it false.
    */
-  update(dt: number, camera: Camera, world: WorldQuery, bullets: readonly BulletView[], bombs?: readonly BombView[]): void;
+  update(
+    dt: number,
+    camera: Camera,
+    world: WorldQuery,
+    bullets: readonly BulletView[],
+    bombs?: readonly BombView[],
+    cameraMoved?: boolean,
+  ): void;
   /** Feed game events to the effects system (explosions, smoke, hits, flak). */
   handleEvent(e: GameEvent): void;
+  /**
+   * Take away every effect in flight and on the ground: smoke, fire, flashes, tracers' trails and
+   * bomb craters (optional). A replay that jumps back calls it, so nothing from later is left.
+   */
+  clearEffects?(): void;
   render(camera: Camera): void;
   /**
    * Display-space post effects applied by render() (optional; absent or null when the
@@ -220,6 +234,8 @@ export interface AircraftVisual {
   readonly stationEyes?: ReadonlyMap<CrewStationId, Vector3>;
   /** Swing a station's gun ring and barrels to point along `aimBody` (body-frame unit vector). */
   setStationAim?(station: CrewStationId, aimBody: Vector3): void;
+  /** Put a station's guns back to that station's own rest pose (an aft gun rests facing aft). */
+  stowStation?(station: CrewStationId): void;
   /**
    * The camera is at this crew station's eye (null: at none): hide the figure of the crew
    * member who works it, as `setCockpitView` hides the pilot. Other figures stay visible.
@@ -254,7 +270,7 @@ export interface AudioEngine {
   /** The bullets in flight, every frame after updateFlight: the enemy's are heard going past the listener. */
   updateBullets?(bullets: readonly BulletView[]): void;
   handleEvent(e: GameEvent, listenerPos: Vector3): void;
-  /** Stop all in-flight loops (engine drones, wind). */
+  /** Fall silent: stop all in-flight loops (engine drones, wind) and the one-shots still to be heard. */
   stopFlight(): void;
 }
 
@@ -292,6 +308,16 @@ export interface CampaignService {
 export interface FlightLauncher {
   /** Mount a flight in the container and resolve with the result when it ends. */
   fly(mission: MissionDefinition, settings: GameSettings, container: HTMLElement): Promise<MissionResult>;
+  /** The last flight that ended, on tape (optional: tools without it offer no replay). */
+  readonly replay?: ReplayLauncher;
+}
+
+/** Watching the last flight again (src/game/replay). */
+export interface ReplayLauncher {
+  /** Is there a flight to watch? */
+  available(): boolean;
+  /** Mount the replay in the container; resolves when the player leaves it. */
+  watch(settings: GameSettings, container: HTMLElement): Promise<void>;
 }
 
 /** Service locator handed to UI screens. */
