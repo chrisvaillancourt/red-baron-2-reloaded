@@ -247,7 +247,10 @@ export type CrownStyle = 'cards' | 'clumps';
 /** The style High and Ultra draw. */
 export const LEAFY_STYLE: CrownStyle = 'cards';
 
-/** A mass of leaves: an ellipsoid (radii, centre) with its clumps' count and size as a share of the mass. */
+/**
+ * A mass of leaves: an ellipsoid (radii, centre) with its clumps' count and size as a share of the mass. Sizes are a tenth
+ * smaller than the first leafy crowns', for a fifth less card area to shade: the look from 25 and 60 m is the same.
+ */
 interface Mass {
   r: [number, number, number];
   c: [number, number, number];
@@ -298,10 +301,10 @@ const SPECIES: Record<TreeKind, Species> = {
       { r0: 0.05, r1: 0.12, len: 3.0, tilt: 0.5, yaw: 4.4, at: [0, 3.4, 0] },
     ],
     masses: [
-      { r: [2.2, 2.4, 2.1], c: [0.1, 6.5, 0.0], clumps: 13, size: 0.5 },
-      { r: [1.8, 1.9, 1.7], c: [-1.4, 4.9, 0.4], clumps: 9, size: 0.52 },
-      { r: [1.7, 2.0, 1.7], c: [1.4, 5.3, 0.5], clumps: 9, size: 0.52 },
-      { r: [1.8, 1.8, 1.6], c: [0.2, 4.7, -1.3], clumps: 7, size: 0.56 },
+      { r: [2.2, 2.4, 2.1], c: [0.1, 6.5, 0.0], clumps: 13, size: 0.45 },
+      { r: [1.8, 1.9, 1.7], c: [-1.4, 4.9, 0.4], clumps: 9, size: 0.468 },
+      { r: [1.7, 2.0, 1.7], c: [1.4, 5.3, 0.5], clumps: 9, size: 0.468 },
+      { r: [1.8, 1.8, 1.6], c: [0.2, 4.7, -1.3], clumps: 7, size: 0.504 },
     ],
     seed: 11,
     low: -0.65,
@@ -328,8 +331,8 @@ const SPECIES: Record<TreeKind, Species> = {
       { r0: 0.03, r1: 0.07, len: 2.3, tilt: 0.4, yaw: 4.7, at: [0, 2.5, -0.1] },
     ],
     masses: [
-      { r: [1.6, 1.4, 1.6], c: [0, 4.5, 0], clumps: 15, size: 0.4 },
-      { r: [1.0, 0.9, 1.0], c: [0.2, 5.6, -0.2], clumps: 5, size: 0.55 },
+      { r: [1.6, 1.4, 1.6], c: [0, 4.5, 0], clumps: 15, size: 0.36 },
+      { r: [1.0, 0.9, 1.0], c: [0.2, 5.6, -0.2], clumps: 5, size: 0.495 },
     ],
     seed: 41,
     low: -0.55,
@@ -342,8 +345,8 @@ const SPECIES: Record<TreeKind, Species> = {
       { r0: 0.04, r1: 0.09, len: 1.6, tilt: 0.7, yaw: 2.9, at: [0, 1.35, 0] },
     ],
     masses: [
-      { r: [1.4, 1.1, 1.4], c: [-0.3, 3.1, 0.2], clumps: 10, size: 0.46 },
-      { r: [1.2, 1.0, 1.2], c: [0.6, 2.8, -0.4], clumps: 8, size: 0.46 },
+      { r: [1.4, 1.1, 1.4], c: [-0.3, 3.1, 0.2], clumps: 10, size: 0.414 },
+      { r: [1.2, 1.0, 1.2], c: [0.6, 2.8, -0.4], clumps: 8, size: 0.414 },
     ],
     seed: 17,
     low: -0.5,
@@ -612,18 +615,17 @@ export const LEAF_COVER = 0.74;
 
 /**
  * The leaf cards' cutout: a ragged, round clump in each unit square of uv, eaten at its edge by two scales of noise
- * (`leaves`, the leaf-sized noise, breaks its edge into leaves), and inside it single leaves of about 15 cm with
- * sky between them (LEAVES_ACROSS). 1 inside, 0 outside, each edge about a pixel wide (the derivative), which
+ * (the second is `leaves`, which also breaks its edge into leaves), and inside it single leaves of about 15 cm with
+ * sky between them, where `leaves` is low. 1 inside, 0 outside, each edge about a pixel wide (the derivative), which
  * alpha-to-coverage turns into partly covered samples: no hard stair-step to shimmer in motion. Where a leaf
  * shrinks to under about a pixel the leaves give way to their mean cover (LEAF_COVER), so a far card keeps the
  * same share of sky and doesn't sparkle. Solid parts have uv (0.5, 0.5), the middle of a square, where the mask is 1.
+ * Two noise lookups a pixel: `leaves` (leafNoise) is the card's one leaf-sized noise, shared with its shading.
  */
 export function leafMask(p: Node<'vec2'>, leaves: Node<'float'>): Node<'float'> {
   const f = fract(p).sub(0.5).mul(2);
   const d2 = dot(f, f);
-  const n = n2(p.mul(4.3))
-    .mul(0.6)
-    .add(n2(p.mul(11.7).add(3.7)).mul(0.4));
+  const n = n2(p.mul(4.3)).mul(0.6).add(leaves.mul(0.4));
   const v = float(0.92)
     .sub(d2)
     .sub(n.sub(0.5).mul(1.1))
@@ -634,10 +636,9 @@ export function leafMask(p: Node<'vec2'>, leaves: Node<'float'>): Node<'float'> 
       .mul(0.6)
       .add(0.5),
   );
-  // Single leaves: where a leaf-sized noise is low there is a hole. Solid parts sit at uv 0.5 of a
+  // Single leaves: where the leaf-sized noise is low there is a hole. Solid parts sit at uv 0.5 of a
   // square, a lattice point of the noise, far above the holes' threshold.
-  const q = p.mul(LEAVES_ACROSS);
-  const lv = n2(q).sub(0.4);
+  const lv = leaves.sub(0.4);
   const leaf = saturate(
     lv
       .div(max(fwidth(lv), 1e-4))
@@ -645,19 +646,22 @@ export function leafMask(p: Node<'vec2'>, leaves: Node<'float'>): Node<'float'> 
       .add(0.5),
   );
   // Leaves per pixel: from a leaf of two pixels down to one the leaves give way to their mean cover.
-  const small = smoothstep(0.5, 1.0, length(fwidth(q)));
+  const small = smoothstep(0.5, 1.0, length(fwidth(p)).mul(LEAVES_ACROSS));
   return clump.mul(mix(leaf, float(LEAF_COVER), small));
 }
 
-/** The leaf-sized noise of a card, shared by its cutout and its shading. Solid parts get a constant. */
-const leafNoise = () => n2(uv().mul(27.3).add(1.7));
+/**
+ * The leaf-sized noise of a card (LEAVES_ACROSS to a card), shared by its cutout's edge, its holes and its shading: a
+ * leaf is lighter in its middle and darker toward the sky around it.
+ */
+const leafNoise = () => n2(uv().mul(LEAVES_ACROSS));
 
 /**
  * How much of a leaf card is drawn as it turns from the eye: whole down to about 66 degrees off face-on, nothing
  * past about 83, so no card is ever seen edge-on as a flat plate. From the card's own face (its screen-space
- * derivatives), since its normal is the crown's. And nothing within a metre and a half of the eye, all from four metres.
+ * derivatives), since its normal is the crown's.
  */
-export const CARD_FADE = { edgeOn: 0.12, whole: 0.4, near: 1.5, nearWhole: 4 };
+export const CARD_FADE = { edgeOn: 0.12, whole: 0.4 };
 
 /** A tree's own lean, height and bulges, from its instance: no two trees of a batch have the same outline. */
 export const TREE_VARIETY = { lean: 0.05, height: 0.1, bulge: 0.7 };
@@ -721,7 +725,7 @@ class LeafyTreeMaterial extends MeshStandardNodeMaterial {
  * cache key carries `alphaToCoverage && currentSamples > 0`).
  *
  * `leafy` (High and Ultra, whose shapes are `leafyTreeGeometry`): the leaf cards are cut out by `leafMask` and faded
- * as they turn edge-on or come close (CARD_FADE), by coverage where there are samples and by a discard where there
+ * as they turn edge-on (CARD_FADE), by coverage where there are samples and by a discard where there
  * are none; they are lit by the crown's normals on both sides, without specular; crowns glow where the eye looks
  * toward the sun through them (LEAF_GLOW); and each tree is bent its own way (TREE_VARIETY). Without it the
  * material is as it was, so Low and Medium pay for none of it.
@@ -745,9 +749,7 @@ export function treeMaterial(leafy = false): TreeMaterial {
     const samples = builder.renderer.currentSamples > 0;
     if (!leaves) return samples ? bareAlpha : float(1);
     const facing = abs(dot(normalFlat, positionView.normalize()));
-    const fade = smoothstep(CARD_FADE.edgeOn, CARD_FADE.whole, facing).mul(
-      smoothstep(CARD_FADE.near, CARD_FADE.nearWhole, positionView.length()),
-    );
+    const fade = smoothstep(CARD_FADE.edgeOn, CARD_FADE.whole, facing);
     const m = leafMask(uv(), leaves).mul(mix(float(1), fade, onCard));
     if (samples) return m.mul(bareAlpha);
     Discard(m.lessThan(0.5));
