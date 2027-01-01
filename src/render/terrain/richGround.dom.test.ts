@@ -104,4 +104,29 @@ describe('rich ground over the inside of fields', () => {
       expect(largest(none, await draw()).red).toBeGreaterThan(0.01);
     }
   });
+
+  it('hay raises no swaths or haycocks in towns, woods or the churned belt, as the other crops', async () => {
+    u.setPalette(PALETTES.summer);
+    setState({});
+    mask.value.set(0, 0, 0, 1);
+    px.value = FINEST;
+    for (const l of [
+      [0, 1, 0, 0],
+      [1, 0, 0, 0],
+      [0, 0, 1, 0],
+    ] as const) {
+      land.value.set(l[0], l[1], l[2], l[3]);
+      u.kinds.fill(CROP_KINDS.indexOf('grain'));
+      const grain = await draw();
+      u.kinds.fill(CROP_KINDS.indexOf('hay'));
+      const hay = await draw();
+      expect(largest(grain, hay).bump, `land ${l.join(',')}`).toBeLessThan(1e-4);
+    }
+    // In open country hay has its relief.
+    land.value.set(0, 0, 0, 0);
+    u.kinds.fill(CROP_KINDS.indexOf('grain'));
+    const grain = await draw();
+    u.kinds.fill(CROP_KINDS.indexOf('hay'));
+    expect(largest(grain, await draw()).bump).toBeGreaterThan(0.1);
+  });
 });

@@ -902,7 +902,12 @@ function fieldsRich(ctx: Ctx): void {
       const sw = stripes(a, hP, 0.6, px).mul(share).toVar();
       const d = sw.sub(float(1.2).div(hP).mul(share));
       fieldCol.mulAssign(vec3(1).sub(vec3(0.2, 0.12, 0.22).mul(d)));
-      ctx.bump.addAssign(sw.mul(0.12).mul(fade(px, 1, 3)));
+      ctx.bump.addAssign(
+        sw
+          .mul(0.12)
+          .mul(fade(px, 1, 3))
+          .mul(tillK),
+      );
       If(cocks.and(px.lessThan(3)), () => {
         const g = vec2(a, b).div(9).toVar();
         const cell = floor(g);
@@ -915,7 +920,7 @@ function fieldsRich(ctx: Ctx): void {
           .mul(fade(px, 1.2, 3))
           .toVar();
         fieldCol.mulAssign(float(1).sub(cock.mul(0.2)));
-        ctx.bump.addAssign(cock.mul(0.8));
+        ctx.bump.addAssign(cock.mul(0.8).mul(tillK));
       });
     })
     .ElseIf(kind.lessThan(3.5), () => {
@@ -938,7 +943,7 @@ function fieldsRich(ctx: Ctx): void {
           .sub(0.5)
           .mul(fade(px, 0.35, 0.9));
         fieldCol.mulAssign(cl.mul(0.3).add(1));
-        ctx.bump.addAssign(cl.mul(0.06));
+        ctx.bump.addAssign(cl.mul(0.06).mul(tillK));
       });
       // Chalk shows on the crowns of the lands, as faint streaks along the plowing, in Artois only (north of the
       // Somme's loam, south of Flanders' clay): warm off-white, never a grey patch.
