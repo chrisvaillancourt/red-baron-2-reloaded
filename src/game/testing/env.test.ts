@@ -58,6 +58,18 @@ describe('selectSets', () => {
     expect(got[1]).toBe(a);
   });
 
+  it('takes a setup that two sets share once, under its first name', () => {
+    const named = {
+      first: [{ label: 'plain', n: 1 }],
+      second: [
+        { label: 'none', n: 1 },
+        { label: 'two', n: 2 },
+      ],
+    };
+    expect(selectSets('AI_TH_SET', 'first,second', named).map((s) => s.label)).toEqual(['plain', 'two']);
+    expect(selectSets('AI_TH_SET', 'second', named).map((s) => s.label)).toEqual(['none', 'two']);
+  });
+
   it('throws on an unknown name, naming the variable and the choices', () => {
     expect(() => selectSets('AI_TH_SET', 'mirorr', table)).toThrow('AI_TH_SET has unknown set "mirorr"; use mirror, low.');
     expect(() => selectSets('AI_TH_SET', '', table)).toThrow(/unknown set ""/);

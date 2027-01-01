@@ -189,7 +189,8 @@ export const RAID_SETS: Record<string, SurveySetup[]> = {
     }),
   ],
   escort: [0, 1, 2, 4].map((n) =>
-    raidSetup(`dh4+2 v 3 reg d.v, ${n} se5a escort`, 'albatros_dv', { escortCount: n, escortAircraft: 'se5a' }),
+    // Without an escort this is `default`'s first raid: the same setup, so that choosing both sets flies it once.
+    raidSetup(`dh4+2 v 3 reg d.v, ${n} se5a escort`, 'albatros_dv', n ? { escortCount: n, escortAircraft: 'se5a' } : {}),
   ),
 };
 
