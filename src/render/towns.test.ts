@@ -1,6 +1,7 @@
-import { Vector3 } from 'three';
+import { Group, InstancedMesh, Vector3, type Material } from 'three';
 import { describe, expect, it } from 'vitest';
-import { gableRoof, spireGeometry } from './towns';
+import { QUALITY } from './quality';
+import { TownLayer, gableRoof, spireGeometry } from './towns';
 
 describe('gableRoof', () => {
   it('faces every triangle outward, so the roof is visible from outside with front-face culling', () => {
@@ -38,5 +39,27 @@ describe('spireGeometry', () => {
       expect(n.dot(new Vector3(centroid.x, 0, centroid.z)), `triangle ${t}`).toBeGreaterThan(0);
       expect(n.y, `triangle ${t}`).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('TownLayer stand-ins', () => {
+  it('has a hidden stand-in for every kind of mesh a tile makes, so prewarm builds their pipelines', () => {
+    const layer = new TownLayer('1917-06-01', QUALITY.low);
+    const one = (colors: boolean) => ({ m: new Float32Array(16), c: colors ? new Float32Array(3) : null, n: 1 });
+    const tile = { key: 't', group: new Group(), built: false, requested: false, cx: 0, cz: 0 };
+    const data = { walls: one(true), roofs: one(true), ruins: one(true), churches: one(false), ruinedChurches: one(false) };
+    (layer as unknown as { addTile(t: unknown, d: unknown): void }).addTile(tile, data);
+    const key = (m: InstancedMesh) => `${m.geometry.uuid}|${(m.material as Material).uuid}|${m.instanceColor !== null}|${m.receiveShadow}`;
+    const meshes = (g: Group) => g.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh);
+    const standIns = meshes(layer.group).filter((m) => m.name === 'stand-in');
+    const drawn = meshes(tile.group);
+    expect(drawn).toHaveLength(5);
+    for (const m of drawn) expect(standIns.map(key), m.name).toContain(key(m));
+    expect(standIns.every((m) => !m.visible && m.count === 0)).toBe(true);
+    // No material is drawn both with and without instance colours (three would re-derive its shader every draw).
+    const uses = new Map<unknown, Set<boolean>>();
+    for (const m of drawn) uses.set(m.material, (uses.get(m.material) ?? new Set()).add(m.instanceColor !== null));
+    for (const s of uses.values()) expect(s.size).toBe(1);
+    layer.dispose();
   });
 });

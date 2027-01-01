@@ -19,6 +19,7 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FacadeMaterial, RoofTileMaterial } from './facades';
 import type { QualityPreset } from './quality';
+import { warmsWithStandIns } from './prewarm';
 import { StillGroup } from './stillGroup';
 import { buildTownTile, TILE, type InstanceSet, type TownTileData, type TownTileRequest } from './townTiles';
 import { WorkerPool } from './workerPool';
@@ -158,10 +159,22 @@ export class TownLayer {
   private readonly churchMat = new MeshStandardMaterial({ roughness: 0.9, vertexColors: true });
   /** Ruins share the wall look without windows (their walls are broken stubs). */
   private readonly ruinMat = new MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
+  /**
+   * Ruined churches have no instance colours, so they get their own copy: one material drawn both with and
+   * without them makes three re-derive its shader for every draw.
+   */
+  private readonly ruinedChurchMat = this.ruinMat.clone();
+  /**
+   * A hidden, empty stand-in of each kind of mesh a tile can hold (geometry, material, instance colours, shadows),
+   * so that warming up the shaders (`prewarm.ts`) builds every pipeline the tiles can need. Without them, a tile
+   * that came in flight with the first church or ruined church in range built its pipelines in a frame of the
+   * flight: three on Low in the perf check's fight.
+   */
+  private readonly standIns: InstancedMesh[] = [];
 
   /** Lit materials, for renderer-wide shading such as cloud shadows. */
   litMaterials(): Material[] {
-    return [this.wallMat, this.roofMat, this.churchMat, this.ruinMat];
+    return [this.wallMat, this.roofMat, this.churchMat, this.ruinMat, this.ruinedChurchMat];
   }
   private date: string;
   /** Tile placement runs in a worker: a city tile takes longer than a frame has to spare. */
@@ -179,6 +192,17 @@ export class TownLayer {
   ) {
     this.date = date;
     this.group.name = 'towns';
+    for (const [geo, mat, colors, shadows] of this.kinds()) {
+      const m = new InstancedMesh(geo, mat, 1);
+      if (colors) m.setColorAt(0, new Color(1, 1, 1));
+      m.count = 0;
+      m.visible = false;
+      m.receiveShadow = shadows;
+      m.name = 'stand-in';
+      this.standIns.push(m);
+      this.group.add(m);
+    }
+    warmsWithStandIns(this.group, this.standIns);
     this.pool = new WorkerPool({
       name: 'towns',
       workers: 1,
@@ -260,6 +284,17 @@ export class TownLayer {
     this.buildMaxMs = Math.max(this.buildMaxMs, performance.now() - tb);
   }
 
+  /** What a tile holds, in the order of its sets: geometry, material, instance colours, receives shadows. */
+  private kinds(): [BufferGeometry, Material, boolean, boolean][] {
+    return [
+      [this.wallGeo, this.wallMat, true, true],
+      [this.roofGeo, this.roofMat, true, true],
+      [this.ruinGeo, this.ruinMat, true, true],
+      [this.churchGeo, this.churchMat, false, false],
+      [this.ruinGeo, this.ruinedChurchMat, false, false],
+    ];
+  }
+
   private addTile(t: Tile, d: TownTileData): void {
     t.built = true;
     const add = (geo: BufferGeometry, mat: Material, s: InstanceSet, shadows: boolean) => {
@@ -271,16 +306,14 @@ export class TownLayer {
       im.receiveShadow = shadows;
       t.group.add(im);
     };
-    add(this.wallGeo, this.wallMat, d.walls, true);
-    add(this.roofGeo, this.roofMat, d.roofs, true);
-    add(this.ruinGeo, this.ruinMat, d.ruins, true);
-    add(this.churchGeo, this.churchMat, d.churches, false);
-    add(this.ruinGeo, this.ruinMat, d.ruinedChurches, false);
+    const sets = [d.walls, d.roofs, d.ruins, d.churches, d.ruinedChurches];
+    this.kinds().forEach(([geo, mat, , shadows], i) => add(geo, mat, sets[i], shadows));
     this.group.add(t.group);
   }
 
   dispose(): void {
     this.pool.dispose();
+    for (const m of this.standIns) m.dispose();
     this.pendingCount = 0;
   }
 }
