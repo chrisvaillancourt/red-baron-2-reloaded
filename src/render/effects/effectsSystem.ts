@@ -687,7 +687,7 @@ export class EffectsSystem {
   /** Per-frame fire and smoke on a falling, burning balloon wreck (intensity 1 → 0). */
   balloonFire(p: Vector3, intensity: number, dt: number): void {
     if (intensity <= 0) return;
-    // Strong enough to light the ground and the rigging, not so strong that it turns its own black smoke tan.
+    // Strong enough to light the ground and the rigging; at 4000 it lit its own black smoke tan.
     this.fireLights.add(p.x, p.y, p.z, 2500 * intensity, 150, FIRE_LIGHT, 3.7);
     // Rolling fire: round puffs of uneven size (no stretch, so no streaks), spun and thrown outward as they rise,
     // so the fire boils up the envelope; the hottest at the heart, the outer ones cooler, all cooling to dark red
