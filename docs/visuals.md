@@ -18,7 +18,8 @@ Seen in captures of `e27e986` on High:
 4. **Bright things aren't bright.** Colors are squeezed to screen range before the glow is added (D-123), so the sun,
    fire and tracers lose their intensity.
 5. **The ground looks flat.** Despite procedural crop rows and furrows, fields read as blocks of color from the air,
-   scattered trees look like lollipops, and towns are conspicuous stars of houses.
+   scattered trees look like lollipops, and towns are conspicuous stars of houses. (Trees have leafy crowns on High
+   since D-151.)
 6. **Fire and smoke look small** at fighting distances and light nothing around them.
 
 ## Evidence
@@ -204,7 +205,10 @@ together with step 6, in the scenery batches.
 **Done: villages, towns and hedgerows** (D-147). Houses stand along streets and around blocks, with gardens behind them, and real hedges grow along the
 field edges that the ground already showed.
 
-Still to do: real tree shapes, field and soil textures, and snow and wet ground.
+**Done: tree shapes** (D-151). On High and Ultra every kind of tree has its own leafy crown of cut-out leaf cards over dark
+cores, with sky between the clumps, limbs showing through and a glow with the sun behind it. Low and Medium keep solid crowns.
+
+Still to do: field and soil textures, snow and wet ground, and woods with a ragged edge of shrubs (H-60).
 Textures come from our own Blender pipeline, which ends D-029's "no texture assets". Also fixes the stepped crater walls (H-32).
 Because the ground is painted once, a richer pattern costs little per frame.
 

@@ -2064,3 +2064,26 @@ Step 8 of the [visuals plan](docs/visuals.md#8-aircraft-up-close).
   They add nothing to the download and survive the move to WebGPU.
 - **Normals are stored as bytes,** which three reads without a decoder, and turned back into full numbers as a model loads. All models together are 17 MB, from 11 MB before this step; without it they would be 21.
 - **Instrument names, screws and sights follow general practice of the period,** not research for each type.
+
+## D-151 — Trees have leafy crowns of cut-out leaf cards
+
+Step 6 of the [visuals plan](docs/visuals.md#6-ground). Scattered trees looked like lollipops, and woods from above like a bed of green balls.
+
+- **On High and Ultra each kind of tree has its own leafy shape** (`leafyTreeGeometry` in `src/render/treeShapes.ts`): an oak or elm for woods and
+  hedges, a Lombardy poplar, a pollard willow and an apple tree. A crown is a few masses of leaves; each is a dark core (a twenty-sided ball) inside a
+  cluster of clumps, and each clump is three crossed quads. 138 to 278 triangles, against 184 to 384 before. Low and Medium keep their solid crowns
+  and material: they pay nothing for the cutout.
+- **The cutout is made in the shader, with no texture:** two scales of noise eat a round clump's edge and a third breaks it into leaves and shades them
+  (`leafMask`). Its edge is a pixel wide and becomes coverage in the multisampled target (alpha-to-coverage, which the tree material already had for
+  winter), so it doesn't stair-step and shimmer in motion. Without multisampling it is a discard. D-029's "no texture assets" still holds for trees.
+- **Leaves lit from behind glow** a little in the sun's light when the eye looks toward the sun through them (`LEAF_GLOW`, `setTreeSun`).
+- **Sizes:** every leafy crown fills the box of the simple shape it replaces, which the far trees and shadow stand-ins were made for. The world gives a
+  tree only its place, turn and scale, and the sim collides with no tree; placement is unchanged. The far broadleaf is sized to the leafy one, and on
+  High poplars get a far shape of their own, tall and narrow. Shadow stand-ins are a ball for each mass.
+- **Rejected: clumps of small solid balls** (the same layout, each clump a jittered twenty-sided ball), built and pictured beside the cards in the same
+  scenes: 382 triangles for a broadleaf, and it still read as a heap of balls, with faceted outlines and no sky between the clumps.
+- **Not tried: a mask texture from Blender.** The procedural mask needed no asset, loader or mipmaps, and costs three value-noise lookups a fragment.
+- **Cost** (`perf:layers` on the M3 Max, WebGPU, against `feat/visuals-next`): High woods 2.82 → 2.95 ms a drawing, the trees' share 0.54 → 0.74 ms, with
+  fewer triangles (3.18 M → 2.94 M): the cutout's fragments cost more than the triangles saved. High fight 2.94 → 2.95 ms. Low woods 0.56 → 0.58 ms,
+  the trees' share 0.03 in both (noise). No main-thread cost. `perf:counts` is within its limits and compiles no shader after loading on every preset.
+  The shapes take 2 to 9 ms to make at start-up.
