@@ -395,6 +395,10 @@ export class WorldRendererImpl implements WorldRenderer {
     this.effects.handleEvent(e);
   }
 
+  clearEffects(): void {
+    this.effects.clear();
+  }
+
   /** Dev/QA: called with the game camera just before rendering (screenshot rigs). */
   private readonly craterGrids = new CraterGridLoader();
   /** Raw CPU ms per subsystem for the most recent frame (hitch diagnosis). */

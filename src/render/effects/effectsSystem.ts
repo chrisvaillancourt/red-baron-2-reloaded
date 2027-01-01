@@ -813,6 +813,17 @@ export class EffectsSystem {
     this.glow.update(dt, this.wind, camera, false);
   }
 
+  /** Nothing left in flight or on the ground (a replay jumping back). */
+  clear(): void {
+    this.smoke.clear();
+    this.glow.clear();
+    this.bombs.clear();
+    this.fires.length = 0;
+    this.emitAcc.clear();
+    this.lastPos.clear();
+    this.exhaustAcc.clear();
+  }
+
   dispose(): void {
     this.smoke.dispose();
     this.glow.dispose();

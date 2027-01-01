@@ -194,6 +194,12 @@ export class ParticlePool {
     return this.n;
   }
 
+  /** Drop every particle. */
+  clear(): void {
+    this.n = 0;
+    this.geo.instanceCount = 0;
+  }
+
   spawn(s: ParticleSpawn): void {
     let i: number;
     if (this.n < this.cap) i = this.n++;

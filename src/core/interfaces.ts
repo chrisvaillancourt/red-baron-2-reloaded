@@ -194,6 +194,11 @@ export interface WorldRenderer {
   update(dt: number, camera: Camera, world: WorldQuery, bullets: readonly BulletView[], bombs?: readonly BombView[]): void;
   /** Feed game events to the effects system (explosions, smoke, hits, flak). */
   handleEvent(e: GameEvent): void;
+  /**
+   * Take away every effect in flight and on the ground: smoke, fire, flashes, tracers' trails and
+   * bomb craters (optional). A replay that jumps back calls it, so nothing from later is left.
+   */
+  clearEffects?(): void;
   render(camera: Camera): void;
   /**
    * Display-space post effects applied by render() (optional; absent or null when the
