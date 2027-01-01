@@ -115,7 +115,8 @@ async function runAction(page: Page, action: string) {
   await waitFrames(page); // The queued edge runs on the next frame.
 }
 
-test('controller flight: ownership, pause and Flight actions, hints, release and replay', async ({ browser, baseURL }) => {
+/** Open the game with the controller stub, run the test, and fail it on any error the page threw. */
+async function withController(browser: Browser, baseURL: string | undefined, run: (page: Page) => Promise<void>) {
   const context = await controllerContext(browser, baseURL);
   const errors: string[] = [];
   try {
@@ -124,6 +125,15 @@ test('controller flight: ownership, pause and Flight actions, hints, release and
     await page.goto('/');
     await page.waitForFunction(() => !!window.__rb2?.services, undefined, { timeout: 30_000 });
     await waitFrames(page); // The title's navigation pins pad 1.
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}
+
+test('controller flight: ownership, hints, pause and Flight actions, release', async ({ browser, baseURL }) => {
+  await withController(browser, baseURL, async (page) => {
     // A lower-index standard pad appears and is busy; the menu pad holds RT and stick through launch.
     await page.evaluate(() => Object.assign(navigator.getGamepads()[0]!, { connected: true }));
     await hold(page, [7], true, 0);
@@ -168,37 +178,6 @@ test('controller flight: ownership, pause and Flight actions, hints, release and
       expect((await flight(page)).mode).toBe(before.mode); // B did not also switch the view
     });
 
-    await test.step('each action group dispatches exactly once', async () => {
-      // Views & targets: one chase toggle, not chase then orbit.
-      const mode = (await flight(page)).mode;
-      await runAction(page, 'viewChase');
-      expect((await flight(page)).mode).toBe(mode === 'chase' ? 'orbit' : 'chase');
-      await page.evaluate(() => window.__rb2!.session!.command('viewCockpit'));
-      // Navigation & time: the map opens (a second dispatch would close it); B closes it.
-      await runAction(page, 'map');
-      await expect(page.locator('.hud-map')).toBeVisible();
-      await tap(page, 1);
-      await expect(page.locator('.hud-map')).toHaveCount(0);
-      // Crew & weapons: one seat forward; the hint follows, and B hands back to the pilot.
-      await runAction(page, 'stationNext');
-      expect((await flight(page)).station).toBe('observer');
-      await expect(page.locator('.hud-hint')).toContainText('Gunner: left stick aims');
-      await tap(page, 1);
-      await expect.poll(async () => (await flight(page)).station).toBe('pilot');
-      await expect(page.locator('.hud-hint')).toContainText('Pilot: left stick flies');
-      // Engine.
-      await runAction(page, 'throttleCut');
-      await expect.poll(async () => (await flight(page)).throttle).toBe(0);
-      // Wingmen: one refusal message without wingmen.
-      await runAction(page, 'wingmenFormUp');
-      await expect(page.locator('.hud-msg', { hasText: 'no wingmen' })).toHaveCount(1);
-      // Flight: one HUD toggle.
-      await runAction(page, 'toggleHud');
-      await expect(page.locator('.rb-hud')).toBeHidden();
-      await runAction(page, 'toggleHud');
-      await expect(page.locator('.rb-hud')).toBeVisible();
-    });
-
     await test.step('disconnect and blur release held controls until a fresh press', async () => {
       await hold(page, [7], true, 1);
       expect((await flight(page)).fire).toBe(true);
@@ -216,27 +195,61 @@ test('controller flight: ownership, pause and Flight actions, hints, release and
       expect((await flight(page)).fire).toBe(false);
       await hold(page, [7], false, 1);
     });
+  });
+});
 
-    await test.step('teardown into the debrief, then a replayed flight binds afresh', async () => {
-      await end(page);
-      await expect(page.locator('.rb-hud')).toHaveCount(0);
-      await tap(page, 0); // A stale session's HUD and callbacks are gone: nothing may throw.
-      await fly(page);
-      await waitFrames(page, 6);
-      const mode = (await flight(page)).mode;
-      await runAction(page, 'viewChase');
-      expect((await flight(page)).mode).toBe(mode === 'chase' ? 'orbit' : 'chase');
-      await page.screenshot({ path: 'test-results/controller-flight/after-replay.png' });
-      await openActions(page);
-      await page.screenshot({ path: 'test-results/controller-flight/actions-card.png' });
-      await tap(page, 1);
-      await tap(page, 1);
-      await end(page);
-    });
-    expect(errors).toEqual([]);
-  } finally {
-    await context.close();
-  }
+test('controller flight: each action group dispatches exactly once', async ({ browser, baseURL }) => {
+  await withController(browser, baseURL, async (page) => {
+    await fly(page);
+    // Views & targets: one chase toggle, not chase then orbit.
+    const mode = (await flight(page)).mode;
+    await runAction(page, 'viewChase');
+    expect((await flight(page)).mode).toBe(mode === 'chase' ? 'orbit' : 'chase');
+    await page.evaluate(() => window.__rb2!.session!.command('viewCockpit'));
+    // Navigation & time: the map opens (a second dispatch would close it); B closes it.
+    await runAction(page, 'map');
+    await expect(page.locator('.hud-map')).toBeVisible();
+    await tap(page, 1);
+    await expect(page.locator('.hud-map')).toHaveCount(0);
+    // Crew & weapons: one seat forward; the hint follows, and B hands back to the pilot.
+    await runAction(page, 'stationNext');
+    expect((await flight(page)).station).toBe('observer');
+    await expect(page.locator('.hud-hint')).toContainText('Gunner: left stick aims');
+    await tap(page, 1);
+    await expect.poll(async () => (await flight(page)).station).toBe('pilot');
+    await expect(page.locator('.hud-hint')).toContainText('Pilot: left stick flies');
+    // Engine.
+    await runAction(page, 'throttleCut');
+    await expect.poll(async () => (await flight(page)).throttle).toBe(0);
+    // Wingmen: one refusal message without wingmen.
+    await runAction(page, 'wingmenFormUp');
+    await expect(page.locator('.hud-msg', { hasText: 'no wingmen' })).toHaveCount(1);
+    // Flight: one HUD toggle.
+    await runAction(page, 'toggleHud');
+    await expect(page.locator('.rb-hud')).toBeHidden();
+    await runAction(page, 'toggleHud');
+    await expect(page.locator('.rb-hud')).toBeVisible();
+  });
+});
+
+test('controller flight: teardown into the debrief, then a replayed flight binds afresh', async ({ browser, baseURL }) => {
+  await withController(browser, baseURL, async (page) => {
+    await fly(page);
+    await end(page);
+    await expect(page.locator('.rb-hud')).toHaveCount(0);
+    await tap(page, 0); // A stale session's HUD and callbacks are gone: nothing may throw.
+    await fly(page);
+    await waitFrames(page, 6);
+    const mode = (await flight(page)).mode;
+    await runAction(page, 'viewChase');
+    expect((await flight(page)).mode).toBe(mode === 'chase' ? 'orbit' : 'chase');
+    await page.screenshot({ path: 'test-results/controller-flight/after-replay.png' });
+    await openActions(page);
+    await page.screenshot({ path: 'test-results/controller-flight/actions-card.png' });
+    await tap(page, 1);
+    await tap(page, 1);
+    await end(page);
+  });
 });
 
 test('Flying Manual and Flying School controller prompts come from the mapped table', async ({ browser, baseURL }) => {
