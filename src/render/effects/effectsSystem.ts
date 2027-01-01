@@ -38,7 +38,9 @@ interface Debris {
   t: number;
   life: number;
   size: number;
+  /** Meters flown since its last puff of smoke, and of flame. */
   acc: number;
+  flameAcc: number;
 }
 
 type RGB = [number, number, number];
@@ -410,6 +412,7 @@ export class EffectsSystem {
         life: 1.2 + Math.random() * 1.8,
         size: 0.5 + size * 0.12,
         acc: 0,
+        flameAcc: 0,
       });
     }
     if (this.debris.length > 96) this.debris.splice(0, this.debris.length - 96);
@@ -1124,29 +1127,41 @@ export class EffectsSystem {
         this.debris.pop();
         continue;
       }
-      b.acc += Math.hypot(b.vx, b.vy, b.vz) * dt;
+      const step = Math.hypot(b.vx, b.vy, b.vz) * dt;
+      b.acc += step;
+      b.flameAcc += step;
       const burn = 1 - b.t / b.life;
-      while (b.acc > 1.2) {
-        b.acc -= 1.2;
+      while (b.flameAcc > 0.5) {
+        b.flameAcc -= 0.5;
+        // A small ragged flame: puffs of uneven size and stretch, thrown a little sideways and licking up, so no
+        // two are alike (equal puffs along the path read as orange capsules). Each cools to dark red as it falls
+        // behind the scrap, and a short trail of black smoke follows.
+        const l = 0.14 + Math.random() * 0.16;
+        const k = b.size * (0.5 + 0.5 * burn) * (0.45 + Math.random() * 0.55);
         this.puff({
-          x: b.x,
-          y: b.y,
-          z: b.z,
-          vx: b.vx * 0.2,
-          vy: b.vy * 0.2 + 1,
-          vz: b.vz * 0.2,
-          life: 0.3,
-          size0: b.size * (0.5 + 0.6 * burn),
-          size1: b.size * (0.9 + burn),
+          x: b.x + rnd(0.15),
+          y: b.y + rnd(0.15),
+          z: b.z + rnd(0.15),
+          vx: b.vx * 0.15 + rnd(1.4),
+          vy: b.vy * 0.15 + 1.2 + Math.random() * 1.5,
+          vz: b.vz * 0.15 + rnd(1.4),
+          life: l,
+          size0: k * 0.8,
+          size1: k * 1.5,
           color: FLAME,
           alpha0: 0.95,
-          alpha1: 0.5,
-          drag: 2,
-          stretch: 1,
+          alpha1: 0.55,
+          drag: 2.5,
+          lift: 3,
+          spin: rnd(2),
+          stretch: 0.15 + Math.random() * 0.9,
           shape: FLAME_SHAPE,
-          heat: FLAME_HOT * (0.5 + 0.55 * burn),
-          heatTau: 0.18,
+          heat: FLAME_HOT * (0.75 + 0.4 * burn) * (0.85 + Math.random() * 0.3),
+          heatTau: l * 0.5,
         });
+      }
+      while (b.acc > 1.2) {
+        b.acc -= 1.2;
         this.puff({
           x: b.x,
           y: b.y,
@@ -1154,18 +1169,19 @@ export class EffectsSystem {
           vx: rnd(0.5),
           vy: 0.5,
           vz: rnd(0.5),
-          life: 3 + Math.random() * 3,
-          size0: b.size,
-          size1: b.size * 6,
+          life: 0.6 + Math.random() * 0.5,
+          size0: b.size * 0.5,
+          size1: b.size * 3,
           color: SMOKE.oil,
-          alpha0: 0.45 * burn + 0.1,
+          alpha0: 0.45 * burn + 0.2,
           alpha1: 0,
           drag: 1,
           windFollow: 1,
           lift: 0.4,
-          heat: 2,
-          heatTau: 0.15,
-          dens: 0.9,
+          fadeIn: 0.08,
+          heat: 1.2,
+          heatTau: 0.12,
+          dens: 0.95,
         });
       }
     }
