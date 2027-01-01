@@ -45,6 +45,9 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 
 Each waits for the owner's word:
 
+- **Defer, best after #74 merges:** eight follow-ups from the owner's iPhone playtest of 2027-01-01, Q-18 to Q-25 in the
+  [BACKLOG](BACKLOG.md#iphone-playtest-2027-01-01): touch controls that fit the seat, Fire drops bombs, easier aiming on a
+  phone, the AI in any seat, settings in flight, unlimited bombs, heavier anti-aircraft fire and a bomb camera.
 - **Defer:** softer gusts or a steadier bomb run (H-47), if raids prove too hard or the air too rough.
 - **Defer:** the other bugs found during and after the refactors, H-39 to H-42, each until its trigger.
 
