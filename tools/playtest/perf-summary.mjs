@@ -59,6 +59,8 @@ export function summarizeFlight(frames) {
     asyncShaders: frames.flatMap((f) => (f.asyncShaders ?? []).map((name) => ({ t: Math.round(f.t), name }))),
     allocMBPerSecond: seconds > 0 ? round(grown / MB / seconds) : 0,
     collections,
+    // Main-thread ms of painting the ground (the painted ground, visuals plan step 3), when the game reports it.
+    ...(frames.some((f) => f.paint > 0) ? { paintMs: paintSpread(frames.map((f) => f.paint ?? 0)) } : {}),
   };
 }
 
@@ -277,4 +279,11 @@ export function parseOptions(mode, o, views) {
     headed: !!o.headed,
     update: !!o.update,
   };
+}
+
+/** Median, 99th percentile and the worst, of per-frame milliseconds. */
+function paintSpread(ms) {
+  const s = [...ms].sort((a, b) => a - b);
+  const at = (q) => round2(s[Math.min(s.length - 1, Math.floor(q * s.length))]);
+  return { p50: at(0.5), p99: at(0.99), max: round2(s.at(-1)) };
 }

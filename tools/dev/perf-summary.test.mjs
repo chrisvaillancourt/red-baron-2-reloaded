@@ -32,6 +32,13 @@ test('finds a pause that a 60 Hz frame interval hides', () => {
   assert.deepEqual(s.late, []);
 });
 
+test('spreads the time the game spent painting the ground, when it reports one', () => {
+  const frames = steady(300);
+  assert.equal(summarizeFlight(frames).paintMs, undefined);
+  frames.forEach((f, i) => (f.paint = i === 50 ? 2.345 : 0.1));
+  assert.deepEqual(summarizeFlight(frames).paintMs, { p50: 0.1, p99: 0.1, max: 2.35 });
+});
+
 test('finds a gap whose cause is outside the frame callback', () => {
   const frames = steady(626);
   frames[200].gap = 83;

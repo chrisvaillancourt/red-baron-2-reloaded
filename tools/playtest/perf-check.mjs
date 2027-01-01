@@ -115,6 +115,7 @@ function probe({ hold, startMark }) {
       } finally {
         current.work += performance.now() - t0;
         current.heap = performance.memory.usedJSHeapSize; // Chrome only; throws elsewhere rather than reading 0
+        current.paint = window.__rb2render?.lastCpu?.paint ?? 0;
         for (const s of window.__graphics.takeEach()) (s.blocking ? current.shaders : current.asyncShaders).push(s.name);
       }
     });
@@ -292,6 +293,7 @@ function printFlight(s) {
   console.log(
     `pauses over ${PAUSE_MS} ms: ${s.pauses.length}; late frames: ${s.late.length} (longest gap ${s.longestGapMs} ms); allocated ${s.allocMBPerSecond} MB/s, ${s.collections} collections`,
   );
+  if (s.paintMs) console.log(`painting the ground, main thread: p50 ${s.paintMs.p50}, p99 ${s.paintMs.p99}, worst ${s.paintMs.max} ms`);
   for (const p of s.pauses.slice(0, 8))
     console.log(`  ${(p.t / 1000).toFixed(1)} s: ${p.ms} ms${p.shaders.length ? `, compiled ${p.shaders.join(', ')}` : ''}`);
   for (const g of s.late.slice(0, 8)) console.log(`  ${(g.t / 1000).toFixed(1)} s: ${g.ms} ms between frames`);
