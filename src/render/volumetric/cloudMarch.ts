@@ -52,9 +52,13 @@ const MarchOut = struct({ col: 'vec4', mom: 'vec4' });
 type V3 = Node<'vec3'>;
 
 /** Sunlight returned by a thick cloud, as a multiple of the phase's single scattering (about π; tuned by eye). */
-const SUN_GAIN = 5.0;
+const SUN_GAIN = 4.2;
 /** How far sky light reaches down into a cloud, as a share of its extinction. */
 const SKY_REACH = 0.3;
+/** The light toward the sun sees this many times the view's extinction (sunDepth). */
+const LIGHT_EXTINCTION = 1.7;
+/** Sky and bounce light's share: less, so a shaded side is grey-blue beside a sunlit one. */
+const AMBIENT = 0.75;
 /** How deep a crease between bulges is fully in shade (m of inward push), and how much of the sky and bounce light it keeps there. */
 const CREASE_M = 30;
 const CREASE_SHADE = 0.45;
@@ -175,18 +179,30 @@ export function createMarchMaterial(
     return cloudDensity(su, q, mapAt(su, q.xz), auxAt(su, q.xz), false);
   }).setLayout({ name: 'vcDensCoarse', type: 'float', inputs: [{ name: 'p', type: 'vec3' }] });
 
-  /** Optical depth toward the sun from p: six steps, the first 16 m (a bulge's flank must see the bulge), each 1.95 times the last. */
-  const sunDepth = Fn(([p]: [V3]) => {
+  /**
+   * Optical depth toward the sun from p: six steps, the first 16 m (a bulge's flank must see the bulge), each 1.95 times
+   * the last, each read at a point `j` of the way through it (jittered per pixel and frame: at a high sun a fixed point
+   * drew the shadows of the bulges above as vertical streaks). The light sees 1.7 times the view's extinction: the
+   * view's is the AI's 80 m a unit, which lit a bulge's flank nearly as well as its top.
+   */
+  const sunDepth = Fn(([p, j]: [V3, F]) => {
     const tau = float(0).toVar();
     const s = float(16).toVar();
     const t = float(0).toVar();
     Loop(6, () => {
       t.addAssign(s);
-      tau.addAssign(densCoarse(p.add(u.sunDir.mul(t.sub(s.mul(0.5))))).mul(s));
+      tau.addAssign(densCoarse(p.add(u.sunDir.mul(t.sub(s.mul(float(1).sub(j)))))).mul(s));
       s.mulAssign(1.95);
     });
-    return tau.mul(sigma);
-  }).setLayout({ name: 'vcSunDepth', type: 'float', inputs: [{ name: 'p', type: 'vec3' }] });
+    return tau.mul(sigma * LIGHT_EXTINCTION);
+  }).setLayout({
+    name: 'vcSunDepth',
+    type: 'float',
+    inputs: [
+      { name: 'p', type: 'vec3' },
+      { name: 'j', type: 'float' },
+    ],
+  });
 
   const out = Fn(() => {
     const dir = viewRay(u, screenUV).toVar();
@@ -248,7 +264,7 @@ export function createMarchMaterial(
           const d = dc.x;
           If(d.greaterThan(0.003), () => {
             const st = d.mul(sigma).toVar();
-            const tauS = sunDepth(p).toVar();
+            const tauS = sunDepth(p, fract(jit.add(0.5))).toVar();
             // Multiple scattering: three octaves, each with half the extinction of the last (Wrenninge's a = 0.5; softer
             // octaves lit the far side of a bulge nearly as well as its sunlit side).
             const ms = ph0
@@ -317,7 +333,7 @@ export function createMarchMaterial(
             amb.mulAssign(open);
             // Sunlight scattered toward the eye: the phase integrates to 1 over the sphere, and a thick cloud
             // returns about as much as a white wall would (three's lights are irradiance), hence π rather than 4π.
-            const S = u.sun.mul(ms.mul(SUN_GAIN).mul(powder)).add(amb);
+            const S = u.sun.mul(ms.mul(SUN_GAIN).mul(powder)).add(amb.mul(AMBIENT));
             const tr = exp(st.mul(ds).negate());
             const w = T.mul(float(1).sub(tr)).toVar();
             col.addAssign(S.mul(w));
