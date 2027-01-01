@@ -99,7 +99,8 @@ Both launcher directions reject overlapping flight/defense sessions.
 ## Commands
 
 * `pnpm dev` — play at http://localhost:5173
-* `pnpm test` — Vitest unit tests followed by CPU-only tool regressions (also used by CI); `pnpm typecheck`; `pnpm build`
+* `pnpm test` — Vitest unit tests and CPU-only tool regressions at the same time; `pnpm typecheck`; `pnpm build`. CI runs the same tests on two machines
+* `pnpm test:fast` — the unit tests without the minutes of simulated flight (`SIM_TESTS` in `vite.config.ts`), in a few seconds
 * `pnpm check` — complete CPU gate: layout, typecheck, lint, all unit/tool tests, then production bundling; typechecks once
 * `pnpm e2e` — Playwright browser tests (also run on each pull request, without a GPU: D-133); `pnpm e2e:soak` — 20-flight leak soak
 * `pnpm build && pnpm preview --port 5325` then `pnpm prodcheck 5325` — production-build check
@@ -116,6 +117,7 @@ gates for integration/handoff. Pass selectors to a direct runner, not the chaine
 |---|---|
 | Known pure-logic seam | `pnpm test:unit src/sim/airfieldDefense.test.ts` |
 | Repeated edits at that seam | `pnpm test:watch src/sim/airfieldDefense.test.ts` |
+| Everything but the simulated flights | `pnpm test:fast` |
 | Explore import-graph dependants | `pnpm test:related src/sim/airfieldDefense.ts` |
 | Node tooling | `node --test tools/dev/ab.test.mjs` |
 | Input/UI behavior | `pnpm smoke:defense --port 5382`, then `E2E_PORT=5383 pnpm e2e tests/e2e/airfield-defense.spec.ts` |

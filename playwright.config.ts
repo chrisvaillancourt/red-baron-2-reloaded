@@ -23,8 +23,9 @@ export default defineConfig({
   // Cold flight readiness can use 90 s; leave time for setup and the actual assertions.
   timeout: process.env.E2E_SWIFTSHADER ? 480_000 : 180_000,
   expect: { timeout: process.env.E2E_SWIFTSHADER ? 20_000 : 5_000 },
-  fullyParallel: false,
-  // Spec files share one GPU. fullyParallel:false alone still runs files concurrently (F-20).
+  // Lets --shard divide the suite by test instead of by file, so CI's machines get similar loads. Tests still run one
+  // at a time, because they share one GPU (F-20): that is `workers`.
+  fullyParallel: true,
   workers: 1,
   retries: 0,
   reporter: [['list']],

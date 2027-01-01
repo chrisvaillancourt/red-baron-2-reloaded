@@ -1,4 +1,4 @@
-import { expect, test, waitFlightClock, waitFlightTime, waitForFlightReady, type Page } from './fixtures';
+import { drawing, expect, test, waitFlightClock, waitFlightTime, waitForFlightReady, type Page } from './fixtures';
 
 /**
  * Smoke test: the app boots, a quick mission launches through the
@@ -59,7 +59,7 @@ test('boots, flies a quick mission and ends cleanly', async ({ page }) => {
   await waitFlightClock(page, 10);
   await page.keyboard.up('Equal');
 
-  const stats = await page.evaluate(() => window.__rb2!.session!.samplePixels());
+  const stats = await drawing(page, () => page.evaluate(() => window.__rb2!.session!.samplePixels()));
   expect(stats.nonBlack).toBeGreaterThan(stats.total * 0.5);
   expect(stats.distinctColors).toBeGreaterThan(8);
   await page.screenshot({ path: 'test-results/flight-chase.png' });

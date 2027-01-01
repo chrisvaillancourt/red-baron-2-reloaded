@@ -9,6 +9,8 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 - Every merge to `main` deploys, so the newest successful
   [deploy run on `main`](https://github.com/chrisvaillancourt/red-baron-2-reloaded/actions/workflows/deploy.yml?query=branch%3Amain+event%3Apush+is%3Asuccess)
   is the live version, and this list can be one merge behind.
+- #63 and #64: shorter waits for checks. CI tests on two machines, `pnpm test` runs its halves at once and `pnpm test:fast` is new
+  (D-138), and without a GPU the browser tests draw only what a test looks at (D-139). No game code changed.
 - #57, #58 and #60: a linter ([D-135](../DECISIONS.md)), a formatter (D-136), and the sixteen most complicated functions split, with
   a limit on new ones (D-137). The game plays the same. Live `prodcheck` OK after each (2027-01-01).
 - #51 to #54: the gun fixes, the sound of bullets passing close, and the browser tests on every pull request

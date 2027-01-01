@@ -426,7 +426,7 @@ lines, with aircraft forced `impacted` mid-run, traced at 10 Hz. Equal output co
 paths these cases exercise: a change in
 an unvisited branch (for example the sun-line stalk, with no sun in the harness) stays
 equal. `ab.mjs` stays the tool for behavior changes. CI runs the default suite against
-itself (`tools/dev/differential-probe.test.mjs`) to catch nondeterminism; no golden
+itself (`tools/dev/probe-ai.test.mjs`) to catch nondeterminism; no golden
 trace is stored, because the claim is "unchanged versus my base", on the same Node.
 The probe fingerprints each root's scenario inputs before and after the runs and fails
 if any changed: `EVIDENCE_PATHS` in `tools/dev/differential-probe.mjs` (`src/`,
@@ -486,7 +486,7 @@ throws naming the variable. Set lists (`AI_FAIR_SET`, `AI_TH_SET`, `AI_RAID_SET`
 `src/ai/testing/surveySets.ts`; `surveySets.test.ts` checks `tools/dev/ab.mjs`'s copy of
 their names, so add or rename a set in both places.
 
-- `realsim.test.ts` (CI, ~13 s): scenario tests on the real `stepFlight` +
+- `realsim.test.ts` (fights) and `flying.realsim.test.ts` (routes, formation, landing; CI, ~6 s each): scenario tests on the real `stepFlight` +
   `createCombatSystem`, standard realism, engine torque on — every type flies a
   route/patrol; vic formation < 40 m; take-off → mission → RTB → landing for seven
   types; ace beats novice; regular furballs produce kills with zero self-inflicted

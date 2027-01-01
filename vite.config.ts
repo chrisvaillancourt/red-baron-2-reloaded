@@ -11,6 +11,13 @@ const REPORT_SINK_PATH = '/__rb2r/flight-report';
 const READ_LIMIT = 2_100_000;
 
 /**
+ * Tests that fly minutes of real flight, about three quarters of the unit tests' time. As a project of their own they
+ * start first, so a long one doesn't run on alone at the end, CI can give them a machine, and `pnpm test:fast` can
+ * leave them out.
+ */
+const SIM_TESTS = ['src/**/*realsim.test.ts', 'src/sim/performance.test.ts', 'src/game/autoplay.test.ts'];
+
+/**
  * Git short SHA of the build, "-dirty" with uncommitted tracked changes (flight reports,
  * src/core/build.ts). Read once when this config loads: under `pnpm dev` that is server start,
  * so dev reports carry the start-time SHA and are marked `build.dev`.
@@ -88,7 +95,12 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: 'unit', include: ['src/**/*.test.ts'], exclude: ['src/**/*.dom.test.ts'], environment: 'node' },
+        test: { name: 'sim', include: SIM_TESTS, environment: 'node' },
+      },
+      {
+        extends: true,
+        // Everything the other two projects don't take, so no test file falls between them.
+        test: { name: 'unit', include: ['src/**/*.test.ts'], exclude: ['src/**/*.dom.test.ts', ...SIM_TESTS], environment: 'node' },
       },
       {
         // DOM behaviour (focus, Tab order, layout-based visibility) in real headless Chrome (D-120).

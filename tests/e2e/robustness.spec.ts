@@ -1,4 +1,4 @@
-import { bootApp, expect, test, waitFlightClock, waitFlightTime, waitForFlightReady, waitFrames, type Page } from './fixtures';
+import { bootApp, drawing, expect, test, waitFlightClock, waitFlightTime, waitForFlightReady, waitFrames, type Page } from './fixtures';
 
 /**
  * Failure handling in the real browser game (docs/game.md "Robustness"):
@@ -111,7 +111,7 @@ test('survives a WebGL context loss that the browser restores', async ({ page })
   await waitFrames(page);
   const lostAt = await page.evaluate(() => window.__rb2!.session!.time);
   await waitFlightClock(page, lostAt + 1); // simulation resumed
-  const px = await page.evaluate(() => window.__rb2!.session!.samplePixels());
+  const px = await drawing(page, () => page.evaluate(() => window.__rb2!.session!.samplePixels()));
   expect(px.nonBlack).toBeGreaterThan(px.total * 0.5); // and it draws again
   await page.evaluate(() => window.__rb2!.session!.abandon());
   expect((await settled(page)).result).toBeTruthy();
