@@ -26,6 +26,7 @@ The key art is not reproducible to the byte, and has not been compared between v
 pnpm exec node --experimental-strip-types tools/export-aircraft-json.ts  # src/data -> tools/blender/out/*.json
 blender --background --factory-startup --python-exit-code 1 \
   --python tools/blender/build_models.py -- [--only camel_id,...] [--preview]
+pnpm exec node tools/blender/quantize-normals.mjs public/models/*.glb     # normals as bytes: always run it
 zsh tools/blender/contact_sheet.sh                                      # previews -> out/sheet_N.png
 zsh tools/blender/render_art.sh [samples] [title aerodrome desk debrief] # public/art/*.jpg (Cycles, Metal)
 ```
@@ -96,6 +97,11 @@ avoid generating preview images as well.
 * `dev/hangar.html` — in-engine inspection (any type × livery, turntable, cockpit view, RPM,
   control wiggle, firing, damage, wing break). `pnpm exec node tools/hangar-shots.mjs <url> <outDir> '<json>'`
   screenshots it with Playwright (uses the installed Chrome channel).
+* `tools/blender/quantize-normals.mjs` stores every normal as three signed bytes
+  (`KHR_mesh_quantization`, which three's GLTFLoader reads without a decoder) instead of three floats:
+  8 bytes less per vertex, a fifth of the download. `dequantizeNormals()` in `modelLoader.ts` turns them back
+  into floats as a model loads, so merging, damage and the distant version see what they did before.
+  `quantized.test.ts` fails on a model built without it. A second run changes nothing.
 * `src/render/aircraft/models.test.ts` parses every GLB in Node and checks the contract below.
 
 ## Joints
