@@ -203,14 +203,89 @@ its own dev server. Limits are in `tools/playtest/perf-limits.json`; exit 0 is w
     ([Q-17](BACKLOG-ARCHIVE.md#q-17--frame-rate-in-real-play)), so judge a large window with
     `--headed`.
 - **`pnpm perf:counts`** (seconds with a GPU, minutes without): the same fight held still from
-  its first frame, counted from five fixed cameras, then every effect set off at once to catch a
-  shader that `prewarm` missed. Repeat runs and software rendering give identical counts, so the
-  limits sit only 5% above them. After an intended
+  its first frame, counted from six fixed cameras, then every effect set off at once to catch a
+  shader that `prewarm` missed. The cameras are in `tools/playtest/perf-page.mjs`. Five follow
+  the player; `woods` stands 60 m up beside Vert Galand aerodrome and its woods, the heaviest view
+  known (8.1 million triangles on High, against about 1.2 in the fight). A view is counted once
+  nothing is left to stream in and the counts have held for a second. Repeat runs and software
+  rendering give identical counts, so the limits sit only 5% above them. After an intended
   increase, rerun with `--update` and give the reason in the commit.
+- **`pnpm perf:layers`** (two or three minutes; needs a GPU and a quiet machine): what each part of
+  the scene costs to draw, from the same cameras (`--views woods,low` picks some). For each view it
+  draws bursts of 24 drawings, waits for the GPU once a burst, and draws "everything", then
+  "everything but" the ground, trees, towns, clouds, effects, aerodromes, sea with rivers and roads,
+  sky, aircraft, the shadow map or the glow and grade, and "everything" a second time. Each batch
+  starts the list at a different part, so that none always has the same place in it. A part left
+  out is hidden and its matrices are not updated, since three updates those of hidden objects too;
+  the shadow map is kept from the last drawing, through the sun's own `shadow.autoUpdate`, which
+  both renderers read. The table gives median ms a drawing with its spread over seven batches, what
+  leaving each part out saves, draw calls and triangles; the same at a pixel ratio of 0.05, which
+  leaves the cost of objects and triangles without that of pixels; and the main thread's ms for one
+  drawing. The floor line is how far apart the two drawings of everything came out. A `?` marks a
+  saving whose spread overlaps the whole's or that is under twice the floor, and warnings say when
+  the spread of the whole is too wide to rank small savings or the two identical drawings came out
+  further apart than their spreads. A negative saving is real
+  when a part hides costlier ones behind it: the cockpit covers most of the ground. If a drawing in
+  the middle of a burst of everything makes fewer draw calls or triangles than a game frame of the
+  same view, the check stops with exit 2: the renderer drew some passes only once a frame
+  (WebGPURenderer does, unless its frame is advanced for each drawing), and the times would be too
+  low. Defaults to a
+  real window, 1512x860 at 1.5; `--slow 6` slows the main thread to stand in for a weak processor,
+  and `--json` keeps the figures. Two easier methods mislead: with the frame rate uncapped, frames
+  overlap, so main-thread time includes waiting for the GPU; and the GPU timer query counts
+  overlapping passes, so its parts add up to more than the whole. How it waits for the GPU and where
+  it reads draw calls are the only parts that depend on the renderer, in `measureLayers`.
+
+Both see shaders through `tools/playtest/graphics-probe.mjs`, which the leak soak also uses. It counts
+WebGL programs linked and WebGPU pipelines created, named by `SHADER_NAME` or `SHADER_TYPE` or by the
+pipeline's label, and the graphics devices made. Both modes print what it saw, and exit 2 if it saw no
+device, or no shader built while the flight loaded: a blind probe would find no late shader whatever
+the game did. WebGPU pipelines made with `createRenderPipelineAsync` or `createComputePipelineAsync`
+compile without holding up a frame, so both modes list them apart and never fail on them. `tests/e2e/graphics-probe.spec.ts` shows it catching a leak and a late shader on WebGL 2
+and on WebGPU; where WebGPU has no adapter, as when drawing in software, that half is skipped.
 
 Run `perf:counts` after changing anything drawn, and both after changing the frame loop, the
 effects or what a flight loads. To compare two versions' frame times, alternate several runs of
 each: single runs on a shared machine have pointed at the wrong cause (F-131).
+
+### Comparing two builds' pictures
+
+**`pnpm compare:builds --before <worktree> [--after <worktree>]`** draws the same fixed scenes in
+two checkouts and writes, for each, one picture of before, after and their difference, plus
+`index.html` (all of them) and `results.json` (mean and 99th-percentile difference in display
+levels, and the share of pixels visibly different, measured after a 3×3 blur so a wire moved by a
+pixel doesn't dominate; the number of pixels that differ at all; the largest mean difference of
+any 16×16 block, and where it is, outlined in cyan on the difference picture; and the signed mean
+difference of each colour channel, with a warning over 1 level, so an overall shift of brightness
+or tint shows). `--max-diff <n>` exits 1 when more than 0.1% of a scene's pixels (`--max-share`) differ by more
+than `n` levels, or when any 16×16 block's mean difference is over `--max-local` (on whenever
+`--max-diff` is, default 12), since one missing aircraft is far under 0.1% of the picture. A scene may name
+a subject (an aircraft, an effect) as a box; inside it, any 4×4 block's mean difference over
+`--max-subject` (default 24) fails too, for an aircraft a few pixels across. How the limits were
+chosen: with the aimed-at enemy hidden in a scratch build, the real game gave 16×16 blocks of 2.3
+(at 3 km) to 18 (at 200 m) and subject blocks of 30 to 121; coverage-antialiased test pictures at
+960×540 (`tools/dev/compare-builds.test.mjs`) give 16×16 blocks of 10 for crossing thin wires drawn a
+third of a pixel apart, and 4×4 blocks of up to 23 for an aircraft's edges drawn half a pixel
+apart. Each limit sits between the two. The Metal build compared with itself gives zero; no second
+renderer could be measured (SwiftShader and ANGLE's OpenGL backend were too slow or hung), so
+recheck both limits against the first WebGPU build's pictures.
+It exits 2 when a scene couldn't be compared: either picture blank, a page error, an error in the
+console (three.js reports shader failures there; `HARMLESS_CONSOLE` in `compare-lib.mjs` lists the
+few allowed), or no WebGL or WebGPU context within 20 s. `--film <scene>` writes
+one MP4 of both builds, one above the other, stepped at 30 frames a second on the held clock, and a
+few stills for a pull request; it says how many frames came out identical. The full picture set takes
+about 80 s with a GPU. `--list` shows the scenes, and
+`--scenes` picks them by name or tag.
+
+It starts a dev server in each checkout on a free port and holds each page's clock
+(`performance.now`, animation frames, timers and `Math.random`), so a build compared with itself
+matches exactly however fast the machine is. Once a scene's camera is in place and everything
+has loaded, it lets 400 ms of held time pass with the flight frozen, so layers that redraw for
+new data only after a wait (older builds' trees repack at most every 300 ms) have caught up. It reads pictures from page screenshots, never
+from WebGL, so it works for a WebGPU build too. The scenes are in
+`tools/playtest/compare-scenes.mjs`: the world harness (`dev/world.html`) for places, seasons,
+weather and effects, the seeded fight of `perf:counts` for aircraft, the hangar page
+(`dev/hangar.html`) for one aircraft close up, and Airfield Defense. Add a scene there for each new look.
 
 ### Exact CPU differential probes
 

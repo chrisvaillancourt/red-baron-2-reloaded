@@ -25,7 +25,9 @@
     "prodcheck": "node tools/playtest/prodcheck.mjs",
     "demo:damage": "node tools/playtest/damage-demo.mjs",
     "perf:flight": "node tools/playtest/perf-check.mjs flight",
-    "perf:counts": "node tools/playtest/perf-check.mjs counts"
+    "perf:counts": "node tools/playtest/perf-check.mjs counts",
+    "perf:layers": "node tools/playtest/perf-check.mjs layers",
+    "compare:builds": "node tools/playtest/compare-builds.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"

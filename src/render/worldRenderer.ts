@@ -29,6 +29,7 @@ import type { BalloonEntity, GameEvent, GraphicsQuality, GroundTargetType, Side,
 import { AerodromeLayer } from './aerodromes';
 import { CloudLayer } from './clouds';
 import { addCloudShadows, CloudShadows } from './cloudShadows';
+import { drawCalls } from './drawCalls';
 import { EffectsSystem } from './effects/effectsSystem';
 import { hourForTimeOfDay, seasonOf, sunPosition, turbidityFor } from './environment';
 import { balloonBurnState, createBalloonVisual, syncBalloonVisual } from './objects/balloon';
@@ -464,7 +465,7 @@ export class WorldRendererImpl implements WorldRenderer {
     return {
       fps: 1000 / avg,
       frameMs: avg,
-      drawCalls: info.calls,
+      drawCalls: drawCalls(this.renderer),
       triangles: info.triangles,
       terrainChunks: this.terrain.drawnCount,
       terrainPending: this.terrain.pendingCount,
