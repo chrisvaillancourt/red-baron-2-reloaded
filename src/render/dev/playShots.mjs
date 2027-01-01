@@ -475,7 +475,7 @@ for (const [name, sc] of Object.entries(SCENARIOS)) {
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
-    // oxlint-disable-next-line eslint/complexity -- over the limit when it was set
+    // oxlint-disable-next-line eslint/complexity -- sent to the page as source, so it can call nothing outside itself
     T.debugCameraHook = (cam) => {
       const st = window.__cam;
       if (st.mode === 'none') return;

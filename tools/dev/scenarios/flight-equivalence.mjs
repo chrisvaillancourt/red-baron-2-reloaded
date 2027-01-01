@@ -127,7 +127,19 @@ const CASES = [
   ]),
 ];
 
-// oxlint-disable-next-line eslint/complexity -- over the limit when it was set
+/** The cases `input` asks for. It must ask for some: an accidental run takes minutes. */
+function selectCases(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Input must select suite or cases');
+  if (Object.keys(input).some((k) => !['suite', 'cases', 'detail'].includes(k)))
+    throw new Error('Only suite, cases and detail are supported');
+  if ((input.suite === undefined) === (input.cases === undefined)) throw new Error('Select suite OR cases');
+  if (input.suite !== undefined && !['default', 'all'].includes(input.suite)) throw new Error('suite must be default or all');
+  if (input.cases && input.cases.some((id) => !CASES.some((c) => c.id === id))) throw new Error('Unknown case');
+  const selected = CASES.filter((c) => (input.cases ? input.cases.includes(c.id) : input.suite === 'all' || !c.long));
+  if (!selected.length) throw new Error('Selection contains no cases');
+  return selected;
+}
+
 export default async function flightEquivalence({ load, input }) {
   const { SimCore } = await load('src/game/simCore.ts');
   const { headlessModules } = await load('src/game/autoplay.ts');
@@ -139,15 +151,7 @@ export default async function flightEquivalence({ load, input }) {
   const { getStationAim, SIM_DT } = await load('src/sim/index.ts');
   const { crewStations } = await load('src/data/crew.ts');
 
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Input must select suite or cases');
-  if (Object.keys(input).some((k) => !['suite', 'cases', 'detail'].includes(k)))
-    throw new Error('Only suite, cases and detail are supported');
-  if ((input.suite === undefined) === (input.cases === undefined)) throw new Error('Select suite OR cases');
-  if (input.suite !== undefined && !['default', 'all'].includes(input.suite)) throw new Error('suite must be default or all');
-  if (input.cases && input.cases.some((id) => !CASES.some((c) => c.id === id))) throw new Error('Unknown case');
-  const selected = CASES.filter((c) => (input.cases ? input.cases.includes(c.id) : input.suite === 'all' || !c.long));
-  if (!selected.length) throw new Error('Selection contains no cases');
-
+  const selected = selectCases(input);
   const reached = {};
   const count = (key) => {
     reached[key] = (reached[key] ?? 0) + 1;
