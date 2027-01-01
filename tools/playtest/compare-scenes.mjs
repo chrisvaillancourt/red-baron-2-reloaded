@@ -350,6 +350,13 @@ export const SCENES = [
     query: { town: 'Amiens', alt: 1900, pitch: 0, yaw: 80, date: '1917-07-01', tod: 'midday', cover: 0.45, base: 1400, back: 2000 },
   },
   {
+    name: 'sky-cumulus-top',
+    tags: ['sky', 'clouds'],
+    title: 'Sunlit cumulus tops from about 600 m above, midday',
+    page: 'world',
+    query: { town: 'Amiens', alt: 2800, pitch: -24, yaw: 80, date: '1917-07-01', tod: 'midday', cover: 0.45, base: 1400, back: 2000 },
+  },
+  {
     name: 'sky-dawn-wall',
     tags: ['sky', 'clouds'],
     title: 'A wall of cumulus at dawn, sun behind, 700 m',
