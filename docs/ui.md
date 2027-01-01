@@ -111,7 +111,9 @@ Enter steps through them. Esc skips to the next page, too. A script waiting for
 a later page should press Enter and wait for its selector (`.telegram`,
 `.report`, `.newspaper`, `.ceremony`, `.memorial`), not count pages:
 the set varies with the outcome. `tests/e2e/ui-flow.spec.ts` `leaveDebrief`
-presses Enter until the screen changes.
+presses Enter until the screen changes. After opening a screen from a script, wait for it to
+have the focus before pressing Enter: until the next frame the old screen's button still has
+it, and on the briefing that button is "Take off".
 
 The playtest strip, under the combat report, has an optional "Too easy / Fair /
 Too hard" rating, a short note, and **Copy flight report**. The button builds
@@ -319,6 +321,12 @@ when the GPU resets, and a dead pattern stops everything drawn after it. (The pa
   console errors. It uses the dev-only `window.__rb2ui` router hook (`createUi` sets it
   under `import.meta.env.DEV`). `only` filters sections: `title`, `static`, `create`,
   `career-de|gb|fr|us`, `fate`, `school`, `music`, `roster2`.
+* **After changing how a menu looks or reads,** retake the menu pictures with the dev server
+  running: `node dev/walk-menus.mjs --publish http://localhost:5173`. It takes under a minute,
+  starts no flight and needs ffmpeg. It retakes every `docs/screenshots/menu-*.png`, replaces
+  the ones that changed and lists them: look at those before committing. It replaces nothing if
+  the page logged an error or a warning, or a shot is missing. `dev/menu-pictures.mjs` says
+  which shot each picture is; add a row there for a new one.
 * UI sound levels: `node dev/measure-ui-audio.mjs http://localhost:5173` renders each UI
   sound and music cue offline and prints peak/RMS dBFS (`UI_GAIN` in
   `src/audio/audioEngine.ts` is tuned from it).
