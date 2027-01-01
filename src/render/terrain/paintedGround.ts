@@ -61,6 +61,7 @@ import {
   sqrt,
   texture,
   uniform,
+  vec2,
   vec3,
   vec4,
 } from 'three/tsl';
@@ -124,7 +125,7 @@ export interface PaintedGround {
    * Emit the read of the painted ground at world p with footprint px (metres) into the calling shader function.
    * `computed` emits the pattern itself, for beyond the coarsest level and before the levels are painted.
    */
-  read(p: V2, px: F, computed: () => GroundOutput): GroundOutput & { level: F; wanted: F };
+  read(p: V2, px: F, computed: () => GroundOutput, gradBelow?: number): GroundOutput & { level: F; wanted: F; grad: V2; gradK: F };
   /**
    * Per frame, before the scene is drawn: follow the camera and paint what is due. `chunks` is the terrain's group;
    * its visible meshes are what gets painted, and a mesh that appears or goes repaints its square.
@@ -313,7 +314,23 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
     return { color: c.xyz.mul(c.xyz), water: c.w, bump: r.x };
   };
 
-  const read: PaintedGround['read'] = (p, px, computed) => {
+  /**
+   * The relief's slope (metres a metre) in world x and z, from central differences one texel either side: bilinear
+   * texels make that gradient continuous, so the bump's light doesn't step in 2×2 pixel blocks as the screen
+   * derivatives do (H-32).
+   */
+  const reliefGrad = (p: V2, k: Node<'int'>, kf: F): V2 => {
+    const span = exp2(kf).mul(N * T0);
+    const uv = p.div(span);
+    const e = 1 / N;
+    const rx0 = texture(reliefTex, uv.sub(vec2(e, 0))).depth(k).level(float(0)) as unknown as V4;
+    const rx1 = texture(reliefTex, uv.add(vec2(e, 0))).depth(k).level(float(0)) as unknown as V4;
+    const rz0 = texture(reliefTex, uv.sub(vec2(0, e))).depth(k).level(float(0)) as unknown as V4;
+    const rz1 = texture(reliefTex, uv.add(vec2(0, e))).depth(k).level(float(0)) as unknown as V4;
+    return vec2(rx1.x.sub(rx0.x), rz1.x.sub(rz0.x)).div(span.mul(2 * e));
+  };
+
+  const read: PaintedGround['read'] = (p, px, computed, gradBelow) => {
     // The footprint's level: level k is painted at a footprint of T0·2^k.
     const lf = max(log2(px.div(T0)).sub(sharpen), 0);
     // The finest level that covers p, blended towards the next one over the outer tenth of its reach.
@@ -328,6 +345,8 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
     const color = vec3(0).toVar();
     const bump = float(0).toVar();
     const water = float(0).toVar();
+    const grad = vec2(0).toVar();
+    const gradK = float(0).toVar();
     // Beyond the coarsest level, or before it is painted: the pattern itself (emitted once).
     If(l.greaterThan(L - 1), () => {
       const g = computed();
@@ -345,8 +364,15 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
       color.assign(mix(mix(a.color, b.color, f), color, w));
       bump.assign(mix(mix(a.bump, b.bump, f), bump, w));
       water.assign(mix(mix(a.water, b.water, f), water, w));
+      if (gradBelow !== undefined) {
+        // Near, where the relief is lit: its slope from the finer of the two levels read.
+        If(px.lessThan(gradBelow).and(w.lessThan(0.001)), () => {
+          grad.assign(reliefGrad(p, int(kf), kf));
+          gradK.assign(float(1).sub(smoothstep(gradBelow * 0.5, gradBelow, px)).mul(float(1).sub(f)));
+        });
+      }
     });
-    return { color, bump, water, level: l, wanted };
+    return { color, bump, water, level: l, wanted, grad, gradK };
   };
 
   let last: PaintedGroundStats = { texels: 0, tiles: 0, finestReady: L, pendingTexels: 0, bytes: N * N * L * 6 };

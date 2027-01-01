@@ -90,6 +90,11 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
   const grain = texture(o.grain);
   const tBump = property('float', 'tBump');
   const tWater = property('float', 'tWater');
+  // The painted relief's world slope near the camera and its weight (rich only, H-32); the rest of the relief is lit
+  // from screen derivatives of tBump as before.
+  const tGrad = property('vec2', 'tGrad');
+  const tGradK = property('float', 'tGradK');
+  const worldGrad = (o.rich ?? false) && o.ground === 'painted';
 
   const p = positionWorld.xz;
   const painted =
@@ -109,9 +114,15 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
     const d2 = grain.sample(p.div(21).add(0.31));
     const pattern = () => groundPattern(u, { p, land, front, px, mask: m, normal: attribute('normal', 'vec3') });
     let base = painted ? null : pattern();
+    let gradK: Node<'float'> = float(0);
     if (painted) {
-      const r = painted.read(p, px, pattern);
+      const r = painted.read(p, px, pattern, worldGrad ? 1.2 : undefined);
       base = r;
+      if (worldGrad) {
+        tGrad.assign(r.grad);
+        tGradK.assign(r.gradK);
+        gradK = r.gradK;
+      }
       // Red: held coarser than the footprint by the levels' reach; green: coarser than wanted because the finer
       // level isn't painted yet; blue: the computed pattern.
       debugOut.assign(
@@ -126,7 +137,7 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
       );
     }
     const g = groundGrain(u, base!, d1, d2);
-    tBump.assign(g.bump);
+    tBump.assign(worldGrad ? g.bump.sub(base!.bump.mul(gradK)) : g.bump);
     tWater.assign(g.water);
     return g.color;
   });
@@ -172,7 +183,13 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
     const r2 = cross(normal, dpx);
     const det = dot(dpx, r1);
     const grad = sign(det).mul(r1.mul(hx).add(r2.mul(hy)));
-    const bn = normalize(normal.mul(abs(det)).sub(grad));
+    let bumped = normal.mul(abs(det)).sub(grad);
+    if (worldGrad) {
+      // A height field's normal leans against its slope: (-dh/dx, 1, -dh/dz) in world space, here as a view offset.
+      const wv = cameraViewMatrix.mul(vec4(tGrad.x.negate(), 0, tGrad.y.negate(), 0)).xyz;
+      bumped = bumped.add(wv.mul(tGradK).mul(abs(det)));
+    }
+    const bn = normalize(bumped);
     const near = clamp(float(1).sub(length(fwidth(p)).div(3)), 0, 1).toVar();
     normal.assign(normalize(mix(normal, bn, near)));
     // Gentle wind ripples on water (outside a branch: WGSL allows derivatives only in uniform control flow, and
