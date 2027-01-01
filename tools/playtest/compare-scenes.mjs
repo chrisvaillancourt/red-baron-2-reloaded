@@ -505,6 +505,7 @@ export const SCENES = [
   },
   ...fireSmokeScenes(),
   ...ownShadowScenes(),
+  ...treeScenes(),
 ];
 
 /**
@@ -733,6 +734,67 @@ function fireSmokeScenes() {
     },
   );
   return out;
+}
+
+/**
+ * Trees as a pilot sees them (visuals plan step 6, D-151): woods near and far, a hedge's pollard, roadside poplars,
+ * a fruit tree behind a house, the seasons, and a low dawn sun behind the trees. Cameras found from the placement
+ * code (hedgeCells, treeCells, townTiles), so each looks at a real tree.
+ */
+function treeScenes() {
+  const VG = { town: 'Vert Galand', date: '1917-06-01', tod: 'morning', cover: 0.25 };
+  const POLLARD = { x: -32711, z: 16990, yaw: 30 };
+  const POPLAR = { x: -33132, z: 19698, yaw: 20 };
+  const ORCHARD = { x: -22105, z: -55485, yaw: 0 };
+  const w = (name, title, query) => ({ name, tags: ['trees'], title, page: 'world', query });
+  return [
+    w('trees-wood-300', 'Woods beside Vert Galand from 300 m', { ...VG, alt: 300, pitch: -22, yaw: 45, back: 900 }),
+    w('trees-wood-60', 'Over the woods beside Vert Galand at 60 m', { ...VG, alt: 60, pitch: -12, yaw: 57, back: 900 }),
+    w('trees-wood-25', 'Just over the woods beside Vert Galand, 20 m', { ...VG, alt: 20, pitch: -4, yaw: 150, back: 900 }),
+    w('trees-pollard-30', 'A pollard in a hedge near Doullens, 30 m away', {
+      ...POLLARD,
+      alt: 6,
+      pitch: -4,
+      date: '1917-07-01',
+      tod: 'morning',
+      cover: 0.2,
+    }),
+    w('trees-hedge-autumn', 'The same hedge in autumn', { ...POLLARD, alt: 6, pitch: -4, date: '1917-10-20', tod: 'morning', cover: 0.2 }),
+    w('trees-poplars', 'In the woods near Vert Galand, 15 m up, poplars beyond', {
+      ...POPLAR,
+      alt: 15,
+      pitch: -2,
+      date: '1917-06-01',
+      tod: 'morning',
+      cover: 0.2,
+    }),
+    w('trees-orchard', 'Fruit trees behind the houses of Cassel, 35 m away', {
+      ...ORCHARD,
+      alt: 10,
+      pitch: -6,
+      date: '1917-06-01',
+      tod: 'morning',
+      cover: 0.2,
+    }),
+    w('trees-winter-wood', 'Bare woods beside Vert Galand in winter, 60 m', {
+      ...VG,
+      date: '1917-01-20',
+      alt: 60,
+      pitch: -12,
+      yaw: 57,
+      back: 900,
+    }),
+    w('trees-dawn-backlit', 'Woods beside Vert Galand at dawn, looking into the sun', {
+      ...VG,
+      date: '1917-07-01',
+      tod: 'dawn',
+      alt: 30,
+      pitch: 0,
+      yaw: 57,
+      back: 900,
+    }),
+    w('trees-far-switch', 'Woods from 1.3 km, where near trees give way to far ones', { ...VG, alt: 120, pitch: -5, yaw: 45, back: 1900 }),
+  ];
 }
 
 /** Installed in every page as globals, so scene functions can call them by name. */
