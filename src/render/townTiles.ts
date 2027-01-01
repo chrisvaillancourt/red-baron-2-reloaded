@@ -458,6 +458,16 @@ const CORNERS = [
   [-1, 1],
 ] as const;
 
+/** Whether a rectangle reaches into a wood, where trees would stand in it (they start at about 0.44, treeCells.ts). */
+function inWood(x: number, z: number, rot: number, w: number, d: number): boolean {
+  if (forestDensityAt(x, z) > 0.3) return true;
+  const ux = Math.cos(rot) * w * 0.5,
+    uz = -Math.sin(rot) * w * 0.5,
+    vx = Math.sin(rot) * d * 0.5,
+    vz = Math.cos(rot) * d * 0.5;
+  return CORNERS.some(([a, c]) => forestDensityAt(x + ux * a + vx * c, z + uz * a + vz * c) > 0.3);
+}
+
 /**
  * A coast distance to pass to `terrainHeightAt` for every point within `reach` of (x, z): the height uses it only
  * within 1.5 km of the shore, so farther inland one look serves them all, with the same heights. Undefined (each
@@ -638,7 +648,7 @@ function houseColours(c: Ctx, r: () => number, style: RowStyle): Pick<Building, 
 function place(c: Ctx, b: Omit<Building, 'y' | 'ruined'>, r: () => number, gap: number, streetGap: number): Building | null {
   const box = boxOf(b.x, b.z, b.rot, b.w, b.d);
   if (!dry(b.x, b.z, Math.hypot(b.w, b.d) / 2 + 3)) return null;
-  if (!c.ground.clear(box, gap, streetGap)) return null;
+  if (!c.ground.clear(box, gap, streetGap) || inWood(b.x, b.z, b.rot, b.w, b.d)) return null;
   // Sunk to its lowest corner, so that no side stands off a slope; none where the ground drops more than 2.5 m across it.
   const cd = inlandCoast(b.x, b.z, Math.hypot(b.w, b.d) / 2);
   let lo = terrainHeightAt(b.x, b.z, cd),
@@ -894,8 +904,8 @@ function townArms(town: TownWorld, c: Ctx, r: () => number): { arms: number[]; a
   while (angles.length < 3) {
     const gapAng = (angles.length ? widestGap(angles) : r() * Math.PI * 2) + (r() - 0.5) * 0.4;
     const lane = bentLane(town.x, town.z, gapAng, R * (0.7 + r() * 0.35), r);
-    // A lane ends where an aerodrome begins.
-    const cut = lane.findIndex((q) => onAirfield(c, q.x, q.z));
+    // A lane ends where an aerodrome or a wood begins.
+    const cut = lane.findIndex((q) => onAirfield(c, q.x, q.z) || forestDensityAt(q.x, q.z) > 0.3);
     const pts = cut < 0 ? lane : lane.slice(0, cut);
     if (pts.length >= 2) arms.push(addStreet(c, { pts, width: village ? 4.5 : 7, network: false, paved: !village }));
     angles.push(gapAng);
@@ -918,7 +928,7 @@ function placeChurch(town: TownWorld, c: Ctx, angles: number[], rs: number, sqW:
         z = town.z + Math.sin(gapAng + da) * d;
       // The nave, tower and spire: 11 × 34 m at scale 1, centred 3 m toward the tower.
       const box = boxOf(x + Math.sin(rot) * 3 * cs, z + Math.cos(rot) * 3 * cs, rot, 12 * cs, 36 * cs);
-      if (!c.ground.clear(box, 2, 2) || !dry(x, z, 20 * cs)) continue;
+      if (!c.ground.clear(box, 2, 2) || !dry(x, z, 20 * cs) || inWood(x, z, rot, 12 * cs, 36 * cs)) continue;
       c.ground.addBox(box);
       c.plan.churches.push({ x, z, y: terrainHeightAt(x, z), rot, s: cs, ruined, town: town.name });
       return;
@@ -1038,7 +1048,7 @@ function laneClear(c: Ctx, s: Street): boolean {
       mz = (a.z + b.z) / 2;
     const len = Math.hypot(b.x - a.x, b.z - a.z);
     if (!c.ground.clear(boxOf(mx, mz, Math.atan2(b.x - a.x, b.z - a.z), s.width + 1, len), 0, -Infinity)) return false;
-    if (!dry(mx, mz, s.width)) return false;
+    if (!dry(mx, mz, s.width) || forestDensityAt(mx, mz) > 0.3) return false;
   }
   return true;
 }
@@ -1377,7 +1387,10 @@ function fillGround(town: TownWorld, c: Ctx, rot: number): void {
   const ext = R * 1.1;
   const h = (x: number, z: number, k: number) => hashXY(x, z, k) / 4294967296;
   const fits = (x: number, z: number, w: number, d: number) =>
-    c.ground.clear(boxOf(x, z, rot, w, d), 0.2, 0.4) && dry(x, z, Math.max(w, d) * 0.5) && dryBox(x, z, rot, w, d, 0.5);
+    c.ground.clear(boxOf(x, z, rot, w, d), 0.2, 0.4) &&
+    dry(x, z, Math.max(w, d) * 0.5) &&
+    dryBox(x, z, rot, w, d, 0.5) &&
+    !inWood(x, z, rot, w, d);
   const push = (x: number, z: number, along: 'u' | 'v', len: number, wid: number, kind: PlotKind, shade: number) =>
     c.plan.plots.push({
       x,
@@ -1709,7 +1722,7 @@ export function planTownTile(cx: number, cz: number, date: string, buildingDista
     }
   // Garden hedges and trees go where nothing else stands.
   const clearOf = (x: number, z: number, rot: number, w: number, d: number) =>
-    c.ground.clear(boxOf(x, z, rot, w, d), 0.3, 0.5) && dryBox(x, z, rot, w, d, 1);
+    c.ground.clear(boxOf(x, z, rot, w, d), 0.3, 0.5) && dryBox(x, z, rot, w, d, 1) && !inWood(x, z, rot, w, d);
   plan.hedges = plan.hedges.filter((g) => g.len > 2 && clearOf(g.x, g.z, g.rot, g.t, g.len));
   plan.trees = plan.trees.filter((g) => clearOf(g.x, g.z, 0, 2.5, 2.5));
   // A place's own streets and lanes stop at an aerodrome: each keeps its longest run off it (indices stay, as blocks

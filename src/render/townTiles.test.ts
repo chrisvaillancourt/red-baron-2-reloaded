@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TOWNS_WORLD, townDensityAt } from '../world/landuse';
+import { forestDensityAt, TOWNS_WORLD, townDensityAt } from '../world/landuse';
 import { coastDistance, riverQuery, terrainHeightAt } from '../world/terrain';
 import { AERODROMES } from '../data/aerodromes';
 import { buildTreeCell, CELL as TREE_CELL, KIND_POPLAR } from './treeCells';
@@ -446,6 +446,29 @@ describe('town tiles', () => {
       expect(things.length).toBeGreaterThan(50);
       for (const [what, x, z] of things) expect(inside(x, z), `${what} at ${x.toFixed(0)},${z.toFixed(0)} on ${id}`).toBe(false);
     }
+  });
+  it('keeps houses, gardens and churches out of woods', () => {
+    // The road south of Poperinghe runs through a wood, where trees stood in the new houses.
+    let near = 0;
+    for (const t of TOWNS_WORLD.filter((w) => w.name === 'Poperinghe' || Math.hypot(w.x, w.z) < 30_000)) {
+      const p = planTownTile(...tileOf(t.x, t.z), '1917-06-01', 14_000);
+      for (const [what, x, z] of [
+        ...p.houses.flatMap((h) => corners(h).map(([x, z]) => ['house', x, z] as [string, number, number])),
+        ...p.churches.map((q) => ['church', q.x, q.z] as [string, number, number]),
+        ...p.plots.map((q) => ['plot', q.x, q.z] as [string, number, number]),
+        ...p.hedges.map((g) => ['hedge', g.x, g.z] as [string, number, number]),
+        ...p.trees.map((g) => ['fruit tree', g.x, g.z] as [string, number, number]),
+        ...p.streets
+          .filter((q) => !q.network && q.width > 0)
+          .flatMap((q) => q.pts.map((v) => ['lane', v.x, v.z] as [string, number, number])),
+      ]) {
+        const wood = forestDensityAt(x, z);
+        if (wood > 0) near++;
+        // Trees start at 0.44 (treeCells.ts). A lane may end at the trees.
+        expect(wood, `${what} at ${x.toFixed(0)},${z.toFixed(0)} by ${t.name}`).toBeLessThan(what === 'lane' ? 0.7 : 0.44);
+      }
+    }
+    expect(near).toBeGreaterThan(0); // some stand at a wood's edge, so the sample does meet woods
   });
   it('stands buildings and garden hedges on slopes without floating', () => {
     // A farm west of Bourlon, where the review found a house 1.8 m and a barn 2.6 m up off the slope, and a 44 m

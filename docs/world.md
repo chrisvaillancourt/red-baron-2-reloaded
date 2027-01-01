@@ -168,7 +168,7 @@ None are laid on cratered ground. Fruit trees are
 the tree layer's orchard tree in its material (`treeShapes.ts`), bare in winter. Roofs are dull
 orange-red pantiles and dark slate, walls weathered brick or limewash, in a narrow range. Nothing of a place stands on
 the landing ground, camp or approaches of an aerodrome in use on the date (`airfieldKeepOut`: the 620 m field and
-300 m wide strips 450 m beyond its ends); a street or lane keeps its longest run off it. Every building is checked
+300 m wide strips 450 m beyond its ends); a street or lane keeps its longest run off it. Houses, gardens and hedges keep out of woods (`inWood`), and a lane ends at the trees. Every building is checked
 against the others, the streets and the water before it is placed (`Ground`), and one that doesn't fit
 is left out; it stands sunk to its lowest corner, and none where the ground drops more than 2.5 m across it.
 Garden hedges run along the ground, their foot from one end's height to the other's, in pieces where it curves; `townTiles.test.ts` checks the result independently. Ruins follow the shelling history
