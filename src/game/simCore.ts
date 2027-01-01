@@ -9,6 +9,7 @@ import { createEventBus } from '../core/events';
 import type { AIController, CombatSystem, EventBus, WingmanCommand, WorldQuery } from '../core/interfaces';
 import type { AircraftEntity, CrewStationId, MissionDefinition, MissionFlight, RealismSettings, Waypoint } from '../core/types';
 import type { HumanPilotParams } from '../ai/humanAim';
+import type { SimFlightEnvironment } from '../sim';
 import { bombsLeft } from './bombsight';
 import { aimBodyVector, pilotPickupWaypoint, stationInputsFor, stationOf, startStation, StationAim } from './crewSeat';
 import { createHeightCache } from './heightCache';
@@ -47,6 +48,8 @@ export class SimCore {
   private stepCount = 0;
   private wasAirborne = new Set<number>();
   private readonly aiPlayer: boolean;
+  /** The world's own air, here with the clock that moves its gusts. */
+  private readonly env: SimFlightEnvironment;
   private station: CrewStationId = 'pilot';
   /** The director recalled the player's flight: an AI pilot taking over later heads home too. */
   private recalled = false;
@@ -62,8 +65,8 @@ export class SimCore {
     this.aiPlayer = !!opts.aiPlayer;
     const realism = getRealism();
     // Sim, AI, combat and cameras all sample the ground through this cache (heightCache.ts).
-    const env = modules.createFlightEnvironment(createHeightCache(modules.terrainHeightAt), mission.weather, modules.maxTerrainHeight);
-    this.world = buildWorld({ mission, modules, env, realism });
+    this.env = modules.createFlightEnvironment(createHeightCache(modules.terrainHeightAt), mission.weather, modules.maxTerrainHeight);
+    this.world = buildWorld({ mission, modules, env: this.env, realism });
     this.combat = modules.createCombatSystem(this.bus, getRealism);
     this.director = new MissionDirector(this.world, this.bus, (from, text) => this.bus.emit({ type: 'radio', from, text }), {
       // Job settled (escort home or lost, intercept done): the flight goes home. An AI-flown
@@ -211,6 +214,7 @@ export class SimCore {
     const world = this.world;
     const realism = this.getRealism();
     world.time += h;
+    this.env.advance(h);
     const spawned = world.spawnDue();
     const runAi = this.stepCount % AI_EVERY_N_STEPS === 0;
     this.stepCount++;

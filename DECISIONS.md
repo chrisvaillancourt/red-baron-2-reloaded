@@ -1935,3 +1935,17 @@ the site is built from. Agents worked around that: they left known mistakes in t
 - **Checked on real merges:** five that touched only docs, tests or tools (#54, #55, #56, #61 and #62) each built the same
   files as the merge before them, once the build's time and commit stamps were held fixed.
 - **To publish anyway,** run the deploy job again from its page on GitHub.
+
+## D-141 — Gusts change with time
+
+Each gust used to stand still: the flight model has a gust clock, but the game never moved it, so an aircraft felt only the
+gusts it flew into. `SimCore` now moves the clock on every step. The owner chose the full strength, to be adjusted later if
+play shows a need (H-47 in [DEFERRED-TODOS](docs/DEFERRED-TODOS.md)).
+
+- **Rougher air.** Flying hands-off, the bumps are about three times as strong in a Camel and ten times in a Bristol, which
+  was smooth before. In the roughest weather a mission can have, a Camel at 300 m felt bumps of up to 0.35 g, from 0.08 g.
+- **Harder bombing raids.** In all six raid setups, 24 raids each, 17–21% fewer bombs hit the target, and success fell from
+  79–83% to 54–71%. `ab.mjs` gives raids no verdict, but every setup moved the same way.
+- **Nothing else moved clearly.** Careers, quick missions and dogfights stay within noise. Parked aircraft stay put, and the
+  bombsight moves slightly more.
+- **Older figures were flown in still gusts,** so compare a new survey with `ab.mjs --base`, not with numbers in the docs.
