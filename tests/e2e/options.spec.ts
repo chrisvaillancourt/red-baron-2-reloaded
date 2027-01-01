@@ -1,4 +1,4 @@
-import { expect, test, type Page } from './fixtures';
+import { expect, expectScreen, test, type Page } from './fixtures';
 
 /**
  * Options through the real UI: keyboard-only menu navigation, a key rebind and a graphics
@@ -7,11 +7,6 @@ import { expect, test, type Page } from './fixtures';
 
 async function screenId(page: Page): Promise<string | null | undefined> {
   return page.evaluate(() => document.querySelector('.rb-screen:not(.leaving)')?.getAttribute('data-screen'));
-}
-
-async function expectScreen(page: Page, id: string): Promise<void> {
-  await page.waitForFunction((want) => document.querySelector('.rb-screen:not(.leaving)')?.getAttribute('data-screen') === want, id, { timeout: 15_000 });
-  await page.waitForTimeout(300);
 }
 
 test('options persist, keys rebind, and Esc backs out of every menu', async ({ page }) => {

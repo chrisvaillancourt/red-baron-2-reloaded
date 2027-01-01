@@ -5,7 +5,7 @@
 //   node tools/playtest/sun-shots.mjs <outDir> [port] [timeOfDay]
 import { chromium } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { automationLaunchOptions, disableGamepads, waitForFlightReady } from './browser-automation.mjs';
+import { automationLaunchOptions, disableGamepads, waitFlightTime, waitForFlightReady, waitFrames } from './browser-automation.mjs';
 
 const out = process.argv[2] ?? 'test-results/sun';
 const port = Number(process.argv[3] ?? 5342);
@@ -31,7 +31,7 @@ await page.evaluate((tod) => {
   s.launcher.fly(mission, settings, host);
 }, tod);
 await waitForFlightReady(page);
-await page.waitForTimeout(2000);
+await waitFlightTime(page, 2);
 for (const mode of ['in-sun', 'side-sun']) {
   await page.evaluate((mode) => {
     const w = window.__rb2.session.world;
@@ -47,7 +47,7 @@ for (const mode of ['in-sun', 'side-sun']) {
       cam.lookAt(enemy.state.position);
     };
   }, mode);
-  await page.waitForTimeout(400);
+  await waitFrames(page, 10);
   await page.screenshot({ path: `${out}/sun-${tod}-${mode}.png` });
 }
 console.log(errors.length ? `errors: ${errors.join('\n')}` : 'no console errors');

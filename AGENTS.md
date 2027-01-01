@@ -108,9 +108,12 @@ Shared project policy lives here. `CLAUDE.md` contains only an import of this fi
   Check the actual browser/GPU configuration before interpreting visual or performance results;
   the existing Playwright configuration records the Chrome/Metal setup and software fallback.
   Existing Playwright suites remain the reproducible regression checks.
-- Wait for modal fades to finish (about 0.5 s) before screenshots. For held game controls,
-  send key-down, wait a few frames, then key-up: an instantaneous press can miss a sim frame.
-  Stub `navigator.getGamepads` before the app starts in automated flights so a connected
+- **Wait for the game, not the clock.** A fixed wait fails on a slow machine. Use the helpers in
+  `tools/playtest/browser-automation.mjs`: `waitFrames` after input (it is read once a frame),
+  `waitFlightTime` or `waitDefenseTime` for something the sim does, and `waitAnimations` before a
+  screenshot. Specs also have `tapPad` and `focusOn` (`tests/e2e/fixtures.ts`), and tool tests have
+  `tools/dev/eventually.mjs`. Use real time only for sound or for measuring speed.
+- Stub `navigator.getGamepads` before the app starts in automated flights so a connected
   controller cannot drive the run (see `tests/e2e/crew.spec.ts`).
 - Playwright wipes `test-results/` on every run. Copy screenshots worth keeping to your
   `tools/dev/scratch/<task>/` before another run (F-62).

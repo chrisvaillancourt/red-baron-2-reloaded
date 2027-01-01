@@ -33,8 +33,10 @@ const t0 = Date.now();
 await page.goto(url);
 await page.waitForFunction(() => !!window.__rb2?.services, undefined, { timeout: 30000 });
 const menuMs = Date.now() - t0;
-await page.waitForTimeout(2500); // idle prefetch of the flight chunk
-const prefetched = [...fetched].some((p) => p.includes('flightModules'));
+// The flight chunk is fetched ahead once the menu is idle.
+const isFlightChunk = (path) => path.includes('flightModules');
+const prefetched = [...fetched].some(isFlightChunk)
+  || await page.waitForResponse((r) => isFlightChunk(r.url()), { timeout: 10_000 }).then(() => true, () => false);
 await page.screenshot({ path: 'test-results/prod-menu.png' });
 await page.evaluate(() => {
   const s = window.__rb2.services;

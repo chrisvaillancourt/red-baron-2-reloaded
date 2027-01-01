@@ -1,4 +1,4 @@
-import { expect, test, waitForFlightReady, type Page } from './fixtures';
+import { expect, focusOn, tapPad, test, waitAnimations, waitFlightTime, waitForFlightReady, waitFrames, type Page } from './fixtures';
 
 /**
  * The Logitech Extreme 3D in the real flight: axes as Chromium reports them, resting off
@@ -9,14 +9,11 @@ const REST = { 0: 0.126, 1: -0.232, 5: -0.012, 6: -1, 9: 9 / 7 };
 
 async function axes(page: Page, change: Record<number, number>) {
   await page.evaluate((c) => Object.assign(navigator.getGamepads()[0]!.axes as number[], c), change);
-  await page.waitForTimeout(150);
+  await waitFrames(page);
 }
 /** `n` is the number printed on the stick. */
 async function tap(page: Page, n: number) {
-  for (const pressed of [true, false]) {
-    await page.evaluate(({ n, pressed }) => Object.assign(navigator.getGamepads()[0]!.buttons[n - 1], { pressed, value: pressed ? 1 : 0 }), { n, pressed });
-    await page.waitForTimeout(120);
-  }
+  await tapPad(page, n - 1);
 }
 const flight = (page: Page) => page.evaluate(() => {
   const s = window.__rb2!.session!;
@@ -46,7 +43,7 @@ test('flight stick: button choice in Options, flies from its resting place, leve
     await expect(options.locator('tr.pressed')).toHaveCount(1);
     await expect(options.locator('tr.pressed td').first()).toHaveText('3');
     await options.getByRole('combobox', { name: 'Joystick button 3' }).selectOption('viewFlyby');
-    await page.waitForTimeout(500); // The screen's entrance fade.
+    await waitAnimations(page);
     await page.screenshot({ path: 'test-results/flight-stick-options.png' });
     await page.reload();
     await page.waitForFunction(() => !!window.__rb2?.services, undefined, { timeout: 30_000 });
@@ -62,7 +59,7 @@ test('flight stick: button choice in Options, flies from its resting place, leve
       void s.launcher.fly(m, s.getSettings(), host); // default settings: mouse-aim on
     });
     await waitForFlightReady(page);
-    await page.waitForTimeout(900); // The stick's centre is learned.
+    await waitFlightTime(page, 0.9); // The stick's centre is learned.
     const start = await flight(page);
 
     await axes(page, { 0: 1 });
@@ -87,7 +84,7 @@ test('flight stick: button choice in Options, flies from its resting place, leve
     await tap(page, 2);
     expect((await flight(page)).mode).toBe('cockpit');
     await axes(page, { 9: norm(6) }); // hat left
-    await page.waitForTimeout(500);
+    await waitFlightTime(page, 0.5);
     await page.screenshot({ path: 'test-results/flight-stick-hat-left.png' });
     await axes(page, { 9: 9 / 7 });
 
@@ -100,7 +97,7 @@ test('flight stick: button choice in Options, flies from its resting place, leve
     await tap(page, 10);
     const card = page.locator('.hud-card[aria-label="Paused"]');
     await expect(card).toBeVisible();
-    await card.getByRole('button', { name: 'Flight actions' }).focus();
+    await focusOn(card.getByRole('button', { name: 'Flight actions' }));
     await tap(page, 1);
     await expect(page.locator('.hud-actions')).toBeVisible();
     await tap(page, 2);

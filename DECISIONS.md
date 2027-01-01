@@ -687,7 +687,7 @@ when its text has changed, so repeated `get()` calls stay cheap.
 - **Repo:** public, `chrisvaillancourt/red-baron-2-reloaded`. Pages from a private repo would need a paid plan.
 - **Host:** GitHub Pages at https://chrisvaillancourt.github.io/red-baron-2-reloaded/, with the source set to "GitHub Actions". It is free, the deploy sits next to the code, and the relative base means no subpath configuration is needed.
 - **Workflow:** `.github/workflows/deploy.yml` runs on every push to `main` (and on demand). It installs with `pnpm install --frozen-lockfile`, then runs typecheck, unit tests and the build, uploads `dist`, and deploys. Actions are pinned by commit SHA, with the tag in a comment. Only one deploy runs at a time.
-- **Out of CI:** Playwright e2e stays out, because it needs a real GPU (Metal) and the installed Chrome. `pnpm prodcheck <url>` is the post-deploy check, run by hand against the live site.
+- **Out of CI:** Playwright e2e stayed out, because it needed a real GPU (Metal), until D-133. `pnpm prodcheck <url>` is the post-deploy check, run by hand against the live site.
 **Consequences.** Every push to `main` is a release, so a red test blocks the deploy. The first deploy passed prodcheck on a cold cache: the menus loaded in ~1.1 s, the flight chunk was prefetched, GLBs and all four workers loaded, and there were no failed requests or console errors. Rolling back means reverting on `main`. `ubuntu-latest` moves to Ubuntu 26 from 19 October 2026; pin the runner if that breaks the build.
 
 ## D-073 — Perception: sun glare, cloud and memory; the player's HUD plays by the same rules (perception, AI depth)
@@ -1769,13 +1769,13 @@ On 2026-12-31 `pnpm audit` listed 13 advisories in development tools, one critic
   `.github/workflows/`, because those are pinned by commit.
 - **Dependabot updates those actions** (`.github/dependabot.yml`): one pull request a month, and one for each major version.
 - **It doesn't update packages.** Its jobs fail when a repo pins a pnpm 12 version other than its own
-  ([dependabot-core#17187](https://github.com/dependabot/dependabot-core/issues/17187)), and CI can't run the e2e suite.
+  ([dependabot-core#17187](https://github.com/dependabot/dependabot-core/issues/17187)), and CI couldn't run the e2e suite (it can since D-133).
 - **A monthly issue starts the package update** (`.github/workflows/dependency-reminder.yml`). It lists what is outdated,
   Node and pnpm included. Act sooner on an alert that reaches the game, or a tool as we use it. To do the update:
   1. Read the release notes from our version to the new one, and check them against how the repo uses each tool. CI missed
      a Vite 8.4 change that stopped e2e from starting beside `pnpm dev`.
   2. Make one commit for each group of packages. Node has two pins: `package.json` and `deploy.yml`.
-  3. Run the full e2e suite, then merge once. If a package breaks something, move it to its own branch and ship the rest.
+  3. Run the full e2e suite on the GPU, then merge once. If a package breaks something, move it to its own branch and ship the rest.
   4. Close the issue.
 - **three.js gets its own branch** with before and after pictures, because an upgrade can change how the game looks.
 - **No auto-merge, and CI doesn't fail on advisories.** Every merge deploys, and an advisory in a test tool shouldn't hold
@@ -1797,3 +1797,19 @@ D-131 left gaps: GitHub sends no alert for actions pinned by commit, Node or pnp
   from [endoflife.date](https://endoflife.date).
 - **Chrome stays unpinned.** It runs the browser tests, and players' browsers update themselves too.
 - A failed lookup fails the run, and GitHub emails about it, rather than leaving something out of the report.
+
+## D-133 — The browser tests run on every pull request, without a GPU
+
+Until now the Playwright suite ran only when someone started it on the owner's Mac (D-072), so a pull request could pass CI
+and still break the game.
+
+- **Tests wait for the game, not the clock.** GitHub's machines have no graphics card, and a flight there drew less than one
+  frame a second. The specs waited for fixed times, so they checked before the game had read a key. They now wait for frames, for
+  flight time, or for an animation to end (AGENTS.md "Wait for the game"). That also removes failures on a busy Mac (F-128).
+- **Without a GPU the tests draw less:** Low graphics at a quarter of the resolution (`playwright.config.ts`). The page keeps its
+  size, so layout and clicks are the same. On the M3 Max that took software rendering from 2 to 17 frames a second.
+- **What still needs the Mac:** frame rate and stutter (`pnpm perf:flight`), how the game looks on High, the 20-flight soak, and
+  real controllers. Run the suite on the GPU too for a change to rendering, three.js or Vite.
+- **A deploy doesn't wait for it.** It runs before the merge, and every push to `main` still has to pass the unit tests.
+- **Real time stays** where the thing itself runs on it: sound, speed measurements, the streaming limits behind the
+  loading screen, and how long a message stays on the HUD, because that is time to read it.

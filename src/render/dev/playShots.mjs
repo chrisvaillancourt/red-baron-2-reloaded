@@ -6,6 +6,7 @@
 // Scenarios: dogfight, balloon, strafe, dawn, clouds, dusk, overcast, big (16 aircraft perf).
 import { chromium } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
+import { waitFrames } from '../../../tools/playtest/browser-automation.mjs';
 
 const outDir = process.argv[2] ?? 'shots';
 const port = Number(process.argv[3] ?? 5303);
@@ -345,7 +346,7 @@ for (const [name, sc] of Object.entries(SCENARIOS)) {
         await page.evaluate((m) => { window.__cam.mode = m; }, cam);
       }
       await page.evaluate(() => { window.__cam.skip = false; });
-      await page.waitForTimeout(120);
+      await waitFrames(page);
       if (await page.evaluate(() => window.__cam.skip)) continue;
       if (!process.env.NOSHOT) await page.screenshot({ path: `${outDir}/${name}-t${String(t).padStart(3, '0')}-${cam}.png` });
     }

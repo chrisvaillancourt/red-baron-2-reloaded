@@ -9,7 +9,7 @@
 //     (by constructor name) whose count/size grew the most. Growth that scales
 //     with `more` is a per-flight leak.
 import { chromium } from '@playwright/test';
-import { automationLaunchOptions, disableGamepads, waitForFlightReady } from './browser-automation.mjs';
+import { automationLaunchOptions, disableGamepads, waitFlightTime, waitForFlightReady } from './browser-automation.mjs';
 
 const [port = '5323', mode = 'path', a = '', b = ''] = process.argv.slice(2);
 
@@ -40,7 +40,7 @@ async function flyN(n) {
     }, flown);
     await waitForFlightReady(page);
     await page.keyboard.down('Space');
-    await page.waitForTimeout(1200);
+    await waitFlightTime(page, 1.2);
     await page.keyboard.up('Space');
     await page.evaluate(() => window.__rb2.session.abandon());
     await page.waitForFunction(() => window.__done, undefined, { timeout: 20000 });

@@ -1,5 +1,5 @@
 import type { Browser } from '@playwright/test';
-import { expect, test, type Page } from './fixtures';
+import { expect, focusOn, tapPad, test, waitFrames, type Page } from './fixtures';
 
 async function controllerContext(browser: Browser, baseURL: string | undefined) {
   const context = await browser.newContext({ baseURL });
@@ -17,12 +17,11 @@ async function hold(page: Page, buttons: number[], pressed: boolean, controller 
   await page.evaluate(({ buttons, pressed, controller }) => {
     for (const index of buttons) Object.assign(navigator.getGamepads()[controller]!.buttons[index], { pressed, value: pressed ? 1 : 0 });
   }, { buttons, pressed, controller });
-  await page.waitForTimeout(120);
+  await waitFrames(page);
 }
 async function tap(page: Page, button: number, controller = 1) {
-  await page.waitForTimeout(120); // Let the neutral frame arm a newly mounted owner.
-  await hold(page, [button], true, controller);
-  await hold(page, [button], false, controller);
+  await waitFrames(page); // Let the neutral frame arm a newly mounted owner.
+  await tapPad(page, button, controller);
 }
 const current = (page: Page, id: string) => page.locator(`[data-screen="${id}"]:not(.leaving)`);
 
@@ -37,14 +36,14 @@ test('native range and select adjust and persist through their real settings cal
     const fov = options.getByRole('slider', { name: 'Field of view', exact: true });
     await expect(fov).toBeVisible();
     const before = Number(await fov.inputValue());
-    await fov.focus();
+    await focusOn(fov);
     await tap(page, 15);
     await expect(fov).toHaveValue(String(before + 1));
     expect(await page.evaluate(() => window.__rb2!.services!.getSettings().fov)).toBe(before + 1);
     await options.getByRole('tab', { name: 'Controls', exact: true }).click();
     const mode = options.locator('select');
     await expect(mode).toHaveValue('mouse-aim');
-    await mode.focus();
+    await focusOn(mode);
     await tap(page, 15);
     await expect(mode).toHaveValue('direct-stick');
     await expect(mode).toBeFocused();
@@ -72,7 +71,7 @@ test('partial enemy-panel redraw keeps the native select focused for subsequent 
     const playerBefore = await player.inputValue();
     const before = await enemy.inputValue();
     const direction = await enemy.evaluate(select => (select as HTMLSelectElement).selectedIndex < (select as HTMLSelectElement).options.length - 1 ? 15 : 14);
-    await enemy.focus();
+    await focusOn(enemy);
     await tap(page, direction);
     await expect(enemy).not.toHaveValue(before);
     await expect(enemy).toBeFocused();
@@ -96,7 +95,7 @@ test('partial preset redraw keeps the Enemy skill range focused and persists rep
     const before = Number(await skill.inputValue());
     const step = Number(await skill.getAttribute('step'));
     const direction = before + step * 2 <= Number(await skill.getAttribute('max')) ? 1 : -1;
-    await skill.focus();
+    await focusOn(skill);
     for (let i = 1; i <= 2; i++) {
       await tap(page, direction > 0 ? 15 : 14);
       await expect(skill).toBeFocused();
@@ -114,10 +113,10 @@ test('same-element tab rebuild discards held A and the rest of an A/B chord', as
     await page.getByRole('button', { name: /Options/ }).click();
     const options = current(page, 'options');
     const root = await options.elementHandle();
-    await options.getByRole('tab', { name: 'Graphics', exact: true }).focus();
-    await page.waitForTimeout(120);
+    await focusOn(options.getByRole('tab', { name: 'Graphics', exact: true }));
+    await waitFrames(page);
     await hold(page, [0, 1], true);
-    await page.waitForTimeout(650);
+    await waitFrames(page, 10, 650);
     await expect(options).toBeVisible();
     await expect(options.getByRole('tab', { name: 'Graphics', exact: true })).toHaveAttribute('aria-selected', 'true');
     expect(await root!.evaluate(el => el === document.querySelector('[data-screen="options"]:not(.leaving)'))).toBe(true);
@@ -126,10 +125,10 @@ test('same-element tab rebuild discards held A and the rest of an A/B chord', as
     await tap(page, 1);
     await expect(current(page, 'title')).toBeVisible();
     // Menu held alongside A cannot activate the next page's restored focus either.
-    await page.getByRole('button', { name: /Options/ }).focus();
-    await page.waitForTimeout(120);
+    await focusOn(page.getByRole('button', { name: /Options/ }));
+    await waitFrames(page);
     await hold(page, [0, 9], true);
-    await page.waitForTimeout(650);
+    await waitFrames(page, 10, 650);
     await expect(current(page, 'options')).toBeVisible();
     await expect(current(page, 'options').getByRole('tab', { name: 'Realism', exact: true })).toHaveAttribute('aria-selected', 'true');
     await hold(page, [0, 9], false);
@@ -141,7 +140,7 @@ test('only the pinned standard menu owner acts, including after a lower-index st
   try {
     const page = await context.newPage();
     await page.goto('/');
-    await page.getByRole('button', { name: /Options/ }).focus();
+    await focusOn(page.getByRole('button', { name: /Options/ }));
     await tap(page, 0, 0); // Unsupported mapping is not treated as Xbox.
     await tap(page, 0, 2);
     await expect(current(page, 'title')).toBeVisible();
@@ -151,7 +150,7 @@ test('only the pinned standard menu owner acts, including after a lower-index st
     await tap(page, 0, 1);
     await expect(current(page, 'options')).toBeVisible();
     await page.evaluate(() => Object.assign(navigator.getGamepads()[1]!, { connected: false }));
-    await page.waitForTimeout(120);
+    await waitFrames(page);
     await tap(page, 1, 2);
     await expect(current(page, 'options')).toBeVisible();
     await tap(page, 1, 0);
@@ -169,11 +168,11 @@ test('B is edge-only, live gamepad disable blocks menu actions but not keyboard 
     await options.getByRole('tab', { name: 'Controls', exact: true }).click();
     const enabled = options.getByRole('checkbox', { name: 'Gamepad', exact: true });
     await expect(enabled).toBeVisible();
-    await enabled.focus();
+    await focusOn(enabled);
     await tap(page, 0);
     expect(await page.evaluate(() => window.__rb2!.services!.getSettings().controls.gamepadEnabled)).toBe(false);
     await hold(page, [1], true);
-    await page.waitForTimeout(650);
+    await waitFrames(page, 10, 650);
     await expect(options).toBeVisible();
     await hold(page, [1], false);
     await page.keyboard.press('Escape');
@@ -181,12 +180,12 @@ test('B is edge-only, live gamepad disable blocks menu actions but not keyboard 
     await page.getByRole('button', { name: /Options/ }).click();
     await current(page, 'options').getByRole('tab', { name: 'Controls', exact: true }).click();
     await current(page, 'options').getByRole('checkbox', { name: 'Gamepad', exact: true }).click();
-    await page.waitForTimeout(120);
+    await waitFrames(page);
     await hold(page, [1], true);
     await expect(current(page, 'title')).toBeVisible();
     // Change page with the keyboard/mouse while B remains held: no repeat Back.
     await page.getByRole('button', { name: /Options/ }).click();
-    await page.waitForTimeout(650);
+    await waitFrames(page, 10, 650);
     await expect(current(page, 'options')).toBeVisible();
     await hold(page, [1], false);
     await tap(page, 1);

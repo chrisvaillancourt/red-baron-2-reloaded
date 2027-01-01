@@ -7,7 +7,7 @@
 // Extra: --aircraft sopwith_camel --rate 70 (deg/s the aim sweeps) --seconds 2.5
 import { chromium } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { automationLaunchOptions, disableGamepads, waitForFlightReady } from './browser-automation.mjs';
+import { automationLaunchOptions, disableGamepads, waitFlightTime, waitForFlightReady, waitFrames } from './browser-automation.mjs';
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, a, i, arr) => (a.startsWith('--') ? [...acc, [a.slice(2), arr[i + 1]]] : acc), []),
@@ -48,7 +48,7 @@ await page.evaluate((aircraft) => {
   s.launcher.fly(mission, s.getSettings(), host);
 }, aircraft);
 await waitForFlightReady(page);
-await page.waitForTimeout(2000);
+await waitFlightTime(page, 2);
 
 const sens = await page.evaluate(() => window.__rb2.services.getSettings().controls.mouseSensitivity);
 const pxPerStep = ((rate * Math.PI) / 180) * 0.05 / (0.0022 * sens);
@@ -63,7 +63,7 @@ async function sweep(dx, dy, name) {
       },
       { dx: dx * pxPerStep, dy: dy * pxPerStep },
     );
-    await page.waitForTimeout(50);
+    await waitFlightTime(page, 0.05);
   }
   const info = await page.evaluate(() => {
     const s = window.__rb2.session;
@@ -78,7 +78,7 @@ async function sweep(dx, dy, name) {
       ias: Math.round(p.state.airspeed * 3.6),
     };
   });
-  await page.waitForTimeout(400);
+  await waitFrames(page, 10);
   await page.screenshot({ path: `${out}/${label}-${name}.png` });
   console.log(JSON.stringify({ label, name, ...info }));
   await page.evaluate(() => window.__rb2.session.freeze(false));

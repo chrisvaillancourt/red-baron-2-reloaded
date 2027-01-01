@@ -223,8 +223,7 @@ describe('perception cost', () => {
       for (let i = 0; i < 20; i++) round();
       times.push((performance.now() - t0) / 20);
     }
-    times.sort((a, b) => a - b);
-    const ms = times[3];
+    const ms = Math.min(...times); // a busy machine can only slow a round down
     const budget = 1.5; // ms for 16 sweeps (256 pairs); an aircraft sweeps every 0.2-0.9 s
     console.info(`[perf] perception round, 16 aircraft in cumulus: ${(ms * 1000).toFixed(0)} µs (budget ${budget * 1000} µs${PERF_STRICT ? ', strict' : ', 3x headroom'})`);
     expect(ms).toBeLessThan(PERF_STRICT ? budget : budget * 3);

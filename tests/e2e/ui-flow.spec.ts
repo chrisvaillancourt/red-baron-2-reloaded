@@ -1,4 +1,4 @@
-import { expect, passFlyingSchool, test, waitForFlightReady, type Page } from './fixtures';
+import { expect, expectScreen, passFlyingSchool, test, waitAnimations, waitFlightClock, waitForFlightReady, type Page } from './fixtures';
 
 /**
  * End-to-end flows through the real UI, campaign and flight session:
@@ -17,15 +17,6 @@ function collectErrors(page: Page): string[] {
   return errors;
 }
 
-async function expectScreen(page: Page, id: string): Promise<void> {
-  await page.waitForFunction(
-    (want) => document.querySelector('.rb-screen:not(.leaving)')?.getAttribute('data-screen') === want,
-    id,
-    { timeout: 15_000 },
-  );
-  await page.waitForTimeout(300);
-}
-
 async function currentScreen(page: Page): Promise<string | null | undefined> {
   return page.evaluate(() => document.querySelector('.rb-screen:not(.leaving)')?.getAttribute('data-screen'));
 }
@@ -33,14 +24,14 @@ async function currentScreen(page: Page): Promise<string | null | undefined> {
 async function waitForFlight(page: Page, seconds: number): Promise<void> {
   await waitForFlightReady(page);
   await page.waitForSelector('.rb-hud', { timeout: 30_000 });
-  await page.waitForFunction((s) => (window.__rb2?.session?.time ?? 0) >= s, seconds, { timeout: 90_000 });
+  await waitFlightClock(page, seconds);
 }
 
 /** Step through debrief pages (telegram, report, newspaper, promotion, medals...) until the screen changes. */
 async function leaveDebrief(page: Page): Promise<void> {
   for (let i = 0; i < 12 && (await currentScreen(page)) === 'debrief'; i++) {
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(450);
+    await waitAnimations(page);
   }
 }
 
@@ -119,8 +110,6 @@ test('bombing raid from the Quick Mission screen: a D.H.4, the observer seat, bo
 test('career: enlist in Jasta 11, fly, debrief, persist', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
   await expectScreen(page, 'title');
   await page.click('text=Career');
   await expectScreen(page, 'roster');
