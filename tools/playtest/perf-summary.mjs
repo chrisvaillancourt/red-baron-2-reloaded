@@ -245,6 +245,7 @@ export function parseOptions(mode, o, views) {
   ]) {
     if (only(key, modes) && !ignored[key]) return error(`--${key} is for ${modes.join(' and ')} only`);
   }
+  if (o.renderer !== undefined && !['webgpu', 'webgl'].includes(o.renderer)) return error('--renderer must be webgpu or webgl');
   const graphics = o.graphics ?? 'high';
   if (!GRAPHICS.includes(graphics)) return error(`--graphics must be one of ${GRAPHICS.join(', ')}`);
   const seconds = Number(o.seconds ?? 60);
@@ -262,6 +263,7 @@ export function parseOptions(mode, o, views) {
   return {
     mode,
     graphics,
+    renderer: o.renderer,
     seconds,
     runs,
     view,

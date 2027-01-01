@@ -24,7 +24,8 @@
 //     Default size 1512x860 at 1.5, a real window. Needs a real GPU and a quiet machine. --slow slows
 //     the main thread that many times, to stand in for a weak processor.
 //
-// All: [--graphics low|medium|high|ultra] [--json <file>] [--shots <dir>]
+// All: [--graphics low|medium|high|ultra] [--renderer webgpu|webgl] [--json <file>] [--shots <dir>]
+// --renderer forces a backend (the game's ?renderer=); without it the game picks, as for a player.
 // Exit 0 = within tools/playtest/perf-limits.json (layers has no limits), 1 = over a limit, 2 = could not measure.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -316,7 +317,7 @@ function explainGaps(s, began, recording) {
 }
 
 const USAGE =
-  'Usage: perf-check.mjs flight|counts|layers [--seconds 60] [--runs 2] [--graphics low|medium|high|ultra] [--json <file>] [--shots <dir>] [--trace <dir>] [--headed] [--size 1512x860] [--pixel-ratio 1.5] [--update] [--views woods,low] [--slow 6]';
+  'Usage: perf-check.mjs flight|counts|layers [--seconds 60] [--runs 2] [--graphics low|medium|high|ultra] [--renderer webgpu|webgl] [--json <file>] [--shots <dir>] [--trace <dir>] [--headed] [--size 1512x860] [--pixel-ratio 1.5] [--update] [--views woods,low] [--slow 6]';
 let o;
 try {
   const { values, positionals } = parseArgs({
@@ -325,6 +326,7 @@ try {
       seconds: { type: 'string' },
       runs: { type: 'string' },
       graphics: { type: 'string' },
+      renderer: { type: 'string' },
       json: { type: 'string' },
       shots: { type: 'string' },
       trace: { type: 'string' },
@@ -363,11 +365,11 @@ try {
     server: { port: 0, strictPort: false, host: '127.0.0.1', hmr: false, headers },
   });
   await server.listen();
-  const url = `http://127.0.0.1:${server.httpServer.address().port}/`;
+  const url = `http://127.0.0.1:${server.httpServer.address().port}/${o.renderer ? `?renderer=${o.renderer}` : ''}`;
   // Playwright mutes only a headless browser.
   browser = await chromium.launch({ ...automationLaunchOptions(['--enable-precise-memory-info', '--mute-audio']), headless: !o.headed });
   let failures = [];
-  const report = { mode, graphics: o.graphics, view, seed: SEED, runs: [] };
+  const report = { mode, graphics: o.graphics, renderer: o.renderer ?? 'automatic', view, seed: SEED, runs: [] };
   if (mode === 'flight') {
     if (o.trace) mkdirSync(o.trace, { recursive: true });
     for (let run = 1; run <= runs; run++) {

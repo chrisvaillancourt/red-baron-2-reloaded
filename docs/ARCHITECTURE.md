@@ -179,7 +179,9 @@ replacement for regression server isolation.
 
 `tools/playtest/perf-check.mjs` measures the real game in headless Chrome. It starts and stops
 its own dev server. Limits are in `tools/playtest/perf-limits.json`; exit 0 is within them,
-1 over, 2 could not measure (which is never a pass).
+1 over, 2 could not measure (which is never a pass). `--renderer webgpu` or `--renderer webgl` forces
+a backend (the game's `?renderer=`); without it the game picks, as it does for a player, so run
+both before calling a change of renderer done.
 
 - **`pnpm perf:flight`** (a minute; needs a GPU): the player flies a seeded twelve-aircraft
   dogfight, invulnerable, firing and changing views. It times the work inside every animation
