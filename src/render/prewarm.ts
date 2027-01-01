@@ -8,13 +8,19 @@ import { InstancedBufferGeometry, InstancedMesh, type BufferGeometry, type Objec
 
 /**
  * Call `draw` with everything in `scene` visible, unculled and non-empty, then put it all back.
- * Leaves `except` and what's under it alone: the hundreds of cached terrain chunks out of view
+ * Objects that choose what to draw by the camera (`isLOD` with `autoUpdate`, like an aircraft's root) are
+ * stopped from choosing meanwhile, so that every version is drawn. Leaves `except` and what's under it alone: the hundreds of cached terrain chunks out of view
  * share the material of those in view, and drawing them would only upload them early.
  */
 export function drawEverythingOnce(scene: Object3D, except: Object3D, draw: () => void): void {
   const undo: (() => void)[] = [];
   const reveal = (o: Object3D): void => {
     if (o === except) return;
+    const lod = o as Object3D & { isLOD?: boolean; autoUpdate?: boolean };
+    if (lod.isLOD === true && lod.autoUpdate === true) {
+      lod.autoUpdate = false;
+      undo.push(() => (lod.autoUpdate = true));
+    }
     if (!o.visible) {
       o.visible = true;
       undo.push(() => (o.visible = false));
