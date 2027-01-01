@@ -186,4 +186,5 @@ Promises such as "built exactly as before", here and under Quick missions, and "
 the mission is generated as before", under Mission generation, are checked by
 `tools/dev/scenarios/mission-equivalence.mjs` against a baseline checkout
 (ARCHITECTURE.md → "Exact CPU differential probes"). The Vitest determinism tests compare two
-calls in one process, so they can't see a cross-version change.
+calls in one process, so they can't see a cross-version change. `debrief-equivalence.mjs` beside it
+does the same for what a career debrief decides: it plays 312 careers of made-up results.

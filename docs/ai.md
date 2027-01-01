@@ -430,7 +430,7 @@ files, such as a log written into the checkout during `pnpm test`, may change (F
 
 **Coverage minimums.** Two checkouts that both skip a path compare `equal` and prove
 nothing about it: a 16-aircraft grid with zero bullet hits says nothing about hits
-(F-115). So every equivalence scenario (`ai`, `combat`, `flight`, `mission`, `world`,
+(F-115). So every equivalence scenario (`ai`, `combat`, `flight`, `mission`, `debrief`, `world`,
 `scenery`, `geo`) declares, per case or suite, a minimum count for each event its header says it covers,
 and returns the counts and minimums under `tally` (a key that sorts after the
 observations, so a real difference is still reported first). A run below a minimum
