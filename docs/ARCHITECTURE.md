@@ -212,6 +212,25 @@ Run `perf:counts` after changing anything drawn, and both after changing the fra
 effects or what a flight loads. To compare two versions' frame times, alternate several runs of
 each: single runs on a shared machine have pointed at the wrong cause (F-131).
 
+### Comparing two builds' pictures
+
+**`pnpm compare:builds --before <worktree> [--after <worktree>]`** draws the same fixed scenes in
+two checkouts and writes, for each, one picture of before, after and their difference, plus
+`index.html` (all of them) and `results.json` (mean and 99th-percentile difference in display
+levels, and the share of pixels visibly different, measured after a 3×3 blur so a wire moved by a
+pixel doesn't dominate). `--max-diff <n>` exits 1 when more than 0.1% of a scene's pixels (`--max-share`) differ by more
+than `n` levels, and 2 when a scene couldn't be compared, including when either picture is blank. `--film <scene>` writes
+one MP4 of both builds, one above the other, and a few stills. `--list` shows the scenes, and
+`--scenes` picks them by name or tag.
+
+It starts a dev server in each checkout on a free port and holds each page's clock
+(`performance.now`, animation frames, timers and `Math.random`), so a build compared with itself
+matches exactly however fast the machine is. It reads pictures from page screenshots, never
+from WebGL, so it works for a WebGPU build too. The scenes are in
+`tools/playtest/compare-scenes.mjs`: the world harness (`dev/world.html`) for places, seasons,
+weather and effects, the seeded fight of `perf:counts` for aircraft, and Airfield Defense. Add a
+scene there for each new look.
+
 ### Exact CPU differential probes
 
 Compare existing baseline/candidate checkouts with one scenario and one set of inputs:
