@@ -442,4 +442,36 @@ describe('town tiles', () => {
       for (const [what, x, z] of things) expect(inside(x, z), `${what} at ${x.toFixed(0)},${z.toFixed(0)} on ${id}`).toBe(false);
     }
   });
+  it('stands buildings and garden hedges on slopes without floating', () => {
+    // A farm west of Bourlon, where the review found a house 1.8 m and a barn 2.6 m up off the slope, and a 44 m
+    // garden hedge hanging 4 m in the air with its far end buried; and Poperinghe.
+    const pop = town('Poperinghe');
+    for (const [x, z] of [
+      [19380, 14297],
+      [pop.x, pop.z],
+    ] as const) {
+      const p = planTownTile(...tileOf(x, z), '1917-06-01', 14_000);
+      expect(p.houses.length).toBeGreaterThan(50);
+      for (const h of p.houses) {
+        const g = corners(h).map(([cx, cz]) => terrainHeightAt(cx, cz));
+        // Sunk to its lowest corner, and none stands where the ground drops by more than 2.5 m across it.
+        expect(h.y - Math.min(...g), `house at ${h.x.toFixed(0)},${h.z.toFixed(0)}`).toBeLessThan(0.01);
+        expect(Math.max(...g) - Math.min(...g)).toBeLessThanOrEqual(2.5);
+      }
+      const d = buildTownTile(...tileOf(x, z), '1917-06-01', 14_000).hedges;
+      expect(d.n).toBeGreaterThan(20);
+      let worst = 0;
+      for (let i = 0; i < d.n; i++) {
+        const m = d.m.subarray(i * 16, i * 16 + 16);
+        // The hedge's foot runs along its local z, from one end to the other.
+        for (let t = -0.5; t <= 0.5; t += 0.125) {
+          const fx = m[12] + m[8] * t,
+            fy = m[13] + m[9] * t,
+            fz = m[14] + m[10] * t;
+          worst = Math.max(worst, fy - terrainHeightAt(fx, fz));
+        }
+      }
+      expect(worst, `a garden hedge's foot above the ground near ${x}, ${z}`).toBeLessThan(0.1);
+    }
+  });
 });

@@ -159,7 +159,8 @@ orange-red pantiles and dark slate, walls weathered brick or limewash, in a narr
 the landing ground, camp or approaches of an aerodrome in use on the date (`airfieldKeepOut`: the 620 m field and
 300 m wide strips 450 m beyond its ends); a street or lane keeps its longest run off it. Every building is checked
 against the others, the streets and the water before it is placed (`Ground`), and one that doesn't fit
-is left out; `townTiles.test.ts` checks the result independently. Ruins follow the shelling history
+is left out; it stands sunk to its lowest corner, and none where the ground drops more than 2.5 m across it.
+Garden hedges run along the ground, their foot from one end's height to the other's, in pieces where it curves; `townTiles.test.ts` checks the result independently. Ruins follow the shelling history
 as before, and gardens by ruined houses are left out. Lanes, town streets and squares are flat quads
 laid on the ground in the tile (`lanes`), darkened toward the town's ground. The network's roads stay
 with `roadRibbons.ts`, but through a place they are laid over: at most 6 m wide and in the streets'

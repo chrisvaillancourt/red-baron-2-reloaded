@@ -623,8 +623,17 @@ function place(c: Ctx, b: Omit<Building, 'y' | 'ruined'>, r: () => number, gap: 
   const box = boxOf(b.x, b.z, b.rot, b.w, b.d);
   if (!dry(b.x, b.z, Math.hypot(b.w, b.d) / 2 + 3)) return null;
   if (!c.ground.clear(box, gap, streetGap)) return null;
+  // Sunk to its lowest corner, so that no side stands off a slope; none where the ground drops more than 2.5 m across it.
+  let lo = terrainHeightAt(b.x, b.z),
+    hi = lo;
+  for (const [a, k] of CORNERS) {
+    const g = terrainHeightAt(b.x + box.ux * a * box.hu + box.vx * k * box.hv, b.z + box.uz * a * box.hu + box.vz * k * box.hv);
+    lo = Math.min(lo, g);
+    hi = Math.max(hi, g);
+  }
+  if (hi - lo > 2.5) return null;
   c.ground.addBox(box);
-  const full: Building = { ...b, y: terrainHeightAt(b.x, b.z), ruined: r() < ruinChance(c.front, b.x, b.z) };
+  const full: Building = { ...b, y: lo, ruined: r() < ruinChance(c.front, b.x, b.z) };
   c.plan.houses.push(full);
   return full;
 }
@@ -1862,6 +1871,29 @@ function packPlots(plots: Plot[], season: string): InstanceSet {
   return out;
 }
 
+/**
+ * A garden hedge laid on the ground: pieces with their ends at the ground's height, halved (up to three times)
+ * where the ground between them curves by more than 0.1 m.
+ */
+function hedgeQuads(
+  g: { x: number; z: number; rot: number; len: number },
+  put: (x: number, z: number, len: number, ya: number, yb: number) => void,
+  depth = 0,
+): void {
+  const dx = Math.sin(g.rot) * g.len,
+    dz = Math.cos(g.rot) * g.len;
+  const at = (t: number) => terrainHeightAt(g.x + dx * t, g.z + dz * t);
+  const ya = at(-0.5),
+    yb = at(0.5);
+  let off = 0;
+  for (const t of [-0.25, 0, 0.25]) off = Math.max(off, Math.abs(at(t) - (ya + (yb - ya) * (t + 0.5))));
+  if (off > 0.1 && depth < 3 && g.len > 4) {
+    for (const k of [-0.25, 0.25]) hedgeQuads({ ...g, x: g.x + dx * k, z: g.z + dz * k, len: g.len / 2 }, put, depth + 1);
+    return;
+  }
+  put(g.x, g.z, g.len, ya, yb);
+}
+
 /** Instance matrices and colours for everything placed, standing apart from ruined. */
 function pack(plan: TownPlan, season: string, front: FrontDay): TownTileData {
   const { houses, churches } = plan;
@@ -1933,12 +1965,28 @@ function pack(plan: TownPlan, season: string, front: FrontDay): TownTileData {
   const hedgesIn = plan.hedges.filter((g) => !churned(g));
   const plotsIn = plan.plots.filter((g) => !cratered(g));
   const treesIn = plan.trees.filter((g) => !churned(g));
-  const hedges = set(hedgesIn.length, true);
+  const hedgeM: number[] = [],
+    hedgeC: number[] = [];
+  const up2 = new Vector3();
   hedgesIn.forEach((g, i) => {
-    q.setFromAxisAngle(up, g.rot);
-    m.compose(pos.set(g.x, terrainHeightAt(g.x, g.z) - 0.2, g.z), q, scl.set(g.t, g.h + 0.2, g.len)).toArray(hedges.m, i * 16);
-    paint(hedges, i, hedgeTone[i % hedgeTone.length], g.shade);
+    // Its foot runs from the ground at one end to the ground at the other, in pieces where the ground curves.
+    hedgeQuads(g, (x, z, len, ya, yb) => {
+      const k = hedgeM.length / 16;
+      m.makeBasis(
+        pos.set(Math.cos(g.rot) * g.t, 0, -Math.sin(g.rot) * g.t),
+        scl.set(0, g.h + 0.2, 0),
+        up2.set(Math.sin(g.rot) * len, yb - ya, Math.cos(g.rot) * len),
+      );
+      m.setPosition(x, (ya + yb) / 2 - 0.2, z);
+      m.toArray(hedgeM, k * 16);
+      hedgeC.push(
+        hedgeTone[i % hedgeTone.length].r * g.shade,
+        hedgeTone[i % hedgeTone.length].g * g.shade,
+        hedgeTone[i % hedgeTone.length].b * g.shade,
+      );
+    });
   });
+  const hedges: InstanceSet = { m: new Float32Array(hedgeM), c: new Float32Array(hedgeC), n: hedgeC.length / 3 };
   const gardenTrees = set(treesIn.length, true);
   treesIn.forEach((g, i) => {
     q.setFromAxisAngle(up, g.rot);
