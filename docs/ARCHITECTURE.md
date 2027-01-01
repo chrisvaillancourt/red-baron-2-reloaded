@@ -61,9 +61,13 @@ never a `MissionResult`, pilot claim or flight report.
 
 The menu shares settings and navigation conventions, not career state. Input,
 pointer capture, rendering, audio and the dev-only diagnostic hook are released on
-exit/restart. Session cancellation disposes an in-progress renderer immediately,
-including while model requests are blocked; late visuals remain disposal-guarded.
-Both launcher directions reject overlapping flight/defense sessions.
+exit/restart. The world renderer starts asynchronously (`await createWorldRenderer`):
+a session canceled while it starts disposes the renderer it gets. Session cancellation
+disposes an in-progress renderer immediately, including while model requests are
+blocked; late visuals remain disposal-guarded. A lost graphics device ends the battery;
+a flight builds a new renderer and goes on, and ends only if that fails
+([world.md](world.md#renderer-srcrender)). Both launcher directions reject overlapping
+flight/defense sessions.
 
 
 ## Contracts
