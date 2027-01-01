@@ -125,16 +125,15 @@ look different.
 
 1. **Done: `pnpm perf:layers`** turns the measurement above into a tool, so that each later step shows what it costs. `perf:counts` has a
    sixth camera, low beside woods, because the other five miss the heavy case ([how to use them](ARCHITECTURE.md#performance-checks)).
-2. **Scenery batches:** one shared way to draw anything placed in large numbers. A layer hands over each cell of trees once, and it is uploaded
+2. **Done: scenery batches:** one shared way to draw anything placed in large numbers. A layer hands over each cell of trees once, and it is uploaded
    once. Each view, whether the camera or a shadow map, then draws only the cells it can see, and distant cells use simpler shapes.
    Trees first, because they are the costly ones. Towns already work nearly this way and join when their shadows need it. The same batches
    will serve step 6's hedgerows.
-3. **A distant version of each aircraft:** a few merged meshes, used when the aircraft is small on screen. Nearer aircraft stay as they are: their fixed
-   parts are already merged. `AircraftVisual` has to learn how far away the camera is, which its callers don't tell it today.
-   Charring, lost wings and the spotting dot must still show on the distant version.
-4. **Still scenery stays still:** the fixed parts of rivers, roads and towns no longer have their transforms worked out in every frame. A small gain for a small change.
+3. **Done: a distant version of each aircraft:** one merged mesh, used when the aircraft is small on screen. Nearer aircraft stay as they are: their fixed
+   parts are already merged. Charring, lost wings and the spotting dot still show.
+4. **Done: still scenery stays still:** the fixed parts of rivers, roads, towns, terrain and aerodromes no longer have their transforms worked out in every frame.
 
-Done when `perf:layers` shows the gains, and the fixed-camera pictures match.
+Done when `perf:layers` shows the gains, and the fixed-camera pictures match. Decisions: D-142. RESULT
 
 ### 2. Move to WebGPU, same picture
 

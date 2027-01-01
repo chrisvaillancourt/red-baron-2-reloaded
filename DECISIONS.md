@@ -1953,3 +1953,21 @@ play shows a need (H-47 in [DEFERRED-TODOS](docs/DEFERRED-TODOS.md)).
 - **Nothing else moved clearly.** Careers, quick missions and dogfights flown by the AI stay within noise. Parked aircraft stay
   put, and the bombsight moves slightly more.
 - **Older figures were flown in still gusts,** so compare a new survey with `ab.mjs --base`, not with numbers in the docs.
+
+## D-142 — Draw only what the screen can show
+
+Step 1 of the [visuals plan](docs/visuals.md#1-lighten-the-scene). The game drew the trees behind the camera, drew a
+twelve-pixel aircraft in full detail, and worked out the place of every river and house again in every frame.
+
+- **Trees are drawn cell by cell** (`src/render/sceneryBatches.ts`), so three leaves out the cells that a view can't see. Near cells
+  have a mesh for each kind of tree. Far ones share meshes in 2 km squares, because a mesh for every far cell cost the main
+  thread more than it saved.
+- **More far trees in dense country.** The old buffers had a fixed size and dropped the farthest trees when full: at 13 of 50
+  sampled places on High and 31 on Ultra. Now every tree in range is drawn.
+- **An aircraft chooses its own detail.** Its root is marked `isLOD`, so three asks it while collecting what to draw, with that
+  frame's camera. Flights, Airfield Defense and the hangar page need no change. Below 14 pixels of wingspan it is one mesh;
+  above 16 it is the full model again.
+- **Each distant aircraft has its own copy of its shape on the graphics card,** though they share it in memory: disposing one
+  geometry deletes the buffers of all its attributes, which would break the others.
+- **Still scenery is placed once** (`src/render/stillGroup.ts`). Moving something inside one throws an error, because it
+  would otherwise be drawn in its old place, a mistake that is hard to see.
