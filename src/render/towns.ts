@@ -19,7 +19,6 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FacadeMaterial, RoofTileMaterial } from './facades';
 import type { QualityPreset } from './quality';
-import { warmsWithStandIns } from './prewarm';
 import { StillGroup } from './stillGroup';
 import { buildTownTile, TILE, type InstanceSet, type TownTileData, type TownTileRequest } from './townTiles';
 import { WorkerPool } from './workerPool';
@@ -164,6 +163,8 @@ export class TownLayer {
    * so that warming up the shaders (`prewarm.ts`) builds every pipeline the tiles can need. Without them, a tile
    * that came in flight with the first church or ruined church in range built its pipelines in a frame of the
    * flight: three on Low in the perf check's fight.
+   * They are ordinary hidden children, not `warmsWithStandIns`: prewarm still reveals the tiles too, as before, since
+   * with only the stand-ins Medium and High built one ruin pipeline in flight, for a cause not yet found.
    */
   private readonly standIns: InstancedMesh[] = [];
 
@@ -201,7 +202,6 @@ export class TownLayer {
         this.standIns.push(m);
         this.group.add(m);
       }
-    warmsWithStandIns(this.group, this.standIns);
     this.pool = new WorkerPool({
       name: 'towns',
       workers: 1,
