@@ -1,115 +1,94 @@
 /**
  * The terrain shader's field layout, on the processor: for a point, its furlong (district), its field,
  * the distance to the field's edge, whether it is pasture and whether its edges carry a hedge. It is a
- * line-for-line port of the furlong block in `FRAG_COLOR` (`src/render/terrain/terrainMaterial.ts`),
- * with the same hash functions in 32-bit arithmetic (`Math.fround` after every operation, and fused
- * multiply-adds where the graphics card fuses them), so that hedgerows placed from it stand on the
- * painted lines. Change the two together; `tools/dev/fields-vs-shader.mjs` draws the shader's values
- * and compares.
+ * line-for-line port of `FIELD_GLSL` (`src/render/terrain/fieldPattern.ts`) in 32-bit arithmetic, so
+ * that hedgerows placed from it stand on the painted lines. Change the two together:
+ * `src/render/terrain/fieldPattern.dom.test.ts` draws the shader's values in headless Chrome and fails
+ * when they drift apart, and `tools/dev/fields-vs-shader.mjs` does the same on the real graphics card.
  *
- * Measured on the dev Mac (ANGLE on Metal), 2027-01-01: in Flanders' irregular fields every value
- * matches, and the distance to the edge to within 1 cm. On the open strips of Artois and the Somme the
- * furlongs match and the edges mostly do (all within 1 cm in two of three regions, 94% near edges in the
- * third), but some strips' own hashes differ in their last bits, so a strip's hedge and pasture flags
- * disagree with the painted ones at 3–17% of points. Which operations the card fuses there wasn't found.
+ * Everything that decides a furlong or a field comes from integer hashes (`Math.imul` here, `uint` in
+ * the shader), so those agree bit for bit on any card; the strips turn about the furlong's own corner,
+ * so what a card may round differently (noise, distances, division, sine and cosine) moves a line by
+ * millimeters, not meters.
  *
  * Pure and Node-safe.
  */
 
 const F = Math.fround;
-const C1031 = F(0.1031);
-const C1030 = F(0.103);
-const C0973 = F(0.0973);
-const C3333 = F(33.33);
 
 const fract = (x: number) => F(x - Math.floor(x));
 const add = (a: number, b: number) => F(a + b);
 const mul = (a: number, b: number) => F(a * b);
 const sub = (a: number, b: number) => F(a - b);
-/** A fused multiply-add, a · b + c rounded once, as the graphics card computes dot products. */
-const fma = (a: number, b: number, c: number) => F(a * b + c);
-/** GLSL `dot(p3, p3.yzx + 33.33)` as the graphics card works it out: the first product, then two fused steps. */
-const dot3 = (a: number, b: number, c: number) => fma(c, add(a, C3333), fma(b, add(c, C3333), mul(a, add(b, C3333))));
-
-/** GLSL `th12`. */
-export function th12(px: number, py: number): number {
-  const a = fract(mul(px, C1031)),
-    b = fract(mul(py, C1031)),
-    c = fract(mul(px, C1031));
-  // p3 += dot(p3, p3.yzx + 33.33)
-  const d = dot3(a, b, c);
-  const x = add(a, d),
-    y = add(b, d),
-    z = add(c, d);
-  return fract(mul(add(x, y), z));
-}
-
-/** GLSL `th22`, into `out`. */
-function th22(px: number, py: number, out: [number, number]): void {
-  const a = fract(mul(px, C1031)),
-    b = fract(mul(py, C1030)),
-    c = fract(mul(px, C0973));
-  const d = dot3(a, b, c);
-  const x = add(a, d),
-    y = add(b, d),
-    z = add(c, d);
-  // fract((p3.xx + p3.yz) * p3.zy)
-  out[0] = fract(mul(add(x, y), z));
-  out[1] = fract(mul(add(x, z), y));
-}
-
 const mix = (a: number, b: number, t: number) => add(mul(a, sub(1, t)), mul(b, t));
 
-/** GLSL `tnoise`. */
-export function tnoise(px: number, py: number): number {
+/** GLSL `fmix32`: a 32-bit integer mix (lowbias32). Returns an unsigned 32-bit integer. */
+function fmix32(h: number): number {
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x7feb352d);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x846ca68b);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+/** GLSL `fhash3` of three 32-bit integers (signed or not: only the bits count). */
+export function fhash3(a: number, b: number, c: number): number {
+  return fmix32(Math.imul(a, 0x9e3779b1) ^ fmix32(Math.imul(b, 0x85ebca77) ^ fmix32((c + 0x165667b1) | 0)));
+}
+
+/** GLSL `fhf`: 24 bits of a hash as a float in [0, 1), exactly. */
+export const fhf = (h: number) => (h >>> 8) / 16777216;
+
+/** GLSL `fnoise`: value noise on the integer lattice. */
+function fnoise(px: number, py: number, salt: number): number {
   const ix = Math.floor(px),
     iy = Math.floor(py);
   const fx = sub(px, ix),
     fy = sub(py, iy);
   const ux = mul(mul(fx, fx), sub(3, mul(2, fx))),
     uy = mul(mul(fy, fy), sub(3, mul(2, fy)));
-  return mix(mix(th12(ix, iy), th12(ix + 1, iy), ux), mix(th12(ix, iy + 1), th12(ix + 1, iy + 1), ux), uy);
+  const a = fhf(fhash3(ix, iy, salt)),
+    b = fhf(fhash3(ix + 1, iy, salt)),
+    c = fhf(fhash3(ix, iy + 1, salt)),
+    d = fhf(fhash3(ix + 1, iy + 1, salt));
+  return mix(mix(a, b, ux), mix(c, d, ux), uy);
 }
 
-/** GLSL `tvoronoi`: F1, F2, the two hashes of the nearest site, and that site's cell. */
 interface Voronoi {
   f1: number;
   f2: number;
-  h1: number;
-  h2: number;
   cx: number;
   cy: number;
 }
 
-const o2: [number, number] = [0, 0];
-function tvoronoi(x: number, y: number, out: Voronoi): Voronoi {
+/** GLSL `fvoronoi`: F1, F2 and the nearest site's lattice cell. */
+function fvoronoi(x: number, y: number, salt: number, out: Voronoi): Voronoi {
   const nx = Math.floor(x),
     ny = Math.floor(y);
   const fx = sub(x, nx),
     fy = sub(y, ny);
   let F1 = 8,
     F2 = 8,
-    idx = nx,
-    idy = ny;
+    cx = nx,
+    cy = ny;
   for (let j = -1; j <= 1; j++)
     for (let i = -1; i <= 1; i++) {
-      th22(nx + i, ny + j, o2);
-      const rx = sub(add(i, o2[0]), fx),
-        ry = sub(add(j, o2[1]), fy);
-      const d = fma(ry, ry, mul(rx, rx));
+      const h = fhash3(nx + i, ny + j, salt);
+      const rx = sub(add(i, fhf(h)), fx),
+        ry = sub(add(j, fhf(fmix32(h))), fy);
+      const d = add(mul(rx, rx), mul(ry, ry));
       if (d < F1) {
         F2 = F1;
         F1 = d;
-        idx = nx + i;
-        idy = ny + j;
+        cx = nx + i;
+        cy = ny + j;
       } else if (d < F2) F2 = d;
     }
   out.f1 = F(Math.sqrt(F1));
   out.f2 = F(Math.sqrt(F2));
-  out.h1 = th12(idx, idy);
-  out.h2 = th12(add(idx, F(71.3)), add(idy, F(71.3)));
-  out.cx = idx;
-  out.cy = idy;
+  out.cx = cx;
+  out.cy = cy;
   return out;
 }
 
@@ -143,8 +122,12 @@ const smoothstep = (e0: number, e1: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
-const dv: Voronoi = { f1: 0, f2: 0, h1: 0, h2: 0, cx: 0, cy: 0 };
-const fv: Voronoi = { f1: 0, f2: 0, h1: 0, h2: 0, cx: 0, cy: 0 };
+const dv: Voronoi = { f1: 0, f2: 0, cx: 0, cy: 0 };
+const fv: Voronoi = { f1: 0, f2: 0, cx: 0, cy: 0 };
+const K2600 = F(1 / 2600),
+  K1100 = F(1 / 1100),
+  K90 = F(1 / 90),
+  K140 = F(1 / 140);
 
 /** The field at world point (x, z), as the terrain shader paints it. */
 export function fieldAt(wx: number, wz: number, out: FieldSample = newFieldSample()): FieldSample {
@@ -153,39 +136,42 @@ export function fieldAt(wx: number, wz: number, out: FieldSample = newFieldSampl
   const lat = sub(50.3, F(py / F(111200)));
   const flanders = smoothstep(50.52, 50.64, lat);
   // --- furlongs (districts): one orientation and strip width each
-  const p26x = F(px / 2600),
-    p26y = F(py / 2600);
-  const dwx = mul(sub(tnoise(p26x, p26y), 0.5), F(0.7)),
-    dwy = mul(sub(tnoise(add(p26x, 9), add(p26y, 9)), 0.5), F(0.7));
-  tvoronoi(add(F(px / 1100), dwx), add(F(py / 1100), dwy), dv);
-  const did = dv.h1;
+  const p26x = mul(px, K2600),
+    p26y = mul(py, K2600);
+  const dwx = mul(sub(fnoise(p26x, p26y, 1), 0.5), F(0.7)),
+    dwy = mul(sub(fnoise(p26x, p26y, 2), 0.5), F(0.7));
+  fvoronoi(add(mul(px, K1100), dwx), add(mul(py, K1100), dwy), 3, dv);
+  const cx = dv.cx,
+    cy = dv.cy;
+  const dh = fhash3(cx, cy, 4);
+  const did = fhf(dh);
   const dEdge = mul(mul(sub(dv.f2, dv.f1), 1100), 0.5);
   const ang = mul(did, F(6.2832));
   const cs = F(Math.cos(ang)),
     sn = F(Math.sin(ang));
-  const qx = sub(mul(cs, px), mul(sn, py)),
-    qy = add(mul(sn, px), mul(cs, py));
-  let fid: number, edge: number, fa: number, fb: number;
-  const irregular = th12(did, 7) < F(F(flanders * F(0.85)) + F(0.04));
+  // About the furlong's own corner.
+  const sx = sub(px, cx * 1100),
+    sy = sub(py, cy * 1100);
+  const qx = sub(mul(cs, sx), mul(sn, sy)),
+    qy = add(mul(sn, sx), mul(cs, sy));
+  const irregular = fhf(fhash3(cx, cy, 7)) < add(mul(F(flanders), F(0.85)), F(0.04));
+  let edge: number, fa: number, fb: number;
   if (irregular) {
-    const p90x = F(px / 90),
-      p90y = F(py / 90);
-    const fwx = mul(sub(tnoise(p90x, p90y), 0.5), F(0.35)),
-      fwy = mul(sub(tnoise(add(p90x, 5), add(p90y, 5)), 0.5), F(0.35));
-    tvoronoi(add(F(px / 140), fwx), add(F(py / 140), fwy), fv);
-    fid = fv.h1;
+    const p90x = mul(px, K90),
+      p90y = mul(py, K90);
+    const fwx = mul(sub(fnoise(p90x, p90y, 5), 0.5), F(0.35)),
+      fwy = mul(sub(fnoise(p90x, p90y, 6), 0.5), F(0.35));
+    fvoronoi(add(mul(px, K140), fwx), add(mul(py, K140), fwy), 8, fv);
     edge = mul(mul(sub(fv.f2, fv.f1), 140), 0.5);
     fa = fv.cx;
     fb = fv.cy;
   } else {
-    const colW = mix(40, 125, dv.h2);
+    const colW = mix(40, 125, fhf(fhash3(cx, cy, 9)));
     const col = Math.floor(F(qx / colW));
-    const colH = th12(col, mul(did, 113));
+    const colH = fhf(fhash3(dh, col, 10));
     const len = mix(170, 480, colH);
     const yy = add(qy, mul(colH, len));
     const row = Math.floor(F(yy / len));
-    // The card fuses the first product and the sum.
-    fid = th12(fma(col, F(1.7), mul(did, 31)), add(mul(row, F(2.3)), 0.5));
     const fx = fract(F(qx / colW)),
       fy = fract(F(yy / len));
     edge = Math.min(mul(Math.min(fx, sub(1, fx)), colW), mul(Math.min(fy, sub(1, fy)), len));
@@ -193,18 +179,17 @@ export function fieldAt(wx: number, wz: number, out: FieldSample = newFieldSampl
     fb = row;
   }
   edge = Math.min(edge, dEdge);
-  const pastureChance = add(F(0.18), mul(F(0.45), F(flanders)));
+  const fh = fhash3(dh, fa, (fb + (irregular ? 0x51ed27 : 0)) | 0);
   out.district = did;
-  out.dcx = dv.cx;
-  out.dcy = dv.cy;
-  out.field = fid;
+  out.dcx = cx;
+  out.dcy = cy;
+  out.field = fhf(fh);
   out.fa = fa;
   out.fb = fb;
   out.irregular = irregular;
   out.edge = edge;
-  out.pasture = th12(mul(fid, 17), did) < pastureChance;
-  // step(th12(vec2(fid, did) * 13.0), 0.08 + 0.55 * flanders)
-  out.hedge = add(F(0.08), mul(F(0.55), F(flanders))) >= th12(mul(fid, 13), mul(did, 13));
+  out.pasture = fhf(fhash3(fh, 17, 0)) < add(F(0.18), mul(F(0.45), F(flanders)));
+  out.hedge = fhf(fhash3(fh, 13, 0)) <= add(F(0.08), mul(F(0.55), F(flanders)));
   out.flanders = flanders;
   return out;
 }

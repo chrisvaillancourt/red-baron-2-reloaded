@@ -1,40 +1,28 @@
-// Draws the terrain shader's field layout (the furlong block of FRAG_COLOR, taken from the source as it is)
-// into a float target in headless Chrome, and compares it with src/world/fields.ts point by point.
+// Draws the terrain shader's field layout (FIELD_GLSL in src/render/terrain/fieldPattern.ts, the source the game uses)
+// into a float target in headless Chrome on the real graphics card, and compares it with src/world/fields.ts point by point.
+// pnpm test makes the same check on fewer points (fieldPattern.dom.test.ts); this one covers wider areas on this card.
 // One GPU job: run it where GPU work is scheduled. Usage: pnpm exec node tools/dev/fields-vs-shader.mjs [--json <out>]
 // Prints, per region, how many of 65,536 points differ in field, furlong or flags, and how far the distance to
-// the edge is off near edges. Exit 0 = Flanders' irregular fields match exactly, 1 = they don't.
+// the edge is off near edges. Exit 0 = in every region at most 0.1% of points differ, 1 = more.
 import { chromium } from '@playwright/test';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
+import { FIELD_GLSL } from '../../src/render/terrain/fieldPattern.ts';
 import { fieldAt, newFieldSample } from '../../src/world/fields.ts';
 
-const src = readFileSync('src/render/terrain/terrainMaterial.ts', 'utf8');
-const funcs = src.slice(src.indexOf('vec2 th22(vec2 p)'), src.indexOf('float tfbm('));
-const voro = src.slice(src.indexOf('// Voronoi: x = F1'), src.indexOf('// Crater field'));
-const color = src.slice(src.indexOf('const FRAG_COLOR'));
-const furlong = color.slice(color.indexOf('// --- furlongs'), color.indexOf('float pastureChance'));
-const lines = (re) => {
-  const m = color.match(re);
-  if (!m) throw new Error(`not found: ${re}`);
-  return m[0];
-};
-const pasture = lines(/float pastureChance = [^;]+;\n\s*bool isPasture = [^;]+;/);
-const hedge = lines(/float hasHedge = [^;]+;/);
 const SIZE = 256;
 const fs = `#version 300 es
 precision highp float;
+precision highp int;
 uniform vec2 uOrigin;
 uniform float uStep;
 out vec4 o;
-${funcs}
-${voro}
+${FIELD_GLSL}
 void main() {
   vec2 p = uOrigin + floor(gl_FragCoord.xy) * uStep;
   float lat = 50.3 - p.y / 111200.0;
   float flanders = smoothstep(50.52, 50.64, lat);
-  ${furlong}
-  ${pasture}
-  ${hedge}
-  o = vec4(fid, did, edge, (isPasture ? 1.0 : 0.0) + hasHedge * 2.0 + (irregular ? 4.0 : 0.0));
+  FieldInfo f = fieldLayout(p, flanders);
+  o = vec4(f.fid, f.did, f.edge, (f.pasture ? 1.0 : 0.0) + (f.hedge ? 2.0 : 0.0) + (f.irregular ? 4.0 : 0.0));
 }`;
 const vs = `#version 300 es
 in vec2 pos; void main() { gl_Position = vec4(pos, 0.0, 1.0); }`;
@@ -100,7 +88,7 @@ const at = process.argv.indexOf('--json');
 if (at > 0) writeFileSync(process.argv[at + 1], JSON.stringify(result));
 console.log(`renderer ${result.renderer}`);
 const s = newFieldSample();
-let flandersBad = 0;
+let bad = 0;
 for (const r of Object.values(result.out)) {
   const c = { field: 0, district: 0, flags: 0, nearEdge: 0, edgeOff: 0, worst: 0 };
   for (let j = 0; j < r.size; j++)
@@ -117,10 +105,10 @@ for (const r of Object.values(result.out)) {
         c.worst = Math.max(c.worst, de);
       }
     }
-  if (r.name === 'poperinghe' || r.name === 'ypres-west') flandersBad += c.field + c.district + c.flags + c.edgeOff;
+  if (c.field + c.district + c.flags + c.edgeOff > (r.size * r.size) / 1000) bad++;
   console.log(
     `${r.name}: field differs at ${c.field}, furlong ${c.district}, flags ${c.flags}; ` +
       `within 4 m of an edge ${c.nearEdge} points, ${c.edgeOff} off by over 5 cm, worst ${c.worst.toFixed(3)} m`,
   );
 }
-process.exit(flandersBad ? 1 : 0);
+process.exit(bad ? 1 : 0);

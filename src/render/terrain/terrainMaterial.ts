@@ -9,6 +9,7 @@
 import { Color, MeshStandardMaterial, Texture, Vector4, type IUniform } from 'three';
 import { CLOUD_SHADOW_GLSL, CloudShadows } from '../cloudShadows';
 import { createDetailTexture } from './detailTexture';
+import { FIELD_GLSL } from './fieldPattern';
 
 export interface TerrainPalette {
   fields: string[]; // 6 crop colours
@@ -221,39 +222,14 @@ const FRAG_COLOR = /* glsl */ `
   vec3 warBase = mix(mix(uMud, uChalk, 0.32) * vec3(1.05, 1.0, 0.92), mix(uMud, uChalk, 0.26) * vec3(1.12, 1.08, 1.0), flanders);
   float micro = uDetail * clamp(1.0 - px / 1.2, 0.0, 1.0);
 
-  // --- furlongs (districts): one orientation and strip width each
-  vec2 dwarp = (vec2(tnoise(p / 2600.0), tnoise(p / 2600.0 + 9.0)) - 0.5) * 0.7;
-  vec4 dv = tvoronoi(p / 1100.0 + dwarp);
-  float did = dv.z;
-  float dEdge = (dv.y - dv.x) * 1100.0 * 0.5;
-  float ang = did * 6.2832;
-  vec2 cs = vec2(cos(ang), sin(ang));
-  vec2 q = vec2(cs.x * p.x - cs.y * p.y, cs.y * p.x + cs.x * p.y);
-  float fid, edge, rowCoord;
-  bool irregular = th12(vec2(did, 7.0)) < flanders * 0.85 + 0.04;
-  if (irregular) {
-    // Flanders: small irregular hedged fields and meadows.
-    vec2 fw2 = (vec2(tnoise(p / 90.0), tnoise(p / 90.0 + 5.0)) - 0.5) * 0.35;
-    vec4 fv = tvoronoi(p / 140.0 + fw2);
-    fid = fv.z;
-    edge = (fv.y - fv.x) * 140.0 * 0.5;
-    rowCoord = q.y;
-  } else {
-    // Artois / Picardy openfield: long parallel strips.
-    float colW = mix(40.0, 125.0, dv.w);
-    float col = floor(q.x / colW);
-    float colH = th12(vec2(col, did * 113.0));
-    float len = mix(170.0, 480.0, colH);
-    float yy = q.y + colH * len;
-    float row = floor(yy / len);
-    fid = th12(vec2(col * 1.7 + did * 31.0, row * 2.3 + 0.5));
-    float fx = fract(q.x / colW), fy = fract(yy / len);
-    edge = min(min(fx, 1.0 - fx) * colW, min(fy, 1.0 - fy) * len);
-    rowCoord = q.x;
-  }
-  edge = min(edge, dEdge);
+  // --- furlongs and fields (fieldPattern.ts; src/world/fields.ts repeats it for the hedgerows)
+  FieldInfo fi = fieldLayout(p, flanders);
+  float did = fi.did, fid = fi.fid, edge = fi.edge;
+  vec2 q = fi.q;
+  bool irregular = fi.irregular;
+  float rowCoord = irregular ? q.y : q.x;
   float pastureChance = 0.18 + 0.45 * flanders;
-  bool isPasture = th12(vec2(fid * 17.0, did)) < pastureChance;
+  bool isPasture = fi.pasture;
   vec3 fieldCol = isPasture ? uPasture : uFields[int(fid * 5.999)];
   fieldCol *= 0.94 + 0.12 * th12(vec2(fid * 91.0, 3.0));
   // Pull crops toward the local average: real patchwork is lower contrast than a quilt.
@@ -297,7 +273,7 @@ const FRAG_COLOR = /* glsl */ `
   col = mix(col, uPasture * 0.92, verge * 0.6);
   float hedgeW = 2.8;
   float hedgeCov = (1.0 - smoothstep(hedgeW - edgeAA, hedgeW + edgeAA, edge)) * min(1.0, hedgeW / edgeAA);
-  float hasHedge = step(th12(vec2(fid, did) * 13.0), 0.08 + 0.55 * flanders);
+  float hasHedge = fi.hedge ? 1.0 : 0.0;
   col = mix(col, uHedge, hedgeCov * hasHedge * 0.9 * (1.0 - smoothstep(0.2, 0.5, crater)));
 
   // --- woods
@@ -555,6 +531,7 @@ export function createTerrainMaterial(
       );
     shader.fragmentShader =
       FRAG_PARS +
+      FIELD_GLSL +
       CLOUD_SHADOW_GLSL +
       shader.fragmentShader
         .replace('#include <color_fragment>', '#include <color_fragment>\n tWater = 0.0;\n tBump = 0.0;\n' + FRAG_COLOR)

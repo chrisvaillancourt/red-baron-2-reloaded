@@ -186,18 +186,21 @@ drawn-in ends, dark at the foot and light on top, near the camera; a 14-triangle
 Height and thickness vary smoothly along the line, taller in Flanders, with gaps and gates. Now and
 then a tree stands in the hedge, at least 28 m from the next: mostly pollards, some tall oaks, the tree
 layer's shapes in its material, bare in winter (`treeShapes.ts`; a `SceneryBatches` shape may bring its
-own material). The layout is the shader's own, ported to the processor in `world/fields.ts` (same
-hashes in 32-bit arithmetic with the card's fused multiply-adds). A 500 m cell is sampled on a 4 m grid;
+own material). The layout is the shader's own (`FIELD_GLSL` in `terrain/fieldPattern.ts`), ported to the processor
+in `world/fields.ts`. Everything that decides a furlong or a field (angle, strip width, kind, pasture,
+hedge) comes from 32-bit integer hashes, which every card computes bit for bit, and strips turn about
+their furlong's own corner rather than the world origin, so a card that rounds differently moves a
+line by millimeters (a simulation of two such cards kept 99.1–100% of the painted hedge band in five
+regions; the float hashes before kept 0–99%). A 500 m cell is sampled on a 4 m grid;
 where neighbouring samples lie in different fields and either is hedged, the edge is found by halving
 and the stretch is moved along the gradient of the shader's distance to the edge into the middle of the
 painted band, turned along it. None stand near towns and lone farms, on aerodromes, within 700 m
 of the line, on churned ground, by the sea, on roads and rivers, or in woods. Seasons come through the
 instance colours (bare brown-grey in winter). At most 4,000 stretches and 150 trees a cell. Drawn to
 `hedgeRadius` (Low none, Medium 900 m, High 1,400 m, Ultra 2,000 m), counting height above 50 m as
-distance, and not at all above 1,800 m, where the painted lines carry the pattern. `tools/dev/fields-vs-shader.mjs`
-draws the shader's values in one GPU job and compares them with `fields.ts`: in Flanders' irregular
-fields every value matches; on the open strips of Artois and the Somme a strip's own hash differs in
-some places, so 3–17% of points there disagree on whether a strip is hedged (see `fields.ts`).
+distance, and not at all above 1,800 m, where the painted lines carry the pattern. `pnpm test`
+draws `FIELD_GLSL` in headless Chrome and fails if it and `fields.ts` disagree
+(`fieldPattern.dom.test.ts`); `tools/dev/fields-vs-shader.mjs` compares wider areas on the real card in one GPU job.
 
 Hedgerow cell build times (same machine, four cells each): Flanders 23–39 ms, with 800–900
 stretches; Artois and the Somme 12–23 ms, with 60–230. One worker builds them, nearest first.
