@@ -1,4 +1,4 @@
-# Validate pull requests and manual runs; publish only on pushes to main.
+# Validate pull requests and manual runs; publish only on pushes to main that can change the site (D-XXX).
 # The Playwright suite runs in browser-tests.yml, and doesn't hold up a deploy.
 # Actions are pinned by commit SHA (tag in the comment); bump both together.
 # The runner image is pinned too (DECISIONS D-077). Before moving it, try the new image on a
@@ -81,6 +81,8 @@ jobs:
     needs: build
     runs-on: ubuntu-26.04
     permissions:
+      contents: read
+      deployments: read
       pages: write
       id-token: write
     # Serialize publication only; PR/manual validation cannot replace a queued deploy.
@@ -91,6 +93,30 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - id: deployment
+      # Every commit, without the files' contents: the next step only compares names and hashes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      # Deploys run one at a time (the group above), so what is live can't change under this comparison.
+      # A run that publishes nothing still counts as a deployment to GitHub; its site is the same.
+      - name: Can the site differ from the live one?
+        id: site
+        shell: bash # Adds pipefail, so a failed comparison stops the job.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          live=$(gh api graphql -F owner="$GITHUB_REPOSITORY_OWNER" -F name="${GITHUB_REPOSITORY#*/}" -f query='
+            query($owner: String!, $name: String!) {
+              repository(owner: $owner, name: $name) {
+                deployments(environments: ["github-pages"], last: 20) { nodes { commitOid state } }
+              }
+            }' --jq '[.data.repository.deployments.nodes[] | select(.state == "ACTIVE")] | last | .commitOid // empty') || live=
+          node tools/dev/site-changed.mjs "$live" "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+      # Running the job again always publishes, in case the live site itself needs repair.
+      - if: steps.site.outputs.changed != 'false' || github.run_attempt > 1
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - if: steps.site.outputs.changed != 'false' || github.run_attempt > 1
+        id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -6,7 +6,7 @@ nothing on a local machine. `AGENTS.md` still applies; where the two differ, thi
 
 ## Delivery
 - Work on a task branch and open a pull request against `main`. Never push or merge `main`:
-  every push deploys the public site. A pre-push hook refuses it; don't bypass the hook.
+  a push there can deploy the public site. A pre-push hook refuses it; don't bypass the hook.
 - `gh pr` and `gh issue` fail here because the proxy blocks GraphQL. Use the built-in GitHub
   tools or `gh api repos/{owner}/{repo}/pulls`.
 - No AI attribution in commits or PR text: no `Co-Authored-By`, "Generated with" or session link.

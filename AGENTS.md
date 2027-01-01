@@ -66,8 +66,10 @@ Shared project policy lives here. `CLAUDE.md` contains only an import of this fi
   outside the main checkout, which belongs to the human and the integration owner.
   Modify only your own workspace.
 - **Only the integration owner merges or pushes `main`,** within the user's authorization:
-  every push to `main` deploys the public site. Without a named owner, finish on your branch.
+  a push to `main` that can change the game deploys the public site. Without a named owner, finish on your branch.
   GitHub refuses a change to `main` until the `build` check has passed on it, so use a pull request (D-134).
+  A merge of only docs, tests or `tools/` normally publishes nothing (D-XXX); the deploy job's summary says which, and
+  without a deploy there is nothing to check live. So correct a wrong doc now rather than leaving it for the next change.
 - **Keep work in progress small:** at most one candidate per track waiting for integration;
   integrate it before starting the next on that track.
 - **Prove before review:** workers run focused tests in their own worktree; review a frozen,
