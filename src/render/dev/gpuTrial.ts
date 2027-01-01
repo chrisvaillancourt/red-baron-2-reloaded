@@ -40,7 +40,7 @@ import { terrainHeightAt } from '../../world/terrain';
 import { CloudShadows } from '../cloudShadows';
 import { shadeSunlight } from '../cloudShadowNodes';
 import { hourForTimeOfDay, seasonOf, sunPosition, turbidityFor } from '../environment';
-import { displayToLinear } from '../hazeColor';
+import { displayToLinear } from '../haze';
 import { QUALITY } from '../quality';
 import { linearToDisplay, skyRadiance, type SkyParams } from '../sky';
 import { buildFeatureMask } from '../terrain/featureMask';

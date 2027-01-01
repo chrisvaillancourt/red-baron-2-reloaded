@@ -56,6 +56,8 @@ export interface TerrainNodeMaterial {
   material: MeshStandardNodeMaterial;
   uniforms: GroundUniforms;
   setPalette(p: TerrainPalette): void;
+  /** A new feature mask (a new date): the texture and its rect. */
+  setMask(mask: Texture, rect: Vector4): void;
   /** Per frame: mission time (ripples) and the camera, for the pixel-angle floor of the footprint. */
   update(time: number, camera: Camera, heightPx: number): void;
 }
@@ -145,6 +147,10 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
     material,
     uniforms: u,
     setPalette: (pal) => u.setPalette(pal),
+    setMask: (m, rect) => {
+      mask.value = m;
+      maskRect.value.copy(rect);
+    },
     update: (t, camera, heightPx) => {
       time.value = t;
       const cam = camera as PerspectiveCamera;

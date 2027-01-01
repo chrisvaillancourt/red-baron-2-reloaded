@@ -178,25 +178,4 @@ export function skyRadiance(dir: Vector3, p: SkyParams, out: [number, number, nu
   return out;
 }
 
-/** three.js ACESFilmicToneMapping + sRGB encode (CPU), exposure as renderer. */
-export function linearToDisplay(rgb: [number, number, number], exposure: number): [number, number, number] {
-  let r = (rgb[0] * exposure) / 0.6;
-  let g = (rgb[1] * exposure) / 0.6;
-  let b = (rgb[2] * exposure) / 0.6;
-  // ACESInputMat (column-major in GLSL; applied as rows here)
-  const ir = 0.59719 * r + 0.35458 * g + 0.04823 * b;
-  const ig = 0.076 * r + 0.90834 * g + 0.01566 * b;
-  const ib = 0.0284 * r + 0.13383 * g + 0.83777 * b;
-  const fit = (v: number) => (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.432951) + 0.238081);
-  const fr = fit(ir),
-    fg = fit(ig),
-    fb = fit(ib);
-  r = 1.60475 * fr - 0.53108 * fg - 0.07367 * fb;
-  g = -0.10208 * fr + 1.10813 * fg - 0.00605 * fb;
-  b = -0.00327 * fr - 0.07276 * fg + 1.07602 * fb;
-  const enc = (v: number) => {
-    v = Math.min(1, Math.max(0, v));
-    return v < 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
-  };
-  return [enc(r), enc(g), enc(b)];
-}
+export { linearToDisplay } from './haze';

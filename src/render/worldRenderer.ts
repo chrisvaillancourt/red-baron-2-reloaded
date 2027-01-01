@@ -11,7 +11,6 @@ import {
   DirectionalLight,
   FogExp2,
   Group,
-  MathUtils,
   PCFShadowMap,
   PerspectiveCamera,
   Scene,
@@ -26,7 +25,8 @@ import type { BombView, BulletView, WorldQuery, WorldRenderer } from '../core/in
 import type { BalloonEntity, GameEvent, GraphicsQuality, GroundTargetType, Side, TimeOfDay, Weather } from '../core/types';
 import { AerodromeLayer } from './aerodromes';
 import { CloudLayer } from './clouds';
-import { addCloudShadows, CloudShadows } from './cloudShadows';
+import { CloudShadows } from './cloudShadows';
+import { shadeSunlight } from './cloudShadowNodes';
 import { drawCalls } from './drawCalls';
 import { EffectsSystem } from './effects/effectsSystem';
 import { hourForTimeOfDay, seasonOf, sunPosition, turbidityFor } from './environment';
@@ -34,7 +34,7 @@ import { balloonBurnState, createBalloonVisual, syncBalloonVisual } from './obje
 import { CraterGridLoader } from './terrain/craterGridLoader';
 import { createGroundTargetVisual, setGroundTargetDestroyed } from './objects/groundTargets';
 import { backendOf, createGpuRenderer, depthModeOf, type DepthMode, type RendererBackend } from './gpuRenderer';
-import { hazeColor, hazeDensity, hazeFogNode } from './haze';
+import { displayToLinear, hazeColor, hazeDensity, hazeFogNode } from './haze';
 import { releaseGpuResources } from './releaseGpu';
 import { PostFx } from './port/post';
 import { drawEverythingOnce } from './prewarm';
@@ -45,7 +45,8 @@ import { RoadRibbons } from './roadRibbons';
 import { Sea } from './sea';
 import { linearToDisplay, skyRadiance, SkyDome, type SkyParams } from './sky';
 import { buildFeatureMask, type FeatureMask } from './terrain/featureMask';
-import { applyPalette, createTerrainMaterial, PALETTES } from './terrain/terrainMaterial';
+import { PALETTES } from './terrain/terrainMaterial';
+import { createTerrainNodeMaterial, type TerrainNodeMaterial } from './terrain/terrainNodeMaterial';
 import { createDetailTexture } from './terrain/detailTexture';
 import { TerrainSystem } from './terrain/terrainSystem';
 import { TownLayer } from './towns';
@@ -100,7 +101,8 @@ export class WorldRendererImpl implements WorldRenderer {
 
   private readonly sky = new SkyDome();
   private readonly terrain: TerrainSystem;
-  private readonly terrainMaterial;
+  private readonly terrainMaterial: TerrainNodeMaterial;
+  private readonly grainTexture: Texture;
   private readonly sea = new Sea();
   private readonly towns: TownLayer;
   private readonly trees: TreeLayer;
@@ -185,14 +187,11 @@ export class WorldRendererImpl implements WorldRenderer {
     this.scene.add(this.sun, this.sun.target);
 
     this.mask = buildFeatureMask(this.date, this.quality.maskResolution);
-    this.terrainMaterial = createTerrainMaterial(
-      this.mask.texture,
-      this.mask.rect,
-      1,
-      this.cloudShadows.uniforms,
-      createDetailTexture(Math.min(8, this.renderer.getMaxAnisotropy())),
-    );
-    this.terrain = new TerrainSystem(this.terrainMaterial, this.date, {
+    this.grainTexture = createDetailTexture(Math.min(8, this.renderer.getMaxAnisotropy()));
+    this.terrainMaterial = createTerrainNodeMaterial({ mask: this.mask.texture, maskRect: this.mask.rect, grain: this.grainTexture });
+    // Cloud shadows dim only the sun's own light, on every lit material (cloudShadowNodes.ts).
+    shadeSunlight(this.sun, this.cloudShadows.uniforms);
+    this.terrain = new TerrainSystem(this.terrainMaterial.material, this.date, {
       maxLevel: this.quality.terrainMaxLevel,
       splitFactor: this.quality.terrainSplit,
       maxCached: this.quality.terrainCache,
@@ -214,8 +213,6 @@ export class WorldRendererImpl implements WorldRenderer {
     this.scene.add(this.aerodromes.group);
     this.clouds = new CloudLayer(this.quality);
     this.scene.add(this.clouds.group);
-    for (const m of [...this.trees.litMaterials(), ...this.towns.litMaterials(), ...this.aerodromes.litMaterials()])
-      addCloudShadows(m, this.cloudShadows.uniforms);
     this.effects = new EffectsSystem(this.quality.maxParticles, (x, z) => this.sideOfGround(x, z));
     this.scene.add(this.effects.group);
 
@@ -279,7 +276,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.scene.environmentIntensity = 0.65 * (1 - 0.3 * overcast) + 0.15;
 
     // Season palette.
-    applyPalette(this.terrainMaterial, PALETTES[seasonOf(date).name]);
+    this.terrainMaterial.setPalette(PALETTES[seasonOf(date).name]);
     this.aerodromes.setGrassColor(PALETTES[seasonOf(date).name].pasture);
 
     if (dateChanged) {
@@ -287,9 +284,7 @@ export class WorldRendererImpl implements WorldRenderer {
       this.terrain.setDate(date);
       this.mask.texture.dispose();
       this.mask = buildFeatureMask(date, this.quality.maskResolution);
-      const u = this.terrainMaterial.userData.uniforms;
-      u.uMask.value = this.mask.texture;
-      u.uMaskRect.value = this.mask.rect;
+      this.terrainMaterial.setMask(this.mask.texture, this.mask.rect);
       this.towns.setDate(date);
       this.trees.setDate(date);
       this.aerodromes.setDate(date);
@@ -337,12 +332,7 @@ export class WorldRendererImpl implements WorldRenderer {
     };
     T('terrain', () => this.terrain.update(camera));
     this.sea.update(dt, camera);
-    const tu = this.terrainMaterial.userData.uniforms;
-    tu.uTime.value = this.time;
-    if ((camera as PerspectiveCamera).isPerspectiveCamera) {
-      const fov = MathUtils.degToRad((camera as PerspectiveCamera).fov);
-      tu.uPxAngle.value = (2 * Math.tan(fov / 2)) / Math.max(1, this.renderer.domElement.height);
-    }
+    this.terrainMaterial.update(this.time, camera, this.renderer.domElement.height);
     // Shadow frustum follows the camera.
     this.sun.position.copy(cam).addScaledVector(this.sunDirection, 2000);
     this.sun.target.position.copy(cam);
@@ -377,14 +367,20 @@ export class WorldRendererImpl implements WorldRenderer {
     fog.density = base + inside * 0.012;
     this.tmpColor.copy(this.fogDisplay).lerp(this.clouds.insideColor, Math.min(1, inside * 1.5));
     fog.color.setRGB(this.tmpColor.r, this.tmpColor.g, this.tmpColor.b, SRGBColorSpace);
-    this.syncHaze();
+    this.syncHaze(this.tmpColor);
   }
 
-  /** Copy scene.fog into haze.ts's uniforms. */
-  private syncHaze(): void {
-    const fog = this.scene.fog as FogExp2;
-    hazeColor.value.copy(fog.color);
-    hazeDensity.value = fog.density;
+  private readonly hazeDisplay = new Color(-1, -1, -1);
+  /**
+   * Set haze.ts's uniforms: scene.fog's density, and the linear color that tone-maps to `display` (today's fog
+   * color was a display value, mixed in after tone mapping). scene.fog keeps the display color sRGB-decoded.
+   */
+  private syncHaze(display: Color = this.fogDisplay): void {
+    hazeDensity.value = (this.scene.fog as FogExp2).density;
+    if (display.equals(this.hazeDisplay)) return;
+    this.hazeDisplay.copy(display);
+    const lin = displayToLinear([display.r, display.g, display.b], this.renderer.toneMappingExposure);
+    hazeColor.value.setRGB(lin[0], lin[1], lin[2]);
   }
 
   private syncBalloons(world: WorldQuery, dt: number): void {
@@ -503,7 +499,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.pmrem.dispose();
     this.post?.dispose();
     this.mask.texture.dispose();
-    (this.terrainMaterial.userData.uniforms.uGrainTex.value as Texture).dispose();
+    this.grainTexture.dispose();
     this.effects.dispose();
     this.clouds.dispose();
     this.cloudShadows.dispose();

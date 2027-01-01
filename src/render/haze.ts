@@ -17,10 +17,14 @@ import { Color } from 'three';
 import { exp, float, max, mix, output, positionView, pow, uniform, vec3, vec4 } from 'three/tsl';
 import type { Node } from 'three/webgpu';
 
-/** Exponent of the perceptual space haze mixes in (see haze.test.ts for how it was chosen). */
-export const HAZE_GAMMA = 1 / 2.2;
+/**
+ * Exponent of the space haze mixes in, chosen by the smallest error against today's mix after tone mapping over
+ * typical ground, cloud and sky colors (haze.test.ts): 1/7 gives 0.012 mean display error, 1/2.2 gives 0.023, a
+ * linear mix 0.053. The error is flat from about 0.1 to 0.2.
+ */
+export const HAZE_GAMMA = 1 / 7;
 
-/** Linear fog color: the color that tone-maps to the display color today's game mixed toward. */
+/** Linear fog color: `displayToLinear` of the display color today's game mixed toward. */
 export const hazeColor = uniform(new Color(0.7, 0.75, 0.8));
 /** FogExp2 density (1/m): amount = 1 - exp(-(density × distance)²). */
 export const hazeDensity = uniform(0.00005);
@@ -45,4 +49,41 @@ export const hazeFogNode = (): Node<'vec4'> => vec4(applyHaze(output.rgb, positi
 export function hazeMixCpu(rgb: readonly number[], fog: readonly number[], amount: number, g = HAZE_GAMMA): [number, number, number] {
   const f = (c: number, h: number) => Math.pow((1 - amount) * Math.pow(Math.max(0, c), g) + amount * Math.pow(Math.max(0, h), g), 1 / g);
   return [f(rgb[0], fog[0]), f(rgb[1], fog[1]), f(rgb[2], fog[2])];
+}
+
+/**
+ * The linear color that tone-maps to display color `d`: `linearToDisplay` (ACES filmic and the sRGB encoding)
+ * inverted. Fully hazed pixels then match today's exactly; part-hazed ones blend along `hazeMix`'s curve.
+ */
+// By fixed-point iteration: the channels interact only slightly.
+export function displayToLinear(d: readonly [number, number, number], exposure = 1): [number, number, number] {
+  const out: [number, number, number] = [d[0], d[1], d[2]];
+  for (let it = 0; it < 80; it++) {
+    const got = linearToDisplay(out, exposure);
+    for (let c = 0; c < 3; c++) out[c] *= Math.pow(Math.max(1e-4, d[c]) / Math.max(1e-4, got[c]), 2.2);
+  }
+  return out;
+}
+
+/** three.js ACESFilmicToneMapping + sRGB encode (CPU), exposure as renderer. */
+export function linearToDisplay(rgb: [number, number, number], exposure: number): [number, number, number] {
+  let r = (rgb[0] * exposure) / 0.6;
+  let g = (rgb[1] * exposure) / 0.6;
+  let b = (rgb[2] * exposure) / 0.6;
+  // ACESInputMat (column-major in GLSL; applied as rows here)
+  const ir = 0.59719 * r + 0.35458 * g + 0.04823 * b;
+  const ig = 0.076 * r + 0.90834 * g + 0.01566 * b;
+  const ib = 0.0284 * r + 0.13383 * g + 0.83777 * b;
+  const fit = (v: number) => (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.432951) + 0.238081);
+  const fr = fit(ir),
+    fg = fit(ig),
+    fb = fit(ib);
+  r = 1.60475 * fr - 0.53108 * fg - 0.07367 * fb;
+  g = -0.10208 * fr + 1.10813 * fg - 0.00605 * fb;
+  b = -0.00327 * fr - 0.07276 * fg + 1.07602 * fb;
+  const enc = (v: number) => {
+    v = Math.min(1, Math.max(0, v));
+    return v < 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+  };
+  return [enc(r), enc(g), enc(b)];
 }
