@@ -197,7 +197,8 @@ regions; the float hashes before kept 0–99%). A 500 m cell is sampled on a 4 m
 where neighbouring samples lie in different fields and either is hedged, the edge is found by halving
 and the stretch is moved along the gradient of the shader's distance to the edge into the middle of the
 painted band, turned along it. None stand near towns and lone farms, on aerodromes, within 700 m
-of the line, on churned ground, by the sea, on roads and rivers, or in woods. Seasons come through the
+of the line, on churned ground, by the sea, on roads, lone farms' tracks (`farmTracks`, whether or not the
+farm is built) and rivers, or in woods; a stretch is kept off roads and tracks along its whole length. Seasons come through the
 instance colours (bare brown-grey in winter). At most 4,000 stretches and 150 trees a cell. Drawn to
 `hedgeRadius` (Low none, Medium 900 m, High 1,400 m, Ultra 2,000 m), counting height above 50 m as
 distance, and not at all above 1,800 m, where the painted lines carry the pattern. `pnpm test`

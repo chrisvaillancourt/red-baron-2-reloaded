@@ -6,6 +6,7 @@ import { aerodromeClearance, forestDensityAt, TOWNS_WORLD } from '../world/landu
 import { roadNetwork } from '../world/roads';
 import { riverQuery } from '../world/terrain';
 import { buildHedgeCell, HEDGE_CELL, HEDGE_LEN, MAX_BUSHES, MAX_HEDGE_TREES, planHedgeCell, TREE_SPACING } from './hedgeCells';
+import { planTownTile, TILE } from './townTiles';
 
 const DATE = '1917-06-01';
 const cellAt = (x: number, z: number) => [Math.floor(x / HEDGE_CELL), Math.floor(z / HEDGE_CELL)] as const;
@@ -137,6 +138,69 @@ describe('hedgerow cells', () => {
       expect(joined / bushes.length).toBeGreaterThan(0.85);
       for (const b of bushes) expect(b.len).toBeGreaterThanOrEqual(HEDGE_LEN[0]);
     }
+  });
+
+  it("keeps off the tracks from lone farms to the roads, and the farms' own orchard hedges off the roads", () => {
+    // Around Poperinghe, where the review found stretches across farm tracks, and on the Ancre, where a farm's
+    // orchard hedge reached 4.5 m into a road.
+    const seg = (ax: number, az: number, bx: number, bz: number, x: number, z: number) => {
+      const l2 = (bx - ax) ** 2 + (bz - az) ** 2 || 1;
+      const t = Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l2));
+      return Math.hypot(ax + (bx - ax) * t - x, az + (bz - az) * t - z);
+    };
+    let tracks = 0,
+      nearTracks = 0;
+    const cells = new Map<string, ReturnType<typeof planHedgeCell>>();
+    for (const [x, z] of [
+      [-6504, -60606],
+      [-6268, -62427],
+      [-7441.5, 30859.3],
+    ] as const) {
+      const p = planTownTile((Math.floor(x / TILE) + 0.5) * TILE, (Math.floor(z / TILE) + 0.5) * TILE, DATE, 14_000);
+      for (const s of p.streets.filter((s) => !s.network && !s.paved && s.width === 3)) {
+        tracks++;
+        for (let i = 0; i < s.pts.length - 1; i++) {
+          const a = s.pts[i],
+            b = s.pts[i + 1];
+          for (const [ix, iz] of [cellAt(a.x, a.z), cellAt(b.x, b.z)]) {
+            const k = `${ix},${iz}`;
+            if (!cells.has(k)) cells.set(k, planHedgeCell(ix, iz, DATE));
+            for (const h of cells.get(k)!.bushes) {
+              const dx = (Math.sin(h.rot) * h.len) / 2,
+                dz = (Math.cos(h.rot) * h.len) / 2;
+              // The nearest point of the stretch's centre line to the track's segment, found by sampling the stretch.
+              let d = Infinity;
+              for (let t = -1; t <= 1; t += 0.25) d = Math.min(d, seg(a.x, a.z, b.x, b.z, h.x + dx * t, h.z + dz * t));
+              if (d < 30) nearTracks++;
+              expect(d, `stretch at ${h.x.toFixed(1)},${h.z.toFixed(1)} on a farm track`).toBeGreaterThan(s.width / 2 + 0.5);
+            }
+          }
+        }
+      }
+      // A lone farm's orchard hedge, like any garden hedge, stays off the network's roads.
+      for (const g of p.hedges)
+        for (const r of roadNetwork())
+          for (let i = 0; i < r.points.length - 1; i++) {
+            const a = r.points[i],
+              b = r.points[i + 1];
+            if (
+              Math.min(a.x, b.x) > g.x + 60 ||
+              Math.max(a.x, b.x) < g.x - 60 ||
+              Math.min(a.z, b.z) > g.z + 60 ||
+              Math.max(a.z, b.z) < g.z - 60
+            )
+              continue;
+            const dx = (Math.sin(g.rot) * g.len) / 2,
+              dz = (Math.cos(g.rot) * g.len) / 2;
+            for (let t = -1; t <= 1; t += 0.125)
+              expect(
+                seg(a.x, a.z, b.x, b.z, g.x + dx * t, g.z + dz * t),
+                `garden hedge at ${g.x.toFixed(1)},${g.z.toFixed(1)}`,
+              ).toBeGreaterThan(r.width / 2);
+          }
+    }
+    expect(tracks).toBeGreaterThan(5);
+    expect(nearTracks).toBeGreaterThan(20);
   });
 
   it('keeps trees in a hedge apart', () => {

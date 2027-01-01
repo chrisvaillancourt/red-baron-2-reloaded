@@ -16,7 +16,7 @@ import { aerodromeClearance, forestDensityAt, TOWNS_WORLD } from '../world/landu
 import { roadNetwork } from '../world/roads';
 import { coastDistance, riverQuery, terrainHeightAt } from '../world/terrain';
 import { SEASON_LEAF, type Season } from './treeCells';
-import { farmSites } from './townTiles';
+import { FARM_TRACK_WIDTH, farmSites, farmTracks } from './townTiles';
 
 export const HEDGE_CELL = 500;
 export const KIND_BUSH = 0;
@@ -113,11 +113,16 @@ function segDist(s: Seg, x: number, z: number): number {
   return Math.hypot(s.ax + dx * t - x, s.az + dz * t - z);
 }
 
-/** Why a hedge may not stand at a point: null if it may. */
+/**
+ * Why a hedge may not stand at a point: null if it may. A stretch from (x, z) − (hx, hz) to (x, z) + (hx, hz) is
+ * kept off roads and farm tracks along its whole length.
+ */
 export function hedgeExcluded(
   x: number,
   z: number,
-  ctx: { front: ReturnType<typeof frontOn>; roads: Seg[]; wooded: boolean; farms: { x: number; z: number }[] },
+  ctx: { front: ReturnType<typeof frontOn>; roads: Seg[]; tracks: Seg[]; wooded: boolean; farms: { x: number; z: number }[] },
+  hx = 0,
+  hz = 0,
 ): string | null {
   if (aerodromeClearance(x, z) < 1) return 'aerodrome';
   for (const t of TOWNS_WORLD) {
@@ -128,7 +133,12 @@ export function hedgeExcluded(
   if (Math.abs(ctx.front.signedDistance(x, z)) < 700) return 'trench';
   if (ctx.front.craterIntensity(x, z) > 0.2) return 'churned';
   if (coastDistance(x, z) < 200) return 'coast';
-  for (const s of ctx.roads) if (segDist(s, x, z) < s.hw + 2.5) return 'road';
+  for (let t = -1; t <= 1; t += hx || hz ? 0.5 : 2) {
+    const px = x + hx * t,
+      pz = z + hz * t;
+    for (const s of ctx.roads) if (segDist(s, px, pz) < s.hw + 2.5) return 'road';
+    for (const s of ctx.tracks) if (segDist(s, px, pz) < s.hw + 2) return 'track';
+  }
   const rq = riverQuery(x, z, 60);
   if (rq.river && rq.distance < rq.river.width / 2 + 5) return 'river';
   if (ctx.wooded && forestDensityAt(x, z) > 0.4) return 'wood';
@@ -209,6 +219,9 @@ export function planHedgeCell(ix: number, iz: number, date: string): HedgePlan {
   const ctx = {
     front,
     roads: roadsNear(x0, z0, x0 + HEDGE_CELL, z0 + HEDGE_CELL),
+    tracks: farmTracks(x0 - 20, z0 - 20, x0 + HEDGE_CELL + 20, z0 + HEDGE_CELL + 20).flatMap((pts) =>
+      pts.slice(1).map((b, i) => ({ ax: pts[i].x, az: pts[i].z, bx: b.x, bz: b.z, hw: FARM_TRACK_WIDTH / 2 })),
+    ),
     wooded: forestMax >= 0.25,
     farms: farmSites(x0 - 100, z0 - 100, x0 + HEDGE_CELL + 100, z0 + HEDGE_CELL + 100),
   };
@@ -254,7 +267,8 @@ export function planHedgeCell(ix: number, iz: number, date: string): HedgePlan {
         const rot = Math.atan2(-at.gz, at.gx); // local z along (−gz, gx)
         // Gaps and gates: whole stretches of about 7 m missing here and there.
         if (hash(px / 7, pz / 7, 21) < 0.08) continue;
-        if (hedgeExcluded(px, pz, ctx)) continue;
+        const len = HEDGE_LEN[0] + (HEDGE_LEN[1] - HEDGE_LEN[0]) * hash(px, pz, 22);
+        if (hedgeExcluded(px, pz, ctx, (Math.sin(rot) * len) / 2, (Math.cos(rot) * len) / 2)) continue;
         taken.add(spot(px, pz));
         const fl = fieldAt(px, pz, sB).flanders;
         // Height and thickness vary smoothly along the line: a long swell and a shorter one.
@@ -264,7 +278,7 @@ export function planHedgeCell(ix: number, iz: number, date: string): HedgePlan {
           x: px,
           z: pz,
           rot,
-          len: HEDGE_LEN[0] + (HEDGE_LEN[1] - HEDGE_LEN[0]) * hash(px, pz, 22),
+          len,
           h: (1.3 + 0.9 * fl) * (0.8 + 0.45 * tall) * (0.9 + 0.2 * swell) * (0.97 + 0.06 * hash(px, pz, 23)),
           t: (both ? 2.7 : 2.0) * (0.88 + 0.2 * swell),
           shade: 0.9 + 0.12 * swell + 0.06 * hash(px, pz, 25),

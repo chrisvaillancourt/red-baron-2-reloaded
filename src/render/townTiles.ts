@@ -1473,60 +1473,106 @@ export function farmSites(x0: number, z0: number, x1: number, z1: number): Pt[] 
   return out;
 }
 
+/** A lone farm that may stand: where, facing which way, the track to its road (or none), and the rest of its random numbers. */
+interface FarmSite {
+  x: number;
+  z: number;
+  rot: number;
+  track: Pt[] | null;
+  r: () => number;
+}
+
+/**
+ * The farm on grid square (fx, fz), if its ground allows one, with its track to the nearest road when that is
+ * under 900 m away. Whether it is built is settled later, against what else stands in its tile; the track is
+ * its own random numbers, so the hedgerows (`farmTracks`) can keep off it without planning the tile.
+ * `inside` may rule the site out before the costlier checks.
+ */
+function farmSite(fx: number, fz: number, inside: (x: number, z: number) => boolean): FarmSite | null {
+  const h = hashXY(fx, fz, 77);
+  if (h % 100 > 55) return null;
+  const r = rng(h);
+  const x = (fx + 0.15 + r() * 0.7) * FC;
+  const z = (fz + 0.15 + r() * 0.7) * FC;
+  if (!inside(x, z)) return null;
+  if (coastDistance(x, z) < 300) return null;
+  if (townDensityAt(x, z) > 0.05 || forestDensityAt(x, z) > 0.3) return null;
+  const rq = riverQuery(x, z, 150);
+  if (rq.river && rq.distance < 120) return null;
+  // The nearest road, for the farm's gate and track.
+  let best = Infinity,
+    bx = 0,
+    bz = 0;
+  for (const road of roadNetwork())
+    for (let i = 0; i < road.points.length - 1; i++) {
+      const a = road.points[i],
+        b = road.points[i + 1];
+      if (Math.min(a.x, b.x) > x + 1500 || Math.max(a.x, b.x) < x - 1500 || Math.min(a.z, b.z) > z + 1500 || Math.max(a.z, b.z) < z - 1500)
+        continue;
+      const l2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2 || 1;
+      const t = Math.min(1, Math.max(0, ((x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z)) / l2));
+      const px = a.x + (b.x - a.x) * t,
+        pz = a.z + (b.z - a.z) * t;
+      const d = Math.hypot(px - x, pz - z);
+      if (d < best) {
+        best = d;
+        bx = px;
+        bz = pz;
+      }
+    }
+  if (best < 45) return null; // on the road
+  const rot = best < 1500 ? Math.atan2(x - bx, z - bz) + (r() - 0.5) * 0.3 : r() * Math.PI * 2;
+  let track: Pt[] | null = null;
+  if (best < 900) {
+    // The track from the gate to the road.
+    const gx = x - Math.sin(rot) * 30,
+      gz = z - Math.cos(rot) * 30;
+    const len = Math.hypot(gx - bx, gz - bz);
+    if (len > 10) {
+      track = bentLane(gx, gz, Math.atan2(bz - gz, bx - gx), len, rng(hashXY(fx, fz, 78)), 0.15);
+      track[track.length - 1] = { x: bx, z: bz };
+    }
+  }
+  return { x, z, rot, track, r };
+}
+
+/** Width of a farm track, m. */
+export const FARM_TRACK_WIDTH = 3;
+
+/**
+ * Every track a lone farm may have that comes into the box: the farms the tiles may build, whether or not
+ * they do. For keeping hedgerows off them.
+ */
+export function farmTracks(x0: number, z0: number, x1: number, z1: number): Pt[][] {
+  const out: Pt[][] = [];
+  const m = 1000;
+  for (let fx = Math.floor((x0 - m) / FC); fx * FC < x1 + m; fx++)
+    for (let fz = Math.floor((z0 - m) / FC); fz * FC < z1 + m; fz++) {
+      const s = farmSite(fx, fz, (x, z) => x > x0 - m && x < x1 + m && z > z0 - m && z < z1 + m);
+      if (!s?.track) continue;
+      let lx = Infinity,
+        hx = -Infinity,
+        lz = Infinity,
+        hz = -Infinity;
+      for (const p of s.track) {
+        lx = Math.min(lx, p.x);
+        hx = Math.max(hx, p.x);
+        lz = Math.min(lz, p.z);
+        hz = Math.max(hz, p.z);
+      }
+      if (hx > x0 - 10 && lx < x1 + 10 && hz > z0 - 10 && lz < z1 + 10) out.push(s.track);
+    }
+  return out;
+}
+
 function placeFarms(x0: number, z0: number, c: Ctx): void {
-  const roads = roadNetwork();
   for (let fx = Math.floor(x0 / FC); fx * FC < x0 + TILE; fx++)
     for (let fz = Math.floor(z0 / FC); fz * FC < z0 + TILE; fz++) {
-      const h = hashXY(fx, fz, 77);
-      if (h % 100 > 55) continue;
-      const r = rng(h);
-      const x = (fx + 0.15 + r() * 0.7) * FC;
-      const z = (fz + 0.15 + r() * 0.7) * FC;
-      if (x < x0 || x >= x0 + TILE || z < z0 || z >= z0 + TILE) continue;
-      if (coastDistance(x, z) < 300) continue;
-      if (townDensityAt(x, z) > 0.05 || forestDensityAt(x, z) > 0.3) continue;
-      const rq = riverQuery(x, z, 150);
-      if (rq.river && rq.distance < 120) continue;
-      // The nearest road, for the farm's gate and track.
-      let best = Infinity,
-        bx = 0,
-        bz = 0;
-      for (const road of roads)
-        for (let i = 0; i < road.points.length - 1; i++) {
-          const a = road.points[i],
-            b = road.points[i + 1];
-          if (
-            Math.min(a.x, b.x) > x + 1500 ||
-            Math.max(a.x, b.x) < x - 1500 ||
-            Math.min(a.z, b.z) > z + 1500 ||
-            Math.max(a.z, b.z) < z - 1500
-          )
-            continue;
-          const l2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2 || 1;
-          const t = Math.min(1, Math.max(0, ((x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z)) / l2));
-          const px = a.x + (b.x - a.x) * t,
-            pz = a.z + (b.z - a.z) * t;
-          const d = Math.hypot(px - x, pz - z);
-          if (d < best) {
-            best = d;
-            bx = px;
-            bz = pz;
-          }
-        }
-      if (best < 45) continue; // on the road
-      const rot = best < 1500 ? Math.atan2(x - bx, z - bz) + (r() - 0.5) * 0.3 : r() * Math.PI * 2;
-      if (!farmstead(c, x, z, rot, r)) continue;
-      if (best < 900) {
-        // The track from the gate to the road.
-        const gx = x - Math.sin(rot) * 30,
-          gz = z - Math.cos(rot) * 30;
-        const len = Math.hypot(gx - bx, gz - bz);
-        if (len > 10) {
-          const track = bentLane(gx, gz, Math.atan2(bz - gz, bx - gx), len, r, 0.15);
-          track[track.length - 1] = { x: bx, z: bz };
-          const s: Street = { pts: track, width: 3, network: false, paved: false };
-          if (laneClear(c, s)) addStreet(c, s);
-        }
+      const s = farmSite(fx, fz, (x, z) => x >= x0 && x < x0 + TILE && z >= z0 && z < z0 + TILE);
+      if (!s || !farmstead(c, s.x, s.z, s.rot, s.r)) continue;
+      if (s.track) {
+        const st: Street = { pts: s.track, width: FARM_TRACK_WIDTH, network: false, paved: false };
+        if (laneClear(c, st)) addStreet(c, st);
       }
     }
 }
@@ -1556,6 +1602,20 @@ export function planTownTile(cx: number, cz: number, date: string, buildingDista
   placeFarms(x0, z0, c);
   // Then the rest of each place's painted ground: gardens, orchards and plots.
   here.forEach((town, i) => fillGround(town, c, turns[i]));
+  // The network's roads outside the places too, which a lone farm's orchard hedge must keep off.
+  for (const road of roadNetwork())
+    for (let i = 0; i < road.points.length - 1; i++) {
+      const p = road.points[i],
+        q = road.points[i + 1];
+      if (
+        Math.max(p.x, q.x) < x0 - 50 ||
+        Math.min(p.x, q.x) > x0 + TILE + 50 ||
+        Math.max(p.z, q.z) < z0 - 50 ||
+        Math.min(p.z, q.z) > z0 + TILE + 50
+      )
+        continue;
+      c.ground.addStreet({ pts: [p, q], width: road.width, network: true, paved: false });
+    }
   // Garden hedges and trees go where nothing else stands.
   const clearOf = (x: number, z: number, rot: number, w: number, d: number) =>
     c.ground.clear(boxOf(x, z, rot, w, d), 0.3, 0.5) && dry(x, z, 3);
