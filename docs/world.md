@@ -153,7 +153,9 @@ overcast are ray-marched; Low keeps the sprite puffs and decks. `CloudLayer` (`c
 * **The accumulation** (`cloudAccumulation.ts`). Each frame's march, jittered along the ray, is blended with the last frame's
   result (90 %) read where that cloud was on screen (reprojected by its mean distance and the wind's drift since) and clamped to
   this frame's 3×3 neighbourhood, so a cloud that moved or appeared leaves no ghost; a camera jump of 300 m or a turn of 37°
-  in one frame, or a weather change, starts afresh. The result is drawn in the scene pass as three full-screen sheets, each a
+  in one frame, or a weather change, starts afresh. The result goes to a target whose texture never changes (it is copied back
+  as next frame's history, not ping-ponged: the settled ground samples the shafts, and a swapped texture would refresh it in
+  full every frame). It is drawn in the scene pass as three full-screen sheets, each a
   third of the cloud's optical depth, at depths spread over its distance range (nearest at least 24 m away), depth-tested
   against the opaque scene at full resolution.
 * **How see-through things meet clouds.** Because the march never sees the scene's depth, no scene edge enters the cloud
