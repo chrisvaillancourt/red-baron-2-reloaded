@@ -32,6 +32,10 @@ export class FlightAudio {
     this.guard(() => this.engine.updateFlight(...args));
   }
 
+  updateBullets(...args: Parameters<NonNullable<AudioEngine['updateBullets']>>): void {
+    this.guard(() => this.engine.updateBullets?.(...args));
+  }
+
   /** Fall silent while the flight is interrupted. */
   pause(): void {
     this.guard(() => this.engine.stopFlight());
