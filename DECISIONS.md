@@ -2076,7 +2076,8 @@ Part of step 7 of the [visuals plan](docs/visuals.md#7-fire-and-smoke). Added fl
   light so the pass stores it unchanged: yellow-white at the heart, orange body, dark red tips. It looks the same at noon and at dusk. The
   glow is the bloom's.
 - **The pool is sorted every frame.** It used to be sorted every third frame, and drawn unsorted whenever its count had changed, which is
-  most frames while something burns, so flame and smoke swapped places and popped. Each key packs the distance and the index into one
+  most frames while something burns, so flame and smoke swapped places and popped. Each key packs the depth along the view (not the distance: a billboard lies parallel to the picture, so the deeper of two that
+  overlap is behind, though it may be nearer the eye) and the index into one
   number, so the typed array's own sort does it: about 0.07 ms a frame more with 4,000 particles.
 - **Smoke takes over inside the flame's tail.** A trail's smoke fades in over 20 m of flight (`fadeIn`), not a twelfth of its life,
   so no see-through gap lies between flame and smoke.

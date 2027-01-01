@@ -382,7 +382,7 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
 
 /** Particles a pool may hold: the sort packs an index below this into each key. */
 const KEY_SLOTS = 2 ** 20;
-/** The farthest distance the sort tells apart, in centimeters (10,000 km): keys stay exact doubles. */
+/** The deepest depth the sort tells apart, in centimeters (10,000 km): keys stay exact doubles. */
 const KEY_MAX_CM = 1e9;
 
 export class ParticlePool {
@@ -401,8 +401,9 @@ export class ParticlePool {
   private readonly misc: Float32Array; // rot, shape, stretch, seed
   private readonly fxs: Float32Array; // heat, heatTau, hard, dens
   private readonly fade: Float32Array; // fadeIn seconds, 0 = a twelfth of the life
-  /** Sort keys: distance to the camera in centimeters, times KEY_SLOTS, plus the particle's index. */
+  /** Sort keys: depth along the camera's view in centimeters, times KEY_SLOTS, plus the particle's index. */
   private readonly keys: Float64Array;
+  private readonly view = new Vector3();
   // GPU attributes
   private readonly aPos: InstancedBufferAttribute;
   private readonly aCol: InstancedBufferAttribute;
@@ -552,19 +553,25 @@ export class ParticlePool {
     }
     // Back-to-front order for alpha pools, every frame: a flame and the smoke round it swap places as the camera
     // moves and as puffs are born and die, and an order kept from an earlier frame (the old rule sorted every third
-    // frame, and reused that order only while the count held) pops. Each key is the distance in centimeters above
-    // the particle's index, so the typed array's own numeric sort (no comparator, no copies) orders them, nearest
-    // first; the loop below reads them from the far end.
+    // frame, and reused that order only while the count held) pops. The order is by depth along the view, not by
+    // distance: billboards lie parallel to the picture, so of two that overlap the deeper one is behind, though it
+    // may be nearer the eye (and distance swaps them as the camera slides sideways). Each key is the depth in
+    // centimeters (none behind the eye, which sees nothing there) above the particle's index, so the typed array's
+    // own numeric sort (no comparator, no copies; the view of the live keys is the one object it makes) orders them,
+    // nearest first; the loop below reads them from the far end.
     const keys = sort && this.n > 1 ? this.keys.subarray(0, this.n) : null;
     if (keys) {
-      const cx = camera.position.x,
-        cy = camera.position.y,
-        cz = camera.position.z;
+      const e = camera.matrixWorld.elements;
+      camera.getWorldDirection(this.view);
+      const cx = e[12],
+        cy = e[13],
+        cz = e[14],
+        fx = this.view.x,
+        fy = this.view.y,
+        fz = this.view.z;
       for (let i = 0; i < this.n; i++) {
-        const dx = this.pos[i * 3] - cx,
-          dy = this.pos[i * 3 + 1] - cy,
-          dz = this.pos[i * 3 + 2] - cz;
-        keys[i] = Math.min(KEY_MAX_CM, Math.floor(Math.sqrt(dx * dx + dy * dy + dz * dz) * 100)) * KEY_SLOTS + i;
+        const depth = (this.pos[i * 3] - cx) * fx + (this.pos[i * 3 + 1] - cy) * fy + (this.pos[i * 3 + 2] - cz) * fz;
+        keys[i] = Math.min(KEY_MAX_CM, Math.max(0, Math.floor(depth * 100))) * KEY_SLOTS + i;
       }
       keys.sort();
     }

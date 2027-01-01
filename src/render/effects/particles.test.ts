@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { ParticlePool } from './particles';
+import { FLAME_SHAPE, ParticlePool } from './particles';
 
 const SHORT = 0.05;
 
@@ -52,11 +52,12 @@ describe('ParticlePool', () => {
     expect((p.mesh.geometry as unknown as { instanceCount: number }).instanceCount).toBe(5);
   });
 
-  it('orders survivors back to front from the camera when sorting', () => {
+  it("orders survivors back to front along the camera's view when sorting", () => {
     const p = new ParticlePool(100, false);
     spawnRow(p);
     const cam = new PerspectiveCamera();
     cam.position.set(-100, 0, 0);
+    cam.lookAt(0, 0, 0);
     p.update(0.1, new Vector3(), cam, true);
     const d = rows(p).map((o) => Math.abs(o.x - cam.position.x));
     expect(d.length).toBe(5);
@@ -77,10 +78,33 @@ describe('ParticlePool', () => {
       cam.position.set(12, 2, z + 10 - f * 0.3);
       p.update(1 / 30, new Vector3(), cam, true);
       const P = p.mesh.geometry.getAttribute('iPos').array as Float32Array;
-      const d = Array.from({ length: p.count }, (_, o) => Math.hypot(P[o * 4] - 12, P[o * 4 + 1] - 2, P[o * 4 + 2] - cam.position.z));
+      // The camera looks down -z: depth is how far in front of it along z. Puffs behind it are not seen, and the
+      // sort leaves their order alone.
+      const d = Array.from({ length: p.count }, (_, o) => cam.position.z - P[o * 4 + 2]).filter((v) => v > 0);
       if (d.some((v, i) => i > 0 && v > d[i - 1] + 0.02)) unsorted++;
     }
     expect(unsorted).toBe(0);
+  });
+
+  it('orders by depth along the view, not distance: billboards lie parallel to the picture', () => {
+    // A flame in front of a smoke puff that is nearer the eye but deeper in the picture: drawn by distance, the
+    // flame went first and the smoke covered it, and moving the camera sideways swapped them.
+    const p = new ParticlePool(8, false);
+    p.spawn({ x: 5, y: 0, z: -10, life: 2, size0: 3, size1: 3, color: [1, 0, 0], shape: FLAME_SHAPE });
+    p.spawn({ x: 3.5, y: 0, z: -10.3, life: 2, size0: 3, size1: 3, color: [0, 0, 0] });
+    const cam = new PerspectiveCamera(60, 1, 0.01, 1000);
+    const shapes = () => {
+      p.update(0.1, new Vector3(), cam, true);
+      const M = p.mesh.geometry.getAttribute('iMisc').array as Float32Array;
+      return [M[1], M[5]];
+    };
+    expect(shapes()).toEqual([0, FLAME_SHAPE]);
+    cam.position.x = 3;
+    expect(shapes()).toEqual([0, FLAME_SHAPE]);
+    cam.position.x = 0;
+    cam.rotation.y = Math.PI; // looking the other way, the flame is the deeper one
+    cam.position.z = -20;
+    expect(shapes()).toEqual([FLAME_SHAPE, 0]);
   });
 
   it('fades a particle in over its fadeIn seconds, not a twelfth of its life', () => {
