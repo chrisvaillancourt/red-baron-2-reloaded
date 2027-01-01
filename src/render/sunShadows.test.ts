@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DirectionalLight, Mesh, Vector3 } from 'three';
 import { StillGroup } from './stillGroup';
-import { SunShadows } from './sunShadows';
+import { goldenLight, SunShadows } from './sunShadows';
 
 function sun(): DirectionalLight {
   const s = new DirectionalLight();
@@ -57,5 +57,17 @@ describe('SunShadows', () => {
     expect(moved.clone().cross(dir).length()).toBeLessThan(1e-6);
     expect(s.position.clone().sub(s.target.position).normalize().distanceTo(dir)).toBeLessThan(1e-9);
     sh.dispose();
+  });
+});
+
+describe('goldenLight', () => {
+  it('strengthens a low sun only, and smoothly', () => {
+    expect(goldenLight(30)).toEqual({ sun: 1, sky: 1 });
+    expect(goldenLight(14)).toEqual({ sun: 1, sky: 1 });
+    expect(goldenLight(3)).toEqual({ sun: 3.5, sky: 0.77 });
+    for (let el = 0; el < 20; el += 0.5) {
+      expect(goldenLight(el + 0.5).sun).toBeLessThanOrEqual(goldenLight(el).sun);
+      expect(goldenLight(el).sun - goldenLight(el + 0.5).sun).toBeLessThan(0.25);
+    }
   });
 });

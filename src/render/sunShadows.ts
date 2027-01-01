@@ -302,3 +302,15 @@ export class SunShadows {
     this.sun.shadow.shadowNode = null;
   }
 }
+
+/**
+ * How much stronger the sun and how much dimmer the sky light are when the sun is low, where there are shadows to see.
+ * Flat ground gets only the sine of the sun's height of its light: at 4 degrees, 7%, and the shadows of trees, houses
+ * and crater rims vanished in the light of the sky. Our eyes and a camera adapt to such a scene, which the fixed
+ * exposure doesn't. Full below 4 degrees (dawn and dusk), none above 14.
+ */
+export function goldenLight(elevationDeg: number): { sun: number; sky: number } {
+  const t = Math.min(1, Math.max(0, (14 - elevationDeg) / 10));
+  const k = t * t * (3 - 2 * t);
+  return { sun: 1 + 2.5 * k, sky: 1 - 0.23 * k };
+}

@@ -57,7 +57,7 @@ import { PALETTES } from './terrain/terrainMaterial';
 import { createTerrainNodeMaterial, type TerrainNodeMaterial } from './terrain/terrainNodeMaterial';
 import { createDetailTexture } from './terrain/detailTexture';
 import { TerrainSystem } from './terrain/terrainSystem';
-import { SunShadows } from './sunShadows';
+import { goldenLight, SunShadows } from './sunShadows';
 import { TownLayer } from './towns';
 import { TreeLayer } from './trees';
 import { terrainHeightAt } from '../world/terrain';
@@ -308,11 +308,13 @@ export class WorldRendererImpl implements WorldRenderer {
     const warm = Math.max(0, 1 - el / 35);
     this.sun.color.setRGB(1, 1 - 0.28 * warm, 1 - 0.55 * warm);
     const lowSun = Math.min(1, el / 6);
-    this.sun.intensity = (0.3 + 2.3 * lowSun) * (1 - 0.75 * overcast);
+    const sunlight = (0.3 + 2.3 * lowSun) * (1 - 0.75 * overcast);
+    const golden = this.sunShadows ? goldenLight(el) : { sun: 1, sky: 1 };
+    this.sun.intensity = sunlight * golden.sun;
 
     // Image-based ambient from the sky.
-    this.renderEnvironment();
-    this.scene.environmentIntensity = 0.65 * (1 - 0.3 * overcast) + 0.15;
+    this.renderEnvironment(sunlight);
+    this.scene.environmentIntensity = (0.65 * (1 - 0.3 * overcast) + 0.15) * golden.sky;
 
     // Season palette.
     this.terrainMaterial.setPalette(PALETTES[seasonOf(date).name]);
@@ -333,17 +335,17 @@ export class WorldRendererImpl implements WorldRenderer {
     this.cloudShadows.setWeather(weather, this.sunDirection, overcast);
     this.effects.setWind(weather.wind);
     this.effects.setDate(date);
-    const lightK = Math.min(1, 0.35 + this.sun.intensity / 3);
+    const lightK = Math.min(1, 0.35 + sunlight / 3);
     this.effects.setFog(fog.density, new Color(lightK, lightK * (1 - 0.1 * warm), lightK * (1 - 0.2 * warm)));
     if (this.post) Object.assign(this.post.grade, gradeFor(sun.elevationDeg, overcast, weather.visibilityM));
   }
 
-  private renderEnvironment(): void {
+  private renderEnvironment(sunlight: number): void {
     const envScene = new Scene();
     const u = this.sky.material.uniforms;
     const prevHaze = (u.hazeColor.value as Color).clone();
     // Below the horizon in the env map: a dim, linear ground colour.
-    (u.hazeColor.value as Color).setRGB(0.12, 0.13, 0.1).multiplyScalar(Math.max(0.15, this.sun.intensity / 3));
+    (u.hazeColor.value as Color).setRGB(0.12, 0.13, 0.1).multiplyScalar(Math.max(0.15, sunlight / 3));
     u.sunDisc.value = 0;
     envScene.add(this.sky);
     this.sky.position.set(0, 0, 0);
