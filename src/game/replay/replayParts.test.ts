@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from '../../core/types';
-import { decodeEvent, encodeEvent, recordedEventType, type EventFields } from './eventCodec';
+import { decodeEvent, encodeEvent, RECORDED_EVENT_TYPES, recordedEventType, type EventFields } from './eventCodec';
 import { tapeMarks } from './marks';
 import { LIVE_REACH_M } from './photoMode';
 import { clock } from './replayBar';
@@ -16,15 +16,24 @@ const EVENTS: GameEvent[] = [
   { type: 'bullet-hit', targetId: 4, shooterId: 3, position: P, zone: 'rightWing', mountIndex: 0 },
   { type: 'bullet-impact-ground', position: P },
   { type: 'gun-jammed', aircraftId: 2, mountIndex: 1 },
+  { type: 'gun-cleared', aircraftId: 12, mountIndex: 2 },
+  { type: 'drum-change', aircraftId: 13, mountIndex: 0 },
+  { type: 'out-of-ammo', aircraftId: 14, mountIndex: 3 },
+  // Each its own aircraft: a sound or an engine's smoke goes to the one it happened to.
+  { type: 'engine-damaged', aircraftId: 7 },
+  { type: 'engine-dead', aircraftId: 8 },
+  { type: 'fire-started', aircraftId: 11 },
   { type: 'pilot-hit', aircraftId: 2, killed: true },
   { type: 'structural-failure', aircraftId: 2, part: 'tail' },
   { type: 'aircraft-destroyed', victimId: 2, killerId: null, outcome: 'ditched', position: P },
   { type: 'aircraft-landed', aircraftId: 5, friendlyTerritory: true },
   { type: 'balloon-destroyed', balloonId: 9, killerId: 1, position: P },
+  { type: 'ground-destroyed', targetId: 15, killerId: 16, position: P },
   { type: 'explosion', position: P, size: 2.5 },
   { type: 'bomb-released', aircraftId: 6, storeIndex: 1, position: P },
   { type: 'bomb-exploded', shooterId: 6, position: P, explosiveKg: 50, damagedTargetIds: [] },
   { type: 'collision', aId: 1, bId: 2, position: P },
+  { type: 'flak-burst', position: P },
 ];
 
 describe('replay parts', () => {
@@ -36,6 +45,7 @@ describe('replay parts', () => {
       expect(decodeEvent(f)).toEqual(e);
     }
     expect(recordedEventType({ type: 'radio', from: '', text: 'x' })).toBe(false);
+    expect(new Set(EVENTS.map((e) => e.type))).toEqual(new Set(RECORDED_EVENT_TYPES));
   });
 
   it('marks the player’s hits once a burst, and kills and losses', () => {

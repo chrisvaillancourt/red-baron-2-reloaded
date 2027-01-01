@@ -244,8 +244,17 @@ export class ReplaySession {
     else this.audio.pause();
   }
 
-  /** Jump to `t`. Back in time, the scene is put back first (replayScene.ts). */
+  /** Jump to `t`. A jump that fails ends the replay with a note, as a failing frame does. */
   private async seek(t: number): Promise<void> {
+    try {
+      await this.jump(t);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  /** Back in time, the scene is put back first (replayScene.ts). */
+  private async jump(t: number): Promise<void> {
     if (this.busy) {
       this.pendingSeek = t;
       return;
@@ -261,7 +270,7 @@ export class ReplaySession {
     }
     const next = this.pendingSeek;
     this.pendingSeek = null;
-    if (next !== null && !this.done) await this.seek(next);
+    if (next !== null && !this.done) await this.jump(next);
   }
 
   private cycleFocus(dir: -1 | 1): void {
@@ -392,7 +401,8 @@ export class ReplaySession {
   }
 
   private draw(cam: Camera, dt: number): void {
-    this.renderer.update(dt, cam, this.world, this.player.tracers.bullets, this.player.bombTrack.bombs);
+    // Paused or in photo mode the camera still moves while time stands still.
+    this.renderer.update(dt, cam, this.world, this.player.tracers.bullets, this.player.bombTrack.bombs, dt === 0);
     this.renderer.render(cam);
   }
 

@@ -3,12 +3,12 @@
  * brought to the tape player's entities each frame through the same visuals the flight used.
  *
  * Some of what they show only ever grows: bullet holes, a wing that came off and its debris, a
- * wrecked target, a burnt balloon, smoke and craters. After a jump back, `rewind()` puts the scene
+ * wrecked target, a burnt balloon, an observer's parachute, smoke and craters. After a jump back, `rewind()` puts the scene
  * back: the effects are cleared, and each visual showing more than the new time had is made again.
  */
 import { Quaternion, Vector3, type Object3D } from 'three';
 import type { AircraftVisual, WorldRenderer } from '../../core/interfaces';
-import type { AircraftEntity, GraphicsQuality } from '../../core/types';
+import type { AircraftEntity, BalloonEntity, GraphicsQuality } from '../../core/types';
 import type { GameModules } from '../moduleTypes';
 import { DAMAGE_ZONE_KEYS } from './tape';
 import type { GunnerAim, TapePlayer } from './tapePlayer';
@@ -16,8 +16,11 @@ import type { GunnerAim, TapePlayer } from './tapePlayer';
 type SceneModules = Pick<GameModules, 'preloadAircraftModels' | 'createAircraftVisual'>;
 const _inv = new Quaternion();
 const _body = new Vector3();
-/** Where an idle gun is put: ahead, along the fuselage (the visual's own rest pose, within its arcs). */
-const REST = new Vector3(0, 0, -1);
+
+/** A balloon's one-way states, as bits: burning 1, destroyed 2, observer bailed out 4. */
+function balloonFlags(b: BalloonEntity): number {
+  return (b.burning ? 1 : 0) | (b.destroyed ? 2 : 0) | (b.observerBailed ? 4 : 0);
+}
 
 export class ReplayScene {
   readonly visuals = new Map<number, AircraftVisual>();
@@ -27,8 +30,10 @@ export class ReplayScene {
   private readonly broke: Uint8Array;
   /** Gun stations laid last frame, by tape slot and station index, to put back to rest when idle. */
   private readonly laid = new Map<number, boolean[]>();
-  /** Balloons and ground targets shown wrecked or burning. */
+  /** Ground targets shown wrecked. */
   private readonly wrecked = new Set<number>();
+  /** What each balloon's visual has shown that only grows: burning, destroyed, the observer out. */
+  private readonly balloonShown = new Map<number, number>();
 
   constructor(
     private readonly modules: SceneModules,
@@ -65,7 +70,7 @@ export class ReplayScene {
     for (const b of player.balloons) {
       const o = this.objects.get(b.id);
       if (o) o.position.copy(b.position);
-      if (b.burning || b.destroyed) this.wrecked.add(b.id);
+      this.balloonShown.set(b.id, (this.balloonShown.get(b.id) ?? 0) | balloonFlags(b));
     }
     for (const g of player.groundTargets) {
       if (!g.destroyed || this.wrecked.has(g.id)) continue;
@@ -84,8 +89,9 @@ export class ReplayScene {
       if (this.showsMore(slot, ac)) remade.push(this.makeVisual(ac));
     });
     for (const b of player.balloons) {
-      if (this.wrecked.has(b.id) && !b.burning && !b.destroyed) {
-        this.wrecked.delete(b.id);
+      const shown = this.balloonShown.get(b.id) ?? 0;
+      if (shown & ~balloonFlags(b)) {
+        this.balloonShown.delete(b.id);
         this.makeBalloon(b.id);
       }
     }
@@ -176,7 +182,7 @@ export class ReplayScene {
       const a = aims[j];
       const active = a.active && ac.outcome === null;
       if (active) v.setStationAim(a.station, _body.copy(a.direction).applyQuaternion(_inv));
-      else if (laid[j]) v.setStationAim(a.station, REST);
+      else if (laid[j]) v.stowStation?.(a.station);
       laid[j] = active;
     }
   }

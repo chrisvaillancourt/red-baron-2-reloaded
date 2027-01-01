@@ -15,10 +15,14 @@ import { tapedQuickFlight } from './testing/flights';
 
 const visual = () => ({ object: new Group(), update() {}, setCockpitView() {}, dispose() {} });
 
-it('a jump back past an observer’s bail-out takes his parachute away', async () => {
+it.each([
+  ['burnt', { destroyed: true, observerBailed: true, burning: true, health: 0 }],
+  // Hits that never touched off the hydrogen: he jumps below 60% and the balloon stays up.
+  ['still up', { observerBailed: true, health: 0.58 }],
+])('a jump back past an observer’s bail-out takes his parachute away (balloon %s)', async (_, state) => {
   const { core, recorder } = tapedQuickFlight({ seconds: 1, quick: { type: 'balloon-attack' } });
   const b = core.world.balloons[0];
-  Object.assign(b, { destroyed: true, observerBailed: true, burning: true, health: 0 });
+  Object.assign(b, state);
   for (let i = 0; i < 120; i++) {
     core.step(1 / 120);
     recorder.afterStep();
@@ -82,4 +86,49 @@ it('each gun station turns its own gun: a Gotha’s dorsal gunner is not its nos
   expect(dorsal.length).toBe(1);
   expect(dorsal[0].world.angleTo(real!)).toBeLessThan(0.02);
   expect(laid.some((l) => l.station === 'nose' && l.world.angleTo(real!) < 0.02)).toBe(false);
+});
+
+it('an idle gun goes back to its own station’s rest pose, not one for all', async () => {
+  const mission = buildQuickMission(
+    { ...QUICK_DEFAULTS, type: 'bombing', playerAircraft: 'gotha_gv', enemyAircraft: 'se5a', wingmen: 0 },
+    5000,
+  );
+  const sim = new SimCore(headlessModules, mission, () => DEFAULT_SETTINGS.realism);
+  sim.setPlayerStation('dorsal');
+  const rec = new TapeRecorder(sim);
+  for (let i = 0; i < 125; i++) {
+    sim.step(1 / 120);
+    rec.afterStep();
+  }
+  const manned = sim.world.time;
+  // Back to the pilot's seat: the dorsal gun stands idle.
+  sim.setPlayerStation('pilot');
+  for (let i = 0; i < 125; i++) {
+    sim.step(1 / 120);
+    rec.afterStep();
+  }
+  expect(getStationAim(sim.world.player!, 'dorsal')).toBeNull();
+  const player = new TapePlayer(rec.tape);
+  const calls: string[] = [];
+  const modules = {
+    preloadAircraftModels: async () => {},
+    createAircraftVisual: async () => ({
+      ...visual(),
+      setStationAim(station: string) {
+        calls.push(`aim:${station}`);
+      },
+      stowStation(station: string) {
+        calls.push(`stow:${station}`);
+      },
+    }),
+  };
+  const scene = new ReplayScene(modules as never, { scene: new Scene(), createGroundTargetVisual } as never, player, 'low');
+  await scene.load();
+  player.seek(manned - 0.1);
+  scene.sync(0, null);
+  expect(calls.at(-1)).toBe('aim:dorsal');
+  calls.length = 0;
+  player.seek(rec.tape.endTime);
+  scene.sync(0, null);
+  expect(calls).toEqual(['stow:dorsal']);
 });

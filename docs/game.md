@@ -576,7 +576,9 @@ once, so a frame allocates nothing (`tape.test.ts` counts the garbage collection
   guns fired since the last frame,
   each gun station's aim, damage by zone, fire and smoke, crew, engines, bombs
   aboard, outcome and whether it is in play; balloons' position and state; ground targets'
-  state; where the frame's bombs in flight are in the bomb ring.
+  state; where the frame's bombs in flight are in the bomb ring. Damage, health and fuel take a
+  byte each, with the ends exact: 255 only at 1 and above (an engine at 0.9999999999999999 is not
+  dead), 0 only at 0 and below.
 - Tracers: each as it left the gun, and the frame by which it had ended (within one frame).
 - Events: those that set off effects and sounds (`eventCodec.ts`), with their times. Radio,
   objectives and the mission's end are left out.
@@ -607,9 +609,9 @@ visuals and the audio as a flight does, and feeds them through `WorldQuery` (`re
 `AircraftEntity` views and `handleEvent`. Nothing is simulated again. A jump back runs
 `ReplayScene.rewind()`: `WorldRenderer.clearEffects()` takes away smoke, fire and craters, and
 each aircraft visual that shows more damage than the new time had (bullet holes, a lost wing),
-each wrecked ground target and each burnt balloon is made again. A jump asked for during that
+each wrecked ground target, each burnt balloon and each balloon whose observer had not yet jumped is made again. A jump asked for during that
 waits, and the last one asked for wins. The replay registers as the flight in progress
-(`activeFlight.ts`), so error recovery ends it; a failing frame or a lost graphics card ends it
+(`activeFlight.ts`), so error recovery ends it; a failing frame or jump, or a lost graphics card, ends it
 too, and the player is back at the debrief with a note. It is silent while paused, at its end
 and in photo mode.
 

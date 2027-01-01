@@ -46,7 +46,7 @@ export function openLivePhoto(o: LivePhotoOptions): PhotoMode | null {
       pad: o.pad,
       gamepadEnabled: o.gamepadEnabled,
       draw(camera) {
-        renderer.update(0, camera, world, combat.bullets, combat.bombs);
+        renderer.update(0, camera, world, combat.bullets, combat.bombs, true);
         renderer.render(camera);
       },
     },
