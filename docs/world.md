@@ -165,7 +165,7 @@ overcast are ray-marched; Low keeps the sprite puffs and decks, the puffs roundi
   resolution, 96, 128 or 72 steps, fine detail out to 8, 12 or 5 km. The ray ignores the scene's depth: it runs from the camera
   through the cloud band to the clouds' far edge. Each sample is lit by the sun through the cloud toward it (six growing
   steps of the coarse density, which has the largest bulges but not the finer ones, the first 16 m so a bulge's flank sees
-  the bulge; beyond the fine detail four steps over the same 0.9 km; behind nearly opaque cloud, where less than a fifth of
+  the bulge; beyond the fine detail and in the overcast deck four steps over the same 0.9 km; behind nearly opaque cloud, where less than a fifth of
   the light still reaches the eye, the last sample's), each read at a point jittered per pixel and frame (a fixed one drew vertical streaks at a high sun), with 1.7
   times the view's extinction, since the view's, the AI's one optical depth in 80 m, lit a flank nearly as well as its top;
   three octaves of multiple scattering, each with half the extinction of the last, a silver lining
@@ -221,6 +221,12 @@ overcast are ray-marched; Low keeps the sprite puffs and decks, the puffs roundi
   4.9 → 5.8, above broken cloud 4.5 → 4.7, over cumulus tops at 2,800 m 4.35 → 4.7, overcast at 500 m 5.7 → 6.7; WebGL 2
   fallback 5.5 → 6.3, 5.2 → 5.5, 5.3 → 5.6, 6.1 → 6.6. The coarse density now reads the second map and one bulge octave,
   and the light toward the sun has the coarse density six times a sample.
+  The fade into the sky, the light through a heap and the gentler deck (measured 2027-01-01 the same way, against `5affa2e`
+  run before and after, two runs on a shared machine, at `6f5e32b` and `9206c68`; High, WebGPU): among cumulus 4.9 → 5.2
+  and 5.4, above broken cloud 4.5 → 4.4 and 4.5, over cumulus tops 4.4 → 4.35 and 4.4, overcast at 500 m 5.8 → 6.8 and 6.8 (it was 7.96 with the bulges and 8.3 with the
+  new deck before its light left out the fine cells). What paid for it: beyond the fine detail the light takes four steps
+  instead of six, behind nearly opaque cloud a sample reuses the last light and the steps grow, the ray skips the air under
+  and over the deck, and the light through the deck reads only the roll and the coarse cells.
 * **Haze** (`haze.ts`, every preset): density falls by e every 1,100 m of height, and the amount is today's squared
   exponential over the distance times the mean density along the ray (`heightFactor`), so along the ground visibility means
   what the weather says, a level view at 2,000 m sees about six times as far and a view up clears. The white-out inside a cloud
