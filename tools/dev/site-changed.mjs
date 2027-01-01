@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Can the public site differ between two commits? The deploy job skips publishing when it can't (D-XXX).
+ * Can the public site differ between two commits? The deploy job skips publishing when it can't (D-140).
  *
  *   node tools/dev/site-changed.mjs <live-commit> [head-commit]
  *

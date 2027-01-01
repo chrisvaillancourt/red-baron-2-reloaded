@@ -6,7 +6,7 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 
 ## Live
 
-- A merge to `main` deploys if it can change the game (D-XXX), so the newest successful
+- A merge to `main` deploys if it can change the game (D-140), so the newest successful
   [deploy run on `main`](https://github.com/chrisvaillancourt/red-baron-2-reloaded/actions/workflows/deploy.yml?query=branch%3Amain+event%3Apush+is%3Asuccess)
   is the same game as the live one, and this list can be one merge behind.
 - #63 and #64: shorter waits for checks. CI tests on two machines, `pnpm test` runs its halves at once and `pnpm test:fast` is new

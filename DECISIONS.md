@@ -1918,7 +1918,7 @@ drawing every frame, and 77 s drawing on demand.
   run at once, and about half of the pull request runs so far started while another's was still going, so they would
   queue. One of three trial runs also waited five minutes for a machine.
 
-## D-XXX — A merge that can't change the game doesn't deploy
+## D-140 — A merge that can't change the game doesn't deploy
 
 Amends D-072, which deployed on every push. Of the 88 deploys after the first, up to 2027-01-01, 33 changed nothing
 the site is built from. Agents worked around that: they left known mistakes in the docs for a later merge, and stopped to ask before merging tools and notes.
