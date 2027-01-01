@@ -36,6 +36,10 @@ export interface PlanOptions {
   step: number;
   /** Longest side of a tile, texels (a unit of the budget). */
   maxTile?: number;
+  /** Texels a side of the blocks stale land use is repainted in; divides `size` (default size/16). */
+  block?: number;
+  /** Most tiles a frame for the budgeted work, beyond the new strips (default 8): each is a draw of the chunks. */
+  maxDraws?: number;
 }
 
 /** Metres from the camera within which level k can always be read (the ring it is trusted for). */
@@ -105,13 +109,19 @@ function clip(r: TexelRect, w: { x: number; z: number }, n: number): TexelRect |
 
 const area = (r: TexelRect) => (r.x1 - r.x0) * (r.z1 - r.z0);
 
+/** A block's key: world block coordinates packed into one number (blocks stay well within ±2^20). */
+const blockKey = (bx: number, bz: number) => (bx + 1_048_576) * 2_097_152 + (bz + 1_048_576);
+const blockOf = (key: number) => ({ bx: Math.floor(key / 2_097_152) - 1_048_576, bz: (key % 2_097_152) - 1_048_576 });
+
 interface Level {
   /** Window origin, world texels; null until first placed. */
   at: { x: number; z: number } | null;
   /** Readable: everything in the window has been painted once since the last reset. */
   ready: boolean;
-  /** World rects still to paint. */
+  /** World rects still to paint before the level is readable (after a reset or a jump), painted in rows. */
   pending: TexelRect[];
+  /** Blocks of a readable level whose picture is stale (a chunk swapped, a new palette): repainted while read. */
+  stale: Set<number>;
 }
 
 export class PaintPlan {
@@ -120,6 +130,10 @@ export class PaintPlan {
   readonly texel: number;
   readonly step: number;
   readonly maxTile: number;
+  /** Texels a side of the blocks stale land use is repainted in (divides `size`). */
+  readonly block: number;
+  /** Most tiles (draws of the chunks) a frame for budgeted work, beyond the new strips. */
+  readonly maxDraws: number;
   private readonly L: Level[];
 
   constructor(o: PlanOptions) {
@@ -128,7 +142,10 @@ export class PaintPlan {
     this.texel = o.texel;
     this.step = o.step;
     this.maxTile = o.maxTile ?? 512;
-    this.L = Array.from({ length: o.levels }, () => ({ at: null, ready: false, pending: [] }));
+    this.block = o.block ?? Math.max(1, o.size / 16);
+    if (o.size % this.block) throw new Error(`block ${this.block} must divide size ${o.size}`);
+    this.maxDraws = o.maxDraws ?? 8;
+    this.L = Array.from({ length: o.levels }, () => ({ at: null, ready: false, pending: [], stale: new Set<number>() }));
   }
 
   /** The finest level from which every level is readable; `levels` when none is (read the computed ground). */
@@ -140,13 +157,16 @@ export class PaintPlan {
 
   /** Nothing left to paint. */
   get idle(): boolean {
-    return this.L.every((l) => l.ready && l.pending.length === 0);
+    return this.L.every((l) => l.ready && l.pending.length === 0 && l.stale.size === 0);
   }
 
-  /** Texels still to paint, all levels. */
+  /** Texels still to paint, all levels (stale blocks counted whole). */
   get pendingTexels(): number {
     let s = 0;
-    for (const l of this.L) for (const r of l.pending) s += area(r);
+    for (const l of this.L) {
+      for (const r of l.pending) s += area(r);
+      s += l.stale.size * this.block * this.block;
+    }
     return s;
   }
 
@@ -158,40 +178,52 @@ export class PaintPlan {
   reset(): void {
     for (const l of this.L) {
       l.ready = false;
+      l.stale.clear();
       l.pending = l.at ? [{ x0: l.at.x, z0: l.at.z, x1: l.at.x + this.size, z1: l.at.z + this.size }] : [];
     }
   }
 
   /** Repaint everything, reading the old picture meanwhile (a new palette). */
   invalidateAll(): void {
-    for (const l of this.L) if (l.at) l.pending = [{ x0: l.at.x, z0: l.at.z, x1: l.at.x + this.size, z1: l.at.z + this.size }];
+    for (let k = 0; k < this.levels; k++) {
+      const l = this.L[k];
+      if (l.at) this.markStale(k, { x0: l.at.x, z0: l.at.z, x1: l.at.x + this.size, z1: l.at.z + this.size });
+    }
+  }
+
+  private markStale(k: number, r: TexelRect): void {
+    const l = this.L[k];
+    if (!l.ready) return; // all of it is pending anyway
+    const B = this.block;
+    for (let bx = Math.floor(r.x0 / B); bx * B < r.x1; bx++)
+      for (let bz = Math.floor(r.z0 / B); bz * B < r.z1; bz++) l.stale.add(blockKey(bx, bz));
   }
 
   /**
-   * Repaint the ground in [x0, x1] × [z0, z1] (metres) in each level from `finest` up whose window it overlaps
-   * (also a level being repainted: what it has painted may be stale). A level whose list grows past a window's worth
-   * repaints its window once instead.
+   * Repaint the ground in [x0, x1] × [z0, z1] (metres) in levels `finest` to `coarsest` whose window it overlaps. In a
+   * readable level it is repainted in whole blocks while the old picture is read; a level not yet readable is
+   * repainted whole anyway.
    */
-  invalidate(x0: number, z0: number, x1: number, z1: number, finest = 0): void {
+  invalidate(x0: number, z0: number, x1: number, z1: number, finest = 0, coarsest = this.levels - 1): void {
     const n = this.size;
-    for (let k = Math.max(0, finest); k < this.levels; k++) {
+    for (let k = Math.max(0, finest); k <= Math.min(coarsest, this.levels - 1); k++) {
       const l = this.L[k];
-      if (!l.at) continue;
+      if (!l.at || !l.ready) continue;
       const T = this.texel * 2 ** k;
       const r = clip({ x0: Math.floor(x0 / T), z0: Math.floor(z0 / T), x1: Math.ceil(x1 / T), z1: Math.ceil(z1 / T) }, l.at, n);
-      if (!r) continue;
-      l.pending.push(r);
-      if (l.pending.reduce((a, p) => a + area(p), 0) > n * n) l.pending = [{ x0: l.at.x, z0: l.at.z, x1: l.at.x + n, z1: l.at.z + n }];
+      if (r) this.markStale(k, r);
     }
   }
 
   /**
-   * Follow the camera at (x, z) metres and return what to paint this frame. New strips of a readable level are
-   * always painted at once (they are small in flight). Then, within `budget` texels: levels not yet readable,
-   * coarsest first, then invalidated rects, finest first. A level whose strips exceed a quarter of its window
-   * (a jump) stops being readable until it is repainted.
+   * Follow the camera at (x, z) metres and return what to paint this frame (`recovery`: the budget while a level is
+   * not readable, default `budget`). New strips of a readable level are
+   * always painted at once (they are small in flight). Then, within `budget` texels and `maxDraws` tiles: levels not
+   * yet readable, coarsest first, in rows; then stale blocks, finest level first and nearest the camera first, a row's
+   * neighbours merged into one tile. A level whose strips exceed a quarter of its window (a jump) stops being readable
+   * until it is repainted. An unlimited budget also lifts the limit on tiles.
    */
-  update(x: number, z: number, budget: number): Tile[] {
+  update(x: number, z: number, budget: number, recovery = budget): Tile[] {
     const n = this.size;
     const out: Tile[] = [];
     const emit = (level: number, r: TexelRect) => {
@@ -212,21 +244,33 @@ export class PaintPlan {
       const at = ideal;
       l.pending = l.pending.map((r) => clip(r, at, n)).filter((r): r is TexelRect => r !== null);
       l.at = at;
+      // Stale blocks wholly outside the window are gone; the strips paint the new ground fresh.
+      const B = this.block;
+      for (const key of l.stale) {
+        const { bx, bz } = blockOf(key);
+        if (!clip({ x0: bx * B, z0: bz * B, x1: bx * B + B, z1: bz * B + B }, at, n)) l.stale.delete(key);
+      }
       const a = strips.reduce((s, r) => s + area(r), 0);
       if (l.ready && a <= (n * n) / 4) for (const r of strips) emit(k, r);
       else {
-        if (a > (n * n) / 4) l.ready = false;
+        if (a > (n * n) / 4) {
+          l.ready = false;
+          l.stale.clear();
+        }
         l.pending.push(...strips);
       }
     }
+    const unlimited = budget === Infinity;
+    const drawsAtStart = out.length;
     let used = 0;
+    const room = (b = budget) => used < b && (unlimited || out.length - drawsAtStart < this.maxDraws);
     const take = (k: number) => {
       const l = this.L[k];
-      while (l.pending.length && used < budget) {
+      while (l.pending.length && room(recovery)) {
         const r = l.pending[0];
         // Cut a first piece no larger than the budget left (in whole rows of tiles), keep the rest pending.
         const w = r.x1 - r.x0;
-        const rows = Math.max(1, Math.min(r.z1 - r.z0, Math.ceil(Math.max(budget - used, 1) / w), this.maxTile));
+        const rows = Math.max(1, Math.min(r.z1 - r.z0, Math.ceil(Math.max(recovery - used, 1) / w), this.maxTile));
         const piece = { x0: r.x0, z0: r.z0, x1: r.x1, z1: r.z0 + rows };
         if (piece.z1 >= r.z1) l.pending.shift();
         else r.z0 = piece.z1;
@@ -236,7 +280,48 @@ export class PaintPlan {
       if (!l.pending.length) l.ready = true;
     };
     for (let k = this.levels - 1; k >= 0; k--) if (!this.L[k].ready) take(k);
-    for (let k = 0; k < this.levels; k++) if (this.L[k].ready && this.L[k].pending.length) take(k);
+    for (let k = 0; k < this.levels && room(); k++) {
+      const l = this.L[k];
+      if (!l.ready || !l.stale.size || !l.at) continue;
+      const B = this.block;
+      const T = this.texel * 2 ** k;
+      const cx = x / T;
+      const cz = z / T;
+      const at = l.at;
+      const dist = (key: number) => {
+        const { bx, bz } = blockOf(key);
+        return Math.max(Math.abs((bx + 0.5) * B - cx), Math.abs((bz + 0.5) * B - cz));
+      };
+      const order = [...l.stale].sort((p, q) => dist(p) - dist(q));
+      // Take the nearest blocks within the budget, then merge neighbours along a row into one tile.
+      const chosen: { bx: number; bz: number }[] = [];
+      let texels = 0;
+      for (const key of order) {
+        if (used + texels >= budget && chosen.length) break;
+        if (!unlimited && chosen.length >= this.maxDraws * 4) break;
+        chosen.push(blockOf(key));
+        texels += B * B;
+      }
+      chosen.sort((p, q) => p.bz - q.bz || p.bx - q.bx);
+      const runs: TexelRect[] = [];
+      for (const c of chosen) {
+        const last = runs.at(-1);
+        if (last && last.z0 === c.bz * B && last.x1 === c.bx * B) last.x1 += B;
+        else runs.push({ x0: c.bx * B, z0: c.bz * B, x1: c.bx * B + B, z1: c.bz * B + B });
+      }
+      // Nearest runs first, so a cap on tiles leaves the farthest for later.
+      const runDist = (r: TexelRect) =>
+        Math.max(0, Math.abs((r.x0 + r.x1) / 2 - cx) - (r.x1 - r.x0) / 2, Math.abs((r.z0 + r.z1) / 2 - cz) - B / 2);
+      runs.sort((p, q) => runDist(p) - runDist(q));
+      for (const r of runs) {
+        if (!room()) break;
+        const c = clip(r, at, n);
+        for (let bx = r.x0 / B; bx < r.x1 / B; bx++) l.stale.delete(blockKey(bx, r.z0 / B));
+        if (!c) continue;
+        used += area(c);
+        emit(k, c);
+      }
+    }
     return out;
   }
 }

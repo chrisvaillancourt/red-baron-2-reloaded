@@ -63,6 +63,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
+import { CHUNK_SEGMENTS } from './chunkBuilder';
 import { groundPattern, type GroundOutput, type GroundUniforms } from './groundPattern';
 import { PaintPlan, coverageHalfWidth, type Tile } from './paintedGroundPlan';
 
@@ -80,8 +81,13 @@ export interface PaintedGroundOptions {
   levels: number;
   /** Metres per texel of the finest level (default 0.25). */
   texel?: number;
-  /** Texels of painting a frame, beyond the new strips (default 1 M: about 3 ms on this Mac). */
+  /**
+   * Texels of painting a frame, beyond the new strips: stale land use, nearest and finest first (default 160 k: about
+   * 0.5 ms on an M3 Max).
+   */
   budget?: number;
+  /** Texels a frame while a level is being repainted after a jump or a reset (default 480 k: about 1.5 ms). */
+  recoveryBudget?: number;
   /**
    * Levels finer than the footprint asks for, read (default 0.5). A level's texels are bilinear-filtered on top of
    * the footprint the pattern was painted at; reading half a level finer keeps thin lines (trenches at a shallow
@@ -140,8 +146,9 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
   const L = o.levels;
   const T0 = o.texel ?? 0.25;
   const step = Math.max(2, Math.round(N / 128));
-  const plan = new PaintPlan({ size: N, levels: L, texel: T0, step, maxTile: 1024 });
-  const defaultBudget = o.budget ?? 1_000_000;
+  const plan = new PaintPlan({ size: N, levels: L, texel: T0, step, maxTile: N });
+  const defaultBudget = o.budget ?? 160_000;
+  const recoveryBudget = o.recoveryBudget ?? 480_000;
   const sharpen = o.sharpen ?? 0.5;
   const whileMissing = o.whileMissing ?? 'computed';
   /** Radians per pixel of the last camera, to tell which levels a chunk is read in. */
@@ -248,7 +255,11 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
     // level of its footprint less `sharpen`, and the one above it.
     const d = Math.hypot(Math.max(0, x0 - camAt.x, camAt.x - x1), Math.max(0, z0 - camAt.z, camAt.z - z1));
     const finest = Math.floor(Math.log2(Math.max(1e-9, (d * pxAngle) / T0)) - sharpen - 1.5);
-    plan.invalidate(x0, z0, x1, z1, finest);
+    // And the levels where the swap shows: a chunk replaces its parent or its four children, so the coarser of the
+    // two has vertices twice its own spacing apart, and a level whose texels are that wide or wider can't tell them apart.
+    const coarseSpacing = (2 * (b.max.x - b.min.x)) / CHUNK_SEGMENTS;
+    const coarsest = Math.ceil(Math.log2(coarseSpacing / T0)) - 1;
+    plan.invalidate(x0, z0, x1, z1, finest, coarsest);
   }
 
   const savedViewport = new Vector4();
@@ -339,7 +350,7 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
       const cam = camera as PerspectiveCamera;
       if (cam.isPerspectiveCamera) pxAngle = (2 * Math.tan(MathUtils.degToRad(cam.fov) / 2)) / Math.max(1, renderer.domElement.height);
       syncChunks(chunks);
-      const todo = plan.update(cx, cz, budget);
+      const todo = plan.update(cx, cz, budget, budget === defaultBudget ? recoveryBudget : budget);
       let texels = 0;
       if (todo.length) {
         const prevTarget = renderer.getRenderTarget();

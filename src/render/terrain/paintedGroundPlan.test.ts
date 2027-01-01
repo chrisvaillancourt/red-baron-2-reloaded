@@ -163,48 +163,104 @@ describe('PaintPlan', () => {
     }
   });
 
-  it('an invalidated rectangle is repainted in each level it overlaps, within the budget, and stays readable meanwhile', () => {
+  it('an invalidated rectangle is repainted, in whole blocks, in each level it overlaps, and stays readable meanwhile', () => {
     const { plan, run } = recordPlan();
     run(0, 0);
     plan.invalidate(-10, -10, 10, 6);
     expect(plan.finestReady).toBe(0);
     const d = run(0, 0, Infinity);
+    const B = plan.block;
     for (let k = 0; k < 4; k++) {
       const T = 2 ** k;
-      const want = (Math.ceil(10 / T) - Math.floor(-10 / T)) * (Math.ceil(6 / T) - Math.floor(-10 / T));
-      expect(sum(d.filter((t) => t.level === k).map((t) => t.rect))).toBe(want);
+      const mine = d.filter((t) => t.level === k).map((t) => t.rect);
+      // Every texel of the rect is covered, by whole blocks, and nothing else.
+      const need = { x0: Math.floor(-10 / T), z0: Math.floor(-10 / T), x1: Math.ceil(10 / T), z1: Math.ceil(6 / T) };
+      const w = plan.window(k);
+      const blocks = { x0: Math.max(w.x, Math.floor(need.x0 / B) * B), z0: Math.max(w.z, Math.floor(need.z0 / B) * B) };
+      const bx1 = Math.min(w.x + 64, Math.ceil(need.x1 / B) * B);
+      const bz1 = Math.min(w.z + 64, Math.ceil(need.z1 / B) * B);
+      expect(sum(mine)).toBe((bx1 - blocks.x0) * (bz1 - blocks.z0));
+      for (const r of mine) {
+        expect(r.x0).toBeGreaterThanOrEqual(blocks.x0);
+        expect(r.x1).toBeLessThanOrEqual(bx1);
+      }
     }
+    expect(plan.idle).toBe(true);
     // Outside every window: nothing to do.
     plan.invalidate(1e6, 1e6, 1e6 + 10, 1e6 + 10);
     expect(plan.idle).toBe(true);
   });
 
-  it('an invalidated rectangle can be limited to the levels that are read there', () => {
+  it('an invalidated rectangle can be limited to the levels where it shows', () => {
     const { plan, run } = recordPlan();
     run(0, 0);
     plan.invalidate(-10, -10, 10, 6, 2);
-    const d = run(0, 0, Infinity);
-    expect(new Set(d.map((t) => t.level))).toEqual(new Set([2, 3]));
+    expect(new Set(run(0, 0, Infinity).map((t) => t.level))).toEqual(new Set([2, 3]));
+    plan.invalidate(-10, -10, 10, 6, 1, 2);
+    expect(new Set(run(0, 0, Infinity).map((t) => t.level))).toEqual(new Set([1, 2]));
+    // An empty range paints nothing.
+    plan.invalidate(-10, -10, 10, 6, 3, 2);
+    expect(plan.idle).toBe(true);
   });
 
   it('repeated invalidation never queues more than a whole window per level', () => {
     const { plan, run } = recordPlan();
     run(0, 0);
     for (let i = 0; i < 50; i++) plan.invalidate(-1000, -1000, 1000, 1000);
-    expect(plan.pendingTexels).toBeLessThanOrEqual(4 * 64 * 64);
+    // A window not aligned to blocks touches one more block a side.
+    expect(plan.pendingTexels).toBeLessThanOrEqual(4 * (64 + plan.block) ** 2);
   });
 
-  it('a limited budget spreads the repaint over frames, never exceeding it by more than one tile', () => {
+  it('a limited budget spreads the repaint over frames, never exceeding it by more than one block row', () => {
     const { plan, run } = recordPlan(256, 2, 8);
     run(0, 0);
     plan.invalidateAll();
     let frames = 0;
     while (!plan.idle && frames < 100) {
       const d = run(0, 0, 5000);
-      expect(sum(d.map((t) => t.rect))).toBeLessThanOrEqual(5000 + plan.maxTile * plan.maxTile);
+      expect(sum(d.map((t) => t.rect))).toBeLessThanOrEqual(5000 + plan.block * plan.block);
       frames++;
     }
     expect(frames).toBeGreaterThan(2);
+    expect(plan.finestReady).toBe(0);
+  });
+
+  it('stale blocks are repainted finest level first and nearest the camera first, in few draws', () => {
+    const plan = new PaintPlan({ size: 256, levels: 3, texel: 1, step: 8, maxDraws: 3 });
+    plan.update(0, 0, Infinity);
+    // Scattered chunks swapped all over level 0 and 1.
+    for (let i = 0; i < 40; i++) {
+      const x = ((i * 37) % 200) - 100;
+      const z = ((i * 53) % 200) - 100;
+      plan.invalidate(x, z, x + 12, z + 12, 0, 1);
+    }
+    const seen: { level: number; d: number }[] = [];
+    let frames = 0;
+    while (!plan.idle && frames < 500) {
+      const d = plan.update(0, 0, 4000);
+      expect(d.length).toBeLessThanOrEqual(3 * 2); // a merged run can be cut in two by the wrap
+      for (const t of d) {
+        const T = 2 ** t.level;
+        const cx = ((t.rect.x0 + t.rect.x1) / 2) * T;
+        const cz = ((t.rect.z0 + t.rect.z1) / 2) * T;
+        seen.push({ level: t.level, d: Math.max(Math.abs(cx), Math.abs(cz)) });
+      }
+      frames++;
+    }
+    expect(plan.idle).toBe(true);
+    const levels = seen.map((s) => s.level);
+    expect(levels).toEqual([...levels].sort((a, b) => a - b));
+    // Within level 0, near before far (by block rows: allow one block of disorder).
+    const d0 = seen.filter((s) => s.level === 0).map((s) => s.d);
+    for (let i = 1; i < d0.length; i++) expect(d0[i]).toBeGreaterThanOrEqual(d0[i - 1] - 2 * plan.block);
+  });
+
+  it('a jump after stale blocks forgets them and repaints the level whole', () => {
+    const { plan, run } = recordPlan();
+    run(0, 0);
+    plan.invalidate(-10, -10, 10, 6);
+    run(10_000, 0, Infinity);
+    expect(plan.idle).toBe(true);
     expect(plan.finestReady).toBe(0);
   });
 
