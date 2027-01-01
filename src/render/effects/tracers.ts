@@ -1,73 +1,110 @@
 /**
  * Tracer streaks for live tracer bullets: camera-facing quads stretched
- * from the bullet back along its recent path, additive, with a minimum
+ * from the bullet back along its recent path, glowing, with a minimum
  * on-screen width so distant tracers stay visible. Tails also follow the
  * camera's recent motion (see update()).
  */
 import {
+  CustomBlending,
+  DoubleSide,
   DynamicDrawUsage,
   Float32BufferAttribute,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Matrix4,
   Mesh,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
   Quaternion,
   Vector3,
   type Camera,
 } from 'three';
 import type { BulletView } from '../../core/interfaces';
-import { createTracerMaterial } from '../port/tracers';
+import {
+  Fn,
+  If,
+  abs,
+  attribute,
+  cameraPosition,
+  cross,
+  dot,
+  float,
+  length,
+  max,
+  mix,
+  modelWorldMatrixInverse,
+  normalize,
+  positionGeometry,
+  select,
+  vec3,
+  vec4,
+} from 'three/tsl';
+import { MeshBasicNodeMaterial } from 'three/webgpu';
+import { displayToLinear } from '../nodes/shared';
 
-/** Today's WebGL shaders, kept until src/render/port/tracers.ts is ported. */
-export const TRACER_VERT = /* glsl */ `
-attribute vec3 iStart;
-attribute vec3 iEnd;
-attribute float iHeat;
-varying float vAlong;
-varying float vSide;
-varying float vHeat;
-#include <common>
-#include <logdepthbuf_pars_vertex>
-void main() {
-  vec3 p = mix(iStart, iEnd, position.x);
-  vec3 axis = iEnd - iStart;
-  vec3 toCam = cameraPosition - p;
-  float d = length(toCam);
-  vec3 c = cross(axis, toCam);
-  float cl = length(c);
-  vec3 side = cl > 1e-5 ? c / cl : normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
-  // Screen-plane direction of travel; caps extend both ends along it so a
-  // round flying straight away from the eye is still a glowing point, not
-  // a degenerate zero-length quad.
-  vec3 along = normalize(cross(toCam, side));
-  if (dot(along, axis) < 0.0) along = -along;
-  // ~1.5 px at any range so tracers read at a glance; small floor so the
-  // muzzle end of a streak close to the camera stays a thin glow, not a bar.
-  float w = max(0.02, d * 0.0028);
-  p += side * position.y * w;
-  p += along * (position.x * 2.0 - 1.0) * w * 1.2;
-  vAlong = position.x;
-  vSide = position.y;
-  vHeat = iHeat;
-  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
-  #include <logdepthbuf_vertex>
-}`;
+/**
+ * The tracer material: the WebGL game's tracer shader in TSL (visuals plan step 2). Instanced quads with
+ * `iStart`, `iEnd` and `iHeat`; the quad's x runs 0..1 along the streak, y -1..1 across it.
+ *
+ * The WebGL shader wrote display values with no tone map, premultiplied, with an emissive lift (colour × 1.7,
+ * clipped by the framebuffer) so a streak glows on dark ground yet stays orange against bright sky and cloud.
+ * The renderer now tone-maps everything at the end, so this outputs the linear radiance that tone-maps to those
+ * display values (`displayToLinear`): on dark ground a streak shows as before, and its core is bright radiance
+ * for the bloom of step 4.
+ */
+function createTracerMaterial(): MeshBasicNodeMaterial {
+  const start = attribute<'vec3'>('iStart', 'vec3');
+  const end = attribute<'vec3'>('iEnd', 'vec3');
+  const heat = attribute<'float'>('iHeat', 'float');
+  const mat = new MeshBasicNodeMaterial({
+    name: 'Tracers',
+    transparent: true,
+    depthWrite: false,
+    // Premultiplied "over": the colour below already carries its alpha.
+    blending: CustomBlending,
+    blendSrc: OneFactor,
+    blendDst: OneMinusSrcAlphaFactor,
+    blendSrcAlpha: OneFactor,
+    blendDstAlpha: OneMinusSrcAlphaFactor,
+    side: DoubleSide,
+    fog: false,
+  });
 
-export const TRACER_FRAG = /* glsl */ `
-varying float vAlong;
-varying float vSide;
-varying float vHeat;
-#include <common>
-#include <logdepthbuf_pars_fragment>
-void main() {
-  #include <logdepthbuf_fragment>
-  float core = 1.0 - abs(vSide);
-  float a = core * core * (0.25 + 0.75 * vAlong) * vHeat;
-  vec3 col = mix(vec3(1.0, 0.45, 0.12), vec3(1.0, 0.92, 0.6), core * vAlong);
-  // Premultiplied "over" with an emissive lift: glows on dark ground yet
-  // still shows as orange (not washed out) against bright sky and cloud.
-  gl_FragColor = vec4(col * 1.7 * a, a);
-}`;
+  mat.positionNode = Fn(() => {
+    const along01 = positionGeometry.x;
+    const p = mix(start, end, along01).toVar();
+    const axis = end.sub(start);
+    const toCam = cameraPosition.sub(p).toVar();
+    const d = length(toCam);
+    const c = cross(axis, toCam).toVar();
+    const cl = length(c);
+    const side = select(cl.greaterThan(1e-5), c.div(cl), normalize(cross(vec3(0, 1, 0), toCam))).toVar();
+    // Screen-plane direction of travel; caps extend both ends along it so a round flying straight away from the
+    // eye is still a glowing point, not a degenerate zero-length quad.
+    const along = normalize(cross(toCam, side)).toVar();
+    If(dot(along, axis).lessThan(0), () => {
+      along.assign(along.negate());
+    });
+    // ~1.5 px at any range so tracers read at a glance; a small floor so the muzzle end of a streak close to
+    // the camera stays a thin glow, not a bar.
+    const w = max(0.02, d.mul(0.0028));
+    p.addAssign(side.mul(positionGeometry.y).mul(w));
+    p.addAssign(along.mul(along01.mul(2).sub(1)).mul(w).mul(1.2));
+    return modelWorldMatrixInverse.mul(vec4(p, 1)).xyz;
+  })();
+
+  const core = float(1).sub(abs(positionGeometry.y));
+  const a = core
+    .mul(core)
+    .mul(float(0.25).add(positionGeometry.x.mul(0.75)))
+    .mul(heat)
+    .toVar();
+  const col = mix(vec3(1.0, 0.45, 0.12), vec3(1.0, 0.92, 0.6), core.mul(positionGeometry.x));
+  // Premultiplied display value of the WebGL shader, then its linear pre-image.
+  mat.colorNode = displayToLinear(col.mul(1.7).mul(a));
+  mat.opacityNode = a;
+  return mat;
+}
 
 /** Seconds of flight path drawn behind each tracer round (~ visual persistence). */
 export const TRACER_PERSISTENCE_S = 0.09;
