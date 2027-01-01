@@ -1,21 +1,23 @@
-# Once a month, open an issue that lists outdated packages (DECISIONS D-131).
-# It reads the lockfile and installs nothing, so no package code runs beside the issue token.
-# A pull request that changes this file prints the report without opening an issue.
+# Report outdated and vulnerable dependencies in an issue (DECISIONS D-131, D-132).
+# Monthly: everything that is outdated. Weekly: only if a tool that GitHub sends no alert for has a known
+# vulnerability. tools/dev/dependency-report.mjs installs nothing, so no package code runs beside the token.
+# A pull request that changes the report prints it without opening an issue.
 name: Dependency reminder
 
 on:
   schedule:
     - cron: '0 15 1 * *'
+    - cron: '0 16 * * 1' # The weekly check, at its own hour. The step below compares against this exact text.
   workflow_dispatch:
   pull_request:
-    paths: [.github/workflows/dependency-reminder.yml]
+    paths: [.github/workflows/dependency-reminder.yml, tools/dev/dependency-report.mjs]
 
 permissions:
   contents: read
 
 defaults:
   run:
-    shell: bash # Adds pipefail, so a failed download stops the job.
+    shell: bash # Adds pipefail, so a failed command stops the job.
 
 jobs:
   remind:
@@ -29,37 +31,27 @@ jobs:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Write the report
-        run: |
-          # Both commands exit 1 for a finding and for a failure, which prints {"error": …}. Stop on a failure.
-          pnpm outdated --format json > outdated.json || jq -e 'type == "object" and (has("error") | not)' outdated.json > /dev/null
-          pnpm audit --json > audit.json || jq -e '.metadata.vulnerabilities' audit.json > /dev/null
-          node_now=$(jq -r '.devEngines.runtime.version' package.json)
-          node_new=$(curl -fsS https://nodejs.org/dist/index.json |
-            jq -r '[.[] | select(.lts) | .version | ltrimstr("v") | split(".") | map(tonumber)] | max | map(tostring) | join(".")')
-          pnpm_now=$(jq -r '.packageManager | ltrimstr("pnpm@")' package.json)
-          pnpm_new=$(pnpm view pnpm version)
-          {
-            echo '| | Now | Latest |'
-            echo '|---|---|---|'
-            jq -r 'to_entries[] | "| \(.key) | \(.value.current) | \(.value.latest) |"' outdated.json
-            if [ "$node_now" != "$node_new" ]; then echo "| Node | $node_now | $node_new |"; fi
-            if [ "$pnpm_now" != "$pnpm_new" ]; then echo "| pnpm | $pnpm_now | $pnpm_new |"; fi
-            echo
-            echo "Known vulnerabilities: $(jq '[.metadata.vulnerabilities[]] | add' audit.json)."
-            echo
-            echo "How to do the update: [D-131]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/DECISIONS.md#d-131--dependencies-are-updated-monthly-by-hand-on-a-reminder)."
-          } > report.md
-          cat report.md >> "$GITHUB_STEP_SUMMARY"
-      - name: Open the issue, or refresh the one still open
+        id: report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/dev/dependency-report.mjs report.md
+      - name: Open the issues, or refresh the ones still open
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-          TITLE: Monthly dependency update
+          URGENT: ${{ steps.report.outputs.urgent }}
+          WEEKLY: ${{ github.event.schedule == '0 16 * * 1' }}
         run: |
-          open=$(gh issue list --state open --author 'github-actions[bot]' --json number,title |
-            jq -r --arg title "$TITLE" '[.[] | select(.title == $title)][0].number // empty')
-          if [ -n "$open" ]; then
-            gh issue edit "$open" --body-file report.md
-          else
-            gh issue create --title "$TITLE" --body-file report.md --assignee "$GITHUB_REPOSITORY_OWNER"
-          fi
+          open_issue() {
+            local number
+            number=$(gh issue list --state open --author 'github-actions[bot]' --json number,title |
+              jq -r --arg title "$1" '[.[] | select(.title == $title)][0].number // empty')
+            if [ -n "$number" ]; then
+              gh issue edit "$number" --body-file report.md
+            else
+              gh issue create --title "$1" --body-file report.md --assignee "$GITHUB_REPOSITORY_OWNER"
+            fi
+          }
+          # The title names the findings, so a new finding opens a new issue.
+          if [ -n "$URGENT" ]; then open_issue "Security update needed: ${URGENT:0:200}"; fi
+          if [ "$WEEKLY" != true ]; then open_issue 'Monthly dependency update'; fi

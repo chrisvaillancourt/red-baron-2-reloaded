@@ -14,10 +14,18 @@ documented in docs/models.md. All "canvas" v coordinates below have v=0 at
 the TOP of the canvas (glTF convention); they are flipped for Blender.
 """
 import math
+import os
 
 import bmesh
 import bpy
 from mathutils import Vector
+
+# The pinned version (docs/models.md "Blender version"): another one can build different files.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'VERSION')) as f:
+    PINNED = f.read().strip()
+RUNNING = '.'.join(map(str, bpy.app.version))
+if RUNNING != PINNED:
+    raise RuntimeError(f'This is Blender {RUNNING}, but tools/blender/VERSION pins {PINNED}. See docs/models.md "Blender version".')
 
 TAU = math.tau
 
