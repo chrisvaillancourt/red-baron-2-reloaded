@@ -323,10 +323,18 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
     const span = exp2(kf).mul(N * T0);
     const uv = p.div(span);
     const e = 1 / N;
-    const rx0 = texture(reliefTex, uv.sub(vec2(e, 0))).depth(k).level(float(0)) as unknown as V4;
-    const rx1 = texture(reliefTex, uv.add(vec2(e, 0))).depth(k).level(float(0)) as unknown as V4;
-    const rz0 = texture(reliefTex, uv.sub(vec2(0, e))).depth(k).level(float(0)) as unknown as V4;
-    const rz1 = texture(reliefTex, uv.add(vec2(0, e))).depth(k).level(float(0)) as unknown as V4;
+    const rx0 = texture(reliefTex, uv.sub(vec2(e, 0)))
+      .depth(k)
+      .level(float(0)) as unknown as V4;
+    const rx1 = texture(reliefTex, uv.add(vec2(e, 0)))
+      .depth(k)
+      .level(float(0)) as unknown as V4;
+    const rz0 = texture(reliefTex, uv.sub(vec2(0, e)))
+      .depth(k)
+      .level(float(0)) as unknown as V4;
+    const rz1 = texture(reliefTex, uv.add(vec2(0, e)))
+      .depth(k)
+      .level(float(0)) as unknown as V4;
     return vec2(rx1.x.sub(rx0.x), rz1.x.sub(rz0.x)).div(span.mul(2 * e));
   };
 
@@ -368,7 +376,11 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
         // Near, where the relief is lit: its slope from the finer of the two levels read.
         If(px.lessThan(gradBelow).and(w.lessThan(0.001)), () => {
           grad.assign(reliefGrad(p, int(kf), kf));
-          gradK.assign(float(1).sub(smoothstep(gradBelow * 0.5, gradBelow, px)).mul(float(1).sub(f)));
+          gradK.assign(
+            float(1)
+              .sub(smoothstep(gradBelow * 0.5, gradBelow, px))
+              .mul(float(1).sub(f)),
+          );
         });
       }
     });
