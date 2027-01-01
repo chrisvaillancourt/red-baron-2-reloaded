@@ -52,9 +52,12 @@ describe('groundStateFor: snow', () => {
   });
 
   it('handles days outside the war with the same kind of winter', () => {
-    const all = days('1913-12-01', '1914-02-28');
-    const snowy = all.filter((d) => groundStateFor(d, 'midday', fair).snow > 0.2).length;
-    expect(snowy).toBeLessThan(all.length * 0.35);
+    for (const w of [1900, 1913, 1914, 1918, 1930]) {
+      const all = days(`${w}-11-01`, `${w + 1}-03-31`);
+      const snowy = all.filter((d) => groundStateFor(d, 'midday', fair).snow > 0.2).length;
+      expect(snowy, String(w)).toBeGreaterThanOrEqual(10);
+      expect(snowy / all.length, String(w)).toBeLessThan(0.35);
+    }
     expect(groundStateFor('1913-07-01', 'midday', fair).snow).toBe(0);
   });
 });
