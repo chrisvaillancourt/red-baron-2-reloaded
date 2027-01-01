@@ -15,11 +15,13 @@
  * Every cell's meshes share the layer's material and all have instance colours: one material drawn
  * both with and without them makes three re-derive its shader for every draw. A hidden, empty stand-in
  * of each shape is kept from the start, so that warming up the shaders (`prewarm.ts`) finds them
- * before any cell has come.
+ * before any cell has come. They are all it draws there: the hidden meshes of the cells use the same
+ * programs, and drawing them would upload buffers that may never be needed.
  *
  * Taking a cell away frees its GPU buffers; `dispose()` frees everything, the shapes' geometry too.
  */
 import { Color, InstancedBufferAttribute, InstancedMesh, Sphere, Vector3, type BufferGeometry, type Material } from 'three';
+import { warmsWithStandIns } from './prewarm';
 import { StillGroup } from './stillGroup';
 
 /** The objects of one kind in one cell. */
@@ -120,6 +122,7 @@ export class SceneryBatches {
     private readonly material: Material,
     private readonly opts: SceneryBatchOptions,
   ) {
+    warmsWithStandIns(this.group, this.standIns);
     const seen = new Set<string>();
     for (const k of opts.kinds)
       for (const s of [k.near, k.far]) {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BoxGeometry,
   Frustum,
+  Group,
   InstancedMesh,
   Matrix4,
   MeshStandardMaterial,
@@ -12,6 +13,7 @@ import {
   Vector3,
 } from 'three';
 import { SceneryBatches, type SceneryCell } from './sceneryBatches';
+import { drawEverythingOnce } from './prewarm';
 
 const SIZE = 500;
 
@@ -201,6 +203,23 @@ describe('SceneryBatches', () => {
     // A far cell going still makes its square again.
     b.remove('1,0');
     expect(far()).toHaveLength(0);
+  });
+
+  it('warms up with its stand-ins alone, not the hidden meshes of every cell', () => {
+    const scene = new Scene();
+    const b = batches();
+    scene.add(b.group);
+    b.view({ x: 250, z: 250, lift: 0, drawRadius: 20_000 });
+    b.add(cell(0, 0, [10, 3])); // near
+    b.add(cell(4, 0, [10, 3])); // far: its own meshes are hidden
+    const hidden = b.group.children.filter((o) => !o.visible && o.name !== 'stand-in');
+    expect(hidden).toHaveLength(2);
+    let during: string[] = [];
+    drawEverythingOnce(scene, new Group(), () => {
+      during = b.group.children.filter((o) => o.visible).map((o) => o.name);
+    });
+    expect(during.filter((n) => n === 'stand-in')).toHaveLength(3);
+    for (const h of hidden) expect(during).not.toContain(h.name);
   });
 
   it('keeps a hidden, empty stand-in of every shape for shader warm-up', () => {
