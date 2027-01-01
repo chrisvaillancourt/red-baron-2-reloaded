@@ -27,7 +27,7 @@ import { CloudAccumulation } from './cloudAccumulation';
 import { cloudLightInputs } from './cloudLight';
 import { createMarchMaterial, createMarchUniforms, type MarchUniforms } from './cloudMarch';
 import { buildCloudNoise, DETAIL_N, SHAPE_N, type CloudNoise } from './cloudNoise';
-import { CloudMap, mapSpan, overcastSlab } from './cloudShape';
+import { CloudMap, mapSpan, overcastSlab, slabExtent } from './cloudShape';
 import { CloudShadowPass } from './cloudShadowPass';
 import type { CloudShadows } from '../cloudShadows';
 
@@ -204,8 +204,10 @@ export class VolumetricClouds {
     u.invProj.value.copy(camera.projectionMatrixInverse);
     u.camWorld.value.copy(camera.matrixWorld);
     const slab = u.slab.value;
-    const lo = Math.min(w.cloudBaseM - 160, slab.z > 0 ? slab.x - 120 : 1e9);
-    const hi = Math.max(this.map.top + 60, slab.z > 0 ? slab.y + 160 : -1e9);
+    // The band holds the whole deck, its lowest bellies and highest rolls included: a band that cut them drew flat sheets.
+    const deck = slabExtent({ lo: slab.x, hi: slab.y });
+    const lo = Math.min(w.cloudBaseM - 160, slab.z > 0 ? deck.lo - 20 : 1e9);
+    const hi = Math.max(this.map.top + 60, slab.z > 0 ? deck.hi + 20 : -1e9);
     u.band.value.set(lo, hi);
     u.frame.value = this.frame = (this.frame + 1) % 4096;
     if (this.shadowPass && this.shadows?.gpuDirty) {

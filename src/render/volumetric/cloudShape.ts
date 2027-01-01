@@ -401,19 +401,54 @@ export function densityCpu(s: ShapeInputs, fx: number, y: number, fz: number, de
   return d;
 }
 
-/** The stratocumulus sheet: the AI's slab with a rolling base and top, and cells inside. */
+/** The stratocumulus sheet: the AI's slab with a gently rolling base and top, cells inside, and a lumpy, torn base. */
 export function slabCpu(s: ShapeInputs, slab: { lo: number; hi: number; density: number }, fx: number, y: number, fz: number): number {
-  const roll = sampleVolume(s.noise.shape, SHAPE_N, fx / 5200, 0.37, fz / 5200);
-  const lo = slab.lo + (roll - NOISE_STATS.shape.mean) * 900;
-  const hi = slab.hi + (roll - NOISE_STATS.shape.mean) * 1200;
-  const inside = smooth(lo - 30, lo + 50, y) * (1 - smooth(hi - 90, hi, y));
-  if (inside <= 0) return 0;
+  const roll = sampleVolume(s.noise.shape, SHAPE_N, fx / SLAB_ROLL.period, 0.37, fz / SLAB_ROLL.period) - NOISE_STATS.shape.mean;
+  const lo = slab.lo + roll * SLAB_ROLL.lo;
+  const hi = slab.hi + roll * SLAB_ROLL.hi;
+  if (y < lo - SLAB_ROLL.reach || y > hi) return 0;
   const cells =
     sampleVolume(s.noise.shape, SHAPE_N, fx / SLAB.cell, (y * 1.6) / SLAB.cell, fz / SLAB.cell) * 0.65 +
     sampleVolume(s.noise.shape, SHAPE_N, fx / SLAB.fine + 0.5, y / SLAB.fine, fz / SLAB.fine) * 0.35;
+  const cn = (cells - NOISE_STATS.shape.mean) / SLAB.sd;
+  const rag =
+    (sampleVolume(s.noise.shape, SHAPE_N, fx / SLAB_ROLL.rag + 0.21, y / SLAB_ROLL.rag, fz / SLAB_ROLL.rag + 0.63) -
+      NOISE_STATS.shape.mean) /
+    NOISE_STATS.shape.sd;
+  const base = lo - Math.max(-2, Math.min(2, cn)) * SLAB_ROLL.hang + rag * SLAB_ROLL.tear;
+  const inside = smooth(base - 40, base + 80, y) * (1 - smooth(hi - 90, hi, y));
+  if (inside <= 0) return 0;
   const cover = Math.min(1, slab.density * SLAB.cover);
-  const k = sat((((cells - NOISE_STATS.shape.mean) / SLAB.sd - (SLAB.th0 - SLAB.th1 * cover)) / SLAB.soft) * inside);
+  const k = sat(((cn - (SLAB.th0 - SLAB.th1 * cover)) / SLAB.soft) * inside);
   return k * Math.min(1, slab.density / Math.max(cover, 0.05) + 0.12);
+}
+
+/**
+ * The stratocumulus deck's relief (m): its base and top roll by `lo` and `hi` times the roll noise's departure from its
+ * mean (which stays within `min`..`max`) over `period`; a dense cell hangs up to 2·`hang` lower than a thin place, and
+ * the base is torn by `tear` per spread of a noise of period `rag`. At 900 and 1,200 m a spread the base and top rolled
+ * ±450 m on slopes of up to 55°: seen from below at a grazing angle, smooth folds of draped cloth, and the band clipped
+ * their extremes into flat, polished sheets. `reach` is how far below the rolled base the lowest belly can hang.
+ */
+export const SLAB_ROLL = {
+  period: 5200,
+  lo: 220,
+  hi: 380,
+  min: 0.1,
+  max: 0.9,
+  hang: 55,
+  tear: 22,
+  rag: 640,
+  reach: 2 * 55 + 4 * 22 + 40,
+} as const;
+/** How steep the rolled base can be (m a metre; the roll noise's gradient is at most 8.6 a period): for skipping under the deck. */
+export const SLAB_SLOPE = (SLAB_ROLL.lo * 8.6) / SLAB_ROLL.period;
+/** Lowest and highest the deck can reach (m), for the march's band. */
+export function slabExtent(slab: { lo: number; hi: number }): { lo: number; hi: number } {
+  return {
+    lo: slab.lo + (SLAB_ROLL.min - NOISE_STATS.shape.mean) * SLAB_ROLL.lo - SLAB_ROLL.reach,
+    hi: slab.hi + (SLAB_ROLL.max - NOISE_STATS.shape.mean) * SLAB_ROLL.hi,
+  };
 }
 
 /**
@@ -522,20 +557,19 @@ export function cloudDensity(
     });
   });
   If(u.slab.z.greaterThan(0), () => {
-    const roll = vol(u.shape, vec3(q.x.div(5200), 0.37, q.z.div(5200))).toVar();
-    const lo = u.slab.x.add(roll.sub(NOISE_STATS.shape.mean).mul(900));
-    const hi = u.slab.y.add(roll.sub(NOISE_STATS.shape.mean).mul(1200));
-    const inside = smoothstep(lo.sub(30), lo.add(50), q.y)
-      .mul(float(1).sub(smoothstep(hi.sub(90), hi, q.y)))
-      .toVar();
-    If(inside.greaterThan(0), () => {
+    const span = slabSpan(u, q.xz).toVar();
+    If(q.y.greaterThan(span.x.sub(SLAB_ROLL.reach)).and(q.y.lessThan(span.y)), () => {
       const cells = vol(u.shape, q.mul(vec3(1, 1.6, 1)).div(SLAB.cell))
         .mul(0.65)
         .add(vol(u.shape, q.div(SLAB.fine).add(vec3(0.5, 0, 0))).mul(0.35));
-      const cover = min(u.slab.z.mul(SLAB.cover), 1);
-      const k = cells
+      const cn = cells.sub(NOISE_STATS.shape.mean).div(SLAB.sd).toVar();
+      const rag = vol(u.shape, q.div(SLAB_ROLL.rag).add(vec3(0.21, 0, 0.63)))
         .sub(NOISE_STATS.shape.mean)
-        .div(SLAB.sd)
+        .div(NOISE_STATS.shape.sd);
+      const base = span.x.sub(cn.clamp(-2, 2).mul(SLAB_ROLL.hang)).add(rag.mul(SLAB_ROLL.tear)).toVar();
+      const inside = smoothstep(base.sub(40), base.add(80), q.y).mul(float(1).sub(smoothstep(span.y.sub(90), span.y, q.y)));
+      const cover = min(u.slab.z.mul(SLAB.cover), 1);
+      const k = cn
         .sub(float(SLAB.th0).sub(cover.mul(SLAB.th1)))
         .div(SLAB.soft)
         .mul(inside)
@@ -554,4 +588,10 @@ export { mix, vec2 };
 /** The map's texel side for a preset's cloud radius. */
 export function mapSpan(cloudRadius: number): number {
   return 2 * cloudRadius;
+}
+
+/** The deck's rolled base and top (m) over drifting-frame (x, z), before its cells hang and its base tears (`slabCpu`). */
+export function slabSpan(u: ShapeUniforms, qxz: Node<'vec2'>): Node<'vec2'> {
+  const roll = vol(u.shape, vec3(qxz.x.div(SLAB_ROLL.period), 0.37, qxz.y.div(SLAB_ROLL.period))).sub(NOISE_STATS.shape.mean);
+  return vec2(u.slab.x.add(roll.mul(SLAB_ROLL.lo)), u.slab.y.add(roll.mul(SLAB_ROLL.hi)));
 }
