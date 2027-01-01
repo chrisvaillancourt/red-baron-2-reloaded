@@ -54,6 +54,9 @@ Open Q-item contracts (goal, acceptance, non-goals, state) live only in
 - Q-10: closed, moved to Ubuntu 26.04 (D-077).
 - Q-12-PHYSICAL: [BACKLOG Q-12](BACKLOG.md#q-12--high-end-modern-iphone-playability).
 - Q-13-PHYSICAL, Q-13-OPTIONS: [BACKLOG Q-13](BACKLOG.md#q-13--xbox-controller-coverage-and-ergonomics).
+- Joystick on real hardware: [checklist](PLAYTEST.md#hardware-checklist-iphone-and-xbox-controller). The owner no longer has a
+  Logitech Extreme 3D. Its support (D-125) stays in, tested with a simulated stick. Run the checklist if one turns up, or
+  when a player reports a fault.
 - Q-06: closed, dropped (D-121).
 
 ## Conditional developer tools and fixtures
