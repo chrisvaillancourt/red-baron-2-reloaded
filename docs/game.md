@@ -562,7 +562,7 @@ Not the flight-report replay above: that flies the mission again with the autopl
 this shows the player's own flight as it was. Airfield Defense keeps no tape.
 
 **How a player uses it.** "Watch the flight" on the debrief's combat report plays the flight
-that just ended, in quick missions and in a career. "Photo mode" on the pause card, and on the
+that just ended, in quick missions and in a career. "Photo mode" on the pause card (on a touch screen: Menu, then Pause), and on the
 replay's bar, stops the picture for a photograph; "Save picture" downloads it as a PNG.
 
 **The tape** (`replay/tape.ts`, `tapeRecorder.ts`). `FlightSession` starts it in `setup()`
