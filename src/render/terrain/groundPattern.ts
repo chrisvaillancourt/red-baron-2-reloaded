@@ -826,7 +826,7 @@ function fieldsRich(ctx: Ctx): void {
       // along the hedges, to the gate and the water.
       const graze = tnoise(p.div(6.5).add(fid.mul(9)))
         .sub(0.5)
-        .mul(0.16)
+        .mul(0.2)
         .mul(fade(px, 8, 24));
       const tuft = smoothstep(0.7, 0.86, tnoise(p.div(1.6).add(9))).mul(fade(px, 1.2, 3));
       const clump = smoothstep(0.7, 0.84, tblob(p.div(5).add(fid.mul(41)))).mul(fade(px, 3, 8));
@@ -861,14 +861,14 @@ function fieldsRich(ctx: Ctx): void {
         // Sheen: bands across the westerly wind, bent by gusts; a larger swell within the field.
         const pw = vec2(p.x.mul(0.94).add(p.y.mul(0.34)), p.y.mul(0.94).sub(p.x.mul(0.34)));
         const bend = tnoise(p.div(55).add(fid.mul(3))).mul(4);
-        const sheen = tnoise(vec2(pw.x.div(7).add(bend), pw.y.div(24)))
+        const sheen = tnoise(vec2(pw.x.div(10).add(bend), pw.y.div(30)))
           .sub(0.5)
-          .mul(0.24)
+          .mul(0.34)
           .mul(fade(px, 3, 12))
           .add(
             tnoise(p.div(46).add(fid.mul(7)))
               .sub(0.5)
-              .mul(0.14)
+              .mul(0.18)
               .mul(fade(px, 18, 40)),
           );
         const lodged = smoothstep(0.66, 0.82, tblob(p.div(17).add(fid.mul(23)))).mul(fade(px, 10, 30));
@@ -888,7 +888,14 @@ function fieldsRich(ctx: Ctx): void {
       const rr = ridges(a.add(rP.mul(0.5)), rP, px);
       ctx.bump.addAssign(rr.sub(0.5).mul(0.1).mul(tillK));
       ctx.trough.assign(soilRow);
-      // Yellowing and thinner patches at 10–30 m.
+      // Uneven drilling in bands along the rows, and yellowing and thinner patches at 10–30 m.
+      fieldCol.mulAssign(
+        tnoise(vec2(a.div(4.5), b.div(40)).add(fid.mul(11)))
+          .sub(0.5)
+          .mul(0.24)
+          .mul(fade(px, 6, 20))
+          .add(1),
+      );
       fieldCol.mulAssign(
         tnoise(p.div(13).add(fid.mul(5)))
           .sub(0.5)
@@ -933,7 +940,7 @@ function fieldsRich(ctx: Ctx): void {
       const dead = stripes(a, landP, 0.35, px).toVar();
       const crown = ridges(a.add(landP.mul(0.5)), landP, px);
       const slice = ridges(a, 0.3, px).toVar();
-      fieldCol.mulAssign(float(1).sub(dead.mul(0.32)).mul(crown.sub(0.5).mul(0.1).add(1)).mul(slice.sub(0.5).mul(0.24).add(1)));
+      fieldCol.mulAssign(float(1).sub(dead.mul(0.4)).mul(crown.sub(0.5).mul(0.16).add(1)).mul(slice.sub(0.5).mul(0.24).add(1)));
       ctx.bump.addAssign(slice.sub(0.5).mul(0.08).sub(dead.mul(0.16)).add(crown.sub(0.5).mul(0.1)).mul(tillK));
       If(px.lessThan(0.9), () => {
         const cl = tnoise(p.div(0.42).add(fid.mul(3)))
