@@ -2163,8 +2163,10 @@ class Aircraft:
             for k in range(4):
                 a = TAU * (k + 0.5) / 4
                 cylinder(mb, (x + (r + 0.013) * math.sin(a), face - 0.002, z + (r + 0.013) * math.cos(a)), (0, 1, 0), 0.0045, 0.006, sides=4, mat=METAL)
-            if r >= 0.045 and z - r - 0.02 > pbot + 0.02:
-                box(mb, (x, face - 0.0015, z - r - 0.024), (0.056, 0.004, 0.014), mat=CLOTH)
+            pz = z - r - 0.024
+            clear = all(math.hypot(x - ox, pz - oz) > orr + 0.035 for ox, oz, orr in gauges if (ox, oz) != (x, z))
+            if r >= 0.045 and pz > pbot + 0.03 and clear:
+                box(mb, (x, face - 0.0015, pz), (0.056, 0.004, 0.014), mat=CLOTH)
         gz = ptop - 0.075
         low = max(pbot + 0.05, gz - 0.2)
         # magneto switch: a brass plate and its toggle
@@ -2224,7 +2226,7 @@ class Aircraft:
             slab(mb, (s * 0.2, cy - 0.37, sb), (s * 0.03, cy - 0.27, sb + 0.012), (0, 0, 1), 0.045, 0.006, mat=CLOTH)
         box(mb, (0, cy - 0.27, sb + 0.014), (0.07, 0.05, 0.012), mat=METAL)
         # --- the fuselage frame seen from inside: longerons, posts and cross-bracing wires
-        ys = [panelY - 0.02, cy - 0.15, cy - 0.6, cy - 1.05]
+        ys = [cy + 0.05, cy - 0.4, cy - 0.85]  # behind the board, clear of the dials
         rows = []
         for y in ys:
             zt = self.fuselage_top(y) - 0.045
