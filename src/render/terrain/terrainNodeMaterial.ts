@@ -116,7 +116,7 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
     let base = painted ? null : pattern();
     let gradK: Node<'float'> = float(0);
     if (painted) {
-      const r = painted.read(p, px, pattern, worldGrad ? 1.2 : undefined);
+      const r = painted.read(p, px, pattern, worldGrad ? 0.4 : undefined);
       base = r;
       if (worldGrad) {
         tGrad.assign(r.grad);

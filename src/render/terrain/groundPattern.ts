@@ -1063,9 +1063,10 @@ function seasonGround(ctx: Ctx, m: V4, n: V3 | undefined): void {
   const fresh = clamp(ctx.vFresh.div(max(ctx.crater, 0.05)), 0, 1).toVar();
 
   // --- wet: darker soil, water in the furrows, puddles on the roads, the trench belt flooding.
-  If(S.wet.greaterThan(0.01), () => {
-    ctx.col.mulAssign(float(1).sub(S.wet.mul(soil.mul(0.24).add(0.08))));
-    ctx.water.assign(max(ctx.water, ctx.trough.mul(smoothstep(0.45, 0.95, S.wet)).mul(0.45)));
+  ctx.col.mulAssign(float(1).sub(S.wet.mul(soil.mul(0.24).add(0.08))));
+  ctx.water.assign(max(ctx.water, ctx.trough.mul(smoothstep(0.45, 0.95, S.wet)).mul(0.45)));
+  // Puddles and pools are under a pixel beyond a 40 m footprint: skipped there, where the ground is computed.
+  If(S.wet.greaterThan(0.3).and(px.lessThan(40)), () => {
     const pud = smoothstep(0.62, 0.76, tblob(p.div(5.5).add(4)))
       .mul(road)
       .mul(smoothstep(0.35, 0.8, S.wet))
