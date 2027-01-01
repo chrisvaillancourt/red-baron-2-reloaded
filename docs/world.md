@@ -238,6 +238,37 @@ moisture variation crosses parcel boundaries, with stronger patchy growth inside
 each field. This reuses the existing noise samples and distance fades; parcel
 layout, regional field shapes, crop rows and land-use data are unchanged.
 
+**Crops, snow and wet ground** (visuals plan step 6; `fieldsRich` and `seasonGround` in `terrain/groundPattern.ts`,
+`groundState.ts`). Medium and up (`quality.ts` `richGround`, fixed when the shader is built); Low keeps the plainer
+pattern (`fields`) and its cost. The field layout is the same `fieldLayout`, which now also says how far a point is
+from the ends of its rows (`ends`), so hedges still stand on the painted edges.
+* Each of a season's six crop colours has a kind (`TerrainPalette.kinds`): grain (faint pairs of lines every 14–22 m
+  where the drill and the binder's wheels ran, the drill rows, a sheen of bands across the westerly wind bent by gusts,
+  darker lodged patches), roots (green rows 0.55–0.72 m apart over dark soil, with gaps and yellowing), hay (mown and
+  raked into swaths 3.6–5 m apart, or built into haycocks every 9 m that stand up in the relief), plow (furrow slices
+  0.3 m, lands of 9–16 m between dead furrows, clods close up, chalk and flints turned up in Artois) and stubble
+  (the reaper's passes, weeds coming through). Pasture is grazed unevenly: darker tufts, paler bitten patches and the
+  paths the cattle tread. Every field has a headland 5–8 m wide where the rows turn, a ragged verge where the crop
+  thins, and damp hollows that darken when wet and hold water when the ground is sodden. Each feature is box-filtered
+  (`stripes`, `ridges`) or faded by the footprint, so it turns into its mean instead of shimmering from above.
+* The day's ground (`groundStateFor(date, timeOfDay, weather)`, pure, tested): snow lies on the war's known cold spells
+  (late February 1916, the Ancre's first snow of 17–21 November 1916, the great frost of 19 January to 15 February
+  1917, the Arras snowstorms of 8–11 April 1917, 12 December 1917 to 14 January 1918): 30 to 43 days of the war's three winters, with the thaws; a winter
+  outside the war gets two short spells from an integer hash of its year. After a spell it thaws over a week, patchy,
+  grey and wet. Hoar frost whitens clear winter mornings without snow. Wetness comes from the month (dry summers,
+  sodden autumns) and the overcast (heavy, low, murky cloud counts as rain); `sodden` is the standing water.
+  The world renderer passes it with the sun's direction in `setEnvironment`; a change repaints the painted levels.
+* Snow leaves dark what shows through it: the plow's ridges (the lands read as stripes), stubble, the foot of hedged
+  edges, the trench cuts, rivers and woods (about 40% cover). It thins on slopes toward the sun, more in a thaw, is
+  trodden and dirty on roads, in towns, on aerodromes and in the churned belt, and fresh shelling leaves mud. Roofs
+  take snow too (`roofSnow` in `facades.ts`, 0 on Low). Hedges and trees don't yet.
+* Wet ground: soil darkens by up to about a third (grass by a tenth), water stands in furrows, paths and ruts (glossy
+  through `tWater`, so they catch the sky at a low sun), puddles lie on roads, shell holes fill, and the trench belt
+  floods in patches when sodden. A dry summer leaves shell holes emptier than before.
+* Only the renderer reads any of it: the AI, spotting and the sim are unchanged.
+* `pnpm compare:builds --scenes ground` pictures fields in summer from 60, 300 and 1,000 m, autumn plow, snow, thaw,
+  frost, rain over the trench belt and wet ground at a low sun (those scenes are left out of the default set).
+
 **Painted ground** (`terrain/paintedGround.ts`, `terrain/paintedGroundPlan.ts`; visuals plan step 3). The ground
 pattern (`groundPattern.ts`, still its only home) is painted once into nested square levels around the camera, and the
 terrain material (`terrainNodeMaterial.ts`, `ground: 'painted'`) reads it and lights it. Lighting, shadows, cloud
