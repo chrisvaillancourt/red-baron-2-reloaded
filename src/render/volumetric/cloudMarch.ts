@@ -252,11 +252,16 @@ export function createMarchMaterial(
               .div(max(u.slab.y.sub(u.slab.x), 40))
               .clamp(0, 1);
             const height = mix(hbS, hbH, heap).toVar();
-            // In the overcast, the cell this sample is in stands for the cloud above it (the cells are tall), so a
-            // dense cell's belly is dark and a thin place between cells light.
+            // In the overcast, the cell this sample is in stands, half and half with the slab's mean, for the cloud
+            // above it (the cells are tall), so a dense cell's belly is dark and a thin place between cells lighter;
+            // the sample alone made the thin edge of every cell a bright seam.
             const above = max(top.sub(p.y), 0)
               .mul(heap)
-              .add(max(u.slab.y.sub(p.y), 0).mul(d).mul(float(1).sub(heap)))
+              .add(
+                max(u.slab.y.sub(p.y), 0)
+                  .mul(mix(u.slab.z, d, 0.5))
+                  .mul(float(1).sub(heap)),
+              )
               .toVar();
             // Sky light from above reaches deep into a cloud by many bounces: a soft, long falloff.
             const skyVis = exp(above.mul(-SKY_REACH * sigma));

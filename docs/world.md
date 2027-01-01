@@ -141,7 +141,7 @@ overcast are ray-marched; Low keeps the sprite puffs and decks. `CloudLayer` (`c
   steps of the coarse density, which skips the finer shape octave; three octaves of multiple scattering, a silver lining
   toward the sun, dark cores with bright edges), by the sky from above dimmed by the cloud over it (the heap's top comes from
   the maps, so this needs no samples of its own), by sunlight diffused down through the cloud above (about
-  1 / (1 + 0.11 τ) of it, brighter toward the sun's place; in the overcast the sample's own cell stands for the cloud above,
+  1 / (1 + 0.11 τ) of it, brighter toward the sun's place; in the overcast the sample's own cell, half and half with the slab's mean, stands for the cloud above,
   so dense cells have dark bellies and thin places glow), and by grey bounce light from the ground, in linear high dynamic
   range. The sun's light is the light above the clouds (the overcast's dimming of the ground's sun is the clouds' own doing);
   its colour and the sky's give the time of day. It writes premultiplied radiance and opacity, and the opacity-weighted mean and spread of the distance
