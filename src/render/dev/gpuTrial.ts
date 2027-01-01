@@ -454,6 +454,7 @@ const trial = {
     const r2 = (v: number) => +v.toFixed(2);
     return {
       med: r2(median(per)),
+      rounds: per.map(r2),
       min: r2(Math.min(...per)),
       max: r2(Math.max(...per)),
       renderCpu: r2(median(cpu)),
