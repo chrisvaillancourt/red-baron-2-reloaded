@@ -9,7 +9,7 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 - Every merge to `main` deploys, so the newest successful
   [deploy run on `main`](https://github.com/chrisvaillancourt/red-baron-2-reloaded/actions/workflows/deploy.yml?query=branch%3Amain+event%3Apush+is%3Asuccess)
   is the live version, and this list can be one merge behind.
-- #65: the browser tests can be started by hand on GitHub's Macs (D-139), and every run of them ends with its slowest tests (D-138).
+- #66: the browser tests can be started by hand on GitHub's Macs (D-139), and every run of them ends with its slowest tests (D-138).
 - #63 and #64: shorter waits for checks. CI tests on two machines, `pnpm test` runs its halves at once and `pnpm test:fast` is new
   (D-138), and without a GPU the browser tests draw only what a test looks at (D-139). No game code changed.
 - #57, #58 and #60: a linter ([D-135](../DECISIONS.md)), a formatter (D-136), and the sixteen most complicated functions split, with
