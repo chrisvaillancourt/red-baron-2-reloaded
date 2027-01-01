@@ -1946,6 +1946,10 @@ play shows a need (H-47 in [DEFERRED-TODOS](docs/DEFERRED-TODOS.md)).
   was smooth before. In the roughest weather a mission can have, a Camel at 300 m felt bumps of up to 0.35 g, from 0.08 g.
 - **Harder bombing raids.** In all six raid setups, 24 raids each, 17–21% fewer bombs hit the target, and success fell from
   79–83% to 54–71%. `ab.mjs` gives raids no verdict, but every setup moved the same way.
-- **Nothing else moved clearly.** Careers, quick missions and dogfights stay within noise. Parked aircraft stay put, and the
-  bombsight moves slightly more.
+- **Aiming with the mouse is harder in the roughest weather only.** Mouse steering answers every gust, so with the mouse left
+  alone a low Camel's wings swing across 23° instead of 12°. A simulated mouse pilot, flown as in `mouseAim.realsim.test.ts`, won 76% of
+  200 duels there instead of 86%, with its nose within 1° of the aim for 5% of the time in range instead of 9%. In quick mission
+  weather and at turbulence 0.3 it won as often as before. `ab.mjs` can't show this, because its pilots don't use mouse steering.
+- **Nothing else moved clearly.** Careers, quick missions and dogfights flown by the AI stay within noise. Parked aircraft stay
+  put, and the bombsight moves slightly more.
 - **Older figures were flown in still gusts,** so compare a new survey with `ab.mjs --base`, not with numbers in the docs.
