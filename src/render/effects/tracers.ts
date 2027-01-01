@@ -43,7 +43,7 @@ import { MeshBasicNodeMaterial } from 'three/webgpu';
 import { displayToLinear } from '../nodes/shared';
 
 /**
- * The tracer material: the WebGL game's tracer shader in TSL (visuals plan step 2). Instanced quads with
+ * The tracer material: the WebGL game's tracer shader in TSL. Instanced quads with
  * `iStart`, `iEnd` and `iHeat`; the quad's x runs 0..1 along the streak, y -1..1 across it.
  *
  * The WebGL shader wrote display values with no tone map, premultiplied, with an emissive lift (colour × 1.7,

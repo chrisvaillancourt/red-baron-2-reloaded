@@ -181,8 +181,7 @@ export class WorldRendererImpl implements WorldRenderer {
       effects: this.quality.postFx,
       bloom: this.quality.bloom,
       bloomStrength: 0.32,
-      bloomThreshold: 0.8,
-      bloomRadius: 0.5,
+      bloomThreshold: 0.86,
       vignette: 0.22,
       grain: 0.018,
     });
@@ -291,7 +290,6 @@ export class WorldRendererImpl implements WorldRenderer {
     fog.color.setRGB(this.fogDisplay.r, this.fogDisplay.g, this.fogDisplay.b, SRGBColorSpace);
     fog.density = 2.0 / Math.max(2000, weather.visibilityM);
     this.syncHaze();
-    this.sky.material.uniforms.hazeColor.value.copy(this.fogDisplay);
     this.sky.material.uniforms.hazeBand.value = 0.03 + 0.1 * Math.min(1, 20_000 / weather.visibilityM);
 
     // Sun light: warm and weak near the horizon, dimmed by overcast.
@@ -320,12 +318,12 @@ export class WorldRendererImpl implements WorldRenderer {
       this.aerodromes.setDate(date);
     }
     this.trees.setSeason(seasonOf(date).name);
-    this.clouds.setWeather(weather, this.sunDirection, this.fogDisplay, overcast);
+    this.clouds.setWeather(weather, this.sunDirection, overcast);
     this.cloudShadows.setWeather(weather, this.sunDirection, overcast);
     this.effects.setWind(weather.wind);
     this.effects.setDate(date);
     const lightK = Math.min(1, 0.35 + this.sun.intensity / 3);
-    this.effects.setFog(this.fogDisplay, fog.density, new Color(lightK, lightK * (1 - 0.1 * warm), lightK * (1 - 0.2 * warm)));
+    this.effects.setFog(fog.density, new Color(lightK, lightK * (1 - 0.1 * warm), lightK * (1 - 0.2 * warm)));
     if (this.post) Object.assign(this.post.grade, gradeFor(sun.elevationDeg, overcast, weather.visibilityM));
   }
 

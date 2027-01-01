@@ -132,6 +132,9 @@ test('arguments: defaults, checks and paths', () => {
   assert.throws(() => parseCompareArgs(['--before', 'x', '--size', 'big'], { cwd: '/w', here: '/w' }), /--size/);
   assert.throws(() => parseCompareArgs(['--before', 'x', '--max-diff', '-1'], { cwd: '/w', here: '/w' }), /--max-diff/);
   assert.throws(() => parseCompareArgs(['--before', 'x', '--bogus'], { cwd: '/w', here: '/w' }));
+  assert.equal(o.afterRenderer, undefined);
+  assert.equal(parseCompareArgs(['--before', 'x', '--after-renderer', 'webgl'], { cwd: '/w', here: '/w' }).afterRenderer, 'webgl');
+  assert.throws(() => parseCompareArgs(['--before', 'x', '--after-renderer', 'gl'], { cwd: '/w', here: '/w' }), /--after-renderer/);
   assert.deepEqual(parseCompareArgs(['--list'], { cwd: '/w', here: '/w' }), { help: false, list: true });
 });
 

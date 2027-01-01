@@ -3,7 +3,9 @@
  * Geometry is built lazily per ~1 km piece when it first comes into range;
  * farther roads are carried by the terrain shader's feature mask.
  */
-import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Group, Mesh, Vector3 } from 'three';
+import { MeshStandardNodeMaterial } from 'three/webgpu';
+import { logDepthOffset } from './nodes/shared';
 import { roadNetwork } from '../world/roads';
 import { terrainHeightAt } from '../world/terrain';
 import type { Pt } from '../world/segmentIndex';
@@ -29,13 +31,16 @@ export class RoadRibbons {
   readonly group = new Group();
   private readonly pieces: Piece[] = [];
   private readonly checkedAt = new Vector3(Infinity, 0, 0);
-  private readonly material = new MeshStandardMaterial({
-    color: 0x8f8672,
-    roughness: 0.95,
-    polygonOffset: true,
-    polygonOffsetFactor: -3,
-    polygonOffsetUnits: -3,
-  });
+  private readonly material = logDepthOffset(
+    new MeshStandardNodeMaterial({
+      color: 0x8f8672,
+      roughness: 0.95,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    }),
+    0.0015,
+  );
 
   constructor() {
     this.group.name = 'roads';
