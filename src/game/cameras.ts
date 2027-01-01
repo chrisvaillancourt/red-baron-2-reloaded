@@ -13,7 +13,7 @@ import type { InputFrame } from './input';
  */
 export type CameraMode = 'cockpit' | 'chase' | 'padlock' | 'flyby' | 'target' | 'orbit' | 'gunner' | 'bombsight';
 
-/** Head easing toward the gun in the gunner view (1/s): he looks where the gun points. */
+/** Head easing in the gunner view (1/s): he looks where the gun points, or freely until it swings. */
 const GUNNER_HEAD_RATE = 30;
 
 export const NECK_YAW_LIMIT = MathUtils.degToRad(165);
