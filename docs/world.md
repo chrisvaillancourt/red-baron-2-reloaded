@@ -157,7 +157,7 @@ checks take `--ground`, compare:builds `--before-ground` and `--after-ground`).
   size/16 texels, only in the levels it can be read in (from the camera's pixel angle and its distance) and only in
   those whose texels are finer than the coarser chunk's vertex spacing (a swap shows nowhere else). Stale blocks are
   repainted finest level first and nearest the camera first, neighbours in a row merged into one tile, within 160 k
-  texels (`budget`, about 0.5 ms) and eight tiles a frame. `invalidateAll()` (a new palette, only when it changes)
+  texels (`budget`, about 0.5 ms) and four tiles a frame. `invalidateAll()` (a new palette, only when it changes)
   marks every block stale; `reset()` and `setMask()` (a new date) forget everything.
 * Reading: the level of the pixel's footprint (the same `px` as the computed pattern) less half a level, so that thin
   lines at shallow angles stay as crisp as computed, but never finer than a level covers, blended with the next level

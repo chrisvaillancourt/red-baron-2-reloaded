@@ -39,7 +39,7 @@ export interface PlanOptions {
   maxTile?: number;
   /** Texels a side of the blocks stale land use is repainted in; divides `size` (default size/16). */
   block?: number;
-  /** Most tiles a frame for the budgeted work, beyond the new strips (default 8): each is a draw of the chunks. */
+  /** Most tiles a frame for the budgeted work, beyond the new strips (default 4): each is a draw of the chunks. */
   maxDraws?: number;
 }
 
@@ -147,7 +147,7 @@ export class PaintPlan {
     this.maxTile = o.maxTile ?? 512;
     this.block = o.block ?? Math.max(1, o.size / 16);
     if (o.size % this.block) throw new Error(`block ${this.block} must divide size ${o.size}`);
-    this.maxDraws = o.maxDraws ?? 8;
+    this.maxDraws = o.maxDraws ?? 4;
     this.stripBudget = 2 * o.step * o.size;
     this.L = Array.from({ length: o.levels }, () => ({ at: null, ready: false, pending: [], stale: new Set<number>() }));
   }
@@ -299,11 +299,14 @@ export class PaintPlan {
       const cx = x / T;
       const cz = z / T;
       const at = l.at;
-      const dist = (key: number) => {
+      // Nearest first, by rings of blocks around the camera: one pass, not a sort (a backlog can be thousands of blocks).
+      const rings: number[][] = [];
+      for (const key of l.stale) {
         const { bx, bz } = blockOf(key);
-        return Math.max(Math.abs((bx + 0.5) * B - cx), Math.abs((bz + 0.5) * B - cz));
-      };
-      const order = [...l.stale].sort((p, q) => dist(p) - dist(q));
+        const d = Math.floor(Math.max(Math.abs((bx + 0.5) * B - cx), Math.abs((bz + 0.5) * B - cz)) / B);
+        (rings[d] ??= []).push(key);
+      }
+      const order = rings.flat();
       // Take the nearest blocks within the budget, then merge neighbours along a row into one tile.
       const chosen: { bx: number; bz: number }[] = [];
       let texels = 0;
