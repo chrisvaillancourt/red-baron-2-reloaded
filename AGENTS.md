@@ -65,6 +65,7 @@ Shared project policy lives here. `CLAUDE.md` contains only an import of this fi
   Modify only your own workspace.
 - **Only the integration owner merges or pushes `main`,** within the user's authorization:
   every push to `main` deploys the public site. Without a named owner, finish on your branch.
+  GitHub refuses a change to `main` until the `build` check has passed on it, so use a pull request (D-134).
 - **Keep work in progress small:** at most one candidate per track waiting for integration;
   integrate it before starting the next on that track.
 - **Prove before review:** workers run focused tests in their own worktree; review a frozen,
