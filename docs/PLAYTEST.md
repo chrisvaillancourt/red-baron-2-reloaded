@@ -104,8 +104,8 @@ its model and connection (USB or Bluetooth).
       the gunner; aim (left stick) and fire; LB/RB between guns; B back to the pilot. In a
       D.H.4, Flight actions → Bombsight, then hold X to drop a bomb.
 - [ ] End the flight, debrief, replay, all on the pad.
-- [ ] Unplug the pad (or switch it off) mid-flight, then reconnect: nothing stays held.
-      Click another window and come back: same.
+- [ ] Unplug the pad (or switch it off) mid-flight: the flight pauses. Reconnect and press B:
+      it resumes, and nothing stays held. Click another window and come back: nothing held.
 - [ ] Airfield Defense with the pad: aim, fire, reload, pause, resupply.
 - [ ] Feel: anything awkward, too sensitive or hard to reach. Say which button.
 

@@ -4,7 +4,7 @@ import { expect, focusOn, tapPad, test, waitAnimations, waitForFlightReady, wait
 /**
  * A standard controller in flight (Q-13): the menu's pad keeps ownership into the flight,
  * Menu opens pause and then Flight actions, B backs out, each action group dispatches once,
- * the contextual hint follows the crew station, disconnect and blur release held controls,
+ * the contextual hint follows the crew station, a disconnect pauses, it and blur release held controls,
  * and a replayed flight binds afresh. Pads are stubbed before the app starts.
  */
 
@@ -178,15 +178,21 @@ test('controller flight: ownership, hints, pause and Flight actions, release', a
       expect((await flight(page)).mode).toBe(before.mode); // B did not also switch the view
     });
 
-    await test.step('disconnect and blur release held controls until a fresh press', async () => {
+    await test.step('disconnect pauses the flight, and it and blur release held controls until a fresh press', async () => {
       await hold(page, [7], true, 1);
       expect((await flight(page)).fire).toBe(true);
       await page.evaluate(() => Object.assign(navigator.getGamepads()[1]!, { connected: false }));
       await waitFrames(page);
-      expect((await flight(page)).fire).toBe(false);
+      expect((await flight(page)).paused).toBe(true);
+      await expect(pauseCard(page)).toContainText('The controller disconnected');
+      await waitAnimations(page);
+      await page.screenshot({ path: 'test-results/controller-flight/controller-lost.png' });
       await page.evaluate(() => Object.assign(navigator.getGamepads()[1]!, { connected: true }));
       await waitFrames(page);
-      expect((await flight(page)).fire).toBe(false); // Still held across the reconnect.
+      expect((await flight(page)).paused).toBe(true);
+      await pauseCard(page).getByRole('button', { name: 'Resume flight' }).click();
+      await waitFrames(page, 6);
+      expect(await flight(page)).toMatchObject({ fire: false, paused: false }); // Still held across the reconnect.
       await hold(page, [7], false, 1);
       await hold(page, [7], true, 1);
       expect((await flight(page)).fire).toBe(true);
@@ -194,6 +200,15 @@ test('controller flight: ownership, hints, pause and Flight actions, release', a
       await waitFrames(page);
       expect((await flight(page)).fire).toBe(false);
       await hold(page, [7], false, 1);
+    });
+
+    await test.step('the pad that comes back resumes the flight with B', async () => {
+      await page.evaluate(() => Object.assign(navigator.getGamepads()[1]!, { connected: false }));
+      await expect(pauseCard(page)).toBeVisible();
+      await page.evaluate(() => Object.assign(navigator.getGamepads()[1]!, { connected: true }));
+      await tap(page, 1);
+      await expect(pauseCard(page)).toHaveCount(0);
+      await expect.poll(async () => (await flight(page)).paused).toBe(false);
     });
   });
 });

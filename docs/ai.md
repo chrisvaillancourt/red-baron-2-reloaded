@@ -484,7 +484,9 @@ throws naming the variable. Set lists (`AI_FAIR_SET`, `AI_TH_SET`, `AI_RAID_SET`
 `AI_GD_SET`) go through `selectSets`, which throws on an unknown name, and a fairness
 `AI_FAIR_ONLY` that matches nothing throws too. The set tables live in
 `src/ai/testing/surveySets.ts`; `surveySets.test.ts` checks `tools/dev/ab.mjs`'s copy of
-their names, so add or rename a set in both places.
+their names, so add or rename a set in both places. A setup that several chosen sets share
+is flown once, under its first name. Commits before #68 flew it once per set, so against one
+of those, compare one set at a time.
 
 - `realsim.test.ts` (fights) and `flying.realsim.test.ts` (routes, formation, landing; CI, ~6 s each): scenario tests on the real `stepFlight` +
   `createCombatSystem`, standard realism, engine torque on — every type flies a

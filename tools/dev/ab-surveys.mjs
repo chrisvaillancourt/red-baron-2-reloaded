@@ -80,7 +80,7 @@ function fairnessOf(texts, reps) {
       percent(parts[2], 'win percentage');
       percent(`${m[1]}%`, 'down percentage');
       const down = count(Number(m[2]) + Number(m[3]) + Number(m[4]), n, 'player down');
-      // Overlapping named sets rerun the same matchup with the same seed schedule.
+      // In commits before #68, overlapping named sets rerun the same matchup with the same seed schedule.
       // Keep one identical observation, never inflate n or silently replace disagreement.
       const report = parts.join('|');
       const previous = rows.get(parts[0]);

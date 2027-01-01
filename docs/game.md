@@ -262,6 +262,10 @@ The session builds the UI's `HudView` directly (no adapter layer):
   end-flight card (safe → recorded as returned; unsafe → abandon, captured if
   over enemy lines); O → orders card (closes when an order is given); M → map
   card (`MapView` centred on the player, 40 km across).
+- **Losing the controller** in flight opens the pause card, which says why, if it was used in that flight:
+  one that never flew and switches itself off doesn't interrupt a keyboard or mouse pilot. Once it
+  is back, its B resumes and it flies again, unless another pad has been used since. Resume flight
+  carries on without it.
 
 ## Kill credit and fates
 

@@ -37,13 +37,21 @@ export function finiteEnv(name: string, raw: string | undefined, fallback: numbe
 
 /**
  * The entries of `table` named by the comma-separated `csv`, in CSV order, as the table's
- * own objects. Throws on an unknown name instead of dropping it, so a typo can't leave a
- * survey measuring nothing.
+ * own objects. A setup that several of them share is taken once, whatever it is labelled, so
+ * no flight is flown or counted twice. Throws on an unknown name instead of dropping it, so a
+ * typo can't leave a survey measuring nothing.
  */
-export function selectSets<T>(name: string, csv: string, table: Record<string, T[]>): T[] {
-  return csv.split(',').flatMap((key) => {
+export function selectSets<T extends object>(name: string, csv: string, table: Record<string, T[]>): T[] {
+  const all = csv.split(',').flatMap((key) => {
     if (!Object.hasOwn(table, key))
       throw new Error(`${name} has unknown set ${JSON.stringify(key)}; use ${Object.keys(table).join(', ')}.`);
     return table[key];
+  });
+  const taken = new Set<string>();
+  return all.filter((setup) => {
+    const flight = JSON.stringify({ ...setup, label: undefined });
+    if (taken.has(flight)) return false;
+    taken.add(flight);
+    return true;
   });
 }
