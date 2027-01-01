@@ -25,6 +25,7 @@ import {
   modelWorldMatrixInverse,
   positionView,
   pow,
+  renderGroup,
   select,
   sqrt,
   step,
@@ -69,11 +70,13 @@ export const fbm5 = Fn(([p0]: [V2]) => {
   return s;
 }).setLayout({ name: 'fxFbm5', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] });
 
-/** The camera's right and up axes in world space (view-space x and y). */
+/** The camera's right and up axes in world space (view-space x and y), once a drawing for every object. */
 const axis = (column: number): V3 =>
-  uniform(new Vector3()).onRenderUpdate(({ camera }, self) => {
-    if (camera) self.value.setFromMatrixColumn(camera.matrixWorld, column);
-  });
+  uniform(new Vector3())
+    .setGroup(renderGroup)
+    .onRenderUpdate(({ camera }, self) => {
+      if (camera) self.value.setFromMatrixColumn(camera.matrixWorld, column);
+    });
 export const cameraRight = axis(0);
 export const cameraUp = axis(1);
 

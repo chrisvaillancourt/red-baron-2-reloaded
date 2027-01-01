@@ -33,6 +33,7 @@ import {
   positionView,
   positionWorld,
   property,
+  renderGroup,
   sign,
   sin,
   texture,
@@ -41,6 +42,7 @@ import {
   vec4,
 } from 'three/tsl';
 import { createGroundUniforms, groundGrain, groundPattern, type GroundUniforms } from './groundPattern';
+import { settle } from '../nodes/settled';
 import { createPaintedGround, type PaintedGround, type PaintedGroundOptions } from './paintedGround';
 import type { TerrainPalette } from './terrainMaterial';
 
@@ -75,9 +77,10 @@ type V3 = Node<'vec3'>;
 
 export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMaterial {
   const u = createGroundUniforms(o.detail ?? 1);
-  const time = uniform(0);
-  const pxAngle = uniform(0.0019);
-  const maskRect = uniform(o.maskRect);
+  // renderGroup: the material is settled (nodes/settled.ts), so a uniform that changes must be shared.
+  const time = uniform(0).setGroup(renderGroup);
+  const pxAngle = uniform(0.0019).setGroup(renderGroup);
+  const maskRect = uniform(o.maskRect).setGroup(renderGroup);
   const mask = texture(o.mask);
   const grain = texture(o.grain);
   const tBump = property('float', 'tBump');
@@ -141,6 +144,7 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
 
   const material = new MeshStandardNodeMaterial({ roughness: 0.96, metalness: 0 });
   material.name = 'terrain-nodes';
+  settle(material); // chunks don't move; three still refreshes one fully when its geometry or a texture changes
   material.colorNode = vec4((o.ground === 'textures' ? stand : computed)(), 1);
   if (painted && o.debugLevels) {
     material.colorNode = vec4(0, 0, 0, 1);

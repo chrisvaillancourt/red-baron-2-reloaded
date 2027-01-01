@@ -11,6 +11,7 @@
  * (three/src/renderers/common/Renderer.js, `init`).
  */
 import { WebGPURenderer } from 'three/webgpu';
+import { applySettled } from './nodes/settled';
 
 export type RendererBackend = 'webgpu' | 'webgl';
 export type DepthMode = 'reversed' | 'logarithmic' | 'standard';
@@ -66,6 +67,7 @@ export async function createGpuRenderer(canvas: HTMLCanvasElement, opts: GpuRend
     void renderer.dispose();
     throw new Error('WebGPU was asked for (?renderer=webgpu) but no WebGPU adapter was available.');
   }
+  applySettled(renderer); // materials marked with settle() are refreshed only when they change (nodes/settled.ts)
   return renderer;
 }
 

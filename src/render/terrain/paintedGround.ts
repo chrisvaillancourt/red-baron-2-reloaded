@@ -56,6 +56,7 @@ import {
   mrt,
   positionWorld,
   property,
+  renderGroup,
   smoothstep,
   sqrt,
   texture,
@@ -297,8 +298,9 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
   }
 
   // --- reading --------------------------------------------------------------------------------------------
-  const finestU = uniform(L);
-  const camXZ = uniform(new Vector2());
+  // renderGroup: the terrain material that reads them is settled (nodes/settled.ts).
+  const finestU = uniform(L).setGroup(renderGroup);
+  const camXZ = uniform(new Vector2()).setGroup(renderGroup);
   const H0 = coverageHalfWidth(0, T0, N, step);
 
   const readLevel = (p: V2, k: Node<'int'>, kf: F) => {

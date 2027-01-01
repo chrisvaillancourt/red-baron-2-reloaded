@@ -1,0 +1,69 @@
+// In headless Chrome, on three's WebGL 2 fallback: the terrain material is settled (nodes/settled.ts), so nothing it
+// reads may change while sitting in three's default objectGroup, or a still chunk would keep the old value.
+import { BufferAttribute, DataTexture, Mesh, OrthographicCamera, PlaneGeometry, Scene, Vector4, type Material } from 'three';
+import { MeshStandardNodeMaterial } from 'three/webgpu';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createGpuRenderer, releaseRenderer } from '../gpuRenderer';
+import { createTerrainNodeMaterial, type TerrainNodeOptions } from './terrainNodeMaterial';
+
+const made: (() => void)[] = [];
+afterEach(() => made.splice(0).forEach((f) => f()));
+
+interface UniformLike {
+  nodeUniform?: { node?: { isUniformNode?: boolean; updateType?: string; nodeType?: string } };
+}
+interface RenderObjectLike {
+  material: Material;
+  getBindings(): { name: string; bindings: { uniforms?: UniformLike[] }[] }[];
+}
+
+/** The uniforms that a small mesh of this material reads from objectGroup: three's own, and any of ours left there. */
+async function objectUniforms(options: Partial<TerrainNodeOptions> | null): Promise<string[]> {
+  const canvas = Object.assign(document.createElement('canvas'), { width: 8, height: 8 });
+  const renderer = await createGpuRenderer(canvas, { antialias: false, backend: 'webgl' });
+  made.push(() => releaseRenderer(renderer));
+  const pixel = () => Object.assign(new DataTexture(new Uint8Array(4), 1, 1), { needsUpdate: true });
+  const material = options
+    ? createTerrainNodeMaterial({ mask: pixel(), maskRect: new Vector4(0, 0, 1, 1), grain: pixel(), ...options }).material
+    : new MeshStandardNodeMaterial();
+  const geometry = new PlaneGeometry(4, 4);
+  const n = geometry.attributes.position.count;
+  geometry.setAttribute('aLand', new BufferAttribute(new Float32Array(n * 4), 4));
+  geometry.setAttribute('aFront', new BufferAttribute(new Float32Array(n * 2), 2));
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  camera.position.z = 1;
+  const nodes = (renderer as unknown as { _nodes: { needsRefresh(ro: RenderObjectLike): number } })._nodes;
+  let drawn: RenderObjectLike | undefined;
+  const inner = nodes.needsRefresh;
+  nodes.needsRefresh = function (this: unknown, ro: RenderObjectLike) {
+    if (ro.material === material) drawn = ro;
+    return inner.call(this, ro);
+  };
+  renderer.render(new Scene().add(new Mesh(geometry, material)), camera);
+  const found: string[] = [];
+  for (const group of drawn!.getBindings())
+    for (const b of group.bindings)
+      for (const { nodeUniform } of (b as { name?: string }).name === 'object' ? (b.uniforms ?? []) : []) {
+        const node = nodeUniform?.node;
+        // The rest say themselves when they update, as three's do.
+        if (node?.isUniformNode && node.updateType === 'none') found.push(node.nodeType ?? '?');
+      }
+  return found;
+}
+
+/** Those a plain material of three's doesn't read. */
+async function ofOurs(options: Partial<TerrainNodeOptions>): Promise<string[]> {
+  const found = await objectUniforms(options);
+  for (const type of await objectUniforms(null)) if (found.includes(type)) found.splice(found.indexOf(type), 1);
+  return found;
+}
+
+describe('the terrain material, settled', () => {
+  it('reads nothing of ours from objectGroup when it computes the ground', async () => {
+    expect(await ofOurs({ ground: 'computed' })).toEqual([]);
+  });
+
+  it('reads nothing of ours from objectGroup when it reads the painted ground', async () => {
+    expect(await ofOurs({ ground: 'painted', painted: { size: 64, levels: 3 } })).toEqual([]);
+  });
+});

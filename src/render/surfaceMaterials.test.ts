@@ -5,6 +5,7 @@ import { uniform } from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 import { addGroundBounce } from './aircraft/aircraftVisual';
 import { FacadeMaterial, RoofTileMaterial } from './facades';
+import { isSettled } from './nodes/settled';
 import { treeMaterial } from './trees';
 
 describe('tree material', () => {
@@ -16,6 +17,10 @@ describe('tree material', () => {
     expect(m.blending).toBe(NormalBlending);
     expect(m.depthWrite).toBe(true);
     expect(m.opacityNode).not.toBeNull();
+  });
+
+  it('is settled: tree batches never move, so three need not refresh them fully in every drawing', () => {
+    expect(isSettled(treeMaterial(uniform(1)))).toBe(true);
   });
 });
 
