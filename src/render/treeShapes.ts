@@ -591,16 +591,16 @@ const sunLight = uniform(new Color(0, 0, 0)).setGroup(renderGroup);
 
 /**
  * How much of the sun's light a leafy crown passes on toward an eye looking at the sun through it. The glow is the
- * leaf's own colour with most of its blue gone (light through a leaf is a deeper yellow-green than light off it), so
- * however bright the sun it stays as saturated as the leaf and never turns pale.
+ * leaf's own colour with most of its blue and some of its green gone (light through a leaf is a deeper, warmer
+ * yellow-green than light off it), so however bright the sun it stays as saturated as the leaf and never turns pale.
  */
 export const LEAF_GLOW = 0.05;
 /**
- * Where on a crown the glow is: `middle` of LEAF_GLOW where the crown faces the eye, rising by `edge` times the cube
- * of how far it has turned away, toward its outline. Light gets through the thin edge of a crown, not its thick
+ * Where on a crown the glow is: `middle` of LEAF_GLOW where the crown faces the eye, rising by `edge` times the fourth
+ * power of how far it has turned away, toward its outline. Light gets through the thin edge of a crown, not its thick
  * middle, so a crown against a low sun is dark with a thin, warm rim.
  */
-export const GLOW_EDGE = { middle: 0.1, edge: 10 };
+export const GLOW_EDGE = { middle: 0.1, edge: 6 };
 
 /** Tell the tree materials where the sun is and how bright its light is (linear, times intensity). */
 export function setTreeSun(towardSun: Vector3, light: Color): void {
@@ -770,10 +770,10 @@ export function treeMaterial(leafy = false): TreeMaterial {
     // and most at the crown's outline (GLOW_EDGE), where its normal turns from the eye.
     const look = positionWorld.sub(cameraPosition).normalize();
     const rim = float(1).sub(abs(dot(normalViewGeometry, positionView.normalize())));
-    const edge = rim.mul(rim).mul(rim).mul(GLOW_EDGE.edge).add(GLOW_EDGE.middle);
+    const edge = rim.mul(rim).mul(rim).mul(rim).mul(GLOW_EDGE.edge).add(GLOW_EDGE.middle);
     const through = pow(saturate(dot(look, sunToward)), 8).mul(edge);
     material.emissiveNode = diffuseColor.rgb
-      .mul(vec3(1, 1.05, 0.4))
+      .mul(vec3(1, 0.8, 0.25))
       .mul(sunLight)
       .mul(through.mul(crown).mul(float(1).sub(bare)).mul(LEAF_GLOW));
     material.positionNode = treeVariety();

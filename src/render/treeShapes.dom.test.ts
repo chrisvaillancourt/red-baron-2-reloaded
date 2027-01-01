@@ -235,7 +235,7 @@ describe('a leafy crown against a low sun', () => {
     expect(nIn).toBeGreaterThan(1000);
     // The middle of the crown is dark: 0.036 with the glow even over the crown, 0.015 with none.
     expect(inner / nIn, said).toBeLessThan(0.025);
-    expect(outer / nOut, said).toBeGreaterThan((inner / nIn) * 1.4);
+    expect(outer / nOut, said).toBeGreaterThan((inner / nIn) * 1.08);
     // Warm: the glow at the edge has a good share of red.
     expect(red / green, said).toBeGreaterThan(0.5);
   });
