@@ -35,6 +35,7 @@ import { PixelSampler, type PixelStats } from './pixelSampler';
 import { viewCommand } from './viewCommands';
 import { WingmanOrders } from './wingmanOrders';
 import { FlightRecorder } from './flightRecorder';
+import { startTaping, type FlightTaping } from './replay/lastTape';
 import { findBattery, flightDisplay, type Battery } from './flightDisplay';
 import { PlayerAwareness } from './playerAwareness';
 import { SimCore, SIM_HZ } from './simCore';
@@ -104,6 +105,8 @@ export class FlightSession {
   private core!: SimCore;
   /** Statistics for the debrief's flight report (MissionResult.telemetry). */
   private recorder: FlightRecorder | null = null;
+  /** The flight on tape, for the replay (src/game/replay). */
+  private taping: FlightTaping | null = null;
   private battery: Battery | null = null;
   private world!: SessionWorld;
   private renderer!: WorldRenderer;
@@ -233,6 +236,7 @@ export class FlightSession {
     this.core = new SimCore(modules, mission, () => settings.realism, { bus: this.bus });
     void findBattery().then((battery) => (this.battery = battery));
     this.recorder = new FlightRecorder(this.core, { playerKnows: (id) => this.awareness.knows(id, this.world.time) });
+    this.taping = startTaping(this.core);
     this.world = this.core.world;
     this.combat = this.core.combat;
     this.director = this.core.director;
@@ -783,6 +787,7 @@ export class FlightSession {
   private step(h: number): void {
     for (const ac of this.core.step(h)) this.scene?.show(ac);
     this.recorder?.afterStep();
+    this.taping?.afterStep();
   }
 
   private updateGEffect(dt: number): void {
@@ -812,7 +817,7 @@ export class FlightSession {
     } catch (e) {
       console.error('[flight] flight recorder failed', e);
     }
-    this.teardown();
+    this.teardown(true);
     try {
       this.bus.emit({ type: 'mission-end', result });
     } catch (e) {
@@ -842,7 +847,7 @@ export class FlightSession {
    * stop the rest, or the fly() promise would never settle and the UI would
    * stay in its "flying" state for good.
    */
-  private teardown(): void {
+  private teardown(keepTape = false): void {
     this.finished = true;
     if (getActiveFlight() === this) setActiveFlight(null);
     const step = (label: string, fn: () => void) => {
@@ -868,6 +873,7 @@ export class FlightSession {
     step('audio', () => this.audio.stop());
     step('director', () => this.director?.dispose());
     step('recorder', () => this.recorder?.dispose());
+    step('replay tape', () => this.taping?.stop(keepTape));
     // Renderer first, while aircraft visuals are still in its scene: its dispose sweeps
     // every geometry/material/texture in the scene, including shared model caches, so
     // none of them keeps this flight's WebGL context alive (src/render/releaseGpu.ts).
