@@ -332,6 +332,9 @@ describe.each(['in the worker', 'on the main thread'])('a build that throws %s',
   });
 });
 
+/** The town layer's tiles: its children but the hidden stand-ins that warm the shaders. */
+const tileGroups = (t: TownLayer) => t.group.children.filter((o) => o.name !== 'stand-in');
+
 describe('town tiles from a worker', () => {
   const cam = new Vector3(1200, 300, -800);
   const distance = (r: TownTileRequest) => Math.hypot(r.cx - cam.x, r.cz - cam.z);
@@ -356,7 +359,7 @@ describe('town tiles from a worker', () => {
       () => towns.update(cam),
       () => worker.answer(),
     );
-    expect(towns.group.children).toHaveLength(pending);
+    expect(tileGroups(towns)).toHaveLength(pending);
     towns.dispose();
     expect(worker.terminated).toBe(true);
   });
@@ -379,11 +382,11 @@ describe('town tiles from a worker', () => {
     // The worker is still busy with the old date.
     expect(workers[0].inbox.map((r) => r.date)).toEqual([DATE, DATE]);
     workers[0].answer();
-    expect(towns.group.children).toHaveLength(0);
+    expect(tileGroups(towns)).toHaveLength(0);
     towns.update(cam);
     expect(workers[0].inbox.map((r) => r.date)).toEqual([LATER, LATER]);
     workers[0].answer();
-    expect(towns.group.children).toHaveLength(2);
+    expect(tileGroups(towns)).toHaveLength(2);
   });
 
   it('builds on the main thread, one tile a frame, once the worker has failed', async () => {
@@ -395,7 +398,7 @@ describe('town tiles from a worker', () => {
     expect(workers[0].terminated).toBe(true);
     for (let built = 1; built <= pending; built++) {
       towns.update(cam);
-      expect(towns.group.children).toHaveLength(built);
+      expect(tileGroups(towns)).toHaveLength(built);
     }
     expect(towns.pendingCount).toBe(0);
   });
