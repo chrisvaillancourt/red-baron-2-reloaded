@@ -586,7 +586,7 @@ once, so a frame allocates nothing (`tape.test.ts` counts the garbage collection
   five Breguets' 160 take about 5.5 MB. The frame ring gets the rest, up to 15 minutes
   (`WINDOW_S`). A single-seater takes about 60 bytes a frame (3 more for each gun station of the
   flight's most crewed aircraft), so a dogfight of five keeps 15 minutes
-  in about 5.5 MB of frames, about 20 aircraft still fit 15 minutes, and 30 get about 11. Each ring drops its oldest records first, and
+  in about 6 MB of frames, about 20 aircraft still fit 15 minutes, and 30 get about 10. Each ring drops its oldest records first, and
   `startTime` is the first moment all of them still cover.
 
 **Playback** (`tapePlayer.ts`, `tracks.ts`). `TapePlayer` makes entities of the flight's own
