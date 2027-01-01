@@ -277,7 +277,14 @@ async function measureLayers(browser, url, { graphics, view, views, slow, shoot 
         const m = await page.evaluate(drawLayers, { batches: 7, perBatch: 24, singles: 10, tinyRatio: 0.05 });
         const partial = partialDrawing(m.midBurst, counted);
         if (partial) throw new Error(`${name}: ${partial}`);
-        out[name] = { drawn: m.drawn, isolated: m.isolated, counted, rows: layerRows(m.variants), texelsPerDrawing: m.texelsPerDrawing };
+        out[name] = {
+          drawn: m.drawn,
+          isolated: m.isolated,
+          counted,
+          rows: layerRows(m.variants),
+          texelsPerDrawing: m.texelsPerDrawing,
+          repaintedPerDrawing: m.repaintedPerDrawing,
+        };
       } finally {
         await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 1 });
       }
@@ -286,6 +293,11 @@ async function measureLayers(browser, url, { graphics, view, views, slow, shoot 
       const texels = out[name].texelsPerDrawing;
       if (texels !== null)
         console.log(`ground painting: ${texels.toLocaleString('en-US')} texels painted a drawing of the view held still`);
+      const repainted = out[name].repaintedPerDrawing;
+      if (repainted !== null)
+        console.log(
+          `ground repainted: ${repainted.toLocaleString('en-US')} texels painted a drawing (its saving, negative, is their cost)`,
+        );
       console.log('');
     }
     return out;

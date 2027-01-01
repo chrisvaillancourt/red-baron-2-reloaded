@@ -164,15 +164,31 @@ export async function measureLayers({ batches, perBatch, singles, tinyRatio }) {
     };
   }
   // The painted ground's painting (paintedGround.ts), apart from drawing the ground: what it paints each drawing of a
-  // view held still, and what leaving it out saves.
+  // view held still, and what leaving it out saves. A view held still paints nothing, so "ground repainted" marks
+  // every level stale before each drawing: each then paints a budget's worth of texels (96 k), nearest and finest
+  // first, as a flight paints its new strips. Its saving, negative, is what that painting costs.
   const painted = world.terrainMaterial?.painted;
-  const paintedTexels = { count: 0, drawings: 0 };
+  const paintedTexels = { count: 0, drawings: 0, repainted: 0, repaintedDrawings: 0 };
   if (painted) {
     variants['ground painting'] = () => {
       const update = painted.update;
       painted.update = () => {};
       return () => {
         painted.update = update;
+      };
+    };
+    variants['ground repainted'] = () => {
+      const update = painted.update;
+      painted.update = (...args) => {
+        painted.invalidateAll();
+        update(...args);
+        paintedTexels.repainted += painted.stats().texels;
+        paintedTexels.repaintedDrawings++;
+      };
+      return () => {
+        painted.update = update;
+        // Paint what is left stale at once, or the parts drawn next would pay for it.
+        for (let i = 0; i < 50 && !painted.idle; i++) update(renderer, camera, world.terrain.group, Infinity);
       };
     };
   }
@@ -256,5 +272,15 @@ export async function measureLayers({ batches, perBatch, singles, tinyRatio }) {
     for (const callback of parked.splice(0)) raf(callback);
   }
   const texelsPerDrawing = paintedTexels.drawings ? Math.round(paintedTexels.count / paintedTexels.drawings) : null;
-  return { drawn, isolated: window.crossOriginIsolated, midBurst: out.everything.counts, variants: out, texelsPerDrawing };
+  const repaintedPerDrawing = paintedTexels.repaintedDrawings
+    ? Math.round(paintedTexels.repainted / paintedTexels.repaintedDrawings)
+    : null;
+  return {
+    drawn,
+    isolated: window.crossOriginIsolated,
+    midBurst: out.everything.counts,
+    variants: out,
+    texelsPerDrawing,
+    repaintedPerDrawing,
+  };
 }
