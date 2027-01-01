@@ -12,7 +12,7 @@ import {
   type Object3D,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { drawEverythingOnce } from './prewarm';
+import { drawEverythingOnce, warmsWithStandIns } from './prewarm';
 
 function scene() {
   const s = new Scene();
@@ -94,5 +94,26 @@ describe('drawEverythingOnce with objects that choose a version by the camera', 
     drawEverythingOnce(s, new Group(), () => collect(s, camera, (drawn = [])));
     expect(drawn).toEqual([near, far]);
     expect([near.visible, far.visible, lod.autoUpdate]).toEqual(before);
+  });
+});
+
+describe('drawEverythingOnce with groups whose stand-ins are enough', () => {
+  it('draws the stand-ins and leaves the rest of the group as it is', () => {
+    const s = new Scene();
+    const mat = new MeshBasicMaterial();
+    const group = new Group();
+    const standIn = new InstancedMesh(new BoxGeometry(), mat, 1);
+    standIn.count = 0;
+    standIn.visible = false;
+    const hidden = new Mesh(new BoxGeometry(), mat);
+    hidden.visible = false;
+    const shown = new Mesh(new BoxGeometry(), mat);
+    group.add(standIn, hidden, shown);
+    s.add(group);
+    warmsWithStandIns(group, [standIn]);
+    let during: unknown[] = [];
+    drawEverythingOnce(s, new Group(), () => (during = [standIn.visible, standIn.count, hidden.visible, shown.visible]));
+    expect(during).toEqual([true, 1, false, true]);
+    expect([standIn.visible, standIn.count, hidden.visible]).toEqual([false, 0, false]);
   });
 });

@@ -1966,8 +1966,11 @@ twelve-pixel aircraft in full detail, and worked out the place of every river an
   sampled places on High and 31 on Ultra. Now every tree in range is drawn.
 - **An aircraft chooses its own detail.** Its root is marked `isLOD`, so three asks it while collecting what to draw, with that
   frame's camera. Flights, Airfield Defense and the hangar page need no change. Below 14 pixels of wingspan it is one mesh;
-  above 16 it is the full model again.
+  above 16 it is the full model again. The size counts how a wide view stretches things toward the edge of the screen.
+- **The distant mesh is single-sided and closed.** Drawn from both sides, a wing's pale underside fought its top for the same pixels. Parts that the full
+  model shows from both sides are in the mesh twice instead, so no sky shows through a cockpit or a cowling.
 - **Each distant aircraft has its own copy of its shape on the graphics card,** though they share it in memory: disposing one
   geometry deletes the buffers of all its attributes, which would break the others.
+- **The loading screen draws one stand-in of each tree shape,** not every tree, to compile the shaders.
 - **Still scenery is placed once** (`src/render/stillGroup.ts`). Moving something inside one throws an error, because it
   would otherwise be drawn in its old place, a mistake that is hard to see.

@@ -67,9 +67,12 @@ export async function settleView({ name, woods, timeoutMs }) {
 }
 
 /**
- * With the game's own frames parked, draw the settled view in bursts and time them, alternating
- * "everything" with "everything but one part". Returns, for each variant, ms per drawing in each
- * batch at full size and at `tinyRatio`, main-thread ms of single drawings, and what it drew.
+ * With the game's own frames parked, draw the settled view in bursts and time them: "everything",
+ * "everything again" (the same, as the noise floor) and "everything but one part", in an order
+ * rotated from batch to batch so that no variant always follows the same one. Returns, for each
+ * variant, ms per drawing in each batch at full size and at `tinyRatio`, main-thread ms of single
+ * drawings, and what one drawing in the middle of a burst drew; and that drawing of "everything"
+ * as `midBurst`, for the caller to check against a game frame (perf-summary.mjs partialDrawing).
  */
 export async function measureLayers({ batches, perBatch, singles, tinyRatio }) {
   const session = window.__rb2.session;
@@ -93,35 +96,50 @@ export async function measureLayers({ batches, perBatch, singles, tinyRatio }) {
     return { drawCalls: renderer.isWebGPURenderer ? r.drawCalls : r.calls, triangles: r.triangles };
   };
 
+  // A hidden object's matrices are still worked out every drawing (three updates the whole scene
+  // graph, seen or not), so a part left out also skips that, to leave the main thread's share too.
+  const skipMatrices = () => {};
   const hide = (objects) => () => {
     const shown = objects.filter((o) => o?.visible);
-    for (const o of shown) o.visible = false;
+    const kept = shown.map((o) => ({ o, update: o.updateMatrixWorld, own: Object.getOwnPropertyDescriptor(o, 'updateMatrixWorld') }));
+    for (const o of shown) {
+      o.visible = false;
+      o.updateMatrixWorld = skipMatrices; // an own property, over the prototype's
+    }
     return () => {
-      for (const o of shown) o.visible = true;
+      for (const { o, update, own } of kept) {
+        if (own) Object.defineProperty(o, 'updateMatrixWorld', own);
+        else delete o.updateMatrixWorld;
+        o.visible = true;
+        if (o.updateMatrixWorld !== update) throw new Error('A part left out did not get its matrix updates back.');
+      }
     };
   };
+  const whole = () => () => {};
   const variants = {
-    everything: () => () => {},
+    everything: whole,
     ground: hide([world.terrain.group]),
     trees: hide([world.trees.group]),
     hedges: hide([world.hedges?.group]),
     towns: hide([world.towns.group]),
     clouds: hide([world.clouds.group]),
     effects: hide([world.effects.group]),
+    'everything again': whole, // halfway round the rotation from "everything"
     aerodromes: hide([world.aerodromes.group]),
     'sea, rivers, roads': hide([world.sea.mesh, world.rivers.group, world.roads.group]),
     sky: hide([world.sky]),
     aircraft: hide([...session.visuals.values()].map((v) => v.object)),
   };
-  if (renderer.shadowMap.enabled) {
+  // The sun's own switch, which both renderers read: WebGPURenderer's shadowMap has no autoUpdate.
+  const shadow = world.sun.castShadow && renderer.shadowMap.enabled ? world.sun.shadow : null;
+  if (shadow) {
     // Keep the shadow map already drawn instead of drawing it again.
     variants['shadow map'] = () => {
-      const s = renderer.shadowMap;
-      const auto = s.autoUpdate;
-      s.autoUpdate = false;
-      s.needsUpdate = false;
+      const auto = shadow.autoUpdate;
+      shadow.autoUpdate = false;
+      shadow.needsUpdate = false;
       return () => {
-        s.autoUpdate = auto;
+        shadow.autoUpdate = auto;
       };
     };
   }
@@ -134,6 +152,12 @@ export async function measureLayers({ batches, perBatch, singles, tinyRatio }) {
       };
     };
   }
+  const names = Object.keys(variants);
+  /** Batch `b`'s order: the list rotated, spreading the starts evenly over the batches. */
+  const order = (b, of) => {
+    const k = Math.round((b * names.length) / of) % names.length;
+    return [...names.slice(k), ...names.slice(0, k)];
+  };
 
   // Park the game's frames: whatever asks for the next one waits until the measurement is done.
   const raf = window.requestAnimationFrame;
@@ -146,21 +170,26 @@ export async function measureLayers({ batches, perBatch, singles, tinyRatio }) {
     throw new Error('The game never asked for another frame, so its frames could not be parked.');
   }
 
-  const out = Object.fromEntries(Object.keys(variants).map((k) => [k, { full: [], tiny: [], mainMs: [], counts: null }]));
+  const out = Object.fromEntries(names.map((k) => [k, { full: [], tiny: [], mainMs: [], counts: null }]));
+  const mid = perBatch >> 1;
   const bursts = async (key) => {
     // The first round warms up and is left out.
     for (let b = 0; b <= batches; b++) {
-      for (const [name, variant] of Object.entries(variants)) {
-        const undo = variant();
+      for (const name of order(b, batches + 1)) {
+        const undo = variants[name]();
         try {
           for (let j = 0; j < 4; j++) world.render(camera);
           await waitForGpu();
           const t0 = performance.now();
-          for (let j = 0; j < perBatch; j++) world.render(camera);
+          let drawn = null;
+          for (let j = 0; j < perBatch; j++) {
+            world.render(camera);
+            if (j === mid) drawn = counts(); // one drawing's, read without waiting: each drawing resets them
+          }
           await waitForGpu();
           const ms = (performance.now() - t0) / perBatch;
           if (b) out[name][key].push(ms);
-          if (key === 'full') out[name].counts = counts();
+          if (key === 'full') out[name].counts = drawn;
         } finally {
           undo();
         }
@@ -174,8 +203,8 @@ export async function measureLayers({ batches, perBatch, singles, tinyRatio }) {
     await bursts('full');
     // One drawing at a time, waiting for the GPU after each: the main thread's share alone.
     for (let round = 0; round < 3; round++) {
-      for (const [name, variant] of Object.entries(variants)) {
-        const undo = variant();
+      for (const name of order(round, 3)) {
+        const undo = variants[name]();
         try {
           for (let j = 0; j < 2 + singles; j++) {
             const t0 = performance.now();
@@ -198,5 +227,5 @@ export async function measureLayers({ batches, perBatch, singles, tinyRatio }) {
     window.requestAnimationFrame = raf;
     for (const callback of parked.splice(0)) raf(callback);
   }
-  return { drawn, isolated: window.crossOriginIsolated, variants: out };
+  return { drawn, isolated: window.crossOriginIsolated, midBurst: out.everything.counts, variants: out };
 }

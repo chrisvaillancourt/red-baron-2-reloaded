@@ -118,6 +118,22 @@ test('names every WebGPU pipeline built, in order, by its label', async () => {
   assert.equal(probe.shadersBuilt(), 4);
 });
 
+test('tells the pipelines no frame waits for from those that block', async () => {
+  const { scope, probe } = install({ ...fakeWebGPU(), ...fakeWebGL() });
+  const device = await new scope.GPUAdapter().requestDevice();
+  device.createRenderPipeline({ label: 'sky' });
+  await device.createRenderPipelineAsync({ label: 'smoke' });
+  await device.createComputePipelineAsync({ label: 'particles' });
+  new scope.HTMLCanvasElement().getContext('webgl2').linkProgram({ shaders: ['#define SHADER_NAME Terrain'] });
+  assert.deepEqual(probe.takeEach(), [
+    { name: 'sky', blocking: true },
+    { name: 'smoke', blocking: false },
+    { name: 'particles', blocking: false },
+    { name: 'Terrain', blocking: true },
+  ]);
+  assert.deepEqual(probe.take(), [], 'take and takeEach empty the same list');
+});
+
 test('counts WebGPU memory until a buffer or texture is destroyed, or its device is', async () => {
   const { scope, probe } = install(fakeWebGPU());
   const device = await new scope.GPUAdapter().requestDevice();

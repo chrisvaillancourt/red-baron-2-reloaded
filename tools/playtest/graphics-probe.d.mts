@@ -14,6 +14,7 @@ export interface GraphicsProbe {
   devices(): GraphicsDevices;
   shadersBuilt(): number;
   take(): string[];
+  takeEach(): { name: string; blocking: boolean }[];
   gpuBytes(): number;
   snapshot(): GraphicsSnapshot;
 }

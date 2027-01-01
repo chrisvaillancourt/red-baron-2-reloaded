@@ -77,4 +77,28 @@ describe('StillGroup', () => {
     still.add(hut);
     expect(new Vector3().setFromMatrixPosition(hut.matrixWorld).x).toBe(7);
   });
+
+  it('freezes and places each of several objects added at once only once', () => {
+    const scene = new Scene();
+    const still = new StillGroup();
+    scene.add(still);
+    scene.updateMatrixWorld();
+    const parts = [box(), box()];
+    const frozen: number[] = [];
+    const placed: number[] = [];
+    parts.forEach((p, i) => {
+      frozen[i] = placed[i] = 0;
+      const updateMatrix = p.updateMatrix.bind(p);
+      p.updateMatrix = () => (frozen[i]++, updateMatrix());
+      const updateWorldMatrix = p.updateWorldMatrix.bind(p);
+      p.updateWorldMatrix = (parents: boolean, children: boolean) => (placed[i]++, updateWorldMatrix(parents, children));
+    });
+    parts[1].position.set(3, 0, 0);
+    still.add(...parts);
+    expect([frozen, placed]).toEqual([
+      [1, 1],
+      [1, 1],
+    ]);
+    expect(new Vector3().setFromMatrixPosition(parts[1].matrixWorld).x).toBe(3);
+  });
 });

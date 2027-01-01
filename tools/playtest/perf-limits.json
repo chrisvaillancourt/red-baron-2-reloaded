@@ -62,15 +62,15 @@
     "high": {
       "cockpit": {
         "drawCalls": 438,
-        "triangles": 925693
+        "triangles": 948071
       },
       "chase": {
         "drawCalls": 460,
-        "triangles": 931745
+        "triangles": 954123
       },
       "fight": {
         "drawCalls": 549,
-        "triangles": 934696
+        "triangles": 957073
       },
       "down": {
         "drawCalls": 265,
@@ -78,11 +78,11 @@
       },
       "low": {
         "drawCalls": 324,
-        "triangles": 976496
+        "triangles": 998874
       },
       "woods": {
         "drawCalls": 338,
-        "triangles": 1802644
+        "triangles": 1836799
       }
     },
     "ultra": {

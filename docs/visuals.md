@@ -1,8 +1,8 @@
 # Visuals plan
 
 Goal (owner, 2027-01-01): make the game look amazing. The owner also decided that day to move to WebGPU before writing new
-effects, so that no shader is written twice. This plan says what holds the picture back, what to build and in what order. None of the steps
-is complete. How the renderer works now: [world.md](world.md).
+effects, so that no shader is written twice. This plan says what holds the picture back, what to build and in what order. Done so far:
+step 1. How the renderer works now: [world.md](world.md).
 
 ## What holds the picture back
 
@@ -133,7 +133,17 @@ look different.
    parts are already merged. Charring, lost wings and the spotting dot still show.
 4. **Done: still scenery stays still:** the fixed parts of rivers, roads, towns, terrain and aerodromes no longer have their transforms worked out in every frame.
 
-Done when `perf:layers` shows the gains, and the fixed-camera pictures match. Decisions: D-142. RESULT
+Done when `perf:layers` shows the gains, and the fixed-camera pictures match. Decisions: D-142.
+
+Measured with `perf:layers` on the M3 Max, ms for one drawing (`woods` before the change was noisy, 5.2 to 5.6 in three runs):
+
+| View | High, all | High, main thread | Low, all | Low, main thread |
+|---|---|---|---|---|
+| `woods` | 5.5 → 3.3 | 1.95 → 0.98 | 2.3 → 1.2 | 1.00 → 0.37 |
+| `fight` | 4.4 → 4.3 | 1.78 → 1.18 | 2.2 → 1.8 | 0.91 → 0.59 |
+| `chase` | 4.4 → 4.3 | 1.44 → 0.89 | 2.1 → 1.7 | 0.79 → 0.48 |
+
+On High most of what is left is the ground, which is step 3.
 
 ### 2. Move to WebGPU, same picture
 
