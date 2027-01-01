@@ -40,17 +40,24 @@ const DRAW_ON_DEMAND = () => {
 /**
  * Run something that looks at the picture. Without a GPU the processor draws every pixel, which was a third or more of
  * the browser tests' time, and almost no frame is looked at. So the page draws only in here, and for `page.screenshot`.
- * On a GPU every frame is drawn anyway.
+ * Any other picture, such as `locator.screenshot`, has to be taken in here, or it comes out blank. On a GPU every frame is
+ * drawn anyway.
  */
 export async function drawing<T>(page: Page, look: () => Promise<T>): Promise<T> {
   if (!process.env.E2E_SWIFTSHADER) return look();
-  const set = (on: boolean) => page.evaluate((on) => void ((window as DrawWindow).__drawing = on), on);
-  await set(true);
+  // Says whether it was on, so that a picture taken inside another `drawing` leaves it on.
+  const set = (on: boolean) =>
+    page.evaluate((on) => {
+      const was = !!(window as DrawWindow).__drawing;
+      (window as DrawWindow).__drawing = on;
+      return was;
+    }, on);
+  const was = await set(true);
   await waitFrames(page, 2);
   try {
     return await look();
   } finally {
-    await set(false);
+    await set(was).catch(() => {}); // The page may be gone; the error that closed it is the one to see.
   }
 }
 

@@ -63,6 +63,11 @@ test('without a GPU, the page draws only for what looks at the picture', async (
       });
     expect(await draw()).toEqual({ screen: false, texture: true });
     expect(await drawing(p, draw)).toEqual({ screen: true, texture: true });
+    const afterPicture = drawing(p, async () => {
+      await p.screenshot();
+      return draw();
+    });
+    expect(await afterPicture).toEqual({ screen: true, texture: true });
     expect(await draw()).toEqual({ screen: false, texture: true });
   }
   await other.close();

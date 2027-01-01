@@ -1911,3 +1911,7 @@ drawing every frame, and 77 s drawing on demand.
   shader failed a crew test that draws nothing. A bad draw call never failed one; Chrome logs it as a warning, and the specs read errors.
 - **Draws into a texture stay on,** because the game does those once and keeps the result (the sky's reflections).
 - **Airfield Defense takes a picture now,** or CI would never draw that scene.
+- **GitHub's Macs were tried and left.** They have a real GPU and are free for a public repository. Five ran the whole suite in
+  4.1 minutes, drawing every frame at full graphics, against 4.9 on six Linux machines drawing on demand. But only five Mac jobs
+  run at once, and about half of the pull request runs so far started while another's was still going, so they would
+  queue. One of three trial runs also waited five minutes for a machine.
