@@ -76,12 +76,14 @@ type V4 = Node<'vec4'>;
 /**
  * How much of the painted relief's light comes from its world slope (the rest from screen derivatives), at footprint
  * `px` (metres) reading level `lp` (fractional: between floor(lp) and the next): all of it up to half `below`, none
- * from `below` on, and the finer level's share of the two read.
+ * from `below` on, and only level 0's share of what is read, so it fades out as level 1 comes in. Weighting by the
+ * finer of any two levels read instead jumped from 0 to 1 where level 1 gave way to 2, or level 0 to 1 at its reach,
+ * and the relief's screen derivative jumped with it: rows of dark dots across a crater field.
  */
 export function reliefSlopeWeight(px: F, lp: F, below: number): F {
   return float(1)
     .sub(smoothstep(below * 0.5, below, px))
-    .mul(float(1).sub(lp.sub(floor(lp))));
+    .mul(clamp(float(1).sub(lp), 0, 1));
 }
 
 export interface PaintedGroundOptions {
@@ -384,9 +386,9 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
       bump.assign(mix(mix(a.bump, b.bump, f), bump, w));
       water.assign(mix(mix(a.water, b.water, f), water, w));
       if (gradBelow !== undefined) {
-        // Near, where the relief is lit: its slope from the finer of the two levels read.
-        If(px.lessThan(gradBelow).and(w.lessThan(0.001)), () => {
-          grad.assign(reliefGrad(p, int(kf), kf));
+        // Near, where the relief is lit and level 0 is read: its slope from level 0.
+        If(px.lessThan(gradBelow).and(lp.lessThan(1)).and(w.lessThan(0.001)), () => {
+          grad.assign(reliefGrad(p, int(0), float(0)));
           gradK.assign(reliefSlopeWeight(px, lp, gradBelow));
         });
       }

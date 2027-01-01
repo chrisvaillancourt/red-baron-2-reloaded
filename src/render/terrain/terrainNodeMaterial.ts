@@ -94,6 +94,8 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
   // from screen derivatives of tBump as before.
   const tGrad = property('vec2', 'tGrad');
   const tGradK = property('float', 'tGradK');
+  // The painted relief alone, whose screen derivative gives way to its world slope by tGradK.
+  const tRelief = property('float', 'tRelief');
   const worldGrad = (o.rich ?? false) && o.ground === 'painted';
 
   const p = positionWorld.xz;
@@ -114,14 +116,13 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
     const d2 = grain.sample(p.div(21).add(0.31));
     const pattern = () => groundPattern(u, { p, land, front, px, mask: m, normal: attribute('normal', 'vec3') });
     let base = painted ? null : pattern();
-    let gradK: Node<'float'> = float(0);
     if (painted) {
       const r = painted.read(p, px, pattern, worldGrad ? 0.4 : undefined);
       base = r;
       if (worldGrad) {
         tGrad.assign(r.grad);
         tGradK.assign(r.gradK);
-        gradK = r.gradK;
+        tRelief.assign(r.bump);
       }
       // Red: held coarser than the footprint by the levels' reach; green: coarser than wanted because the finer
       // level isn't painted yet; blue: the computed pattern.
@@ -137,7 +138,7 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
       );
     }
     const g = groundGrain(u, base!, d1, d2);
-    tBump.assign(worldGrad ? g.bump.sub(base!.bump.mul(gradK)) : g.bump);
+    tBump.assign(g.bump);
     tWater.assign(g.water);
     return g.color;
   });
@@ -177,8 +178,10 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
     // Bump from crater/trench pseudo-height (derivative-based), as the GLSL: not normalised per axis.
     const dpx = positionView.dFdx();
     const dpy = positionView.dFdy();
-    const hx = tBump.dFdx();
-    const hy = tBump.dFdy();
+    // With the world slope, the relief's own derivative gives way by its weight: weighting the derivative, not the
+    // height, so that a change of weight across a pixel lights nothing.
+    const hx = worldGrad ? tBump.dFdx().sub(tRelief.dFdx().mul(tGradK)) : tBump.dFdx();
+    const hy = worldGrad ? tBump.dFdy().sub(tRelief.dFdy().mul(tGradK)) : tBump.dFdy();
     const r1 = cross(dpy, normal);
     const r2 = cross(normal, dpx);
     const det = dot(dpx, r1);
