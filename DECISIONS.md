@@ -2167,3 +2167,62 @@ Step 6 of the [visuals plan](docs/visuals.md#6-ground). Scattered trees looked l
   first leafy crowns cost +0.65 ms; reading one leaf-sized noise instead of four and dropping the fade near the eye brought it to about +0.42,
   and cards a tenth smaller to +0.38 (single runs differ by up to 0.3 ms). `perf:counts` on High is within its limits and compiles no shader after loading; the leafy material has no
   new shader variant since the first version, whose Low, Medium and Ultra counts passed. The shapes take about 10 ms to make at start-up.
+
+## D-154 — Cumulus are heaps of domes, ray-marched from the AI's own shape
+
+Step 4 of the [visuals plan](docs/visuals.md#4-sky-and-air). The AI's cloud was a squashed ellipsoid a few hundred metres thick, curved
+underneath; no shading could make it cumulus, and the sprites drawn over it did not hide what it hid.
+
+- **The AI's cloud** (`src/world/clouds.ts`): each cumulus body is a wide, low core dome under up to 23 crowns, each a turret about as
+  tall as it is wide, all standing on one flat base near the condensation level. Sky cover, slant sight lines blocked and the size of
+  the hiding places stay within a few percent of the ellipsoids'; `densityAt` costs about 1.3 times as much. `nearestCloud` points at
+  the core dome, because a pilot circling among the crowns was seen between them. In the A/B the owner saw, a wounded pilot hiding in
+  cloud took 42 hits instead of 67, with no other difference.
+- **Drawn from the same domes on every preset.** On High and Ultra the render marches the domes (`src/render/volumetric/`, D-155),
+  displaced in metres by centred rounded-cellular bulges sized to keep sight-line agreement with the AI at 95 % or more (95.4, 95.5
+  and 98.3 % at cover 0.35, 0.55 and 0.9). The billboards round the same domes, a few puffs per dome (`clouds.test.ts`).
+- **Light:** sun through the cloud toward it with three octaves of multiple scattering; sunlight diffused through a heap seen facing
+  the sun, 0.22/(1 + 0.11τ) weighted by (c⁺)⁴, so noon shading is untouched; a face turned from the sun takes the anti-sun sky.
+  The view keeps the AI's extinction, so none of the light changes what is hidden.
+- **Distant clouds fade into the sky by the clear air:** the slices' opacity is multiplied by the sky dome's own Preetham Rayleigh
+  and Mie transmittance (scale heights 8.4 and 1.25 km, ×`AIR_GAIN` 2.4, by eye). Rejected: thicker weather haze aloft (it would
+  change the ground and horizon that match the live game); the sky computed in the slice shader (more arithmetic, no better).
+- **Overcast** is the AI's stratus slab shaped into a stratocumulus deck: a gentle roll (220 and 380 m a spread), dense cells hanging
+  up to 110 m lower, a torn base, and a band that holds the whole deck, which removed the draped folds and polished sheets.
+
+Consequences: the AI and the player see the same clouds on every preset; the veil and the shafts read the stored opacity; `AIR_GAIN`
+and the deck's light (`DECK_LIGHT` 2.2) is tuned against the live game: the `overcast` scene's mean luminance is 0.156,
+against 0.12 before and the live game's 0.266 (3.0 gives only 0.167; the rest of the gap is the ground and the haze under the deck, H-86).
+
+## D-155 — Volumetric clouds on High and Ultra on a computer; billboards elsewhere
+
+- **Who gets them** (`presetFor` in `src/render/quality.ts`): High and Ultra on a computer. Low, Medium and phones keep the billboard
+  clouds, which round the same domes, so what hides a pilot is what the player sees on every preset (`clouds.test.ts`). A phone pays for
+  every line of a shader, run or not (D-145), and the march is one long shader; Medium's march was never brought under a limit.
+  `?clouds=volumetric` draws them anywhere (to measure them on a phone; a preset without its own march gets Medium's old one, 0.4 of
+  the canvas and 72 steps), `?clouds=billboard` never.
+- **Without them no shader reads anything of them.** The veil over effects and the spotting dot (`cloudVeil`) and the shafts in the
+  haze (`hazeColorToward`) are left out when the shader is built, not skipped at run time (`volumetricShaders.ts`, set by the world
+  before it builds anything; `volumetricShaders.test.ts` checks that the built nodes sample no texture). The deck's shade on the haze
+  under an overcast applies only with them (`atmosphereFor` `deckShade`), so the billboard presets keep the live game's haze.
+- **Cost** (headless Chrome, M3 Max, 2268×1290, median ms a drawing of nine bursts of 24, builds alternated in one job, two rounds):
+  High, two runs each. "Half" is the merged march (0.5 of the canvas, 96 steps); "now" is 0.35 and 72 steps.
+
+  | Scene | Live game | 812eae4 (billboards) | Half | Now |
+  |---|---|---|---|---|
+  | Among cumulus, 1,900 m | 4.11 / 4.09 | 2.90 / 2.91 | 5.02 / 5.00 | 3.93 / 3.94 |
+  | Broken cloud, 1,200 m | 4.43 / 4.40 | 3.60 / 3.64 | 4.79 / 4.77 | 3.98 / 4.02 |
+  | Above broken cloud, 3,300 m | 4.34 / 4.38 | 2.63 / 2.63 | 3.98 / 3.95 | 3.25 / 3.26 |
+  | Overcast, 500 m | 6.20 / 6.23 | 5.93 / 5.98 | 7.45 / 7.40 | 5.55 / 5.60 |
+  | Inside the overcast, 1,000 m | 6.60 / 6.91 | 6.53 / 6.56 | 6.65 / 6.63 | 4.96 / 4.83 |
+
+  Ultra with the merged march (0.5, 128 steps) took 5.6, 5.7, 4.3, 10.7 and 7.7 ms, and 812eae4's billboards on Ultra 3.5, 4.3,
+  2.9, 7.3 and 7.9; Ultra is now 0.4 and 96 steps: 4.75, 4.98, 3.70, 7.63 and 6.34 (one run), where the live game takes 4.58, 5.00, 4.82, 7.19
+  and 7.60; its overcast is 0.3 ms over the billboards' 7.37. A one-pixel march (a broken knob) cost 2.8, 3.0, 2.5, 3.7 and 3.5: the
+  rest of the scene.
+- **The limit** set for this step: no cloud scene over 4.3 ms on High (the live game's fight view) and 6.5 on Ultra. The cumulus
+  scenes meet it on High. The two overcast scenes can't with any clouds: the live game itself takes 6.2 and 6.6–6.9 ms there and
+  812eae4's billboards 5.9 and 6.5, so they are held to no more than the billboards they replace on the same preset (5.6 and 4.9 now; on Ultra the overcast is 0.3 ms over, H-87).
+- Rejected: half the canvas's resolution on High (5.0, 4.8 and 7.5 ms among cumulus, over broken cloud and in the overcast); Ultra
+  only (it would leave High players the billboards for a look judged superb, where a lower march resolution keeps it, see the
+  pictures); reading the deck's tears only near its base as the saving (exact, kept, but no measurable gain).

@@ -194,6 +194,12 @@ Volumetric clouds, haze that thins with height, shafts of sunlight and high thin
 code. Done when fast turns, camera cuts and weather changes show no smearing, wires and distant dots stay clean against cloud, the
 clouds hide an aircraft where `CloudField.transmittance` says they do, and the dogfight still meets step 2's limit.
 
+**In review: volumetric clouds** (D-154, D-155, branch `feat/new-clouds`). On High and Ultra on a computer the cumulus and the
+overcast are ray-marched from the AI's own heaps of domes, with bulges, rims against a low sun, distant clouds fading into the sky,
+a stratocumulus deck under overcast, shafts and high thin cloud; Low, Medium and phones keep billboards that round the same domes. The
+sky holds still as the view turns (pitch -1 to +1 degree, yaw 1 degree, below, inside and above overcast and broken cloud). Left:
+H-85 (phones and Medium), H-86 (streaks, slivers, dusk colour), H-87 (WebGL 2 and laptop timing).
+
 ### 5. Shadows and shading
 
 **Done: sun shadows on High out to some 3.9 km from the far map's center across the sun's rays** (4.9 km on Ultra): the far map is 8 km
