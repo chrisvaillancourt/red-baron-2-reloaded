@@ -10,7 +10,7 @@
  */
 import type { DirectionalLight, IUniform, Texture, Vector2, Vector4 } from 'three';
 import type { Node } from 'three/webgpu';
-import { Fn, If, dot, float, floor, fract, mix, positionWorld, smoothstep, texture, uniform, vec2, vec3 } from 'three/tsl';
+import { Fn, If, dot, float, floor, fract, mix, positionWorld, renderGroup, smoothstep, texture, uniform, vec2, vec3 } from 'three/tsl';
 import { Vector3 } from 'three';
 
 type F = Node<'float'>;
@@ -32,9 +32,13 @@ const csNoise = Fn(([p]: [V2]) => {
 /** `cloudShadow(worldXZ)`: 0 = sunlit, 1 = fully shaded. */
 export function cloudShadowNode(uniforms: Record<string, IUniform>): (worldXZ: V2) => F {
   const map = uniforms.uCloudShadow.value as Texture;
-  const rect = uniform(uniforms.uCloudShadowRect.value as Vector4);
-  const drift = uniform(uniforms.uCloudDrift.value as Vector2);
-  const strength = uniform(0).onRenderUpdate(() => uniforms.uCloudShadowK.value as number);
+  // In renderGroup, like three's own light uniforms: the same for every object, and uploaded once a drawing. In the
+  // default objectGroup an object three doesn't refresh (a plain material that hasn't moved) keeps old values.
+  const rect = uniform(uniforms.uCloudShadowRect.value as Vector4).setGroup(renderGroup);
+  const drift = uniform(uniforms.uCloudDrift.value as Vector2).setGroup(renderGroup);
+  const strength = uniform(0)
+    .setGroup(renderGroup)
+    .onRenderUpdate(() => uniforms.uCloudShadowK.value as number);
   const fn = Fn(([worldXZ]: [V2]) => {
     const out = float(0).toVar();
     If(strength.greaterThan(0), () => {
@@ -79,6 +83,8 @@ export function cloudShadowNode(uniforms: Record<string, IUniform>): (worldXZ: V
 export function shadeSunlight(sun: DirectionalLight, uniforms: Record<string, IUniform>): void {
   const shadow = cloudShadowNode(uniforms);
   const lit = new Vector3();
-  const colour = uniform(lit).onRenderUpdate(() => lit.set(sun.color.r, sun.color.g, sun.color.b).multiplyScalar(sun.intensity));
+  const colour = uniform(lit)
+    .setGroup(renderGroup)
+    .onRenderUpdate(() => lit.set(sun.color.r, sun.color.g, sun.color.b).multiplyScalar(sun.intensity));
   (sun as DirectionalLight & { colorNode: Node }).colorNode = colour.mul(float(1).sub(shadow(positionWorld.xz)));
 }
