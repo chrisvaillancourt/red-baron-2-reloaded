@@ -12,7 +12,7 @@
     "lint": "oxlint",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
-    "check": "pnpm typecheck && pnpm lint && pnpm test && vite build",
+    "check": "pnpm format:check && pnpm typecheck && pnpm lint && pnpm test && vite build",
     "test": "vitest run && pnpm test:tools",
     "test:unit": "vitest run",
     "test:related": "vitest related --run --passWithNoTests=false",

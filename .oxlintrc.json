@@ -21,6 +21,7 @@
     // that was set on purpose (seen in 1.100.0, in tools/playtest/browser-automation.mjs).
     "eslint/no-empty": "error",
     "eslint/no-throw-literal": "error",
+    // Not async functions given where nothing waits for them, such as event handlers.
     "typescript/no-misused-promises": ["error", { "checksVoidReturn": false }],
 
     // JavaScript traps.
