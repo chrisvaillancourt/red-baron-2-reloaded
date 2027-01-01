@@ -99,3 +99,43 @@ describe('fixed aircraft parts drawn together', () => {
     });
   }
 });
+
+describe('close-up detail of the finer models', () => {
+  for (const id of ['sopwith_camel', 'albatros_dv'] as const)
+    it(`${id}: cockpit, engine and gear detail are drawn with the fixed parts; the rotary's fins spin with it`, async () => {
+      const root = await model(id);
+      bakeFixedParts(root);
+      const undrawn = new Set(meshes(root, false).map((m) => (m.parent?.name === root.name ? m.name : (m.parent?.name ?? m.name))));
+      const all = (n: string) => root.getObjectByName(n);
+      for (const n of ['CockpitDetail', 'GearDetail', ...(id === 'albatros_dv' ? ['EngineDetail'] : [])]) {
+        expect(all(n), n).toBeDefined();
+        expect(
+          [...undrawn].some((u) => u.startsWith(n)),
+          n,
+        ).toBe(true);
+      }
+      if (id === 'sopwith_camel') {
+        const fins = all('RotaryDetail')!;
+        expect(fins.parent?.name).toBe('Propeller');
+        expect(meshes(fins, true).length).toBeGreaterThan(0);
+      }
+    });
+});
+
+describe('bullet holes', () => {
+  for (const id of ['sopwith_camel', 'albatros_dv', 'fokker_dri'] as const)
+    it(`${id}: none on the guns, whose sights the pilot looks past at his target`, async () => {
+      const root = await model(id);
+      const guns: string[] = [];
+      root.traverse((o) => {
+        if (!(o as Mesh).isMesh) return;
+        for (let p: Object3D | null = o; p; p = p.parent)
+          if (p.name === 'Guns') {
+            guns.push(o.name);
+            expect(takesHoles(o as Mesh), o.name).toBe(false);
+            break;
+          }
+      });
+      expect(guns.length).toBeGreaterThan(0);
+    });
+});

@@ -39,7 +39,7 @@ import { gunFired, type GunLook } from './gunFired';
 import { mergeBombStores, showBombs, type BombStoreView } from './bombRacks';
 import { propSpinSign, type PropNode } from './propSpin';
 import { createGaugeSet, type GaugeKind, type GaugeSet } from './gauges';
-import { getLiveryTextures, type LiveryTextures } from './livery';
+import { getLiveryTextures, wingRelief, type LiveryTextures } from './livery';
 import { controlSurfaceAngles, metaFromUserData, type AircraftMeta } from './meta';
 import { loadTemplate } from './modelLoader';
 import { BREAKING_PARTS, separateGauges, takesHoles, zoneOf, type ZoneGroup } from './parts';
@@ -105,16 +105,22 @@ function surfaceDetail(kind: SurfaceKind): Texture {
   const size = 128;
   const pixels = new Uint8Array(size * size * 4);
   let seed = 173;
+  // Metal: streaks along u, as from a file or emery, each row its own random brightness.
+  const streak = new Float32Array(size);
   for (let y = 0; y < size; y++) {
-    const warp = kind === 'wood' ? 0.3 * Math.sin((y * 2 * Math.PI) / size) : 0;
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    streak[y] = seed / 4294967296;
+  }
+  for (let y = 0; y < size; y++) {
     const weft = kind === 'fabric' ? Math.sin((y * Math.PI) / 2) : 0;
     for (let x = 0; x < size; x++) {
       let relief: number;
-      if (kind === 'wood') relief = 0.5 + 0.5 * Math.sin(2 * Math.PI * (x / 8 + warp));
+      // Wood: the grain runs along u, as in woodTexture.
+      if (kind === 'wood') relief = 0.5 + 0.5 * Math.sin(2 * Math.PI * (y / 8 + 0.3 * Math.sin((x * 2 * Math.PI) / size)));
       else if (kind === 'fabric') relief = 0.5 + 0.25 * (Math.sin((x * Math.PI) / 2) + weft);
       else {
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        relief = seed / 4294967296;
+        relief = 0.6 * streak[y] + 0.25 * streak[(y + 1) % size] + 0.15 * (seed / 4294967296);
       }
       const i = (y * size + x) * 4;
       pixels[i] = Math.round(255 * relief);
@@ -154,11 +160,14 @@ function sharedMaterials(finish: SurfaceFinish): Record<string, Material> {
         roughness: 0.05,
         metalness: 0.3,
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.3,
+        // Most see-through things are drawn after the windscreen (by render order), and must still show behind it.
+        depthWrite: false,
         name: 'Glass',
       }),
       Bomb: new MeshStandardMaterial({ color: 0x55583f, metalness: 0.35, roughness: 0.55, name: 'Bomb' }),
       Gauge: new MeshStandardMaterial({ color: 0xe8e0c8, roughness: 0.4, name: 'Gauge' }),
+      Fittings: fittingsMaterial(),
     };
     for (const m of Object.values(commonMaterials)) patchGroundBounce(m as MeshStandardMaterial);
   }
@@ -174,10 +183,11 @@ function sharedMaterials(finish: SurfaceFinish): Record<string, Material> {
   };
   const variants = {
     // Gunmetal: moderately metallic so it still reads under a dim sky env map (0.85 went black).
+    // Worn steel rather than flat black: a little lighter and smoother, with filed streaks in the roughness.
     Metal: new MeshStandardMaterial({
-      color: 0x4c4c48,
-      metalness: 0.55,
-      roughness: 0.5,
+      color: 0x5b5a55,
+      metalness: 0.6,
+      roughness: 0.44,
       roughnessMap: detail ? surfaceDetail('metal') : null,
       name: 'Metal',
     }),
@@ -208,23 +218,134 @@ function sharedMaterials(finish: SurfaceFinish): Record<string, Material> {
   return materials;
 }
 
+/**
+ * Name plates under the big dials, by nation (rows) and dial (columns), over a strip of plain brass
+ * (screw heads, buckles) and plain webbing (belts, shock cord). The generator's FIT_* constants give the
+ * same layout (tools/blender/aircraft_gen.py). Canvas uv, v down.
+ */
+export const FITTINGS_PLATES: Record<string, readonly [string, string, string]> = {
+  // Columns: revolution counter, air speed, altimeter.
+  germany: ['TOURENZÄHLER', 'FAHRTMESSER', 'HÖHENMESSER'],
+  britain: ['REVOLUTIONS', 'AIR SPEED', 'ALTIMETER'],
+  france: ['COMPTE-TOURS', 'ANÉMOMÈTRE', 'ALTIMÈTRE'],
+  usa: ['TACHOMETER', 'AIR SPEED', 'ALTIMETER'],
+};
+
+function fittingsMaterial(): MeshStandardMaterial {
+  const W = 768,
+    H = 384;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d')!;
+  // A second canvas of the same layout: roughness in green, metalness in blue (three's channels).
+  const rm = document.createElement('canvas');
+  rm.width = W;
+  rm.height = H;
+  const r = rm.getContext('2d')!;
+  const brass = (x: number, y: number, w: number, h: number) => {
+    const grad = g.createLinearGradient(x, y, x, y + h);
+    grad.addColorStop(0, '#c9a866');
+    grad.addColorStop(0.5, '#a9843f');
+    grad.addColorStop(1, '#8c6b31');
+    g.fillStyle = grad;
+    g.fillRect(x, y, w, h);
+  };
+  const cellW = W / 3,
+    cellH = (H * 0.75) / 4;
+  Object.values(FITTINGS_PLATES).forEach((names, row) => {
+    const black = row === 0; // German plates: black enamel, the letters cut through to brass
+    names.forEach((name, col) => {
+      const x = col * cellW,
+        y = row * cellH;
+      brass(x, y, cellW, cellH);
+      if (black) {
+        g.fillStyle = '#17140f';
+        g.fillRect(x + 5, y + 5, cellW - 10, cellH - 10);
+      }
+      // a bevelled rim and a rivet at each end
+      g.strokeStyle = black ? '#b89656' : '#5a4320';
+      g.lineWidth = 2;
+      g.strokeRect(x + 3, y + 3, cellW - 6, cellH - 6);
+      for (const rx of [x + 12, x + cellW - 12]) {
+        g.fillStyle = black ? '#b89656' : '#6b5128';
+        g.beginPath();
+        g.arc(rx, y + cellH / 2, 4, 0, Math.PI * 2);
+        g.fill();
+      }
+      let size = 34;
+      g.font = `bold ${size}px "Times New Roman", Georgia, serif`;
+      while (g.measureText(name).width > cellW - 44 && size > 12) {
+        size -= 1;
+        g.font = `bold ${size}px "Times New Roman", Georgia, serif`;
+      }
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = black ? '#d8bb78' : '#1e160c';
+      g.fillText(name, x + cellW / 2, y + cellH / 2 + 2);
+      r.fillStyle = black ? 'rgb(0,90,40)' : 'rgb(0,110,220)';
+      r.fillRect(x, y, cellW, cellH);
+    });
+  });
+  brass(0, H * 0.75, W / 2, H * 0.25);
+  g.fillStyle = '#e4dcc6';
+  g.fillRect(W / 2, H * 0.75, W / 2, H * 0.25);
+  r.fillStyle = 'rgb(0,100,230)';
+  r.fillRect(0, H * 0.75, W / 2, H * 0.25);
+  r.fillStyle = 'rgb(0,235,0)';
+  r.fillRect(W / 2, H * 0.75, W / 2, H * 0.25);
+  const map = new CanvasTexture(c);
+  map.flipY = false;
+  map.colorSpace = SRGBColorSpace;
+  map.anisotropy = 8;
+  const data = new CanvasTexture(rm);
+  data.flipY = false;
+  return new MeshStandardMaterial({ map, roughnessMap: data, metalnessMap: data, roughness: 1, metalness: 1, name: 'Fittings' });
+}
+
 let woodTex: Texture | null = null;
+/**
+ * Mahogany-faced plywood, one metre square (the unatlased faces have a UV unit per metre): the grain runs
+ * along u in slow waves, with darker figure lines, pores, a slow change of colour from one plank of veneer
+ * to the next, and lighter, worn patches. Seamless: every wave has a whole number of periods per tile.
+ * Its mean colour stays that of WOOD, which the distant version paints.
+ */
 function woodTexture(): Texture {
   if (woodTex) return woodTex;
   const c = document.createElement('canvas');
-  c.width = 256;
+  c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d')!;
-  const image = ctx.createImageData(c.width, c.height);
-  for (let y = 0; y < c.height; y++) {
-    const warp = 1.3 * Math.sin((y * 2 * Math.PI) / c.height) + 0.35 * Math.sin((y * 8 * Math.PI) / c.height);
-    for (let x = 0; x < c.width; x++) {
-      const phase = (x * 64 * Math.PI) / c.width + warp;
-      const grain = Math.sin(phase) * 7 + Math.sin(phase * 3) * 2;
-      const i = (y * c.width + x) * 4;
-      image.data[i] = 110 + grain;
-      image.data[i + 1] = 73 + grain * 0.75;
-      image.data[i + 2] = 40 + grain * 0.45;
+  const W = c.width,
+    H = c.height;
+  const image = ctx.createImageData(W, H);
+  let seed = 911;
+  const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const pores = new Float32Array(W * H);
+  for (let k = 0; k < 2600; k++) {
+    const px = Math.floor(rnd() * W),
+      py = Math.floor(rnd() * H),
+      len = 3 + Math.floor(rnd() * 9),
+      depth = 0.3 + 0.7 * rnd();
+    for (let i = 0; i < len; i++) pores[py * W + ((px + i) % W)] = Math.max(pores[py * W + ((px + i) % W)], depth);
+  }
+  const TAU = 2 * Math.PI;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const u = x / W,
+        v = y / H;
+      const warp =
+        0.006 * Math.sin(TAU * (u * 2 + 0.2)) + 0.003 * Math.sin(TAU * (u * 5 + v * 1 + 0.6)) + 0.0015 * Math.sin(TAU * (u * 13 + v * 2));
+      const phase = TAU * (v + warp) * 110;
+      const line = Math.pow(0.5 + 0.5 * Math.sin(phase), 8); // the darker late wood
+      const soft = 0.5 + 0.5 * Math.sin(phase * 0.5 + 1.3);
+      const plank = 0.5 + 0.5 * Math.sin(TAU * (v * 3 + 0.15 * Math.sin(TAU * u)));
+      const wear = Math.max(0, Math.sin(TAU * (u * 2 + 0.3)) * Math.sin(TAU * (v * 2 + 0.1))) ** 3;
+      const k = 0.92 + 0.05 * soft + 0.06 * plank - 0.1 * line - 0.12 * pores[y * W + x] + 0.1 * wear;
+      const i = (y * W + x) * 4;
+      image.data[i] = Math.min(255, 114 * k + 6 * wear);
+      image.data[i + 1] = Math.min(255, 69 * k + 4 * wear);
+      image.data[i + 2] = Math.min(255, 40 * k + 2 * wear);
       image.data[i + 3] = 255;
     }
   }
@@ -341,7 +462,7 @@ function distantMaterial(): MeshStandardMaterial {
 }
 
 /** Color of the wood texture's grain (woodTexture), as the distant version paints wood. */
-const WOOD = new Color().setRGB(110 / 255, 73 / 255, 40 / 255, SRGBColorSpace);
+const WOOD = new Color().setRGB(110 / 255, 66 / 255, 38 / 255, SRGBColorSpace);
 const _camAt = new Vector3();
 const _rootAt = new Vector3();
 
@@ -471,7 +592,10 @@ class AircraftVisualImpl implements AircraftVisual {
         if (finish !== 'low') {
           const surface = surfaceDetail(slot === 'cowling' ? 'metal' : ply ? 'wood' : 'fabric');
           m.roughnessMap = surface;
-          if (finish === 'full' && slot !== 'cowling') {
+          if (finish === 'full' && (slot === 'wingTop' || slot === 'wingBottom')) {
+            // Ribs, rib tapes and the fabric's sag: a normal map, which takes the place of the weave's bump.
+            m.normalMap = wingRelief(this.meta);
+          } else if (finish === 'full' && slot !== 'cowling') {
             m.bumpMap = surface;
             m.bumpScale = ply ? 0.0004 : 0.0002;
           }
@@ -498,7 +622,7 @@ class AircraftVisualImpl implements AircraftVisual {
         return sm[n] ?? m;
       };
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
-      mesh.castShadow = true;
+      mesh.castShadow = (mesh.material as Material).name !== 'Glass';
       mesh.receiveShadow = true;
       const zm = this.zoneMeshes.get(zone) ?? [];
       if (takesHoles(mesh)) zm.push(mesh);
