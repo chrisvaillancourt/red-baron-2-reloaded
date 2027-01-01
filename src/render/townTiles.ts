@@ -417,6 +417,26 @@ class Ground {
   }
 }
 
+/**
+ * Whether a rectangle lies clear of rivers and the sea, with `margin` metres to spare at its corners as well as
+ * its centre (a long garden strip or hedge checked only at its centre could end in the river).
+ */
+function dryBox(x: number, z: number, rot: number, w: number, d: number, margin: number): boolean {
+  if (!dry(x, z, margin)) return false;
+  const ux = Math.cos(rot) * w * 0.5,
+    uz = -Math.sin(rot) * w * 0.5,
+    vx = Math.sin(rot) * d * 0.5,
+    vz = Math.cos(rot) * d * 0.5;
+  for (const [a, c] of CORNERS) if (!dry(x + ux * a + vx * c, z + uz * a + vz * c, margin)) return false;
+  return true;
+}
+const CORNERS = [
+  [-1, -1],
+  [1, -1],
+  [1, 1],
+  [-1, 1],
+] as const;
+
 /** Clear of rivers and the sea, with `margin` metres to spare. */
 function dry(x: number, z: number, margin: number): boolean {
   if (coastDistance(x, z) < margin + 40) return false;
@@ -1297,7 +1317,7 @@ function fillGround(town: TownWorld, c: Ctx, rot: number): void {
   const ext = R * 1.1;
   const h = (x: number, z: number, k: number) => hashXY(x, z, k) / 4294967296;
   const fits = (x: number, z: number, w: number, d: number) =>
-    c.ground.clear(boxOf(x, z, rot, w, d), 0.2, 0.4) && dry(x, z, Math.max(w, d) * 0.5);
+    c.ground.clear(boxOf(x, z, rot, w, d), 0.2, 0.4) && dry(x, z, Math.max(w, d) * 0.5) && dryBox(x, z, rot, w, d, 0.5);
   const push = (x: number, z: number, along: 'u' | 'v', len: number, wid: number, kind: PlotKind, shade: number) =>
     c.plan.plots.push({
       x,
@@ -1621,7 +1641,7 @@ export function planTownTile(cx: number, cz: number, date: string, buildingDista
     }
   // Garden hedges and trees go where nothing else stands.
   const clearOf = (x: number, z: number, rot: number, w: number, d: number) =>
-    c.ground.clear(boxOf(x, z, rot, w, d), 0.3, 0.5) && dry(x, z, 3);
+    c.ground.clear(boxOf(x, z, rot, w, d), 0.3, 0.5) && dryBox(x, z, rot, w, d, 1);
   plan.hedges = plan.hedges.filter((g) => g.len > 2 && clearOf(g.x, g.z, g.rot, g.t, g.len));
   plan.trees = plan.trees.filter((g) => clearOf(g.x, g.z, 0, 2.5, 2.5));
   return plan;

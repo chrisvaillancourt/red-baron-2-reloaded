@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TOWNS_WORLD, townDensityAt } from '../world/landuse';
-import { riverQuery, terrainHeightAt } from '../world/terrain';
+import { coastDistance, riverQuery, terrainHeightAt } from '../world/terrain';
 import { boxOf, buildTownTile, planTownTile, segmentBoxDistance, TILE, type Building, type Street, type TownPlan } from './townTiles';
 
 const DATE = '1917-06-01';
@@ -329,6 +329,41 @@ describe('town tiles', () => {
               `path at ${q.x.toFixed(1)},${q.z.toFixed(1)}`,
             ).toBeGreaterThanOrEqual(s.width / 2);
       }
+    }
+  });
+
+  it('keeps the gardens and their hedges out of the water, corners and ends too', () => {
+    // Three of the places where the review found plots and garden hedges reaching into a river.
+    const wet = (x: number, z: number) => {
+      const q = riverQuery(x, z, 300);
+      return coastDistance(x, z) < 0 || (q.river !== null && q.distance < q.river.width / 2);
+    };
+    for (const [x, z] of [
+      [65270.8, -83314.0],
+      [32610.2, -58863.9],
+      [42359.1, -33798.8],
+    ] as const) {
+      const p = planTownTile(...tileOf(x, z), '1915-05-01', 14_000);
+      expect(p.plots.length).toBeGreaterThan(100);
+      for (const q of p.plots) {
+        const b = boxOf(q.x, q.z, q.rot, q.w, q.d);
+        for (const [a, c] of [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ])
+          expect(
+            wet(q.x + b.ux * a * b.hu + b.vx * c * b.hv, q.z + b.uz * a * b.hu + b.vz * c * b.hv),
+            `plot at ${q.x.toFixed(1)},${q.z.toFixed(1)}`,
+          ).toBe(false);
+      }
+      for (const g of p.hedges)
+        for (const e of [-0.5, 0.5])
+          expect(
+            wet(g.x + Math.sin(g.rot) * g.len * e, g.z + Math.cos(g.rot) * g.len * e),
+            `hedge at ${g.x.toFixed(1)},${g.z.toFixed(1)}`,
+          ).toBe(false);
     }
   });
 
