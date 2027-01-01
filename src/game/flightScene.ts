@@ -33,11 +33,24 @@ export class FlightScene {
   private readonly objects = new Map<number, Object3D>();
 
   constructor(
-    private readonly renderer: WorldRenderer,
+    private renderer: WorldRenderer,
     private readonly world: SessionWorld,
     /** By aircraft id. The scene disposes of them. */
     readonly visuals: Map<number, AircraftVisual>,
   ) {}
+
+  /**
+   * Move the scene to a new world renderer (after a lost graphics device): the same aircraft visuals, and new
+   * balloons and ground targets as they stand now. Call after the old renderer is disposed.
+   */
+  rebind(renderer: WorldRenderer): void {
+    const shown = new Map([...this.visuals].map(([id, v]) => [id, v.object.visible]));
+    this.renderer = renderer;
+    this.objects.clear();
+    this.populate();
+    for (const [id, v] of this.visuals) v.object.visible = shown.get(id) ?? v.object.visible;
+    for (const g of this.world.groundTargets) if (g.destroyed) this.groundTargetDestroyed(g.id);
+  }
 
   /** Put everything where it starts; aircraft still to appear are hidden. */
   populate(): void {

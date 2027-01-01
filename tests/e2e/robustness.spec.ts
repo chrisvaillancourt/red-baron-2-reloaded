@@ -103,11 +103,11 @@ test('a mid-flight error launched from the menus shows only the interrupted card
   expect(await page.locator('.rb-toast').count()).toBe(0);
 });
 
-test('survives a WebGL context loss that the browser restores', async ({ page }) => {
-  const errors = collectErrors(page, [/CONTEXT_LOST_WEBGL/i, /context lost/i]);
+test('survives a lost graphics device by building a new renderer', async ({ page }) => {
+  const errors = collectErrors(page, [/CONTEXT_LOST_WEBGL/i, /context lost/i, /device lost/i]);
   await bootApp(page);
   await fly(page);
-  await page.evaluate(() => window.__rb2!.session!.simulateContextLoss(600));
+  await page.evaluate(() => window.__rb2!.session!.simulateContextLoss(true));
   await waitFrames(page);
   const lostAt = await page.evaluate(() => window.__rb2!.session!.time);
   await waitFlightClock(page, lostAt + 1); // simulation resumed
@@ -118,11 +118,11 @@ test('survives a WebGL context loss that the browser restores', async ({ page })
   expect(errors).toEqual([]);
 });
 
-test('ends the flight cleanly when the WebGL context never comes back', async ({ page }) => {
+test('ends the flight cleanly when no new renderer can start', async ({ page }) => {
   collectErrors(page);
   await bootApp(page);
   await fly(page);
-  await page.evaluate(() => window.__rb2!.session!.simulateContextLoss(null));
+  await page.evaluate(() => window.__rb2!.session!.simulateContextLoss(false));
   const r = await settled(page);
   expect(r.error).toContain('graphics device');
   await expect(page.locator('#rb-flight-error')).toBeVisible();

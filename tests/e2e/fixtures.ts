@@ -93,7 +93,8 @@ export const test = base.extend<object, { browser: Browser }>({
 
 /** Boot the app for service-launched flights without depending on the menu layout. */
 export async function bootApp(page: Page): Promise<void> {
-  await page.goto('/');
+  // E2E_RENDERER=webgpu|webgl forces one of WebGPURenderer's backends (src/render/gpuRenderer.ts).
+  await page.goto(process.env.E2E_RENDERER ? `/?renderer=${process.env.E2E_RENDERER}` : '/');
   await page.waitForFunction(() => !!window.__rb2?.services, undefined, { timeout: 30_000 });
 }
 
