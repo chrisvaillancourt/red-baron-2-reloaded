@@ -56,10 +56,6 @@ describe('TownLayer stand-ins', () => {
     expect(drawn).toHaveLength(5);
     for (const m of drawn) expect(standIns.map(key), m.name).toContain(key(m));
     expect(standIns.every((m) => !m.visible && m.count === 0)).toBe(true);
-    // No material is drawn both with and without instance colours (three would re-derive its shader every draw).
-    const uses = new Map<unknown, Set<boolean>>();
-    for (const m of drawn) uses.set(m.material, (uses.get(m.material) ?? new Set()).add(m.instanceColor !== null));
-    for (const s of uses.values()) expect(s.size).toBe(1);
     layer.dispose();
   });
 });

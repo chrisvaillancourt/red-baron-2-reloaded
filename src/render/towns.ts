@@ -160,11 +160,6 @@ export class TownLayer {
   /** Ruins share the wall look without windows (their walls are broken stubs). */
   private readonly ruinMat = new MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   /**
-   * Ruined churches have no instance colours, so they get their own copy: one material drawn both with and
-   * without them makes three re-derive its shader for every draw.
-   */
-  private readonly ruinedChurchMat = this.ruinMat.clone();
-  /**
    * A hidden, empty stand-in of each kind of mesh a tile can hold (geometry, material, instance colours, shadows),
    * so that warming up the shaders (`prewarm.ts`) builds every pipeline the tiles can need. Without them, a tile
    * that came in flight with the first church or ruined church in range built its pipelines in a frame of the
@@ -174,7 +169,7 @@ export class TownLayer {
 
   /** Lit materials, for renderer-wide shading such as cloud shadows. */
   litMaterials(): Material[] {
-    return [this.wallMat, this.roofMat, this.churchMat, this.ruinMat, this.ruinedChurchMat];
+    return [this.wallMat, this.roofMat, this.churchMat, this.ruinMat];
   }
   private date: string;
   /** Tile placement runs in a worker: a city tile takes longer than a frame has to spare. */
@@ -291,7 +286,7 @@ export class TownLayer {
       [this.roofGeo, this.roofMat, true, true],
       [this.ruinGeo, this.ruinMat, true, true],
       [this.churchGeo, this.churchMat, false, false],
-      [this.ruinGeo, this.ruinedChurchMat, false, false],
+      [this.ruinGeo, this.ruinMat, false, false],
     ];
   }
 
