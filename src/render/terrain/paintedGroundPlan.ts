@@ -197,22 +197,24 @@ export class PaintPlan {
 
   private markStale(k: number, r: TexelRect): void {
     const l = this.L[k];
-    if (!l.ready) return; // all of it is pending anyway
     const B = this.block;
+    // A block still to be painted (a level being repainted) needs nothing more; one already painted is stale.
+    const pending = (bx: number, bz: number) =>
+      l.pending.some((p) => p.x0 <= bx * B && p.z0 <= bz * B && p.x1 >= bx * B + B && p.z1 >= bz * B + B);
     for (let bx = Math.floor(r.x0 / B); bx * B < r.x1; bx++)
-      for (let bz = Math.floor(r.z0 / B); bz * B < r.z1; bz++) l.stale.add(blockKey(bx, bz));
+      for (let bz = Math.floor(r.z0 / B); bz * B < r.z1; bz++) if (!pending(bx, bz)) l.stale.add(blockKey(bx, bz));
   }
 
   /**
    * Repaint the ground in [x0, x1] × [z0, z1] (metres) in levels `finest` to `coarsest` whose window it overlaps. In a
-   * readable level it is repainted in whole blocks while the old picture is read; a level not yet readable is
-   * repainted whole anyway.
+   * readable level it is repainted in whole blocks while the old picture is read; in a level being repainted, the blocks
+   * it has already painted are marked likewise, for once it is readable.
    */
   invalidate(x0: number, z0: number, x1: number, z1: number, finest = 0, coarsest = this.levels - 1): void {
     const n = this.size;
     for (let k = Math.max(0, finest); k <= Math.min(coarsest, this.levels - 1); k++) {
       const l = this.L[k];
-      if (!l.at || !l.ready) continue;
+      if (!l.at) continue;
       const T = this.texel * 2 ** k;
       const r = clip({ x0: Math.floor(x0 / T), z0: Math.floor(z0 / T), x1: Math.ceil(x1 / T), z1: Math.ceil(z1 / T) }, l.at, n);
       if (r) this.markStale(k, r);

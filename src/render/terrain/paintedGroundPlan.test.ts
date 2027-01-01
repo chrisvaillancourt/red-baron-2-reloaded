@@ -282,6 +282,30 @@ describe('PaintPlan', () => {
     for (let i = 1; i < d0.length; i++) expect(d0[i]).toBeGreaterThanOrEqual(d0[i - 1] - 2 * plan.block);
   });
 
+  it('a rectangle invalidated while its level is repainted after a jump is repainted where that was already done', () => {
+    const { plan, run } = recordPlan(64, 1, 4);
+    run(0, 0);
+    run(10_000, 0, 64 * 20); // a jump: the first 20 rows repainted
+    expect(plan.finestReady).toBe(1);
+    const w = plan.window(0);
+    // A chunk swapped over rows 0-9 (done) and 30-39 (not yet).
+    plan.invalidate(w.x, w.z, w.x + 8, w.z + 10);
+    plan.invalidate(w.x, w.z + 30, w.x + 8, w.z + 40);
+    const rest = run(10_000, 0, Infinity);
+    expect(plan.finestReady).toBe(0);
+    // The done rows are painted again; the rows still pending are painted once.
+    const over = (z0: number, z1: number) => rest.filter((t) => t.rect.z0 < w.z + z1 && t.rect.z1 > w.z + z0);
+    expect(over(0, 10).length).toBeGreaterThan(0);
+    const rows30 = over(30, 40).reduce(
+      (s, t) =>
+        s +
+        Math.max(0, Math.min(t.rect.z1, w.z + 40) - Math.max(t.rect.z0, w.z + 30)) *
+          Math.max(0, Math.min(t.rect.x1, w.x + 8) - Math.max(t.rect.x0, w.x)),
+      0,
+    );
+    expect(rows30).toBe(8 * 10);
+  });
+
   it('a jump after stale blocks forgets them and repaints the level whole', () => {
     const { plan, run } = recordPlan();
     run(0, 0);
