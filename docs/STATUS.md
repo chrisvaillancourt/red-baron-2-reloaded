@@ -27,8 +27,6 @@ that changes Now or Next. History: [STATUS-ARCHIVE](STATUS-ARCHIVE.md).
 
 Each waits for the owner's word:
 
-- **Merge:** three r188, on `build/three-r188`, once the owner agrees with the pictures. It needs the shadow fix there. Full e2e and
-  `perf:flight` pass, and frame times match r186. Every other dependency is current.
 - **Defer:** the bugs found during and after the refactors, H-35 to H-42, H-44 and H-45, each until its trigger.
 
 Other open contracts: [BACKLOG](BACKLOG.md). Visual follow-ups from the visuals pass are parked as H-32 to H-34 in
