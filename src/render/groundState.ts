@@ -3,23 +3,24 @@
  * day and weather alone, so the same day always looks the same, and used only by the renderer (the AI, spotting and
  * the sim never read it).
  *
- * Snow lies on the days of the war's known cold spells (the curated table below): the snow of late February 1916,
+ * Snow lies on the days of the war's known cold spells (the curated table below): 12 February to 6 March 1916,
  * the Ancre's first snow in November 1916, the great frost of January and February 1917, the Arras snowstorms of
- * April 1917 and the hard winter of December 1917. A winter outside the war gets two spells chosen by an integer
- * hash of its year, of the same kind. After a spell the snow thaws over a week: patchy and wet.
+ * April 1917 and the hard winter of December 1917 into January 1918. A winter outside the war gets two spells chosen
+ * by an integer hash of its year, of the same kind. After a spell the snow thaws over a week, wet and grey, thinning
+ * everywhere at once.
  */
 import type { TimeOfDay, Weather } from '../core/types';
 
 export interface GroundState {
   /** Snow lying, 0 none .. 1 a full cover over fields. */
   snow: number;
-  /** How far a lying cover has thawed, 0 fresh .. 1 nearly gone: patches, wet and grey. */
+  /** How far a lying cover has thawed, 0 fresh .. 1 nearly gone: thinner, wet and grey. */
   thaw: number;
   /** Hoar frost on grass and plow, 0..1, on clear winter mornings without snow. */
   frost: number;
-  /** Surface wetness, 0 dry .. 1 streaming: darker soil and glints of water. */
+  /** Surface wetness, 0 dry .. 1 streaming: darker soil and puddles on the roads. */
   wet: number;
-  /** Soil saturation, 0 .. 1: standing water in hollows, shell holes and the trench belt. */
+  /** Soil saturation, 0 .. 1: how full of water the bottoms of shell holes and the trench cuts are. */
   sodden: number;
 }
 

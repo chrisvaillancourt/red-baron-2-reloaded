@@ -257,11 +257,13 @@ from the ends of its rows (`ends`), so hedges still stand on the painted edges.
   field up to 6% bluer).
   Past a 20 m footprint the crop textures are skipped (`coarseKind`).
 * The day's ground (`groundStateFor(date, timeOfDay, weather)`, pure, tested): snow lies on the war's known cold spells
-  (late February 1916, the Ancre's first snow of 17–21 November 1916, the great frost of 19 January to 15 February
-  1917, the Arras snowstorms of 8–11 April 1917, 12 December 1917 to 14 January 1918): 30 to 43 days of the war's
-  three winters, with the thaws; a winter outside the war gets two short spells from an integer hash of its year.
-  After a spell it thaws over a week, grey and wet, thinning everywhere until the ground shows through (`melt`: a
-  little sooner on dark plowed soil than on pasture).
+  (12 February to 6 March 1916, the Ancre's first snow of 17–21 November 1916, the great frost of 19 January to
+  15 February 1917, the Arras snowstorms of 8–11 April 1917, 12 December 1917 to 14 January 1918). Counting every day
+  with any snow, thaws included, from July to June, the war's three winters have 31, 58 and 41 snowy days (1915–16,
+  1916–17 and 1917–18; 1916–17 includes 11 in April 1917), and 30, 51 and 39 with more than a fifth of a full cover
+  (`snow > 0.2`). A winter outside the war gets two short spells from an integer hash of its year: 14 to 36 days with
+  snow, November to March, over the winters of 1850 to 2100. After a spell it thaws over a week, grey and wet,
+  thinning everywhere until the ground shows through (`melt`: a little sooner on dark plowed soil than on pasture).
   Hoar frost whitens clear winter mornings without snow. Wetness comes from the month (dry summers, sodden autumns)
   and the overcast (heavy, low, murky cloud counts as rain); `sodden` is how full the shell holes and trenches are.
   The world renderer passes it with the sun's direction in `setEnvironment`; a change repaints the painted levels.
@@ -271,8 +273,9 @@ from the ends of its rows (`ends`), so hedges still stand on the painted edges.
   take snow too (`roofSnow` in `facades.ts`, 0 on Low), and so do churches, the hangars, huts and tents of aerodromes,
   hedges, streets and roads (`SnowTopMaterial` in `snowTop.ts`, on upward faces, so not on walls or the steep spires,
   and thinner where it is trodden). Trees don't yet.
-* Wet ground: soil darkens by up to about a third (grass by a tenth) once the month or the rain makes it wetter than
-  a dry month's damp, and puddles lie on roads. Water stands only in the bottoms of shell holes, darker and glossier
+* Wet ground: bare soil (plow, roads, churned ground) darkens by up to 18% and grass by about a tenth once the month
+  or the rain makes it wetter than a dry month's damp, a damp hollow in a field by up to 14% more, and puddles lie on
+  roads (the painted ones; the road ribbons near the camera have none). Water stands only in the bottoms of shell holes, darker and glossier
   (through `tWater`, so it shows the sky at a shallow angle) as the ground is sodden, and in the trench cuts; fields,
   furrows and hollows hold none. A dry summer leaves shell holes emptier than before.
 * Only the renderer reads any of it: the AI, spotting and the sim are unchanged. So on Medium and up a player sees
@@ -404,4 +407,4 @@ The QA rig logs per-subsystem CPU (`WorldRendererImpl.lastCpu`) and the program 
 ## Known gaps
 * Front-line trench network is drawn in the shader around the *current* line only; abandoned trench systems appear as craters.
 * Rivers narrower than the mask texel are drawn as partial-coverage water beyond ribbon range (~2.6 km), so they read slightly wide but no longer bead.
-* No snow cover or wet-weather ground darkening.
+* Trees carry no snow, and water at the wet front has no muddy rim (H-75).

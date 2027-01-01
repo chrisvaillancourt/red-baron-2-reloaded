@@ -35,7 +35,7 @@ describe('groundStateFor: snow', () => {
     }
   });
 
-  it('turns patchy as it thaws, then goes', () => {
+  it('thins as it thaws, then goes', () => {
     const lying = groundStateFor('1917-02-10', 'midday', fair);
     const thaw = groundStateFor('1917-02-18', 'midday', fair);
     expect(thaw.thaw).toBeGreaterThan(0.3);
@@ -103,7 +103,7 @@ describe('groundStateFor: wetness', () => {
 });
 
 describe('groundStateFor: standing water', () => {
-  it('fills hollows and shell holes in a wet autumn or a thaw, not after a summer shower', () => {
+  it('fills shell holes and trenches in a wet autumn or a thaw, not after a summer shower', () => {
     expect(groundStateFor('1917-10-25', 'midday', rain).sodden).toBeGreaterThan(0.8);
     expect(groundStateFor('1917-02-18', 'midday', fair).sodden).toBeGreaterThan(0.7);
     expect(groundStateFor('1917-07-15', 'midday', rain).sodden).toBeLessThan(0.3);
