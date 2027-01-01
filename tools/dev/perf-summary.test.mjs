@@ -286,6 +286,7 @@ test('fills in each mode defaults and refuses options for another mode', () => {
     ['layers', { seconds: '30' }, /--seconds is for flight/],
     ['layers', { graphics: 'epic' }, /--graphics/],
     ['counts', { renderer: 'webgl2' }, /--renderer must be webgpu or webgl/],
+    ['layers', { ground: 'flat' }, /--ground must be computed or painted/],
     ['flight', { seconds: '2' }, /--seconds/],
     ['flight', { runs: '1.5' }, /--runs/],
     ['layers', { size: '1512' }, /--size/],
@@ -296,6 +297,7 @@ test('fills in each mode defaults and refuses options for another mode', () => {
   assert.equal(parseOptions('layers', { slow: '20' }, VIEWS).slow, 20);
   assert.equal(parseOptions('flight', {}, VIEWS).renderer, undefined);
   for (const mode of ['flight', 'counts', 'layers']) assert.equal(parseOptions(mode, { renderer: 'webgl' }, VIEWS).renderer, 'webgl');
+  for (const mode of ['flight', 'counts', 'layers']) assert.equal(parseOptions(mode, { ground: 'computed' }, VIEWS).ground, 'computed');
   // Counts has always ignored these, and scripts may still pass them.
   const counts = parseOptions('counts', { seconds: '30', runs: '1', size: '1280x720', 'pixel-ratio': '1' }, VIEWS);
   assert.equal(counts.error, undefined);

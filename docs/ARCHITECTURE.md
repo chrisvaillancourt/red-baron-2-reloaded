@@ -181,7 +181,8 @@ replacement for regression server isolation.
 its own dev server. Limits are in `tools/playtest/perf-limits.json`; exit 0 is within them,
 1 over, 2 could not measure (which is never a pass). `--renderer webgpu` or `--renderer webgl` forces
 a backend (the game's `?renderer=`); without it the game picks, as it does for a player, so run
-both before calling a change of renderer done.
+both before calling a change of renderer done. `--ground computed` draws the ground pattern for every pixel, as before
+the painted ground (visuals plan step 3; the game's `?ground=`).
 
 - **`pnpm perf:flight`** (a minute; needs a GPU): the player flies a seeded twelve-aircraft
   dogfight, invulnerable, firing and changing views. It times the work inside every animation
@@ -264,7 +265,9 @@ pixel doesn't dominate). `--max-diff <n>` exits 1 when more than 0.1% of a scene
 than `n` levels, and 2 when a scene couldn't be compared, including when either picture is blank. `--film <scene>` writes
 one MP4 of both builds, one above the other, stepped at 30 frames a second on the held clock, and a
 few stills for a pull request; it says how many frames came out identical. `--after-renderer webgpu|webgl`
-forces the after build's backend, and its label says so. The full picture set takes
+forces the after build's backend, and its label says so; `--before-renderer` does so for the before build, and
+`--before-ground` and `--after-ground computed|painted` set the game's `?ground=`, so one checkout can be compared with
+itself. The full picture set takes
 about 80 s with a GPU. `--list` shows the scenes, and
 `--scenes` picks them by name or tag.
 
