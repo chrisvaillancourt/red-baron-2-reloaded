@@ -58,6 +58,7 @@ import { createTerrainNodeMaterial, type TerrainNodeMaterial } from './terrain/t
 import { createDetailTexture } from './terrain/detailTexture';
 import { TerrainSystem } from './terrain/terrainSystem';
 import { TownLayer } from './towns';
+import { HedgeLayer } from './hedgerows';
 import { TreeLayer } from './trees';
 import { terrainHeightAt } from '../world/terrain';
 
@@ -114,6 +115,7 @@ export class WorldRendererImpl implements WorldRenderer {
   private readonly sea = new Sea();
   private readonly towns: TownLayer;
   private readonly trees: TreeLayer;
+  private readonly hedges: HedgeLayer;
   private readonly aerodromes: AerodromeLayer;
   private readonly clouds: CloudLayer;
   private readonly cloudShadows = new CloudShadows();
@@ -238,6 +240,8 @@ export class WorldRendererImpl implements WorldRenderer {
     this.scene.add(this.towns.group);
     this.trees = new TreeLayer(this.date, this.quality);
     this.scene.add(this.trees.group);
+    this.hedges = new HedgeLayer(this.date, this.quality);
+    this.scene.add(this.hedges.group);
     this.aerodromes = new AerodromeLayer(this.date);
     this.scene.add(this.aerodromes.group);
     this.clouds = new CloudLayer(this.quality);
@@ -315,9 +319,11 @@ export class WorldRendererImpl implements WorldRenderer {
       this.terrainMaterial.setMask(this.mask.texture, this.mask.rect);
       this.towns.setDate(date);
       this.trees.setDate(date);
+      this.hedges.setDate(date);
       this.aerodromes.setDate(date);
     }
     this.trees.setSeason(seasonOf(date).name);
+    this.hedges.setSeason(seasonOf(date).name);
     this.clouds.setWeather(weather, this.sunDirection, overcast);
     this.cloudShadows.setWeather(weather, this.sunDirection, overcast);
     this.effects.setWind(weather.wind);
@@ -387,6 +393,7 @@ export class WorldRendererImpl implements WorldRenderer {
     }
     T('towns', () => this.towns.update(cam));
     T('trees', () => this.trees.update(cam));
+    T('hedges', () => this.hedges.update(cam));
     T('rivers', () => this.rivers.update(cam));
     T('roads', () => this.roads.update(cam));
     this.aerodromes.update(dt, this.weather);
@@ -493,14 +500,19 @@ export class WorldRendererImpl implements WorldRenderer {
     setGroundTargetDestroyed(obj);
   }
 
-  /** Resolves once terrain, near trees and town tiles around the camera have streamed in, or when disposed (loading screens keep calling update()). */
+  /**
+   * Resolves once terrain, near trees, the town tiles within `townDetailDistance` and the near hedgerow cells
+   * around the camera have streamed in, or when disposed (loading screens keep calling update()). Farther town
+   * tiles and hedges follow in the first seconds of flight, nearest first.
+   */
   async whenReady(): Promise<void> {
     await this.terrain.whenReady();
     await this.craterGrids.whenReady();
     await new Promise<void>((resolve) => {
       const t0 = performance.now();
       const check = () => {
-        if ((this.trees.pendingCount === 0 && this.towns.pendingCount === 0) || performance.now() - t0 > 8000) resolve();
+        const ready = this.trees.pendingCount === 0 && this.towns.nearPendingCount === 0 && this.hedges.nearPendingCount === 0;
+        if (ready || performance.now() - t0 > 8000) resolve();
         else setTimeout(check, 40);
       };
       check();
@@ -556,6 +568,7 @@ export class WorldRendererImpl implements WorldRenderer {
       cpu: Object.fromEntries(Object.entries(this.timings).map(([k, v]) => [k, Math.round(v * 100) / 100])),
       trees: {
         ...this.trees.takePerf(),
+        ...this.hedges.takePerf(),
         townBuildMax: this.towns.buildMaxMs,
         frameMax: this.frameTimes.length ? Math.max(...this.frameTimes) : 0,
       },
@@ -573,6 +586,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.craterGrids.dispose();
     this.terrain.dispose();
     this.trees.dispose();
+    this.hedges.dispose();
     this.towns.dispose();
     this.envTarget?.dispose();
     this.pmrem.dispose();

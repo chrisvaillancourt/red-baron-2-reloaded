@@ -9,7 +9,7 @@
  * stays live in the material (`groundGrain`), as step 3 plans.
  *
  * The hash and noise functions are the GLSL ones, so fields and craters stay where they are. The field layout
- * (`fieldLayout`) hashes with integers, as FIELD_GLSL does, so that every card draws the same fields. The primitives are
+ * (`fieldLayout`) hashes with integers, so that every card draws the same fields. The primitives are
  * real shader functions (`setLayout`); the pattern's sections are TypeScript functions that emit their code into
  * the caller's shader function.
  */
@@ -208,8 +208,8 @@ export const tvoronoi = Fn(([x]: [V2]) => {
 }).setLayout({ name: 'tvoronoi', type: 'vec4', inputs: [{ name: 'x', type: 'vec2' }] });
 
 // ---------------------------------------------------------------------------------------------------------
-// The field layout (furlongs, fields, edges, pasture, hedges): FIELD_GLSL in the GLSL material, and
-// src/world/fields.ts on the processor, which places hedgerows on the painted lines. Everything that decides
+// The field layout (furlongs, fields, edges, pasture, hedges). src/world/fields.ts repeats it on the processor,
+// to place hedgerows on the painted lines. Everything that decides
 // a furlong or a field comes from 32-bit integer hashes, which every card computes bit for bit, and strips
 // turn about their furlong's own corner, so what a card may round differently moves a line by millimetres.
 
@@ -320,7 +320,7 @@ export interface FieldInfo {
   hedge: Node<'bool'>;
 }
 
-/** GLSL `fieldLayout` (FIELD_GLSL): emits its code into the caller's shader function. */
+/** The field at a place: emits its code into the caller's shader function. */
 export function fieldLayout(p: V2, flanders: F): FieldInfo {
   // --- furlongs (districts): one orientation and strip width each
   const p26 = p.mul(1 / 2600).toVar();

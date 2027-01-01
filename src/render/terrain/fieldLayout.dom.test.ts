@@ -1,7 +1,7 @@
 /**
  * The TSL field layout (groundPattern.ts `fieldLayout`, drawn by three's WebGPU renderer on its WebGL 2 fallback in
  * headless Chrome) and its copy in src/world/fields.ts, which places the hedgerows, must agree: a change to either
- * alone fails here. FIELD_GLSL, the GLSL material's copy, has the same test on the villages branch.
+ * alone fails here.
  */
 import { FloatType, RenderTarget } from 'three';
 import { floor, Fn, screenCoordinate, smoothstep, uniform, vec2, vec4 } from 'three/tsl';

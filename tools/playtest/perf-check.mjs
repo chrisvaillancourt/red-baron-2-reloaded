@@ -38,7 +38,7 @@ import { createServer } from 'vite';
 import { automationLaunchOptions, disableGamepads, waitForFlightReady } from './browser-automation.mjs';
 import { busyThreads, readTrace, START_MARK, startTrace } from './chrome-trace.mjs';
 import { graphicsProbe } from './graphics-probe.mjs';
-import { measureLayers as drawLayers, settleView, VIEWS, WOODS } from './perf-page.mjs';
+import { HEDGES, measureLayers as drawLayers, settleView, VIEWS, WOODS } from './perf-page.mjs';
 import {
   blindProbe,
   formatLayers,
@@ -216,7 +216,7 @@ async function measureCounts(browser, url, { graphics, view, shoot }) {
   try {
     const views = {};
     for (const name of VIEWS) {
-      views[name] = await page.evaluate(settleView, { name, woods: WOODS, timeoutMs: SETTLE_MS });
+      views[name] = await page.evaluate(settleView, { name, woods: WOODS, hedges: HEDGES, timeoutMs: SETTLE_MS });
       await shoot?.(page, name);
     }
     await page.evaluate(async () => {
@@ -270,7 +270,7 @@ async function measureLayers(browser, url, { graphics, view, views, slow, shoot 
     const cdp = slow > 1 ? await context.newCDPSession(page) : null;
     const out = {};
     for (const name of views) {
-      const counted = await page.evaluate(settleView, { name, woods: WOODS, timeoutMs: SETTLE_MS });
+      const counted = await page.evaluate(settleView, { name, woods: WOODS, hedges: HEDGES, timeoutMs: SETTLE_MS });
       await shoot?.(page, name);
       await cdp?.send('Emulation.setCPUThrottlingRate', { rate: slow });
       try {

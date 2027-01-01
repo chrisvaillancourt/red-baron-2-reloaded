@@ -2,7 +2,8 @@
 
 Goal (owner, 2027-01-01): make the game look amazing. The owner also decided that day to move to WebGPU before writing new
 effects, so that no shader is written twice. This plan says what holds the picture back, what to build and in what order. Done so far:
-step 1. How the renderer works now: [world.md](world.md).
+step 1, the villages and hedgerows of step 6, most of step 8 (finer models and cockpits, but no sunlight through the wings, oil or torn fabric), and the
+replay and photo mode of step 9. How the renderer works now: [world.md](world.md).
 
 ## What holds the picture back
 
@@ -200,7 +201,10 @@ together with step 6, in the scenery batches.
 
 ### 6. Ground
 
-Hedgerows and tree lines, real tree shapes, field and soil textures, villages built around streets, and snow and wet ground.
+**Done: villages, towns and hedgerows** (D-147). Houses stand along streets and around blocks, with gardens behind them, and real hedges grow along the
+field edges that the ground already showed.
+
+Still to do: real tree shapes, field and soil textures, and snow and wet ground.
 Textures come from our own Blender pipeline, which ends D-029's "no texture assets". Also fixes the stepped crater walls (H-32).
 Because the ground is painted once, a richer pattern costs little per frame.
 
