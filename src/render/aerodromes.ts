@@ -135,8 +135,8 @@ function mownTexture(): CanvasTexture {
   return t;
 }
 
-/** Bessonneau hangar: wooden frame with a canvas roof of shallow arched profile. */
-function bessonneauGeometry(): BufferGeometry {
+/** Bessonneau hangar: wooden frame with a canvas roof of shallow arched profile. Its faces look outward: inside out, it shades itself. */
+export function bessonneauGeometry(): BufferGeometry {
   const w = 20,
     d = 24,
     wallH = 3.2,
@@ -156,13 +156,13 @@ function bessonneauGeometry(): BufferGeometry {
   for (let i = 0; i < prof.length - 1; i++) {
     const [x0, y0] = prof[i];
     const [x1, y1] = prof[i + 1];
-    pos.push(x0, y0, -d / 2, x1, y1, -d / 2, x1, y1, d / 2, x0, y0, -d / 2, x1, y1, d / 2, x0, y0, d / 2);
+    pos.push(x0, y0, -d / 2, x1, y1, d / 2, x1, y1, -d / 2, x0, y0, -d / 2, x0, y0, d / 2, x1, y1, d / 2);
   }
   // Back wall (closed) as a fan.
   for (let i = 1; i < prof.length - 1; i++) {
     const [x0, y0] = prof[i];
     const [x1, y1] = prof[i + 1];
-    pos.push(0, 0, -d / 2, x1, y1, -d / 2, x0, y0, -d / 2);
+    pos.push(0, 0, -d / 2, x0, y0, -d / 2, x1, y1, -d / 2);
   }
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
