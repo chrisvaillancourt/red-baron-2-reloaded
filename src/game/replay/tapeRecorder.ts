@@ -5,10 +5,9 @@
  */
 import type { BombView, BulletView, CombatSystem, EventBus } from '../../core/interfaces';
 import type { AircraftEntity, GameEvent } from '../../core/types';
-import { crewStations } from '../../data/crew';
 import { getStationAim } from '../../sim';
 import { encodeEvent, OUTCOMES, recordedEventType, type EventFields } from './eventCodec';
-import { AIR_STEP, DAMAGE_ZONE_KEYS, FLAG, FlightTape, G_STEP, SAMPLE_HZ, type TapeCast, type TapeSizes } from './tape';
+import { AIR_STEP, aimStations, DAMAGE_ZONE_KEYS, FLAG, FlightTape, G_STEP, SAMPLE_HZ, type TapeCast, type TapeSizes } from './tape';
 import type { SessionWorld } from '../world';
 
 /** What the recorder reads of a flight: SimCore has it. */
@@ -99,8 +98,8 @@ export class TapeRecorder {
   private nextSample = 0;
   private lastSample = 0;
   private readonly unsub: () => void;
-  /** Station lists, by aircraft slot (crewStations allocates). */
-  private readonly stations: ReturnType<typeof crewStations>[];
+  /** Gun stations, by aircraft slot (crewStations allocates). */
+  private readonly stations: ReturnType<typeof aimStations>[];
 
   constructor(
     private readonly source: TapeSource,
@@ -111,7 +110,7 @@ export class TapeRecorder {
     cast.aircraft.forEach((a, i) => this.slotOf.set(a.id, i));
     this.present = new Uint8Array(cast.aircraft.length);
     this.fired = new Uint16Array(cast.aircraft.length);
-    this.stations = cast.aircraft.map((a) => crewStations(a.spec).filter((s) => s.id !== 'pilot'));
+    this.stations = cast.aircraft.map((a) => aimStations(a.spec));
     this.unsub = source.bus.onAny((e) => this.onEvent(e));
     this.sample();
   }
@@ -196,20 +195,18 @@ export class TapeRecorder {
     for (let k = 0; k < tape.engines; k++) tape.engineDamage[i * tape.engines + k] = u8(ac.damage.engines?.[k] ?? ac.damage.zones.engine);
   }
 
-  /** The first manned gun station's aim (the one a model swings), in world axes. */
+  /** Each gun station's aim, in world axes (0, 0, 0 while the station is idle). */
   private writeAim(i: number, s: number, ac: AircraftEntity): void {
     const tape = this.tape;
-    tape.aimStation[i] = 0;
-    tape.aim[i * 3] = tape.aim[i * 3 + 1] = tape.aim[i * 3 + 2] = 0;
     const list = this.stations[s];
+    const at = i * tape.stations * 3;
+    tape.aim.fill(0, at, at + tape.stations * 3);
     for (let k = 0; k < list.length; k++) {
-      const w = getStationAim(ac, list[k].id);
+      const w = getStationAim(ac, list[k]);
       if (!w) continue;
-      tape.aimStation[i] = k + 1;
-      tape.aim[i * 3] = q8(w.x);
-      tape.aim[i * 3 + 1] = q8(w.y);
-      tape.aim[i * 3 + 2] = q8(w.z);
-      return;
+      tape.aim[at + k * 3] = q8(w.x);
+      tape.aim[at + k * 3 + 1] = q8(w.y);
+      tape.aim[at + k * 3 + 2] = q8(w.z);
     }
   }
 

@@ -574,7 +574,7 @@ once, so a frame allocates nothing (`tape.test.ts` counts the garbage collection
 - Frames, 20 a second of flight time: each aircraft's position, orientation, velocity and
   angular velocity, engine rpm, airspeed, angle of attack, sideslip and g, fuel, controls, the
   guns fired since the last frame,
-  the first manned gun station's aim, damage by zone, fire and smoke, crew, engines, bombs
+  each gun station's aim, damage by zone, fire and smoke, crew, engines, bombs
   aboard, outcome and whether it is in play; balloons' position and state; ground targets'
   state; where the frame's bombs in flight are in the bomb ring.
 - Tracers: each as it left the gun, and the frame by which it had ended (within one frame).
@@ -584,7 +584,8 @@ once, so a frame allocates nothing (`tape.test.ts` counts the garbage collection
   bombs come first, about 6 MB. The bomb ring has room for every bomb aboard at take-off to fall
   for 45 s (`BOMB_FALL_S`; at least 16,384 records, at most 8 MB), so a raid keeps all its bombs:
   five Breguets' 160 take about 5.5 MB. The frame ring gets the rest, up to 15 minutes
-  (`WINDOW_S`). An aircraft takes about 60 bytes a frame, so a dogfight of five keeps 15 minutes
+  (`WINDOW_S`). A single-seater takes about 60 bytes a frame (3 more for each gun station of the
+  flight's most crewed aircraft), so a dogfight of five keeps 15 minutes
   in about 5.5 MB of frames, about 20 aircraft still fit 15 minutes, and 30 get about 11. Each ring drops its oldest records first, and
   `startTime` is the first moment all of them still cover.
 

@@ -3,7 +3,7 @@
  * typed arrays sized once when the flight starts (docs/game.md "Replay and photo mode").
  *
  * Four rings, each dropping its oldest records first:
- * - frames: per aircraft, pose, velocity, engine, controls, guns fired, gunner's aim, damage,
+ * - frames: per aircraft, pose, velocity, engine, controls, guns fired, each gunner's aim, damage,
  *   fire, crew, bombs aboard and outcome; per balloon and ground target, their state; where the
  *   frame's bombs in flight start in the bomb ring;
  * - events: the game events that set off effects and sounds (eventCodec.ts);
@@ -14,7 +14,8 @@
  * With many aircraft the frame ring is shortened to stay inside the budget.
  */
 import type { WorldQuery } from '../../core/interfaces';
-import type { AircraftEntity, BalloonEntity, GroundTargetEntity, MissionDefinition } from '../../core/types';
+import type { AircraftEntity, AircraftSpec, BalloonEntity, CrewStationId, GroundTargetEntity, MissionDefinition } from '../../core/types';
+import { crewStations } from '../../data/crew';
 import type { EventFields } from './eventCodec';
 
 export const SAMPLE_HZ = 20;
@@ -100,6 +101,15 @@ const EVENT_BYTES = 8 + 1 + 4 + 4 + 1 + 1 + 4 + 12;
 const TRACER_BYTES = 8 + 12 + 12 + 4 + 1 + 8;
 const BOMB_BYTES = 12 + 12 + 1 + 4 + 4 + 1 + 4;
 
+/** The crew stations whose aim the tape keeps: every one but the pilot's, in `crewStations` order. */
+export function aimStations(spec: AircraftSpec): CrewStationId[] {
+  return crewStations(spec)
+    .filter((st) => st.id !== 'pilot')
+    .map((st) => st.id);
+}
+function stationsOf(cast: TapeCast): number {
+  return Math.max(0, ...cast.aircraft.map((a) => aimStations(a.spec).length));
+}
 function storesOf(cast: TapeCast): number {
   return Math.max(0, ...cast.aircraft.map((a) => a.spec.bombs?.length ?? 0));
 }
@@ -112,9 +122,9 @@ function enginesOf(cast: TapeCast): number {
   return Math.max(0, ...cast.aircraft.map(engineSlots));
 }
 function aircraftBytes(cast: TapeCast): number {
-  // pos 12, quat 8, vel 6, spin 6, rpm 2, speed 2, fuel 1, controls 4, guns 2, aim 3 + station 1, zones, flags 2, outcome 1,
-  // angle of attack, sideslip and g 6.
-  return 56 + ZONE_COUNT + storesOf(cast) + enginesOf(cast);
+  // pos 12, quat 8, vel 6, spin 6, rpm 2, speed 2, fuel 1, controls 4, guns 2, zones, flags 2, outcome 1,
+  // angle of attack, sideslip and g 6, and 3 for each gun station's aim.
+  return 52 + 3 * stationsOf(cast) + ZONE_COUNT + storesOf(cast) + enginesOf(cast);
 }
 function frameBytes(cast: TapeCast): number {
   return 8 + 8 + 2 + cast.aircraft.length * aircraftBytes(cast) + cast.balloons.length * 14 + cast.groundTargets.length * 2;
@@ -124,6 +134,8 @@ export class FlightTape {
   readonly sizes: TapeSizes;
   readonly aircraftCount: number;
   readonly stores: number;
+  /** Aims kept per aircraft (the most gun stations of any). */
+  readonly stations: number;
   readonly engines: number;
   // Frames, indexed by slot = frame % sizes.frames.
   readonly time: Float64Array;
@@ -139,9 +151,8 @@ export class FlightTape {
   /** Angle of attack, sideslip (AIR_STEP rad) and load factor (G_STEP g): what the buffet sounds from. */
   readonly air: Int16Array;
   readonly guns: Uint16Array;
+  /** Per gun station (aimStations order), its aim in world axes; all 0 while it is idle. */
   readonly aim: Int8Array;
-  /** 1 + index into crewStations(spec) of the station whose aim `aim` holds; 0 for none. */
-  readonly aimStation: Uint8Array;
   readonly zones: Uint8Array;
   readonly flags: Uint16Array;
   readonly outcome: Uint8Array;
@@ -193,6 +204,7 @@ export class FlightTape {
     const n = sizes.frames;
     const a = (this.aircraftCount = cast.aircraft.length);
     this.stores = storesOf(cast);
+    this.stations = stationsOf(cast);
     this.engines = enginesOf(cast);
     this.time = new Float64Array(n);
     this.pos = new Float32Array(n * a * 3);
@@ -205,8 +217,7 @@ export class FlightTape {
     this.ctl = new Int8Array(n * a * 4);
     this.air = new Int16Array(n * a * 3);
     this.guns = new Uint16Array(n * a);
-    this.aim = new Int8Array(n * a * 3);
-    this.aimStation = new Uint8Array(n * a);
+    this.aim = new Int8Array(n * a * this.stations * 3);
     this.zones = new Uint8Array(n * a * ZONE_COUNT);
     this.flags = new Uint16Array(n * a);
     this.outcome = new Uint8Array(n * a);

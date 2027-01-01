@@ -1,5 +1,12 @@
-import { Group, Scene } from 'three';
+import { Group, Scene, Vector3 } from 'three';
 import { expect, it } from 'vitest';
+import { buildQuickMission } from '../../campaign';
+import { DEFAULT_SETTINGS } from '../../core/settings';
+import { QUICK_DEFAULTS } from '../../data/quickDefaults';
+import { getStationAim } from '../../sim';
+import { headlessModules } from '../autoplay';
+import { SimCore } from '../simCore';
+import { TapeRecorder } from './tapeRecorder';
 import { createBalloonVisual, syncBalloonVisual } from '../../render/objects/balloon';
 import { createGroundTargetVisual, setGroundTargetDestroyed } from '../../render/objects/groundTargets';
 import { ReplayScene } from './replayScene';
@@ -37,4 +44,42 @@ it('a jump back past an observer’s bail-out takes his parachute away', async (
     expect(player.balloons[0].observerBailed).toBe(false);
     expect(chutes()).toBe(0);
   }
+});
+
+it('each gun station turns its own gun: a Gotha’s dorsal gunner is not its nose gun', async () => {
+  const mission = buildQuickMission(
+    { ...QUICK_DEFAULTS, type: 'bombing', playerAircraft: 'gotha_gv', enemyAircraft: 'se5a', wingmen: 0 },
+    5000,
+  );
+  const sim = new SimCore(headlessModules, mission, () => DEFAULT_SETTINGS.realism);
+  sim.setPlayerStation('dorsal');
+  const rec = new TapeRecorder(sim);
+  for (let i = 0; i < 125; i++) {
+    sim.step(1 / 120);
+    rec.afterStep();
+  }
+  const flown = sim.world.player!;
+  const real = getStationAim(flown, 'dorsal');
+  expect(real).not.toBeNull();
+  expect(getStationAim(flown, 'nose')).toBeNull();
+  const player = new TapePlayer(rec.tape);
+  player.seek(rec.tape.endTime);
+  const laid: { station: string; world: Vector3 }[] = [];
+  const modules = {
+    preloadAircraftModels: async () => {},
+    createAircraftVisual: async () => ({
+      ...visual(),
+      setStationAim(station: string, body: Vector3) {
+        laid.push({ station, world: body.clone().applyQuaternion(player.player!.state.orientation) });
+      },
+    }),
+  };
+  const scene = new ReplayScene(modules as never, { scene: new Scene(), createGroundTargetVisual } as never, player, 'low');
+  await scene.load();
+  laid.length = 0;
+  scene.sync(0, null);
+  const dorsal = laid.filter((l) => l.station === 'dorsal');
+  expect(dorsal.length).toBe(1);
+  expect(dorsal[0].world.angleTo(real!)).toBeLessThan(0.02);
+  expect(laid.some((l) => l.station === 'nose' && l.world.angleTo(real!) < 0.02)).toBe(false);
 });

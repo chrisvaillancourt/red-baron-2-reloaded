@@ -6,7 +6,7 @@
  * wrecked target, a burnt balloon, smoke and craters. After a jump back, `rewind()` puts the scene
  * back: the effects are cleared, and each visual showing more than the new time had is made again.
  */
-import type { Object3D } from 'three';
+import { Quaternion, Vector3, type Object3D } from 'three';
 import type { AircraftVisual, WorldRenderer } from '../../core/interfaces';
 import type { AircraftEntity, GraphicsQuality } from '../../core/types';
 import type { GameModules } from '../moduleTypes';
@@ -14,7 +14,10 @@ import { DAMAGE_ZONE_KEYS } from './tape';
 import type { GunnerAim, TapePlayer } from './tapePlayer';
 
 type SceneModules = Pick<GameModules, 'preloadAircraftModels' | 'createAircraftVisual'>;
-const _target = { x: 0, y: 0, z: 0 };
+const _inv = new Quaternion();
+const _body = new Vector3();
+/** Where an idle gun is put: ahead, along the fuselage (the visual's own rest pose, within its arcs). */
+const REST = new Vector3(0, 0, -1);
 
 export class ReplayScene {
   readonly visuals = new Map<number, AircraftVisual>();
@@ -22,6 +25,8 @@ export class ReplayScene {
   /** The most damage each visual has shown, by tape slot and zone, and whether it lost a part. */
   private readonly worst: Float32Array;
   private readonly broke: Uint8Array;
+  /** Gun stations laid last frame, by tape slot and station index, to put back to rest when idle. */
+  private readonly laid = new Map<number, boolean[]>();
   /** Balloons and ground targets shown wrecked or burning. */
   private readonly wrecked = new Set<number>();
 
@@ -53,8 +58,8 @@ export class ReplayScene {
       if (!v) continue;
       v.object.visible = true;
       v.setCockpitView(ac.id === cockpitId);
-      this.aimGunner(ac, v, player.aims[slot]);
       v.update(ac, dt);
+      this.aimGunners(slot, ac, v, player.aims[slot]);
       this.noteDamage(slot, ac);
     }
     for (const b of player.balloons) {
@@ -130,6 +135,7 @@ export class ReplayScene {
       old.dispose();
     }
     const slot = this.player.aircraft.indexOf(ac);
+    this.laid.delete(slot);
     this.worst.fill(0, slot * DAMAGE_ZONE_KEYS.length, (slot + 1) * DAMAGE_ZONE_KEYS.length);
     this.broke[slot] = 0;
     v.update(ac, 0);
@@ -157,18 +163,21 @@ export class ReplayScene {
     this.objects.set(id, o);
   }
 
-  /** Swing the first gunner's weapon along his recorded aim (the flight's own FlightScene does the same). */
-  private aimGunner(ac: AircraftEntity, v: AircraftVisual, aim: GunnerAim): void {
-    const ext = v as AircraftVisual & { aimFlexibleGun?: (p: typeof _target | null) => void };
-    if (!ext.aimFlexibleGun) return;
-    if (aim.station < 0 || ac.outcome !== null) {
-      ext.aimFlexibleGun(null);
-      return;
+  /**
+   * Swing each gun station's weapon along its own recorded aim, as the flight's visual follows each
+   * of the sim's gunners (after `update`, which has no sim gunner to follow here).
+   */
+  private aimGunners(slot: number, ac: AircraftEntity, v: AircraftVisual, aims: GunnerAim[]): void {
+    if (!v.setStationAim || !aims.length) return;
+    let laid = this.laid.get(slot);
+    if (!laid) this.laid.set(slot, (laid = aims.map(() => false)));
+    _inv.copy(ac.state.orientation).invert();
+    for (let j = 0; j < aims.length; j++) {
+      const a = aims[j];
+      const active = a.active && ac.outcome === null;
+      if (active) v.setStationAim(a.station, _body.copy(a.direction).applyQuaternion(_inv));
+      else if (laid[j]) v.setStationAim(a.station, REST);
+      laid[j] = active;
     }
-    const p = ac.state.position;
-    _target.x = p.x + aim.direction.x * 300;
-    _target.y = p.y + aim.direction.y * 300;
-    _target.z = p.z + aim.direction.z * 300;
-    ext.aimFlexibleGun(_target);
   }
 }
