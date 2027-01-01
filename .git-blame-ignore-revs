@@ -1,5 +1,6 @@
-# Commits that only changed layout. GitHub's blame view skips them. For the same in this clone:
-#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# Commits that only changed layout. GitHub's blame view skips them. For the same in this clone
+# (":(optional)" keeps blame working in an older checkout without this file; it needs Git 2.52):
+#   git config blame.ignoreRevsFile ':(optional).git-blame-ignore-revs'
 
 # Format the code with Oxfmt
 d115b6a99a6fa1cd51c1fd9691de714e0eac8913
