@@ -1900,7 +1900,8 @@ and since D-133 a pull request also waited 6 to 11 minutes for the browser tests
 - **The browser tests are divided by test, not by file,** and the longest one (3 to 5 minutes) is three. One of the six machines
   had seven times the work of another. Playwright divides by number of tests, not by time, so more machines would help little.
 - **Times vary by half between GitHub's machines:** the same tests took 415 s on one and 627 s on another that started in the same
-  second. Compare several runs before calling a check slower.
+  second. Compare several runs before calling a check slower. A run of the browser tests ends with its total and slowest tests,
+  and `gh run view <id>` shows them for every machine.
 
 ## D-139 — Without a GPU, the browser tests draw only what is looked at
 

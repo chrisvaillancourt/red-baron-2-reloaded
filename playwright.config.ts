@@ -28,7 +28,7 @@ export default defineConfig({
   fullyParallel: true,
   workers: 1,
   retries: 0,
-  reporter: [['list']],
+  reporter: [['list'], ['./tools/playtest/slowest-tests.mjs']],
   outputDir: 'test-results',
   use: {
     headless: AUTOMATION.headless,
