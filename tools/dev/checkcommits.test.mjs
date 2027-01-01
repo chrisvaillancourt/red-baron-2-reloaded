@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { eventually } from './eventually.mjs';
 import { processAlive } from './process-alive.mjs';
 import { withScratchWorktree } from './scratch-worktree.mjs';
 
@@ -82,12 +83,13 @@ async function runCli(t, root, bin, args, { env = {}, pathPrefix = '', onStderr 
 
 const registered = (root) => git(root, 'worktree', 'list', '--porcelain')
   .split('\n').filter((line) => line.startsWith('worktree ')).length;
-const interruptAt = (marker) => {
+/** Interrupt the CLI at the gate that prints `marker`, once that gate's child is running and has written its pid. */
+const interruptAt = (marker, pidFile) => {
   let sent = false;
   return (stderr, child) => {
     if (!sent && stderr.includes(marker)) {
       sent = true;
-      setTimeout(() => child.kill('SIGINT'), 300); // let the fake gate start its child
+      void eventually(async () => Number(await readFile(pidFile, 'utf8').catch(() => 0))).then(() => child.kill('SIGINT'));
     }
   };
 };
@@ -204,7 +206,7 @@ for (const mode of ['hang', 'detach']) {
     const { root, shas } = await fixture(t, [[`${mode}-test`], []]);
     const pidFile = join(await tempDir(t, 'rb2r-checkcommits-pid-'), 'child.pid');
     const { code, report, leftovers } = await runCli(t, root, bin, shas, {
-      env: { RB2R_CHILD_PID: pidFile }, onStderr: interruptAt('test ...'),
+      env: { RB2R_CHILD_PID: pidFile }, onStderr: interruptAt('test ...', pidFile),
     });
     assert.equal(code, 130);
     assert.equal(report.interrupted, 'SIGINT');

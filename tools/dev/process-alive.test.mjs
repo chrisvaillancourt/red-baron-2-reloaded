@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { test } from 'node:test';
+import { eventually } from './eventually.mjs';
 import { processAlive } from './process-alive.mjs';
 
 test('a running process is alive and a zombie or missing one is not', async (t) => {
@@ -11,9 +12,8 @@ test('a running process is alive and a zombie or missing one is not', async (t) 
   const [line] = await once(parent.stdout, 'data');
   const child = Number(String(line).trim());
   assert.equal(processAlive(parent.pid), true);
-  await new Promise((resolve) => setTimeout(resolve, 600));
+  await eventually(() => !processAlive(child));
   assert.doesNotThrow(() => process.kill(child, 0), 'the child is still in the process table');
-  assert.equal(processAlive(child), false);
 
   parent.kill('SIGKILL');
   await once(parent, 'exit');

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { eventually } from './eventually.mjs';
 import { processAlive } from './process-alive.mjs';
 
 const CLI = fileURLToPath(new URL('./prefix-check.mjs', import.meta.url));
@@ -204,7 +205,9 @@ test('Ctrl-C stops vitest and its children and removes the scratch tree', async 
   const { code, report, leftovers } = await runCli(t, root, bin, ['src/fix.test.ts', '--', 'src/fix.ts'], {
     env: { FAKE_CHILD_PID: pidFile },
     onStderr: (stderr, child) => {
-      if (!sent && stderr.includes('vitest ...')) { sent = true; setTimeout(() => child.kill('SIGINT'), 500); }
+      if (sent || !stderr.includes('vitest ...')) return;
+      sent = true; // and the child is running once its pid is written
+      void eventually(async () => Number(await readFile(pidFile, 'utf8').catch(() => 0))).then(() => child.kill('SIGINT'));
     },
   });
   assert.equal(code, 130);

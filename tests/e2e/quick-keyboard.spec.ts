@@ -1,4 +1,4 @@
-import { expect, test, type Page } from './fixtures';
+import { expect, focusOn, test, type Page } from './fixtures';
 
 /**
  * Keyboard-only Quick Mission (PLAYTEST wave 7 #6): each button group is one Tab stop (the
@@ -41,7 +41,7 @@ test('Quick Mission: Tab moves between groups, arrows within them', async ({ pag
   expect(stops.length, stops.join(' | ')).toBeLessThanOrEqual(16);
 
   // Back to the Mission group (Dogfight is chosen); ArrowRight moves to Intercept, Enter picks it.
-  await page.locator('.rb-screen:not(.leaving) .seg button:has-text("Dogfight")').focus();
+  await focusOn(page.locator('.rb-screen:not(.leaving) .seg button:has-text("Dogfight")'));
   await page.keyboard.press('ArrowRight');
   expect((await active(page)).text).toBe('Intercept');
   await page.keyboard.press('Enter');
@@ -50,7 +50,7 @@ test('Quick Mission: Tab moves between groups, arrows within them', async ({ pag
   await expect(page.locator('.rb-screen:not(.leaving) .seg button:has-text("Dogfight")')).toHaveAttribute('tabindex', '-1');
 
   // Picking an ace from the keyboard keeps focus on the list (it is rebuilt on each pick).
-  await page.locator('.rb-screen:not(.leaving) .ace-pick button').first().focus();
+  await focusOn(page.locator('.rb-screen:not(.leaving) .ace-pick button').first());
   await page.keyboard.press('ArrowDown');
   const ace = (await active(page)).text;
   await page.keyboard.press('Enter');

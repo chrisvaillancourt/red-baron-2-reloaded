@@ -9,3 +9,7 @@ export function withAutomationPage<T>(
 export function disableGamepads(context: BrowserContext): Promise<void>;
 export function waitForFlightReady(page: Page, minFrames?: number): Promise<void>;
 export function waitForDefenseReady(page: Page): Promise<void>;
+export function waitFrames(page: Page, frames?: number, ms?: number): Promise<void>;
+export function waitFlightTime(page: Page, seconds: number): Promise<void>;
+export function waitDefenseTime(page: Page, seconds: number): Promise<void>;
+export function waitAnimations(page: Page): Promise<void>;

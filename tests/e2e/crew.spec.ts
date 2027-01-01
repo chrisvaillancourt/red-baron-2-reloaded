@@ -1,4 +1,4 @@
-import { bootApp, expect, test, waitForFlightReady, type Page } from './fixtures';
+import { bootApp, expect, test, waitAnimations, waitFlightTime, waitForFlightReady, waitFrames, type Page } from './fixtures';
 
 /**
  * Crew stations in the real browser game (docs/bombers.md): the seat keys, the gunner's view
@@ -108,25 +108,25 @@ test('Bristol: take the observer seat, aim within the arcs, hand back to the pil
   // Keyboard aim: the gun swings, and the view with it.
   const aim0 = s.aim!;
   await page.keyboard.down('ArrowRight');
-  await page.waitForTimeout(600);
+  await waitFlightTime(page, 0.6);
   await page.keyboard.up('ArrowRight');
   s = await session(page);
   const moved = Math.acos(Math.min(1, aim0[0] * s.aim![0] + aim0[1] * s.aim![1] + aim0[2] * s.aim![2]));
   expect(moved).toBeGreaterThan(0.2);
-  await page.waitForTimeout(600); // let the seat message and hint settle
+  await waitAnimations(page);
   await page.screenshot({ path: 'test-results/crew/gunner.png' });
 
   // Space fires the observer's Lewis.
   const rounds0 = s.flexRounds;
   await page.keyboard.down('Space');
-  await page.waitForTimeout(700);
+  await waitFlightTime(page, 0.7);
   await page.screenshot({ path: 'test-results/crew/gunner-firing.png' });
   await page.keyboard.up('Space');
   expect((await session(page)).flexRounds).toBeLessThan(rounds0);
 
   // Hold the gun down past the beam box's floor: it stops at the edge, drawn red.
   await page.keyboard.down('ArrowUp'); // stick forward: gun down
-  await page.waitForTimeout(2500);
+  await waitFlightTime(page, 2.5);
   await expect(page.locator('.hud-crew .arc.limited')).toHaveCount(1);
   await page.screenshot({ path: 'test-results/crew/gunner-limit.png' });
   await page.keyboard.up('ArrowUp');
@@ -138,7 +138,7 @@ test('Bristol: take the observer seat, aim within the arcs, hand back to the pil
   await page.keyboard.press('KeyF');
   await page.waitForFunction(() => window.__rb2!.session!.station === 'pilot');
   await page.evaluate(() => window.__rb2!.session!.freeze(false));
-  await page.waitForTimeout(300);
+  await waitFlightTime(page, 0.3);
   s = await session(page);
   expect(s).toMatchObject({ station: 'pilot', mode: 'cockpit', ai: null, aim: null });
   expect(Math.abs(s.throttle - aiThrottle)).toBeLessThan(0.01);
@@ -187,16 +187,16 @@ test('D.H.4 bomb run: F6 takes the observer to the bombsight', async ({ page }) 
   await expect(page.locator('.hud-crew .wire')).toBeVisible();
   await expect(page.locator('.hud-crew .impact')).toBeVisible();
   await expect(page.locator('.hud-crew .target')).toBeVisible(); // pinned to the edge while far up the track
-  await page.waitForTimeout(800);
+  await waitFlightTime(page, 0.8);
   await page.screenshot({ path: 'test-results/crew/bombsight.png' });
 
   // R releases one bomb per press: holding it drops only the one.
   await page.keyboard.down('KeyR');
   await page.waitForFunction(() => window.__rb2!.session!.player!.bombs![0] === 3);
-  await page.waitForTimeout(500);
+  await waitFlightTime(page, 0.5);
   expect((await session(page)).bombs).toEqual([3]);
   await page.keyboard.up('KeyR');
-  await page.waitForTimeout(300); // a frame sees the key up: the flag goes false
+  await waitFrames(page); // a frame sees the key up: the flag goes false
   await page.keyboard.press('KeyR'); // a tap quicker than a frame still releases
   await page.waitForFunction(() => window.__rb2!.session!.player!.bombs![0] === 2);
   await expect(page.locator('.rb-hud')).toContainText('BOMBS 2/4');

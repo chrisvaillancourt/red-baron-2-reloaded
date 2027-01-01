@@ -1,4 +1,4 @@
-import { expect, FLIGHT_READY_TIMEOUT_MS, test, waitForFlightReady, type CDPSession, type Page } from './fixtures';
+import { expect, FLIGHT_READY_TIMEOUT_MS, test, waitFlightTime, waitForFlightReady, type CDPSession, type Page } from './fixtures';
 
 /**
  * Long-session soak (gated: E2E_SOAK=1). Flies N consecutive flights in one
@@ -168,10 +168,10 @@ async function flyOnce(page: Page, i: number): Promise<void> {
   // Fly a little with guns and views so effects, tracers and audio loops all run.
   await page.keyboard.down('Space');
   await page.evaluate(() => window.__rb2!.session!.command('viewChase'));
-  await page.waitForTimeout(1500);
+  await waitFlightTime(page, 1.5);
   await page.keyboard.up('Space');
   await page.evaluate(() => window.__rb2!.session!.command('viewCockpit'));
-  await page.waitForTimeout(500);
+  await waitFlightTime(page, 0.5);
   await page.evaluate(() => window.__rb2!.session!.abandon());
   await page.waitForFunction(() => (window as unknown as Win).__result !== undefined, undefined, { timeout: 20_000 });
   const r = await page.evaluate(() => (window as unknown as Win).__result as { error?: string });

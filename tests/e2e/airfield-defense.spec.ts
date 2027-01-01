@@ -1,5 +1,5 @@
 import type { Page } from './fixtures';
-import { bootApp, expect, test, waitForDefenseReady } from './fixtures';
+import { bootApp, expect, focusOn, test, waitDefenseTime, waitForDefenseReady, waitFrames } from './fixtures';
 import { QUICK_DEFAULTS } from '../../src/data/quickDefaults';
 
 async function openDefense(page: Page): Promise<void> {
@@ -21,7 +21,7 @@ test('mouse chords release fire independently; pause releases capture and freeze
   await expect.poll(() => page.evaluate(() => window.__rb2Defense!.state.weapons.mg.ammo)).toBeLessThan(capacity);
   await page.mouse.up({ button: 'left' });
   const ammo = await page.evaluate(() => window.__rb2Defense!.state.weapons.mg.ammo);
-  await page.waitForTimeout(350);
+  await waitDefenseTime(page, 0.35);
   expect(await page.evaluate(() => window.__rb2Defense!.state.weapons.mg.ammo)).toBe(ammo);
   const fov = await page.evaluate(() => window.__rb2Defense!.scene!.camera.fov);
   await page.mouse.up({ button: 'right' });
@@ -31,13 +31,13 @@ test('mouse chords release fire independently; pause releases capture and freeze
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => window.__rb2Defense!.paused && !document.pointerLockElement);
   const pausedTime = await page.evaluate(() => window.__rb2Defense!.state.time);
-  await page.waitForTimeout(350);
+  await waitFrames(page, 10);
   expect(await page.evaluate(() => window.__rb2Defense!.state.time)).toBe(pausedTime);
   await page.keyboard.up('Space');
   await page.getByRole('button', { name: 'Return to the guns' }).click();
   await page.waitForFunction(() => !window.__rb2Defense!.paused);
   const resumedAmmo = await page.evaluate(() => window.__rb2Defense!.state.weapons.mg.ammo);
-  await page.waitForTimeout(350);
+  await waitDefenseTime(page, 0.35);
   expect(await page.evaluate(() => window.__rb2Defense!.state.weapons.mg.ammo)).toBe(resumedAmmo);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Abandon defense', exact: true }).click();
@@ -80,7 +80,7 @@ test('a flight service request cannot take input or rendering from an active bat
       return await Promise.race([
         services.launcher.fly(services.campaign.buildQuickMission(options), services.getSettings(), host)
           .then(() => ({ rejected: false }), () => ({ rejected: true })),
-        new Promise<{ rejected: boolean }>((resolve) => setTimeout(() => resolve({ rejected: false }), 3000)),
+        new Promise<{ rejected: boolean }>((resolve) => setTimeout(() => resolve({ rejected: false }), 30_000)),
       ]);
     } finally {
       host.remove();
@@ -111,7 +111,7 @@ test('shared fire and pause bindings work even when fire also selects a gun', as
   await page.keyboard.press('p');
   await page.waitForFunction(() => window.__rb2Defense!.paused && !document.pointerLockElement);
   const time = await page.evaluate(() => window.__rb2Defense!.state.time);
-  await page.waitForTimeout(250);
+  await waitFrames(page, 10);
   expect(await page.evaluate(() => window.__rb2Defense!.state.time)).toBe(time);
   await page.keyboard.up('1');
   await page.getByRole('button', { name: 'Abandon defense', exact: true }).click();
@@ -124,11 +124,11 @@ test('pause still works while keyboard-mode fuze input owns focus', async ({ pag
   await page.locator('[data-screen="defense-briefing"] button').filter({ hasText: 'Man the guns' }).click();
   await waitForDefenseReady(page);
   await page.getByRole('button', { name: 'Use keyboard controls', exact: true }).click();
-  await page.getByRole('slider', { name: 'Flak airburst distance' }).focus();
+  await focusOn(page.getByRole('slider', { name: 'Flak airburst distance' }));
   await page.keyboard.press('Escape');
   await expect.poll(() => page.evaluate(() => window.__rb2Defense!.paused)).toBe(true);
   const time = await page.evaluate(() => window.__rb2Defense!.state.time);
-  await page.waitForTimeout(200);
+  await waitFrames(page, 10);
   expect(await page.evaluate(() => window.__rb2Defense!.state.time)).toBe(time);
 });
 
@@ -163,11 +163,11 @@ test('keyboard Escape repeat and Backspace cannot resume the battery pause overl
   await page.waitForFunction(() => window.__rb2Defense!.paused);
   const clock = await page.evaluate(() => window.__rb2Defense!.state.time);
   await page.keyboard.down('Escape'); // Playwright emits a repeated keydown.
-  await page.waitForTimeout(150);
+  await waitFrames(page, 10);
   expect(await page.evaluate(() => window.__rb2Defense!.paused)).toBe(true);
   await page.keyboard.up('Escape');
   await page.keyboard.press('Backspace');
-  await page.waitForTimeout(150);
+  await waitFrames(page, 10);
   expect(await page.evaluate(() => window.__rb2Defense!.paused)).toBe(true);
   expect(await page.evaluate(() => window.__rb2Defense!.state.time)).toBe(clock);
   await page.getByRole('button', { name: 'Abandon defense', exact: true }).click();

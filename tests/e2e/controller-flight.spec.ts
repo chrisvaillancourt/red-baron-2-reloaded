@@ -1,5 +1,5 @@
 import type { Browser } from '@playwright/test';
-import { expect, test, waitForFlightReady, type Page } from './fixtures';
+import { expect, focusOn, tapPad, test, waitAnimations, waitForFlightReady, waitFrames, type Page } from './fixtures';
 
 /**
  * A standard controller in flight (Q-13): the menu's pad keeps ownership into the flight,
@@ -26,16 +26,15 @@ async function hold(page: Page, buttons: number[], pressed: boolean, controller 
   await page.evaluate(({ buttons, pressed, controller }) => {
     for (const index of buttons) Object.assign(navigator.getGamepads()[controller]!.buttons[index], { pressed, value: pressed ? 1 : 0 });
   }, { buttons, pressed, controller });
-  await page.waitForTimeout(120);
+  await waitFrames(page);
 }
 async function tap(page: Page, button: number, controller = 1) {
-  await page.waitForTimeout(120); // Let a newly mounted owner see a neutral frame.
-  await hold(page, [button], true, controller);
-  await hold(page, [button], false, controller);
+  await waitFrames(page); // Let a newly mounted owner see a neutral frame.
+  await tapPad(page, button, controller);
 }
 async function stick(page: Page, x: number, controller = 1) {
   await page.evaluate(({ x, controller }) => { (navigator.getGamepads()[controller]!.axes as number[])[0] = x; }, { x, controller });
-  await page.waitForTimeout(150);
+  await waitFrames(page);
 }
 
 const flight = (page: Page) => page.evaluate(() => {
@@ -76,21 +75,20 @@ const actionsCard = (page: Page) => page.locator('.hud-actions');
 async function openActions(page: Page) {
   await tap(page, 9);
   await expect(pauseCard(page)).toBeVisible();
-  await pauseCard(page).getByRole('button', { name: 'Flight actions' }).focus();
+  await focusOn(pauseCard(page).getByRole('button', { name: 'Flight actions' }));
   await tap(page, 0);
   await expect(actionsCard(page)).toBeVisible();
 }
 async function runAction(page: Page, action: string) {
   await openActions(page);
-  await actionsCard(page).locator(`[data-flight-action="${action}"]`).focus();
+  await focusOn(actionsCard(page).locator(`[data-flight-action="${action}"]`));
   await tap(page, 0);
   await expect(page.locator('.hud-menu-backdrop')).toHaveCount(0);
   await expect.poll(async () => (await flight(page)).paused).toBe(false);
-  await page.waitForTimeout(150); // The queued edge runs on the next frame.
+  await waitFrames(page); // The queued edge runs on the next frame.
 }
 
 test('controller flight: ownership, pause and Flight actions, hints, release and replay', async ({ browser, baseURL }) => {
-  test.setTimeout(180_000);
   const context = await controllerContext(browser, baseURL);
   const errors: string[] = [];
   try {
@@ -98,7 +96,7 @@ test('controller flight: ownership, pause and Flight actions, hints, release and
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto('/');
     await page.waitForFunction(() => !!window.__rb2?.services, undefined, { timeout: 30_000 });
-    await page.waitForTimeout(200); // The title's navigation pins pad 1.
+    await waitFrames(page); // The title's navigation pins pad 1.
     // A lower-index standard pad appears and is busy; the menu pad holds RT and stick through launch.
     await page.evaluate(() => Object.assign(navigator.getGamepads()[0]!, { connected: true }));
     await hold(page, [7], true, 0);
@@ -108,7 +106,7 @@ test('controller flight: ownership, pause and Flight actions, hints, release and
     await fly(page);
 
     await test.step('menu owner inherited; held launch controls stay neutral until released', async () => {
-      await page.waitForTimeout(300);
+      await waitFrames(page, 6);
       expect(await flight(page)).toMatchObject({ fire: false, roll: 0 });
       await hold(page, [7, 0], false, 1);
       await stick(page, 0, 1);
@@ -139,7 +137,7 @@ test('controller flight: ownership, pause and Flight actions, hints, release and
       await tap(page, 1);
       await expect(page.locator('.hud-menu-backdrop')).toHaveCount(0);
       await expect.poll(async () => (await flight(page)).paused).toBe(false);
-      await page.waitForTimeout(200);
+      await waitFrames(page, 6);
       expect((await flight(page)).mode).toBe(before.mode); // B did not also switch the view
     });
 
@@ -178,16 +176,16 @@ test('controller flight: ownership, pause and Flight actions, hints, release and
       await hold(page, [7], true, 1);
       expect((await flight(page)).fire).toBe(true);
       await page.evaluate(() => Object.assign(navigator.getGamepads()[1]!, { connected: false }));
-      await page.waitForTimeout(150);
+      await waitFrames(page);
       expect((await flight(page)).fire).toBe(false);
       await page.evaluate(() => Object.assign(navigator.getGamepads()[1]!, { connected: true }));
-      await page.waitForTimeout(150);
+      await waitFrames(page);
       expect((await flight(page)).fire).toBe(false); // Still held across the reconnect.
       await hold(page, [7], false, 1);
       await hold(page, [7], true, 1);
       expect((await flight(page)).fire).toBe(true);
       await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-      await page.waitForTimeout(150);
+      await waitFrames(page);
       expect((await flight(page)).fire).toBe(false);
       await hold(page, [7], false, 1);
     });
@@ -197,7 +195,7 @@ test('controller flight: ownership, pause and Flight actions, hints, release and
       await expect(page.locator('.rb-hud')).toHaveCount(0);
       await tap(page, 0); // A stale session's HUD and callbacks are gone: nothing may throw.
       await fly(page);
-      await page.waitForTimeout(300);
+      await waitFrames(page, 6);
       const mode = (await flight(page)).mode;
       await runAction(page, 'viewChase');
       expect((await flight(page)).mode).toBe(mode === 'chase' ? 'orbit' : 'chase');
@@ -228,13 +226,12 @@ test('Flying Manual and Flying School controller prompts come from the mapped ta
     await expect(school.locator('[data-pad-lesson]')).toHaveCount(6);
     await expect(school.locator('[data-pad-lesson="V"]')).toContainText('L3 selects cockpit view');
     await expect(school).toContainText('press Menu and choose Flight actions');
-    await page.waitForTimeout(500);
+    await waitAnimations(page);
     await page.screenshot({ path: 'test-results/controller-flight/flying-school.png' });
   } finally { await context.close(); }
 });
 
 test('desktop map: flight inputs never drive the map; a fresh B, View or M closes it once', async ({ browser, baseURL }) => {
-  test.setTimeout(120_000);
   const context = await controllerContext(browser, baseURL);
   const errors: string[] = [];
   try {
@@ -252,9 +249,9 @@ test('desktop map: flight inputs never drive the map; a fresh B, View or M close
       await expect(map).toBeVisible();
       await expect(map.locator('.map-close')).toHaveAttribute('tabindex', '-1');
       await stick(page, 1);
-      await page.waitForTimeout(1000);
+      await waitFrames(page, 10, 1000); // Longer than a menu needs to repeat a held direction.
       await tap(page, 0);
-      await page.waitForTimeout(200);
+      await waitFrames(page, 6);
       await expect(map).toBeVisible();
       expect((await flight(page)).roll).toBeGreaterThan(0.5);
       await stick(page, 0);
@@ -264,7 +261,7 @@ test('desktop map: flight inputs never drive the map; a fresh B, View or M close
     await test.step('keyboard arrows and Enter do not reach Close map', async () => {
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('Enter');
-      await page.waitForTimeout(200);
+      await waitFrames(page, 6);
       await expect(map).toBeVisible();
     });
 
@@ -272,7 +269,7 @@ test('desktop map: flight inputs never drive the map; a fresh B, View or M close
       const mode = (await flight(page)).mode;
       await tap(page, 1);
       await expect(map).toHaveCount(0);
-      await page.waitForTimeout(200);
+      await waitFrames(page, 6);
       await expect(map).toHaveCount(0);
       expect((await flight(page)).mode).toBe(mode);
     });
@@ -284,7 +281,7 @@ test('desktop map: flight inputs never drive the map; a fresh B, View or M close
       await expect(map).toBeVisible();
       await tap(page, 1);
       await expect(map).toHaveCount(0);
-      await page.waitForTimeout(200);
+      await waitFrames(page, 6);
       expect((await flight(page)).station).toBe('observer');
     });
 
@@ -292,7 +289,7 @@ test('desktop map: flight inputs never drive the map; a fresh B, View or M close
       await tap(page, 8);
       await expect(map).toBeVisible();
       await openActions(page);
-      await actionsCard(page).locator('[data-flight-action="map"]').focus();
+      await focusOn(actionsCard(page).locator('[data-flight-action="map"]'));
       await tap(page, 0);
       await expect(map).toHaveCount(0);
       await expect(page.locator('.hud-menu-backdrop')).toHaveCount(0);

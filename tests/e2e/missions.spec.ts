@@ -37,6 +37,27 @@ async function flyQuick(page: Page, opts: Record<string, unknown>): Promise<void
   await waitForFlightReady(page);
 }
 
+/**
+ * Fly `seconds` of frame time and compare clocks. `scale`: flight time over frame time, which
+ * holds at any frame rate because both count a frame as 0.1 s at most (MAX_FRAME_DT in
+ * flightSession.ts). `keptUp`: frame time over real time, 1 when no frame is longer than that.
+ */
+const pace = (page: Page, seconds: number) => page.evaluate((seconds) => new Promise<{ scale: number; keptUp: number }>((done) => {
+  const s = window.__rb2!.session!;
+  requestAnimationFrame((start) => {
+    const from = s.time;
+    let last = start;
+    let frames = 0;
+    const step = (now: number) => {
+      frames += Math.min(0.1, (now - last) / 1000);
+      last = now;
+      if (frames < seconds) requestAnimationFrame(step);
+      else done({ scale: (s.time - from) / frames, keptUp: frames / ((now - start) / 1000) });
+    };
+    requestAnimationFrame(step);
+  });
+}), seconds);
+
 async function hudText(page: Page): Promise<string> {
   return page.locator('.rb-hud').innerText();
 }
@@ -67,10 +88,7 @@ test('wingman orders, time compression and landing at home', async ({ page }) =>
   await page.evaluate(() => window.__rb2!.session!.command('timeCompress'));
   await page.evaluate(() => window.__rb2!.session!.command('timeCompress'));
   expect(await page.evaluate(() => window.__rb2!.session!.timeScale)).toBe(4);
-  const t0 = await page.evaluate(() => window.__rb2!.session!.time);
-  await page.waitForTimeout(2000);
-  const t1 = await page.evaluate(() => window.__rb2!.session!.time);
-  expect(t1 - t0).toBeGreaterThan(4); // clearly faster than real time
+  expect((await pace(page, 2)).scale).toBeCloseTo(4, 0);
   await page.evaluate(() => window.__rb2!.session!.command('timeNormal'));
   expect(await page.evaluate(() => window.__rb2!.session!.timeScale)).toBe(1);
 
@@ -150,11 +168,13 @@ test('career balloon attack: balloons on the enemy side, flies at x8 without err
 
   for (let i = 0; i < 3; i++) await page.evaluate(() => window.__rb2!.session!.command('timeCompress'));
   const scale = await page.evaluate(() => window.__rb2!.session!.timeScale);
-  const t0 = await page.evaluate(() => window.__rb2!.session!.time);
-  await page.waitForTimeout(4000);
-  const t1 = await page.evaluate(() => window.__rb2!.session!.time);
-  // At x8 the sim must keep up (not stall the frame loop); allow for auto-drop if enemies appear.
-  if (scale === 8 && (await page.evaluate(() => window.__rb2!.session!.timeScale)) === 8) expect(t1 - t0).toBeGreaterThan(16);
+  const flown = await pace(page, 4);
+  // Allow for auto-drop if enemies appear.
+  if (scale === 8 && (await page.evaluate(() => window.__rb2!.session!.timeScale)) === 8) {
+    expect(flown.scale).toBeCloseTo(8, 0);
+    // The sim must keep up and not stall the frames. This one is about the machine's speed, so it needs the GPU.
+    if (!process.env.E2E_SWIFTSHADER) expect(flown.keptUp).toBeGreaterThan(0.5);
+  }
   await page.screenshot({ path: 'test-results/missions-balloon.png' });
   await page.evaluate(() => window.__rb2!.session!.abandon());
   await result(page);

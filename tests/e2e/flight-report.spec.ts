@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, passFlyingSchool, test, waitForFlightReady, type Page } from './fixtures';
+import { expect, expectScreen, passFlyingSchool, test, waitAnimations, waitForFlightReady } from './fixtures';
 
 /**
  * The debrief's flight report (docs/PLAYTEST.md "Human playtests"): fly the default quick
@@ -8,15 +8,6 @@ import { expect, passFlyingSchool, test, waitForFlightReady, type Page } from '.
  * The dev server's sink (D-084) must also have saved it, rating and note included, to
  * $RB2R_REPORTS_DIR (playwright.config.ts points it at test-results/flight-reports).
  */
-
-async function expectScreen(page: Page, id: string): Promise<void> {
-  await page.waitForFunction(
-    (want) => document.querySelector('.rb-screen:not(.leaving)')?.getAttribute('data-screen') === want,
-    id,
-    { timeout: 15_000 },
-  );
-  await page.waitForTimeout(300);
-}
 
 interface Report {
   kind: string;
@@ -59,7 +50,7 @@ function checkReport(r: Report): void {
   expect(r.performance!.longestMs).toBeGreaterThan(0);
   expect(r.performance!.workMs.p95).toBeGreaterThanOrEqual(r.performance!.workMs.p50);
   // The window and screen playwright.config.ts asks for.
-  expect(r.display).toMatchObject({ width: 1280, height: 720, pixelRatio: 1 });
+  expect(r.display).toMatchObject({ width: 1280, height: 720, pixelRatio: process.env.E2E_SWIFTSHADER ? 0.25 : 1 });
   expect(r.display.browser).toMatch(/^(Headless )?Chrome \d+$/);
 }
 
@@ -96,7 +87,7 @@ test('debrief: rate the flight and copy the flight report', async ({ page, conte
   await noteInput.fill('Headed straight for them.');
   // Esc in the note leaves the field, not the debrief (a quick debrief is one page).
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(400);
+  await waitAnimations(page);
   expect(await page.evaluate(() => document.querySelector('.rb-screen:not(.leaving)')?.getAttribute('data-screen'))).toBe('debrief');
   await expect(noteInput).not.toBeFocused();
   await expect(noteInput).toHaveValue('Headed straight for them.');
@@ -114,7 +105,7 @@ test('debrief: rate the flight and copy the flight report', async ({ page, conte
   await page.click('[data-testid="copy-flight-report"]');
   const box = page.locator('.rb-modal textarea.flight-report-text');
   await expect(box).toBeVisible();
-  await page.waitForTimeout(600); // let the modal fade in for the screenshot
+  await waitAnimations(page);
   await page.screenshot({ path: 'test-results/flight-report-fallback.png' });
   const fromBox = JSON.parse(await box.inputValue()) as Report;
   checkReport(fromBox);

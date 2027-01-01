@@ -1,4 +1,4 @@
-import { bootApp, expect, test, waitForFlightReady, type Page } from './fixtures';
+import { bootApp, expect, test, waitFlightTime, waitForFlightReady, waitFrames, type Page } from './fixtures';
 
 /**
  * Failure handling in the real browser game (docs/game.md "Robustness"):
@@ -94,7 +94,7 @@ test('a mid-flight error launched from the menus shows only the interrupted card
   const card = page.locator('#rb-flight-error');
   await expect(card).toContainText('Flight interrupted');
   await expect(page.locator('.rb-ui')).toBeVisible();
-  await page.waitForTimeout(500);
+  await waitFrames(page, 10);
   // Counted once: a retrying expect() would pass when the toast times out on its own.
   expect(await page.locator('.rb-toast').count()).toBe(0);
 });
@@ -104,11 +104,9 @@ test('survives a WebGL context loss that the browser restores', async ({ page })
   await bootApp(page);
   await fly(page);
   await page.evaluate(() => window.__rb2!.session!.simulateContextLoss(600));
-  await page.waitForTimeout(300);
+  await waitFrames(page);
   const lostAt = await page.evaluate(() => window.__rb2!.session!.time);
-  await page.waitForTimeout(2500);
-  const after = await page.evaluate(() => ({ t: window.__rb2!.session!.time, f: window.__rb2!.session!.frames }));
-  expect(after.t).toBeGreaterThan(lostAt + 1); // simulation resumed
+  await page.waitForFunction((t) => window.__rb2!.session!.time > t + 1, lostAt, { timeout: 60_000 }); // simulation resumed
   const px = await page.evaluate(() => window.__rb2!.session!.samplePixels());
   expect(px.nonBlack).toBeGreaterThan(px.total * 0.5); // and it draws again
   await page.evaluate(() => window.__rb2!.session!.abandon());
@@ -157,7 +155,7 @@ test('boots and flies with no WebAudio (silent engine)', async ({ page }) => {
   await page.mouse.click(10, 10); // first gesture: the UI tries to resume audio
   await fly(page);
   await page.keyboard.down('Space');
-  await page.waitForTimeout(800);
+  await waitFlightTime(page, 0.8);
   await page.keyboard.up('Space');
   await page.evaluate(() => window.__rb2!.session!.abandon());
   expect((await settled(page)).result).toBeTruthy();
@@ -214,6 +212,6 @@ test('an uncaught error outside a flight offers a working "Return to menu"', asy
       throw new Error('ResizeObserver loop completed with undelivered notifications.');
     });
   });
-  await page.waitForTimeout(300);
+  await waitFrames(page, 10);
   await expect(overlay).toHaveCount(0);
 });

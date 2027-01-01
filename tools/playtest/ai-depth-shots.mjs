@@ -14,7 +14,7 @@
 // Logs each shot's AI state (debugState), range and the cloud density at the subject.
 import { chromium } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { automationLaunchOptions, disableGamepads, waitForFlightReady } from './browser-automation.mjs';
+import { automationLaunchOptions, disableGamepads, waitForFlightReady, waitFrames } from './browser-automation.mjs';
 
 const out = process.argv[2] ?? 'test-results/ai-depth';
 const port = Number(process.argv[3] ?? 5303);
@@ -201,7 +201,7 @@ for (const [name, sc] of Object.entries(SCENES)) {
       const hide = (sc.noHud ?? []).includes(cam);
       if (hide) await page.evaluate(() => window.__rb2.session.command('toggleHud'));
       await page.evaluate((m) => (window.__cam.mode = m), cam);
-      await page.waitForTimeout(120);
+      await waitFrames(page);
       const info = await page.evaluate(() => {
         const s = window.__rb2.session, w = s.world, p = s.player;
         const e = w.aircraft.find((a) => a.side !== p.side);

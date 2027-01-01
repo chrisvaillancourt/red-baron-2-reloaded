@@ -3,11 +3,23 @@ import { automationLaunchOptions } from './tools/playtest/browser-automation.mjs
 
 const PORT = Number(process.env.E2E_PORT ?? 5199);
 const AUTOMATION = automationLaunchOptions();
+/**
+ * Without a graphics card (E2E_SWIFTSHADER=1, as in CI) the processor draws every pixel, at one
+ * frame every few seconds. Low graphics and a quarter of the resolution make that about eight
+ * times faster; the page keeps its size, so layout and clicks are the same.
+ */
+const SOFTWARE = process.env.E2E_SWIFTSHADER
+  ? {
+      deviceScaleFactor: 0.25,
+      storageState: { cookies: [], origins: [{ origin: `http://localhost:${PORT}`, localStorage: [{ name: 'rb2r.settings.v1', value: '{"graphics":"low"}' }] }] },
+    }
+  : {};
 
 export default defineConfig({
   testDir: 'tests/e2e',
   // Cold flight readiness can use 90 s; leave time for setup and the actual assertions.
-  timeout: 180_000,
+  timeout: process.env.E2E_SWIFTSHADER ? 480_000 : 180_000,
+  expect: { timeout: process.env.E2E_SWIFTSHADER ? 20_000 : 5_000 },
   fullyParallel: false,
   // Spec files share one GPU. fullyParallel:false alone still runs files concurrently (F-20).
   workers: 1,
@@ -23,7 +35,7 @@ export default defineConfig({
     launchOptions: { args: AUTOMATION.args },
   },
   // Uses the installed Google Chrome (no browser download needed); override with PW_CHANNEL=chromium.
-  projects: [{ name: 'chrome', use: { ...devices['Desktop Chrome'], channel: AUTOMATION.channel, viewport: { width: 1280, height: 720 } } }],
+  projects: [{ name: 'chrome', use: { ...devices['Desktop Chrome'], channel: AUTOMATION.channel, viewport: { width: 1280, height: 720 }, ...SOFTWARE } }],
   webServer: {
     // Call the vite shim directly: `pnpm exec` does not forward SIGTERM, which hangs teardown.
     // --bypass-lock: Vite 8.4 otherwise exits when this checkout already runs a dev server, on any port.

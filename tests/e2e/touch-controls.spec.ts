@@ -1,4 +1,4 @@
-import { expect, test, waitForFlightReady, type CDPSession, type Page } from './fixtures';
+import { expect, focusOn, test, waitForFlightReady, waitFrames, type CDPSession, type Page } from './fixtures';
 
 // Chromium emulation proves browser interaction, not physical iPhone acceptance.
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -61,7 +61,7 @@ test('touch-only raid route: crew, bombs, map, pause menu and debrief', async ({
   await expect(page.locator('.rb-hud')).toBeVisible();
   await page.locator('[data-touch="menu"]').tap();
   const time = await page.evaluate(() => window.__rb2!.session!.time);
-  await page.waitForTimeout(200);
+  await waitFrames(page, 10);
   expect(await page.evaluate(() => window.__rb2!.session!.time)).toBe(time);
   await page.locator('[data-touch="resume"]').tap();
   await expect.poll(() => page.evaluate(() => window.__rb2!.session!.time)).toBeGreaterThan(time);
@@ -97,12 +97,12 @@ test('returning from touch UI restores keyboard flight shortcuts', async ({ page
 test('keyboard closes the captured map on a touch-capable device', async ({ page }) => {
   await startRaid(page);
   await page.locator('[data-touch="toggle"]').tap();
-  await page.locator('.rb-flight canvas').focus();
+  await focusOn(page.locator('.rb-flight canvas'));
   await page.keyboard.press('KeyM');
   await expect(page.locator('.hud-map')).toBeVisible();
   const time = await page.evaluate(() => window.__rb2!.session!.time);
   await page.keyboard.down('Space');
-  await page.waitForTimeout(150);
+  await waitFrames(page, 10);
   expect(await page.evaluate(() => window.__rb2!.session!.time)).toBe(time);
   expect(await page.evaluate(() => window.__rb2!.session!.player!.controls.fireGuns)).toBe(false);
   await page.keyboard.up('Space');
@@ -116,7 +116,7 @@ test('keyboard autorepeat cannot reassert bomb release after a seat change', asy
   await startRaid(page);
   await action(page, 'stationNext');
   await expect.poll(() => page.evaluate(() => window.__rb2!.session!.station)).toBe('observer');
-  await page.locator('.rb-flight canvas').focus();
+  await focusOn(page.locator('.rb-flight canvas'));
   const bombs = () => page.evaluate(() => window.__rb2!.session!.player!.bombs!.reduce((sum, count) => sum + count, 0));
   const before = await bombs();
   await page.keyboard.down('KeyR');
@@ -125,9 +125,9 @@ test('keyboard autorepeat cannot reassert bomb release after a seat change', asy
   await expect.poll(() => page.evaluate(() => window.__rb2!.session!.station)).toBe('pilot');
   await action(page, 'stationNext');
   await expect.poll(() => page.evaluate(() => window.__rb2!.session!.station)).toBe('observer');
-  await page.locator('.rb-flight canvas').focus();
+  await focusOn(page.locator('.rb-flight canvas'));
   await page.keyboard.down('KeyR'); // Still physically down: Chromium sends a repeat.
-  await page.waitForTimeout(150);
+  await waitFrames(page, 10);
   expect(await bombs()).toBe(before - 1);
   await page.keyboard.up('KeyR');
   await page.keyboard.down('KeyR');
@@ -150,12 +150,12 @@ test('controller Back closes a captured map without applying flight input', asyn
     const back = (pressed: boolean) => page.evaluate((held) => {
       Object.assign(navigator.getGamepads()[0]!.buttons[8], { pressed: held });
     }, pressed);
-    await page.waitForTimeout(100);
+    await waitFrames(page);
     await back(true);
     await expect(page.locator('.hud-map')).toBeVisible();
     await back(false);
     const time = await page.evaluate(() => window.__rb2!.session!.time);
-    await page.waitForTimeout(150);
+    await waitFrames(page, 10);
     expect(await page.evaluate(() => window.__rb2!.session!.time)).toBe(time);
     await back(true);
     await expect(page.locator('.hud-map')).toBeHidden();

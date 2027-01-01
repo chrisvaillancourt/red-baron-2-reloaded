@@ -5,7 +5,7 @@ import { constants } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { automationLaunchOptions, waitForDefenseReady, withAutomationPage } from './browser-automation.mjs';
+import { automationLaunchOptions, waitAnimations, waitDefenseTime, waitForDefenseReady, waitFrames, withAutomationPage } from './browser-automation.mjs';
 
 const ROOT = await realpath(fileURLToPath(new URL('../../', import.meta.url)));
 const USAGE = 'pnpm smoke:defense --port <owned strict-port dev server> [--out <workspace directory>]';
@@ -205,7 +205,7 @@ try {
         await page.waitForFunction(ammo => window.__rb2Defense.state.weapons.mg.ammo < ammo, before.weapons.mg.ammo);
         await page.mouse.up({ button: 'left' });
         const released = await snapshot(page);
-        await page.waitForTimeout(180);
+        await waitDefenseTime(page, 0.18);
         assert.equal((await raid('independent chord release')).weapons.mg.ammo, released.weapons.mg.ammo);
         assert.ok((await snapshot(page)).fov < before.fov, 'Right focus remains held after left release');
         await page.mouse.up({ button: 'right' });
@@ -241,11 +241,11 @@ try {
         await pause();
         await page.keyboard.up('Space');
         const paused = await snapshot(page);
-        await page.waitForTimeout(180);
+        await waitFrames(page, 10);
         assert.equal((await snapshot(page)).time, paused.time, 'Pause must freeze combat');
         await resume();
         const resumed = await snapshot(page);
-        await page.waitForTimeout(180);
+        await waitDefenseTime(page, 0.18);
         assert.equal((await raid('no stale fire')).weapons.mg.ammo, resumed.weapons.mg.ammo);
         pass.pause = { time: paused.time, releasedCapture: !paused.capture, resumedAmmo: resumed.weapons.mg.ammo };
 
@@ -274,7 +274,7 @@ try {
         await page.getByRole('button', { name: 'Abandon defense', exact: true }).click();
         const result = page.locator('[data-screen="defense-report"]:not(.leaving)');
         await result.waitFor({ state: 'visible' });
-        await page.waitForTimeout(500);
+        await waitAnimations(page);
         assert.equal(await result.locator('.defense-report-paper').getAttribute('data-outcome'), 'aborted');
         assert.equal((await result.locator('[data-defense-seed]').textContent()).trim(), '1917');
         assert.equal(await result.getByText('Regular', { exact: true }).isVisible(), true);

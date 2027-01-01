@@ -1,4 +1,4 @@
-import { expect, passFlyingSchool, test, waitForFlightReady, type Page } from './fixtures';
+import { expect, expectScreen, passFlyingSchool, test, waitAnimations, waitForFlightReady, type Page } from './fixtures';
 
 /**
  * End-to-end flows through the real UI, campaign and flight session:
@@ -17,15 +17,6 @@ function collectErrors(page: Page): string[] {
   return errors;
 }
 
-async function expectScreen(page: Page, id: string): Promise<void> {
-  await page.waitForFunction(
-    (want) => document.querySelector('.rb-screen:not(.leaving)')?.getAttribute('data-screen') === want,
-    id,
-    { timeout: 15_000 },
-  );
-  await page.waitForTimeout(300);
-}
-
 async function currentScreen(page: Page): Promise<string | null | undefined> {
   return page.evaluate(() => document.querySelector('.rb-screen:not(.leaving)')?.getAttribute('data-screen'));
 }
@@ -40,7 +31,7 @@ async function waitForFlight(page: Page, seconds: number): Promise<void> {
 async function leaveDebrief(page: Page): Promise<void> {
   for (let i = 0; i < 12 && (await currentScreen(page)) === 'debrief'; i++) {
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(450);
+    await waitAnimations(page);
   }
 }
 

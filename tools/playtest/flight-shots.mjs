@@ -7,7 +7,7 @@
 // Extra: --enemy albatros_dv --count 2 --alt 1500 --start head-on --eval "<js>"
 import { chromium } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { automationLaunchOptions, disableGamepads, waitForFlightReady } from './browser-automation.mjs';
+import { automationLaunchOptions, disableGamepads, waitFlightTime, waitForFlightReady, waitFrames } from './browser-automation.mjs';
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, a, i, arr) => (a.startsWith('--') ? [...acc, [a.slice(2), arr[i + 1]]] : acc), []),
@@ -68,9 +68,9 @@ if (args.eval) await page.evaluate(args.eval);
 // --keys Space,Equal : held for the last --hold seconds of the flight (default: all of it).
 const keys = args.keys ? args.keys.split(',') : [];
 const hold = Math.min(flySeconds, Number(args.hold ?? flySeconds));
-await page.waitForTimeout((flySeconds - hold) * 1000);
+await waitFlightTime(page, flySeconds - hold);
 for (const k of keys) await page.keyboard.down(k);
-await page.waitForTimeout(hold * 1000);
+await waitFlightTime(page, hold);
 if (args.freeze !== 'no') await page.evaluate(() => window.__rb2.session.freeze(true));
 const cmd = { cockpit: 'viewCockpit', chase: 'viewChase', padlock: 'viewPadlock', flyby: 'viewFlyby', target: 'viewTarget' };
 for (const v of views) {
@@ -79,7 +79,7 @@ for (const v of views) {
   const extra = cut < 0 ? '' : v.slice(cut + 1);
   await page.evaluate(({ c }) => window.__rb2.session.command(c), { c: cmd[name] ?? name });
   if (extra) await page.evaluate(extra);
-  await page.waitForTimeout(Number(args.settle ?? 700));
+  await waitFrames(page, 10, Number(args.settle ?? 700));
   await page.screenshot({ path: `${out}/${aircraft}-${name}.png` });
 }
 const state = await page.evaluate(() => {

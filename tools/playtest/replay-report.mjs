@@ -17,7 +17,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { automationLaunchOptions, disableGamepads, waitForFlightReady } from './browser-automation.mjs';
+import { automationLaunchOptions, disableGamepads, waitForFlightReady, waitFrames } from './browser-automation.mjs';
 
 const USAGE = 'usage: node tools/playtest/replay-report.mjs <report.json> [--reps N] [--maxtime S] | <report.json> --browser [--port P] [--out dir] [--timeout S] [--vulnerable]';
 /** Repo root, whatever the cwd (this file is tools/playtest/replay-report.mjs). */
@@ -148,7 +148,7 @@ async function shots(tag) {
   const pr = await probe();
   for (const view of ['cockpit', 'padlock']) {
     await page.evaluate((v) => window.__rb2.session.command(v === 'padlock' ? 'padlockNearest' : 'viewCockpit'), view);
-    await page.waitForTimeout(250);
+    await waitFrames(page, 10);
     const f = `${out}/${tag}-${view}.jpg`;
     await page.screenshot({ path: f, type: 'jpeg', quality: 85 });
     console.log(`${f}  ${pr?.info ?? ''}`);

@@ -1,4 +1,4 @@
-import { expect, passFlyingSchool, test, type Page } from './fixtures';
+import { expect, expectScreen, passFlyingSchool, test, waitAnimations, type Page } from './fixtures';
 
 /**
  * Career awards path through the real UI and campaign service. A scripted flight is hard
@@ -16,15 +16,6 @@ function collectErrors(page: Page): string[] {
   });
   page.on('pageerror', (e) => errors.push(e.message));
   return errors;
-}
-
-async function expectScreen(page: Page, id: string): Promise<void> {
-  await page.waitForFunction(
-    (want) => document.querySelector('.rb-screen:not(.leaving)')?.getAttribute('data-screen') === want,
-    id,
-    { timeout: 15_000 },
-  );
-  await page.waitForTimeout(300);
 }
 
 test('career: a twelve-victory sortie earns the headline, promotion and a medal', async ({ page }) => {
@@ -110,7 +101,7 @@ test('career: a twelve-victory sortie earns the headline, promotion and a medal'
     seen.push(kind);
     await page.screenshot({ path: `test-results/career-awards-${i}.png` });
     await page.click('.debrief button.primary');
-    await page.waitForTimeout(350);
+    await waitAnimations(page);
   }
   await expectScreen(page, 'hq');
 

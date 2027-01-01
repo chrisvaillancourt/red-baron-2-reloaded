@@ -8,6 +8,7 @@
 // Sites: croisilles (Feb 1918, winter), somme (Sep 1916), ypres (Oct 1917, Flanders).
 import { chromium } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
+import { waitFrames } from '../../../tools/playtest/browser-automation.mjs';
 
 const outDir = process.argv[2] ?? 'front-shots';
 const port = Number(process.argv[3] ?? 5332);
@@ -83,9 +84,9 @@ for (const [name, site] of Object.entries(SITES)) {
       };
     }, [front, alt, k]);
     // Let terrain, trees and crater grids stream in around the new camera.
-    await page.waitForTimeout(600);
+    await waitFrames(page);
     await page.evaluate(() => window.__rb2render.whenReady?.());
-    await page.waitForTimeout(1500);
+    await waitFrames(page, 10);
     if (!process.env.NOSHOT) await page.screenshot({ path: `${outDir}/${name}-${view}.png` });
     // Frame-interval p50 over 2 s with the camera parked.
     const p50 = await page.evaluate(() => new Promise((res) => {

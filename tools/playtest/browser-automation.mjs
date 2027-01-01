@@ -68,3 +68,38 @@ export async function waitForDefenseReady(page) {
     { timeout: FLIGHT_READY_TIMEOUT_MS },
   );
 }
+
+/**
+ * Wait for the page to draw `frames` more frames, and for at least `ms` on its clock. The game
+ * and its menus read input once a frame, so a fixed wait can end before a slow frame has seen
+ * it. Give `ms` only where the page itself counts time, as a held menu button does (400 ms).
+ */
+export async function waitFrames(page, frames = 4, ms = 0) {
+  await page.evaluate(([frames, ms]) => new Promise((done) => {
+    const start = performance.now();
+    let drawn = 0;
+    const count = () => (++drawn >= frames && performance.now() - start >= ms ? done() : requestAnimationFrame(count));
+    requestAnimationFrame(count);
+  }), [frames, ms]);
+}
+
+const GAME_TIME_TIMEOUT_MS = 90_000;
+
+/** Let the flight fly on for `seconds` of its own time, however long that takes to draw. */
+export async function waitFlightTime(page, seconds) {
+  const until = await page.evaluate((s) => window.__rb2.session.time + s, seconds);
+  await page.waitForFunction((t) => window.__rb2.session.time >= t, until, { timeout: GAME_TIME_TIMEOUT_MS });
+}
+
+/** The same for an airfield defense. */
+export async function waitDefenseTime(page, seconds) {
+  const until = await page.evaluate((s) => window.__rb2Defense.state.time + s, seconds);
+  await page.waitForFunction((t) => window.__rb2Defense.state.time >= t, until, { timeout: GAME_TIME_TIMEOUT_MS });
+}
+
+/** Wait for fades and slides to end, and for a screen that is leaving to be gone. */
+export async function waitAnimations(page) {
+  await waitFrames(page, 2); // a change made just now starts its transition on the next frame
+  await page.waitForFunction(() => !document.querySelector('.rb-screen.leaving')
+    && !document.getAnimations().some((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime)));
+}
