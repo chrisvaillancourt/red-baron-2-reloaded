@@ -46,7 +46,7 @@ import {
 import { NodeMaterial, type Node } from 'three/webgpu';
 import { hazeGround, hazeScaleHeight } from '../haze';
 import { AMBIENT, CREASE_M, CREASE_SHADE, DIFFUSE_GAIN, FORWARD_POWER, LIGHT_EXTINCTION, SIGMA, SKY_REACH, SUN_GAIN } from './cloudLight';
-import { NEAR_BULGES_M, auxAt, cloudDensity, mapAt, type ShapeUniforms } from './cloudShape';
+import { NEAR_BULGES_M, SLAB_ROLL, SLAB_SLOPE, auxAt, cloudDensity, mapAt, slabSpan, type ShapeUniforms } from './cloudShape';
 
 type F = Node<'float'>;
 const MarchOut = struct({ col: 'vec4', mom: 'vec4' });
@@ -174,24 +174,28 @@ export function createMarchMaterial(
    * drew the shadows of the bulges above as vertical streaks). The light sees 1.7 times the view's extinction: the
    * view's is the AI's 80 m a unit, which lit a bulge's flank nearly as well as its top.
    */
-  const sunDepth = Fn(([p, j]: [V3, F]) => {
-    const tau = float(0).toVar();
-    const s = float(16).toVar();
-    const t = float(0).toVar();
-    Loop(6, () => {
-      t.addAssign(s);
-      tau.addAssign(densCoarse(p.add(u.sunDir.mul(t.sub(s.mul(float(1).sub(j)))))).mul(s));
-      s.mulAssign(1.95);
+  const lightMarch = (name: string, steps: number, first: number, grow: number) =>
+    Fn(([p, j]: [V3, F]) => {
+      const tau = float(0).toVar();
+      const s = float(first).toVar();
+      const t = float(0).toVar();
+      Loop(steps, () => {
+        t.addAssign(s);
+        tau.addAssign(densCoarse(p.add(u.sunDir.mul(t.sub(s.mul(float(1).sub(j)))))).mul(s));
+        s.mulAssign(grow);
+      });
+      return tau.mul(sigma * LIGHT_EXTINCTION);
+    }).setLayout({
+      name,
+      type: 'float',
+      inputs: [
+        { name: 'p', type: 'vec3' },
+        { name: 'j', type: 'float' },
+      ],
     });
-    return tau.mul(sigma * LIGHT_EXTINCTION);
-  }).setLayout({
-    name: 'vcSunDepth',
-    type: 'float',
-    inputs: [
-      { name: 'p', type: 'vec3' },
-      { name: 'j', type: 'float' },
-    ],
-  });
+  const sunDepth = lightMarch('vcSunDepth', 6, 16, 1.95);
+  /** Beyond the fine detail: four steps over the same 0.9 km (40 m, each 2.4 times the last); no bulge flank to see there. */
+  const sunDepthFar = lightMarch('vcSunDepthFar', 4, 40, 2.4);
 
   const out = Fn(() => {
     const dir = viewRay(u, screenUV).toVar();
@@ -226,6 +230,7 @@ export function createMarchMaterial(
       // How squarely the view faces the sun: there the rims are bright (no powder) and the body shows the sunlight that
       // has diffused through it (cloudLight.ts).
       const fwd = pow(max(c, 0), FORWARD_POWER).toVar();
+      const tauS = float(0).toVar();
       Loop(o.steps, () => {
         If(t.greaterThanEqual(t1).or(T.lessThan(0.01)), () => {
           Break();
@@ -234,18 +239,31 @@ export function createMarchMaterial(
         const ds = float(20).add(t.mul(0.005)).toVar();
         const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
         const a = auxAt(su, q.xz).toVar();
-        // Empty air: jump to the nearest cloud's distance (the overcast slab has no empty air to skip).
-        If(
-          a.x.greaterThan(0).and(
-            inSlabBand
-              .not()
-              .or(p.y.greaterThan(u.slab.y.add(200)))
-              .or(p.y.lessThan(u.slab.x.sub(200))),
-          ),
-          () => {
-            t.addAssign(max(ds, a.x.div(horiz)));
-          },
-        ).Else(() => {
+        // Empty air: jump to the nearest cloud's distance; under or over the overcast deck, also no farther than where the
+        // ray could first meet the deck's lowest belly or highest roll (its relief is at most SLAB_SLOPE steep).
+        const gap = float(0).toVar();
+        If(a.x.greaterThan(0), () => {
+          const toCloud = a.x.div(horiz);
+          If(inSlabBand, () => {
+            const span = slabSpan(su, q.xz);
+            const under = span.x.sub(SLAB_ROLL.reach).sub(p.y);
+            const over = p.y.sub(span.y);
+            If(under.greaterThan(0).and(dir.y.greaterThan(0)), () => {
+              gap.assign(min(toCloud, under.div(dir.y.add(horiz.mul(SLAB_SLOPE)))));
+            })
+              .ElseIf(over.greaterThan(0).and(dir.y.lessThan(0)), () => {
+                gap.assign(min(toCloud, over.div(dir.y.negate().add(horiz.mul(SLAB_SLOPE)))));
+              })
+              .ElseIf(under.greaterThan(0).or(over.greaterThan(0)), () => {
+                gap.assign(toCloud);
+              });
+          }).Else(() => {
+            gap.assign(toCloud);
+          });
+        });
+        If(gap.greaterThan(0), () => {
+          t.addAssign(max(ds, gap));
+        }).Else(() => {
           const m = mapAt(su, q.xz).toVar();
           const dc = vec2(0).toVar();
           If(t.lessThan(o.detailM), () => {
@@ -256,7 +274,15 @@ export function createMarchMaterial(
           const d = dc.x;
           If(d.greaterThan(0.003), () => {
             const st = d.mul(sigma).toVar();
-            const tauS = sunDepth(p, fract(jit.add(0.5))).toVar();
+            // The light toward the sun: six steps near, four beyond the fine detail; behind nearly opaque cloud (less than a
+            // fifth of the light still reaching the eye) the last sample's, a metre or so away in the same cloud.
+            If(T.greaterThan(0.2), () => {
+              If(t.lessThan(o.detailM), () => {
+                tauS.assign(sunDepth(p, fract(jit.add(0.5))));
+              }).Else(() => {
+                tauS.assign(sunDepthFar(p, fract(jit.add(0.5))));
+              });
+            });
             // Multiple scattering: three octaves, each with half the extinction of the last (Wrenninge's a = 0.5; softer
             // octaves lit the far side of a bulge nearly as well as its sunlit side).
             const ms = ph0
@@ -343,7 +369,8 @@ export function createMarchMaterial(
             d2Sum.addAssign(w.mul(t).mul(t));
             T.mulAssign(tr);
           });
-          t.addAssign(ds.mul(select01(d.greaterThan(0.003), 1, 1.6)));
+          // Longer steps in empty air, and behind nearly opaque cloud, where a sample changes the pixel by little.
+          t.addAssign(ds.mul(select01(d.greaterThan(0.003), 1, 1.6)).mul(select01(T.greaterThan(0.2), 1, 1.5)));
         });
       });
     });
