@@ -557,10 +557,14 @@ export function leafyTreeGeometry(kind: TreeKind, style: CrownStyle = LEAFY_STYL
   return withBendBounds(mergeGeometries(parts.map(ni)));
 }
 
-/** What a leafy tree casts in the shadow maps: its masses as twenty-sided balls, a little smaller, on a four-sided trunk. */
+/**
+ * What a leafy tree casts in the shadow maps: its masses as twenty-sided balls, a little smaller, on a four-sided trunk
+ * that rises to the middle of its lowest mass. The limbs cast nothing, so a trunk that stopped at the drawn one's top
+ * (below a pollard's head, an apple tree's crown) cast a low sun's shadow of a crown standing apart from its trunk.
+ */
 export function leafyShadowGeometry(kind: TreeKind): BufferGeometry {
   const sp = SPECIES[kind];
-  const parts = [shadowTrunk(sp.trunk.r0, sp.trunk.r1, Math.min(sp.trunk.h, sp.masses[0].c[1]))];
+  const parts = [shadowTrunk(sp.trunk.r0, sp.trunk.r1, Math.min(...sp.masses.map((m) => m.c[1])))];
   // The clumps stand out past the masses, so a shadow ball a little larger than its mass still fits inside the crown.
   for (const m of sp.masses) parts.push(flameShape(shadowBall(m.r[0] * 1.12, m.r[1] * 1.05, m.r[2] * 1.12, ...m.c), m, sp.flame));
   return withBendBounds(withUv(mergeGeometries(parts)));

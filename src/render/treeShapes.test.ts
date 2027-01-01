@@ -210,3 +210,21 @@ describe('the bounds of a leafy shape', () => {
     expect(worst, 'm outside the sphere').toBeLessThanOrEqual(1e-6);
   });
 });
+
+describe('a leafy shadow shape', () => {
+  it.each(['broadleaf', 'poplar', 'pollard', 'orchard'] as const)(
+    '%s: its trunk reaches well into its crown, so a low sun casts them joined',
+    (kind) => {
+      const g = leafyShadowGeometry(kind);
+      const p = g.getAttribute('position');
+      const crown = g.getAttribute('crown');
+      let trunkTop = -Infinity,
+        crownFoot = Infinity;
+      for (let i = 0; i < p.count; i++)
+        if (crown.getX(i)) crownFoot = Math.min(crownFoot, p.getY(i));
+        else trunkTop = Math.max(trunkTop, p.getY(i));
+      // Half a metre in: more than the bend's lean moves the crown's foot from the trunk's top.
+      expect(trunkTop - crownFoot, `trunk top ${trunkTop.toFixed(2)} m, crown foot ${crownFoot.toFixed(2)} m`).toBeGreaterThan(0.5);
+    },
+  );
+});
