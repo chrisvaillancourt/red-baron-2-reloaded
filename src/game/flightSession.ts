@@ -715,6 +715,7 @@ export class FlightSession {
     this.interp.restore();
     this.pixels.answer(this.renderer, this.rig.camera);
     this.audio.update(this.rig.camera, player, world, held ? 0 : dtReal, this.rig.inCockpit);
+    if (!held) this.audio.updateBullets(this.combat.bullets);
     if (player) {
       this.waypointIndex = advanceWaypoint(player, world, this.waypointIndex);
       this.hud.update(

@@ -14,6 +14,7 @@ import { GUNS } from '../data/aircraft';
 import { predictBombImpact } from '../sim/bombs';
 import { SoundBank, type SoundId } from './bank';
 import { MusicPlayer } from './music/player';
+import { NEAR_MISS_RADIUS, NearMisses } from './nearMiss';
 import { airAbsorptionCutoff, dopplerFactor, selectNearest, soundDelay } from './spatial';
 import { engineKindFor, type HitMaterial } from './synthBuffers';
 import { WhistleQueue, whistleStart, type PendingWhistle } from './whistles';
@@ -38,7 +39,6 @@ const UI_GAIN: Record<'click' | 'hover' | 'confirm' | 'back' | 'typewriter' | 's
   typewriter: 0.85,
   stamp: 0.9,
 };
-const WHIZZ_RADIUS = 12;
 /** A falling bomb's whistle is heard within this distance of where it lands, m. */
 const BOMB_WHISTLE_RANGE = 700;
 
@@ -46,7 +46,6 @@ const BOMB_WHISTLE_RANGE = 700;
 export interface ReloadedAudioEngine extends AudioEngine {
   /** The live context (null in the silent fallback). */
   readonly context: AudioContext | null;
-  /** Optional per-frame feed of live bullets for near-miss whizzes (call after updateFlight). */
   updateBullets(bullets: readonly BulletView[]): void;
   readonly currentMusic: MusicCue;
 }
@@ -100,7 +99,7 @@ export class WebAudioEngine implements ReloadedAudioEngine {
   private world: WorldQuery | null = null;
   private lastClearJam = false;
   private readonly crashed = new Set<number>();
-  private readonly bulletTrack = new WeakMap<BulletView, { d: number; age: number; whizzed: boolean }>();
+  private readonly nearMisses = new NearMisses();
   private whizzBudget = 0;
   private readonly whistles = new WhistleQueue<PendingWhistle & { point: Vector3 }>();
   private playerSide: AircraftEntity['side'] | null = null;
@@ -295,22 +294,11 @@ export class WebAudioEngine implements ReloadedAudioEngine {
 
   updateBullets(bullets: readonly BulletView[]): void {
     if (!this.hasListener || this.playerSide === null) return;
-    for (const b of bullets) {
-      if (b.side === this.playerSide) continue;
-      // Bullet objects may be pooled: an age lower than last seen means a new bullet.
-      const d = b.position.distanceTo(this.listenerPos);
-      const track = this.bulletTrack.get(b);
-      const fresh = !track || b.age < track.age;
-      const prev = fresh ? undefined : track.d;
-      const done = !fresh && track.whizzed;
-      const next = { d, age: b.age, whizzed: done };
-      this.bulletTrack.set(b, next);
-      if (!done && prev !== undefined && prev < WHIZZ_RADIUS && d > prev && this.whizzBudget >= 1) {
-        this.whizzBudget -= 1;
-        next.whizzed = true;
-        this.oneShot('whizz', { position: b.position.clone(), ref: 4, gain: 0.9 * (1 - prev / WHIZZ_RADIUS) + 0.2, rate: 0.9 + Math.random() * 0.2 });
-      }
-    }
+    this.nearMisses.update(bullets, this.playerSide, this.listenerPos, (from, distance) => {
+      if (this.whizzBudget < 1) return;
+      this.whizzBudget -= 1;
+      this.oneShot('whizz', { position: from.clone().add(this.listenerPos), ref: 4, gain: 0.9 * (1 - distance / NEAR_MISS_RADIUS) + 0.2, rate: 0.9 + Math.random() * 0.2 });
+    });
   }
 
   handleEvent(e: GameEvent, listenerPos: Vector3): void {
