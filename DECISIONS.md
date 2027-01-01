@@ -2023,7 +2023,7 @@ Part of step 6 of the [visuals plan](docs/visuals.md#6-ground). From the air, pl
 - **Hedges grow where the ground shader paints field edges,** so `src/world/fields.ts` repeats the shader's field pattern. `fieldLayout.dom.test.ts` compares the two;
   a change to either needs the other.
 - **Fields are hashed with integers.** The shader (`fieldLayout` in `src/render/terrain/groundPattern.ts`) decides everything about a furlong or a field with 32-bit integer hashes, and
-  turns strips about the furlong's own corner. So every graphics card paints the same fields, and `fields.ts` matches them. The old hash moved strips by meters from card to
+  turns strips about the furlong's own corner, without sine and cosine, in which a card may be off by half a meter at a furlong's far side. So every graphics card paints the same fields, and `fields.ts` matches them. The old hash moved strips by meters from card to
   card. The test fails when the two drift apart. Fields have the same kinds and sizes as before, but each place has new ones.
 - **Nothing of a place stands on an aerodrome in use.** Its field and camp (620 m) and its approaches (300 m wide, 450 m past each end) are kept clear.
 - **Loading waits only for what is near:** town tiles within the distance of their gardens and lanes, and hedges within 450 m. The rest arrives in flight.

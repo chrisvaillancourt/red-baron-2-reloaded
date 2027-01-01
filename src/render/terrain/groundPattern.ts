@@ -22,7 +22,6 @@ import {
   Loop,
   abs,
   clamp,
-  cos,
   dot,
   exp,
   float,
@@ -305,6 +304,22 @@ export const fvoronoi = Fn(([x, salt]: [V2, U]) => {
   ],
 });
 
+/**
+ * A direction from a hash: (1 - t², 2t) / (1 + t²) is the cosine and sine of twice the arctangent of t, here up to
+ * 45 degrees, and three bits choose the eighth of the circle. Not cos() and sin(): a card may be off by 1 part in
+ * 2,000 in those, which is half a meter at the far side of a furlong.
+ */
+const fturn = Fn(([h]: [U]) => {
+  const t = fhf(h).mul(0.41421357).toVar();
+  const t2 = t.mul(t).toVar();
+  const d = vec2(float(1).sub(t2), t.mul(2))
+    .mul(float(1).div(t2.add(1)))
+    .toVar();
+  const bit = (n: number) => h.bitAnd(uint(n)).notEqual(uint(0));
+  const turned = select(bit(1), d.yx, d).toVar();
+  return turned.mul(vec2(select(bit(2), float(-1), float(1)), select(bit(4), float(-1), float(1))));
+}).setLayout({ name: 'fturn', type: 'vec2', inputs: [{ name: 'h', type: 'uint' }] });
+
 export interface FieldInfo {
   /** The furlong's hash, 0..1. */
   did: F;
@@ -333,9 +348,8 @@ export function fieldLayout(p: V2, flanders: F): FieldInfo {
   const dh = fhash3(cx, cy, uint(4)).toVar();
   const did = fhf(dh).toVar();
   const dEdge = dv.y.sub(dv.x).mul(1100).mul(0.5);
-  const ang = did.mul(6.2832);
-  const cs = vec2(cos(ang), sin(ang)).toVar();
-  // Turn about the furlong's own corner, so that the error of a card's sine and cosine stays small.
+  const cs = fturn(dh).toVar();
+  // Turn about the furlong's own corner, so that a card's rounding stays small.
   const ps = p.sub(dv.zw.mul(1100)).toVar();
   const q = vec2(cs.x.mul(ps.x).sub(cs.y.mul(ps.y)), cs.y.mul(ps.x).add(cs.x.mul(ps.y))).toVar();
   const irregular = fhf(fhash3(cx, cy, uint(7)))
