@@ -194,6 +194,10 @@ describe('town tiles', () => {
     };
     expect(near(data.ruins.m, data.ruins.n)).toBeGreaterThan(5 * near(data.walls.m, data.walls.n));
     expect(near(data.hedges.m, data.hedges.n)).toBeLessThan(planFor('Monchy-le-Preux').hedges.length * 0.5);
+    // Its ground is shell-cratered, as the terrain shows it: no garden plots, hedges or fruit trees on it.
+    expect(planFor('Monchy-le-Preux').plots.length).toBeGreaterThan(50);
+    expect(near(data.plots.m, data.plots.n)).toBe(0);
+    expect(near(data.hedges.m, data.hedges.n) + near(data.gardenTrees.m, data.gardenTrees.n)).toBe(0);
   });
 
   it("closes the old town's blocks with houses along all four sides", () => {

@@ -1739,13 +1739,14 @@ function pack(plan: TownPlan, season: string, front: FrontDay): TownTileData {
     paint(rch, i * 2, RUIN, 1);
     paint(rch, i * 2 + 1, RUIN, 1);
   });
-  // Gardens near the line are churned up with the houses.
-  const churned = (g: { x: number; z: number }) => hashXY(g.x * 3, g.z * 3, 41) / 4294967296 < ruinChance(front, g.x, g.z);
+  // Gardens near the line are churned up with the houses, and none are left on shell-cratered land
+  // (as `landUseAt` has it), which the terrain shows.
+  const cratered = (g: { x: number; z: number }) => front.craterIntensity(g.x, g.z) > 0.45;
+  const churned = (g: { x: number; z: number }) => cratered(g) || hashXY(g.x * 3, g.z * 3, 41) / 4294967296 < ruinChance(front, g.x, g.z);
   const hedgeTone = HEDGE_TONE[season].map((x) => new Color(x));
   const fruitTone = FRUIT_TONE[season].map((x) => new Color(x));
   const hedgesIn = plan.hedges.filter((g) => !churned(g));
-  // Plots go where the land is shell-cratered (as `landUseAt` has it), which the terrain shows.
-  const plotsIn = plan.plots.filter((g) => front.craterIntensity(g.x, g.z) <= 0.45);
+  const plotsIn = plan.plots.filter((g) => !cratered(g));
   const treesIn = plan.trees.filter((g) => !churned(g));
   const hedges = set(hedgesIn.length, true);
   hedgesIn.forEach((g, i) => {
