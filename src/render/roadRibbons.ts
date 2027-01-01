@@ -29,11 +29,19 @@ interface Piece {
   mesh: Mesh | null;
 }
 
+/** The road ribbons' color (sRGB). */
+export const ROAD_RIBBON_COLOR = 0x8f8672;
+/**
+ * How much of the day's snow lies on a road ribbon: trodden and dirty, so that it is as light as the painted roads
+ * beyond the ribbons (groundPattern.ts `seasonGround`; richGround.dom.test.ts compares them).
+ */
+export const ROAD_SNOW = 0.2;
+
 export class RoadRibbons {
   readonly group = new StillGroup();
   private readonly pieces: Piece[] = [];
   private readonly checkedAt = new Vector3(Infinity, 0, 0);
-  private readonly material = lieOnGround(new SnowTopMaterial({ color: 0x8f8672, roughness: 0.95 }, 0.6));
+  private readonly material = lieOnGround(new SnowTopMaterial({ color: ROAD_RIBBON_COLOR, roughness: 0.95 }, ROAD_SNOW));
 
   constructor() {
     this.group.name = 'roads';

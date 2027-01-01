@@ -8,6 +8,9 @@ import { MeshStandardNodeMaterial, type MeshStandardNodeMaterialParameters, type
 import { diffuseColor, mix, normalWorld, smoothstep, vec3, vec4 } from 'three/tsl';
 import { roofSnow } from './facades';
 
+/** The color of lying snow (linear), as the fields' (groundPattern.ts). */
+export const SNOW_TOP = [0.6, 0.62, 0.655] as const;
+
 /**
  * A lit material that takes the day's snow on its upward faces, up to `most` (1 whole, less where it is trodden).
  * The snow goes over the instance's color, which a `colorNode` would be multiplied by (see facades.ts).
@@ -23,6 +26,6 @@ export class SnowTopMaterial extends MeshStandardNodeMaterial {
   override setupDiffuseColor(builder: NodeBuilder): void {
     super.setupDiffuseColor(builder);
     const lying = roofSnow.mul(smoothstep(0.15, 0.75, normalWorld.y)).mul(this.most);
-    diffuseColor.assign(vec4(mix(diffuseColor.rgb, vec3(0.6, 0.62, 0.655), lying), diffuseColor.a));
+    diffuseColor.assign(vec4(mix(diffuseColor.rgb, vec3(...SNOW_TOP), lying), diffuseColor.a));
   }
 }

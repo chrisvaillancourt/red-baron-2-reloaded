@@ -2,10 +2,12 @@
  * The rich ground pattern (Medium and up, groundPattern.ts) over the inside of fields, drawn by three's WebGPU
  * renderer on its WebGL 2 fallback in headless Chrome: what the day's ground and each crop kind do there.
  */
-import { FloatType, RenderTarget } from 'three';
-import { floor, Fn, screenCoordinate, smoothstep, uniform, vec2, vec3, vec4 } from 'three/tsl';
+import { Color, FloatType, RenderTarget } from 'three';
+import { dot, floor, Fn, screenCoordinate, smoothstep, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import { NodeMaterial, QuadMesh, WebGPURenderer } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ROAD_RIBBON_COLOR, ROAD_SNOW } from '../roadRibbons';
+import { SNOW_TOP } from '../snowTop';
 import { createGroundUniforms, fieldLayout, groundPattern, th22 } from './groundPattern';
 import { CROP_KINDS, PALETTES } from './terrainMaterial';
 
@@ -42,8 +44,14 @@ describe('rich ground over the inside of fields', () => {
     for (const k of ['snow', 'thaw', 'wet', 'sodden', 'frost'] as const) u.state[k].value = s[k] ?? 0;
   };
 
-  /** Per sample: color, then bump and water, and whether it is inside a crop field (9 m from its edge). */
-  async function draw(): Promise<Float32Array> {
+  /** Rec. 709 luminance of a linear color. */
+  const LUMA = [0.2126, 0.7152, 0.0722] as const;
+
+  /**
+   * Per sample: red (or the luminance), then bump and water, and whether it is inside a crop field (9 m from its
+   * edge).
+   */
+  async function draw(first: 'red' | 'luma' = 'red'): Promise<Float32Array> {
     const material = new NodeMaterial();
     material.fragmentNode = Fn(() => {
       const cell = floor(screenCoordinate.xy);
@@ -54,7 +62,7 @@ describe('rich ground over the inside of fields', () => {
       const f = fieldLayout(p, flanders);
       const inside = f.pasture.not().and(f.edge.greaterThan(9)).select(1, 0);
       const g = groundPattern(u, { p, land, front: vec2(1e5, 0), px, mask, normal: vec3(0, 1, 0) });
-      return vec4(g.color.r, g.bump, g.water, inside);
+      return vec4(first === 'luma' ? dot(g.color, vec3(...LUMA)) : g.color.r, g.bump, g.water, inside);
     })();
     renderer.setRenderTarget(target);
     new QuadMesh(material).render(renderer);
@@ -146,5 +154,22 @@ describe('rich ground over the inside of fields', () => {
         const d = largest(drawn[i], drawn[j]);
         expect(Math.max(d.red, d.bump), `${CROP_KINDS[i]} against ${CROP_KINDS[j]}`).toBeGreaterThan(0.01);
       }
+  });
+
+  it('gives the road ribbons near the camera about the snow of the painted roads farther out', async () => {
+    u.setPalette(PALETTES.winter);
+    land.value.set(0, 0, 0, 0);
+    u.kinds.fill(CROP_KINDS.indexOf('plow'));
+    setState({ snow: 1 });
+    // A painted road, where no ribbon is drawn: the mask's road stroke at an 8 m footprint.
+    px.value = 8;
+    mask.value.set(0, 1, 0, 1);
+    const d = await draw('luma');
+    let painted = 0;
+    for (let k = 0; k < SIZE * SIZE; k++) painted += d[k * 4] / (SIZE * SIZE);
+    // A ribbon's albedo under the same snow: its color toward the snow's by ROAD_SNOW (snowTop.ts).
+    const c = new Color(ROAD_RIBBON_COLOR);
+    const ribbon = [c.r, c.g, c.b].reduce((y, v, i) => y + LUMA[i] * (v + (SNOW_TOP[i] - v) * ROAD_SNOW), 0);
+    expect(Math.abs(ribbon - painted), `ribbon ${ribbon.toFixed(3)}, painted ${painted.toFixed(3)}`).toBeLessThan(0.03);
   });
 });
