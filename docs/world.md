@@ -68,6 +68,8 @@ segment in the same run.
 
 ## Renderer (`src/render`)
 
+Where the picture is going next: [visuals plan](visuals.md).
+
 ```ts
 const world = createWorldRenderer(canvas, { quality: settings.graphics, date: mission.date });
 const camera = new PerspectiveCamera(fov, aspect, world.near, world.far); // reversed-Z (log-depth fallback)
