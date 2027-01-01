@@ -15,10 +15,14 @@ import { tapedQuickFlight } from './testing/flights';
 
 const visual = () => ({ object: new Group(), update() {}, setCockpitView() {}, dispose() {} });
 
-it('a jump back past an observer’s bail-out takes his parachute away', async () => {
+it.each([
+  ['burnt', { destroyed: true, observerBailed: true, burning: true, health: 0 }],
+  // Hits that never touched off the hydrogen: he jumps below 60% and the balloon stays up.
+  ['still up', { observerBailed: true, health: 0.58 }],
+])('a jump back past an observer’s bail-out takes his parachute away (balloon %s)', async (_, state) => {
   const { core, recorder } = tapedQuickFlight({ seconds: 1, quick: { type: 'balloon-attack' } });
   const b = core.world.balloons[0];
-  Object.assign(b, { destroyed: true, observerBailed: true, burning: true, health: 0 });
+  Object.assign(b, state);
   for (let i = 0; i < 120; i++) {
     core.step(1 / 120);
     recorder.afterStep();

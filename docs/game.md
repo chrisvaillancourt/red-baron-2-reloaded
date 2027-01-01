@@ -607,7 +607,7 @@ visuals and the audio as a flight does, and feeds them through `WorldQuery` (`re
 `AircraftEntity` views and `handleEvent`. Nothing is simulated again. A jump back runs
 `ReplayScene.rewind()`: `WorldRenderer.clearEffects()` takes away smoke, fire and craters, and
 each aircraft visual that shows more damage than the new time had (bullet holes, a lost wing),
-each wrecked ground target and each burnt balloon is made again. A jump asked for during that
+each wrecked ground target, each burnt balloon and each balloon whose observer had not yet jumped is made again. A jump asked for during that
 waits, and the last one asked for wins. The replay registers as the flight in progress
 (`activeFlight.ts`), so error recovery ends it; a failing frame or a lost graphics card ends it
 too, and the player is back at the debrief with a note. It is silent while paused, at its end
