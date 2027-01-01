@@ -17,6 +17,7 @@ import {
 } from 'three';
 import {
   Discard,
+  abs,
   Fn,
   If,
   attribute,
@@ -38,7 +39,6 @@ import {
   sin,
   smoothstep,
   sqrt,
-  time,
   uniform,
   uniformArray,
   vec2,
@@ -76,7 +76,7 @@ export interface ParticleSpawn {
    * temperature, `heat` (FLAME_HOT, a yellow-white heart, cooling by `heatTau`), not from `color`.
    */
   shape?: number;
-  /** Stretch along velocity (sparks, flame tongues). */
+  /** Stretch along velocity (sparks, flame tongues); negative trails behind the particle instead of both ways. */
   stretch?: number;
   /** Fire inside a smoke billow: glow at birth, in the fire ramp's units (1 = a dull red core, 6 = white hot). */
   heat?: number;
@@ -183,6 +183,8 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
     uSunColor: uniform(L.sunColor),
     uSky: uniform(L.sky),
     uGround: uniform(L.ground),
+    /** The effects' own clock in seconds (ParticlePool.update), not three's wall-clock `time`: a paused picture holds still. */
+    uClock: uniform(0),
   };
   type V4Array = { element(i: number): Node<'vec4'> };
   const firePos = uniformArray(L.firePos, 'vec4') as unknown as V4Array;
@@ -207,16 +209,21 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
     const x = positionGeometry.x;
     const y = positionGeometry.y;
     const p = vec2(x.mul(c).sub(y.mul(sn)), x.mul(sn).add(y.mul(c))).toVar();
-    If(misc.z.greaterThan(0), () => {
+    If(misc.z.notEqual(0), () => {
       const vv = vec2(dot(vel, cameraRight), dot(vel, cameraUp));
       const dir = select(length(vv).greaterThan(1e-4), normalize(vv), vec2(1, 0));
       const perp = vec2(dir.y.negate(), dir.x);
-      p.assign(dir.mul(x).mul(misc.z.add(1)).add(perp.mul(y)));
+      // A negative stretch trails: the head stays where the particle is and the rest reaches back behind it
+      // (a burning aircraft's flame, which must not reach forward over the airframe).
+      const s = abs(misc.z);
+      const lead = select(misc.z.lessThan(0), s, float(0));
+      p.assign(dir.mul(x.mul(s.add(1)).sub(lead)).add(perp.mul(y)));
     });
     return p;
   })();
   mat.positionNode = billboardLocal(pos.xyz, corner.mul(pos.w));
 
+  const time = u.uClock;
   const out = Fn(() => {
     const uv = positionGeometry.xy;
     const r = length(uv).toVar();
@@ -377,7 +384,9 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
 
 /** Particles a pool may hold: the sort packs an index below this into each key. */
 const KEY_SLOTS = 2 ** 20;
-/** The farthest distance the sort tells apart, in centimeters (10,000 km): keys stay exact doubles. */
+/** Seconds after which the effects' clock (uClock) starts again from 0. */
+const CLOCK_WRAP = 1024;
+/** The deepest depth the sort tells apart, in centimeters (10,000 km): keys stay exact doubles. */
 const KEY_MAX_CM = 1e9;
 
 export class ParticlePool {
@@ -396,8 +405,10 @@ export class ParticlePool {
   private readonly misc: Float32Array; // rot, shape, stretch, seed
   private readonly fxs: Float32Array; // heat, heatTau, hard, dens
   private readonly fade: Float32Array; // fadeIn seconds, 0 = a twelfth of the life
-  /** Sort keys: distance to the camera in centimeters, times KEY_SLOTS, plus the particle's index. */
+  /** Sort keys: depth along the camera's view in centimeters, times KEY_SLOTS, plus the particle's index. */
   private readonly keys: Float64Array;
+  private readonly view = new Vector3();
+  private clock = 0;
   // GPU attributes
   private readonly aPos: InstancedBufferAttribute;
   private readonly aCol: InstancedBufferAttribute;
@@ -405,6 +416,8 @@ export class ParticlePool {
   private readonly aVel: InstancedBufferAttribute;
   private readonly aFx: InstancedBufferAttribute;
   private readonly geo: InstancedBufferGeometry;
+  private readonly attrs: readonly InstancedBufferAttribute[];
+  private readonly ranges: { start: number; count: number }[];
   readonly material: ParticleMaterial;
 
   constructor(capacity: number, additive: boolean, opts: ParticleOptions = {}) {
@@ -438,6 +451,8 @@ export class ParticlePool {
     this.geo.setAttribute('iMisc', this.aMisc);
     this.geo.setAttribute('iVel', this.aVel);
     this.geo.setAttribute('iFx', this.aFx);
+    this.attrs = [this.aPos, this.aCol, this.aMisc, this.aVel, this.aFx];
+    this.ranges = this.attrs.map(() => ({ start: 0, count: 0 }));
     this.geo.instanceCount = 0;
     this.material = createParticleMaterial(additive, opts);
     this.mesh = new Mesh(this.geo, this.material);
@@ -524,6 +539,11 @@ export class ParticlePool {
   }
 
   update(dt: number, wind: Vector3, camera: Camera, sort: boolean): void {
+    // The flicker's clock runs with the effects, so it stands still with them (dt = 0: photo mode, a paused replay).
+    // It wraps every CLOCK_WRAP seconds, so a float32 in the shader keeps a millisecond's precision in a long flight;
+    // the flicker jumps once at each wrap, some 17 minutes apart.
+    this.clock = (this.clock + dt) % CLOCK_WRAP;
+    this.material.uniforms.uClock.value = this.clock;
     for (let i = 0; i < this.n; i++) {
       this.age[i] += dt;
       if (this.age[i] >= this.life[i]) {
@@ -547,19 +567,25 @@ export class ParticlePool {
     }
     // Back-to-front order for alpha pools, every frame: a flame and the smoke round it swap places as the camera
     // moves and as puffs are born and die, and an order kept from an earlier frame (the old rule sorted every third
-    // frame, and reused that order only while the count held) pops. Each key is the distance in centimeters above
-    // the particle's index, so the typed array's own numeric sort (no comparator, no copies) orders them, nearest
-    // first; the loop below reads them from the far end.
+    // frame, and reused that order only while the count held) pops. The order is by depth along the view, not by
+    // distance: billboards lie parallel to the picture, so of two that overlap the deeper one is behind, though it
+    // may be nearer the eye (and distance swaps them as the camera slides sideways). Each key is the depth in
+    // centimeters (none behind the eye, which sees nothing there) above the particle's index, so the typed array's
+    // own numeric sort (no comparator, no copies; the view of the live keys is the one object it makes) orders them,
+    // nearest first; the loop below reads them from the far end.
     const keys = sort && this.n > 1 ? this.keys.subarray(0, this.n) : null;
     if (keys) {
-      const cx = camera.position.x,
-        cy = camera.position.y,
-        cz = camera.position.z;
+      const e = camera.matrixWorld.elements;
+      camera.getWorldDirection(this.view);
+      const cx = e[12],
+        cy = e[13],
+        cz = e[14],
+        fx = this.view.x,
+        fy = this.view.y,
+        fz = this.view.z;
       for (let i = 0; i < this.n; i++) {
-        const dx = this.pos[i * 3] - cx,
-          dy = this.pos[i * 3 + 1] - cy,
-          dz = this.pos[i * 3 + 2] - cz;
-        keys[i] = Math.min(KEY_MAX_CM, Math.floor(Math.sqrt(dx * dx + dy * dy + dz * dz) * 100)) * KEY_SLOTS + i;
+        const depth = (this.pos[i * 3] - cx) * fx + (this.pos[i * 3 + 1] - cy) * fy + (this.pos[i * 3 + 2] - cz) * fz;
+        keys[i] = Math.min(KEY_MAX_CM, Math.max(0, Math.floor(depth * 100))) * KEY_SLOTS + i;
       }
       keys.sort();
     }
@@ -601,9 +627,13 @@ export class ParticlePool {
     }
     this.geo.instanceCount = this.n;
     if (this.n === 0) return; // nothing to upload, and WebGL takes a range of length 0 as the whole buffer
-    for (const a of [this.aPos, this.aCol, this.aMisc, this.aVel, this.aFx]) {
-      a.clearUpdateRanges();
-      a.addUpdateRange(0, this.n * a.itemSize);
+    // One range object per attribute, kept: addUpdateRange would make a new one each frame.
+    for (let k = 0; k < this.attrs.length; k++) {
+      const a = this.attrs[k];
+      const range = this.ranges[k];
+      range.count = this.n * a.itemSize;
+      a.updateRanges.length = 0;
+      a.updateRanges.push(range);
       a.needsUpdate = true;
     }
   }

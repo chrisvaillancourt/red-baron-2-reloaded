@@ -3,7 +3,7 @@
  * brought to the tape player's entities each frame through the same visuals the flight used.
  *
  * Some of what they show only ever grows: bullet holes, a wing that came off and its debris, a
- * wrecked target, a burnt balloon, an observer's parachute, smoke and craters. After a jump back, `rewind()` puts the scene
+ * wrecked target, a burnt balloon, an observer's parachute, smoke and craters. After a jump either way, `afterJump()` puts the scene
  * back: the effects are cleared, and each visual showing more than the new time had is made again.
  */
 import { Quaternion, Vector3, type Object3D } from 'three';
@@ -80,9 +80,14 @@ export class ReplayScene {
     }
   }
 
-  /** After a jump back: take away what the new time hadn't yet happened. */
-  async rewind(): Promise<void> {
-    this.renderer.clearEffects?.();
+  /**
+   * After a jump either way: the effects of the time left behind go (flames, smoke, flashes, fire lights and the
+   * emitters' distance counts), and, after a jump back, the craters and what the new time hadn't yet happened.
+   * Damage and craters only grow, so a jump forward keeps the craters and makes nothing again.
+   */
+  async afterJump(back: boolean): Promise<void> {
+    this.renderer.clearEffects?.(!back);
+    if (!back) return;
     const { player } = this;
     const remade: Promise<void>[] = [];
     player.aircraft.forEach((ac, slot) => {

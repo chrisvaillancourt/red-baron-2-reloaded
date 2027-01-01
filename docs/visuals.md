@@ -196,7 +196,8 @@ clouds hide an aircraft where `CloudField.transmittance` says they do, and the d
 
 ### 5. Shadows and shading
 
-**Done: sun shadows out to 8 km on High** (10 km on Ultra): a near map drawn every frame and a far one of still scenery, drawn again only
+**Done: sun shadows on High out to some 3.9 km from the far map's center across the sun's rays** (4.9 km on Ultra): the far map is 8 km
+square (10 km on Ultra) and fades out before its edge. A near map is drawn every frame and the far one, of still scenery, again only
 when needed. Woods, hedgerows, houses, garden hedges and fruit trees cast, near trees and hedges through simpler shapes, and bare winter
 crowns cast a thin, dappled shadow (D-150, [how it works](world.md)).
 

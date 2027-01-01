@@ -60,7 +60,7 @@ function session(o: { gamepadEnabled?: boolean; pads?: ReturnType<typeof pad>[] 
     input,
     root: { remove: () => {}, append: () => {}, clientWidth: 960, clientHeight: 540 },
     renderer: { update: () => {}, render: () => {}, dispose: () => {}, handleEvent: () => {} },
-    scene: { sync: () => {}, rewind: () => Promise.resolve(), dispose: () => {}, visuals: new Map() },
+    scene: { sync: () => {}, afterJump: () => Promise.resolve(), dispose: () => {}, visuals: new Map() },
     bar: { el: { hidden: false, querySelector: () => null }, update: () => {} },
     nav: { focusFirst: () => {}, dispose: () => {} },
     lastT: 0,
@@ -97,7 +97,7 @@ describe('replay session', () => {
     const { s, frame } = session();
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const run = new Promise((resolve, reject) => Object.assign(s, { resolve, reject }));
-    Reflect.set(Reflect.get(s, 'scene'), 'rewind', () => Promise.reject(new Error('injected rewind')));
+    Reflect.set(Reflect.get(s, 'scene'), 'afterJump', () => Promise.reject(new Error('injected rewind')));
     for (let i = 0; i < 90; i++) frame();
     const key = { code: 'KeyJ', repeat: false, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {} };
     Reflect.get(s, 'onKey')(key);
@@ -113,6 +113,22 @@ describe('replay session', () => {
     expect(sounds.stop).toBe(before.stop + 1);
     frame();
     expect(sounds.update).toBe(before.update + 1);
+  });
+
+  it('puts the scene right after a jump either way: no flame or fire light of the time it left survives', async () => {
+    // Forward jumps skipped this, so a burning aircraft's flames piled up at the new place and a flash's light
+    // stayed at the old one.
+    const { s, frame } = session();
+    let cleared = 0;
+    Reflect.set(Reflect.get(s, 'scene'), 'afterJump', () => {
+      cleared++;
+      return Promise.resolve();
+    });
+    for (let i = 0; i < 90; i++) frame();
+    await Reflect.get(s, 'seek').call(s, 0.5);
+    expect(cleared).toBe(1);
+    await Reflect.get(s, 'seek').call(s, 1.2);
+    expect(cleared).toBe(2);
   });
 
   it('is the flight in progress, so error recovery ends it', async () => {

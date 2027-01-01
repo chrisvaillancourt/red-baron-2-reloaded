@@ -120,3 +120,56 @@ describe('a burning aircraft’s fire light', () => {
     expect(onWing(light!)).toBeLessThan(old * 0.5);
   });
 });
+
+describe('a burning aircraft that jumps', () => {
+  it('lays no flame or smoke over the distance of a jump: a step longer than it can fly in the frame is not flight', () => {
+    // A paused replay scrubbed 3 s forward: the aircraft is 135 m on, with no time passed. Taken for flight, the
+    // jump's distance came out as flames at the new place, up to 24 a frame until it was paid off.
+    let seed = 11;
+    vi.spyOn(Math, 'random').mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+    const ac = createAircraftEntity({
+      id: 1,
+      spec: getAircraft('sopwith_camel'),
+      env: flatEnv(),
+      start: { x: 0, z: 0, altitude: 1000, heading: 0, airspeed: SPEED },
+    });
+    ac.damage.onFire = true;
+    ac.state.velocity.set(0, 0, -SPEED);
+    const fx = new EffectsSystem(8000, () => 'allied');
+    let spawned = 0;
+    vi.spyOn(fx as unknown as { puff(s: ParticleSpawn): void }, 'puff').mockImplementation(() => {
+      spawned++;
+    });
+    const cam = new PerspectiveCamera();
+    const world = { aircraft: [ac], groundHeightAt: () => 0 } as unknown as WorldQuery;
+    const dt = 1 / 60;
+    for (let t = 0; t < 1; t += dt) {
+      ac.state.position.z -= SPEED * dt;
+      fx.update(dt, cam, world, []);
+    }
+    const perFrame = spawned / 60;
+    spawned = 0;
+    ac.state.position.z -= SPEED * 3;
+    for (let i = 0; i < 10; i++) fx.update(0, cam, world, [], [], true);
+    expect(spawned).toBe(0);
+    // And a jump while the film runs is a jump too.
+    ac.state.position.z -= SPEED * 3;
+    fx.update(dt, cam, world, []);
+    expect(spawned).toBe(0);
+    // Flying on from there, it burns as before.
+    for (let i = 0; i < 30; i++) {
+      ac.state.position.z -= SPEED * dt;
+      fx.update(dt, cam, world, []);
+    }
+    expect(spawned / 30).toBeGreaterThan(perFrame * 0.6);
+    expect(spawned / 30).toBeLessThan(perFrame * 1.6);
+    // Under 8x time compression the aircraft covers eight frames' flight in each of the effects' frames: still flight.
+    spawned = 0;
+    for (let i = 0; i < 30; i++) {
+      ac.state.position.z -= 8 * SPEED * dt;
+      fx.update(dt, cam, world, []);
+    }
+    expect(spawned).toBeGreaterThan(30 * perFrame);
+    vi.restoreAllMocks();
+  });
+});

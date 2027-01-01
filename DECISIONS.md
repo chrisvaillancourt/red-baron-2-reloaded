@@ -2071,21 +2071,27 @@ Part of step 7 of the [visuals plan](docs/visuals.md#7-fire-and-smoke). Added fl
 (`src/render/post/sceneEncoding.ts`) and summed every channel to its ceiling: a white streak.
 
 - **A flame is a shape of the alpha particle pool** (`FLAME_SHAPE`), sorted with the smoke and drawn over what is behind it. Added blending
-  remains only for flashes and embers. This needs no new material or pipeline, and a flame can't turn white however many puffs overlap.
+  remains for flashes, embers and the flame tongues of an explosion (0.5 to 1 s). This needs no new material or pipeline, and a flame can't turn white however many puffs overlap.
 - **Its color comes from a temperature** through `flameRamp`, written in stored values, which are close to display values, and decoded to
-  light so the pass stores it unchanged: yellow-white at the heart, orange body, dark red tips. It looks the same at noon and at dusk. The
+  light so the pass stores it nearly unchanged (its top, 1, comes back as 0.95): yellow-white at the heart, orange body, dark red tips. It looks the same at noon and at dusk. The
   glow is the bloom's.
 - **The pool is sorted every frame.** It used to be sorted every third frame, and drawn unsorted whenever its count had changed, which is
-  most frames while something burns, so flame and smoke swapped places and popped. Each key packs the distance and the index into one
-  number, so the typed array's own sort does it: about 0.07 ms a frame more with 4,000 particles.
+  most frames while something burns, so flame and smoke swapped places and popped. Each key packs the depth along the view and the
+  index into one number, so the typed array's own sort does it: about 0.07 ms a frame more with 4,000 particles. Depth, not distance:
+  a billboard lies parallel to the picture, so the deeper of two that overlap is behind, though it may be nearer the eye.
 - **Smoke takes over inside the flame's tail.** A trail's smoke fades in over 20 m of flight (`fadeIn`), not a twelfth of its life,
   so no see-through gap lies between flame and smoke.
 - **A burning aircraft's flame grows with distance,** up to 1.7 times as wide and a third longer at 400 m, so a burning target reads as
   burning at 200 to 400 m.
-- **Flames hide what is behind them,** where the old ones only brightened it. So a burning aircraft is covered a little more from straight
-  behind; an aircraft that isn't burning trails no flame, and the AI sees neither. The smoke-cover check (`smokeCover.test.ts`) measures
-  smoke alone. The trail's smoke is a little thinner than before, to pay for the smoke that now starts right behind the flame, so the
-  check measures 3% more than before step 7, within its 15%.
+- **Flames hide what is behind them,** where the old ones only brightened it, so a burning aircraft's flame trails behind its head (a
+  negative `stretch`): each puff starts at the fire and reaches back, not forward over the airframe. Stretched both ways, as first
+  built, the flames hid much of the aircraft from a pursuer behind and above it (at 60 m above and 150 m back, 54% of the paint's
+  contrast survived against 81% with the old flames, and 5% against 54% through the fuselage). Trailing, they hide less than the old
+  ones did. Fires can be blown out, so a pursuer must keep seeing the target: `burningTarget.dom.test.ts` renders the picture and
+  holds the contrast kept to within 10 points of the old flames', and the fuselage's to at least half of theirs. The AI and the sim
+  don't read flames or smoke. The smoke-cover check (`smokeCover.test.ts`) measures smoke alone, as a sum of opacities; the trail's smoke
+  is a little thinner than before, to pay for the smoke that now starts right behind the flame, so it measures 3% more than before step
+  7, within its 15%.
 - **A burning aircraft's fire light sits 7 m behind it and a little low, at power 50.** At 5 m back and 0.8 m up, at power 100, its
   1/d² falloff bleached the upper wing white from 15 m.
 

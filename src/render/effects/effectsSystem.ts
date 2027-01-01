@@ -74,6 +74,13 @@ const FLAME_LENGTH = 17;
 const SMOKE_TAKEOVER = 20;
 /** How much wider a burning aircraft's flame is drawn at 400 m and beyond than up close (flameSheet). */
 const FLAME_FAR_GROWTH = 1.7;
+/**
+ * Meters an aircraft covers in a second of the effects' time at most: a dive at some 90 m/s under the flight's top time
+ * compression (8x, game/timeCompression.ts), which moves aircraft faster than the effects' own dt. A step longer than
+ * this in a frame (plus a meter) is a jump,
+ * not flight (EffectsSystem.update).
+ */
+const JUMP_SPEED = 800;
 
 /**
  * Where engine `e` exhausts, body frame (forward −Z): at a twin's nacelle, behind the crew
@@ -903,11 +910,13 @@ export class EffectsSystem {
   /**
    * A burning aircraft's flames: a few large puffs of flame (FLAME_SHAPE, drawn over the scene from a temperature
    * ramp in the alpha pool, sorted with the smoke), laid at uneven gaps (0.6 to 1.4 times FLAME_GAP) and each
-   * stretched along its motion, so they overlap into one licking flame some 8 to 15 m long. Each is born at the
+   * stretched back from its head along its motion (a negative stretch: nothing reaches forward over the airframe, which
+   * hid the target from a pursuer), so they overlap into one licking flame; at 45 m/s the typical puff ends 8 to 15 m
+   * behind, and it is longer faster and seen from afar (world.md). Each is born at the
    * yellow-white heart and cools through orange to dark red as it falls behind, where the smoke takes over. About one
    * in five is a tongue that licks out sideways and up, cooler, and tears off. The gas keeps a third of the
    * aircraft's speed and loses it to drag, and a puff lives about FLAME_LENGTH's worth of the aircraft's flight, so
-   * the flame's length holds at any speed; on the ground, with no speed, the flames stand up from the wreck.
+   * the flame's length holds with speed until its lifetime floor (0.36 s) makes it longer; on the ground, with no speed, the flames stand up from the wreck.
    */
   private flameSheet(ac: AircraftEntity, moved: number, dt: number): void {
     const p = ac.state.position;
@@ -950,7 +959,7 @@ export class EffectsSystem {
           alpha1: 0.6,
           drag: 2.2,
           lift: 1.5,
-          stretch: 1.6 + Math.random() * 1.2,
+          stretch: -(1.6 + Math.random() * 1.2),
           shape: FLAME_SHAPE,
           heat: FLAME_HOT * (0.62 + Math.random() * 0.2),
           heatTau: l * 0.55,
@@ -973,7 +982,7 @@ export class EffectsSystem {
         drag: 2.5,
         lift: 2,
         spin: rnd(0.6),
-        stretch: speed < 8 ? 0.5 : 0.8 + Math.random() * 0.7,
+        stretch: speed < 8 ? 0.5 : -(0.8 + Math.random() * 0.7),
         shape: FLAME_SHAPE,
         heat: FLAME_HOT * (1.05 + Math.random() * 0.15),
         heatTau: life * 0.95,
@@ -1120,8 +1129,16 @@ export class EffectsSystem {
       }
       const moved = last.distanceTo(p);
       last.copy(p);
-      if (!(d.smoking || d.onFire || d.engineDead) && moved <= 200) this.exhaust(ac, moved);
-      if (!(d.smoking || d.onFire || d.engineDead) || moved > 200) continue;
+      if (moved > JUMP_SPEED * dt + 1) {
+        // Farther than it can fly in the frame (a replay's jump, a respawn): not flight, so nothing is laid over
+        // the distance, and the emitters start again from here.
+        this.emitAcc.delete(ac.id);
+        this.flameAcc.delete(ac.id);
+        this.exhaustAcc.delete(ac.id);
+        continue;
+      }
+      if (!(d.smoking || d.onFire || d.engineDead)) this.exhaust(ac, moved);
+      if (!(d.smoking || d.onFire || d.engineDead)) continue;
       this.damageTrail(ac, moved, dt);
     }
     // Burning balloons are driven by the renderer from each visual's burn state (balloonFire).
@@ -1290,11 +1307,14 @@ export class EffectsSystem {
     this.glow.update(dt, this.wind, camera, false);
   }
 
-  /** Nothing left in flight or on the ground (a replay jumping back). */
-  clear(): void {
+  /**
+   * Nothing left in flight or on the ground (a replay jumping): puffs, flashes, fires, fire lights and the emitters'
+   * distance counts. `keepCraters` (a jump forward) keeps the craters already made.
+   */
+  clear(keepCraters = false): void {
     this.smoke.clear();
     this.glow.clear();
-    this.bombs.clear();
+    this.bombs.clear(keepCraters);
     this.fires.length = 0;
     this.debris.length = 0;
     this.emitAcc.clear();

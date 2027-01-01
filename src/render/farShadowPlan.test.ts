@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { OrthographicCamera, Vector3 } from 'three';
-import { farBox, farDrawn, farNeedsRedraw, farTick, lightAxes, newFarPlan, snapToTexels } from './farShadowPlan';
+import { sunDirectionFor } from '../world/sun';
+import { terrainHeightAt } from '../world/terrain';
+import { LIGHT_BACK, farBox, farDrawn, farNeedsRedraw, farTick, lightAxes, nearShadowFar, newFarPlan, snapToTexels } from './farShadowPlan';
 
 const dawnSun = new Vector3(0.9, 0.09, 0.42).normalize();
 
@@ -83,5 +85,38 @@ describe('farNeedsRedraw', () => {
     expect(farNeedsRedraw(s, 0, 0, lim)).toBe(false);
     farTick(s, true);
     expect(farNeedsRedraw(s, 0, 0, lim)).toBe(true);
+  });
+});
+
+describe('nearShadowFar', () => {
+  /** How far along the sun's ray from `from` the real ground is. */
+  const groundAlongRay = (from: Vector3, sun: Vector3) => {
+    let lo = 0;
+    let hi = 400_000;
+    for (let i = 0; i < 60; i++) {
+      const m = (lo + hi) / 2;
+      const p = from.clone().addScaledVector(sun, -m);
+      if (p.y > Math.max(0, terrainHeightAt(p.x, p.z))) lo = m;
+      else hi = m;
+    }
+    return hi;
+  };
+
+  it('reaches the ground along the sun’s ray from the camera, at dawn and dusk, up to the highest ceiling', () => {
+    // A shadow camera `LIGHT_BACK` up the ray; with a reversed depth buffer, ground beyond its far plane reads as
+    // shadowed. At 1,000 m above (0, 0) on 1 July at dawn the ground is 15.8 km down the ray; the far plane reached
+    // 12.1 km of it.
+    for (const date of ['1917-07-01', '1917-12-21', '1918-03-21'])
+      for (const tod of ['dawn', 'dusk'] as const)
+        for (const agl of [50, 1000, 7000]) {
+          const sun = sunDirectionFor(date, tod);
+          const cam = new Vector3(0, terrainHeightAt(0, 0) + agl, 0);
+          expect(nearShadowFar(cam.y, sun.y), `${date} ${tod} ${agl} m`).toBeGreaterThan(LIGHT_BACK + groundAlongRay(cam, sun));
+        }
+  });
+
+  it('stays near the ground up close at midday', () => {
+    const sun = sunDirectionFor('1917-07-01', 'midday');
+    expect(nearShadowFar(100, sun.y)).toBeLessThan(5000);
   });
 });

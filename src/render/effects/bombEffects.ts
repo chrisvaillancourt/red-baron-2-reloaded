@@ -238,11 +238,12 @@ export class BombEffects {
     this.craterGeo.setDrawRange(0, this.craterCount * CI);
   }
 
-  /** Clear the falling bombs and craters (a new mission). */
-  clear(): void {
+  /** Clear the falling bombs and, unless `keepCraters`, the craters (a new mission, a replay's jump). */
+  clear(keepCraters = false): void {
     for (const m of this.pool) m.visible = false;
     this.drawn = 0;
     this.exploded.length = 0;
+    if (keepCraters) return;
     this.craterCount = this.craterNext = 0;
     this.craterGeo.setDrawRange(0, 0);
   }

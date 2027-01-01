@@ -49,4 +49,22 @@ describe('FireLights', () => {
     fl.update(1 / 60, cam, true);
     expect(fl.lights.every((l) => l.intensity === 0)).toBe(true);
   });
+
+  it('drops far fires before it runs out of room: a near explosion among many far fires is lit at once', () => {
+    const lighting = createSmokeLighting();
+    const fl = new FireLights(2, lighting);
+    const cam = new Vector3();
+    fl.update(1 / 60, cam, true);
+    // More far fires than it keeps, all beyond their reach of the camera, offered before the explosion.
+    for (let i = 0; i < 100; i++) fl.add(5000 + i * 10, 0, 0, 260, 45, [1, 0.5, 0.2], i);
+    fl.flash(new Vector3(20, 0, 0), 1000, 60, 0.5, [1, 0.8, 0.5]);
+    fl.update(1 / 60, cam, true);
+    expect(fl.lights[0].position.x).toBe(20);
+    expect(fl.lights[0].intensity).toBeGreaterThan(0);
+    // With the camera elsewhere, a full list keeps the fires that matter most from it.
+    for (let i = 0; i < 100; i++) fl.add(i * 100, 0, 0, 260, 45, [1, 0.5, 0.2], i);
+    fl.add(9910, 0, 0, 260, 45, [1, 0.5, 0.2], 999);
+    fl.update(1 / 60, new Vector3(9900, 0, 0), true);
+    expect(fl.lights.map((l) => l.position.x)).toContain(9910);
+  });
 });

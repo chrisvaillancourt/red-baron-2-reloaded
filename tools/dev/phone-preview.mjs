@@ -7,6 +7,8 @@
 // git-ignored .vite/phone/, good for 30 days) and serves dist/ with it. The phone warns that it doesn't know the
 // certificate: in Safari choose "Show Details", then "visit this website".
 //
+// Each flight report is saved to this checkout's playtests/inbox/ when the combat report opens, as under `pnpm dev`.
+//
 // It listens on the whole local network until you press Control-C.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
@@ -47,6 +49,7 @@ function certificate() {
   return { key, cert };
 }
 
+process.env.VITE_REPORT_SINK = '1'; // the debrief of this build sends its reports here (src/ui/screens/debrief.ts)
 if (!o['no-build']) await build({ root: ROOT, logLevel: 'warn' });
 const https = certificate();
 const server = await preview({
@@ -57,6 +60,6 @@ const server = await preview({
 console.log('Open one of these in Safari on the phone, on the same Wi-Fi. At the warning: Show Details, then "visit this website".\n');
 for (const a of addresses) console.log(`  https://${a}:${o.port}/                  the game: WebGPU where the phone has it`);
 for (const a of addresses) console.log(`  https://${a}:${o.port}/?renderer=webgl   the same build on the WebGL 2 fallback`);
-console.log('\nA flight report names the renderer (backend) and the frame rate. Control-C stops the server.');
+console.log('\nEach flight report (renderer, frame rate) is saved to playtests/inbox/. Control-C stops the server.');
 process.on('SIGINT', () => void server.close().then(() => process.exit(0)));
 process.on('SIGTERM', () => void server.close().then(() => process.exit(0)));
