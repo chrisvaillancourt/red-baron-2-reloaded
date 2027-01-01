@@ -1,7 +1,24 @@
 # Aircraft models, liveries and key art
 
 All aircraft geometry and menu art are generated — no third-party assets
-(DECISIONS.md D-003). Blender 5.2 runs headless; nothing needs a GUI.
+(DECISIONS.md D-003). Blender runs headless; nothing needs a GUI.
+
+## Blender version
+
+`tools/blender/VERSION` pins the exact version, and the build scripts stop on any other. Install it with
+`brew install --cask blender@lts`, which stays on long-term support releases, or from
+[Blender's downloads](https://download.blender.org/release/). The game doesn't need Blender: the finished models and art
+are in git.
+
+To move to a new version, which the monthly dependency issue lists:
+
+1. Install it, and change `tools/blender/VERSION`.
+2. Rebuild every model (below), which takes a few seconds, and look at `git diff --stat`. Every file changes, because each
+   holds the exporter's version. 5.2.3, 5.2.6 and 5.3.1 changed nothing else. If the size of a model changes, or
+   `pnpm test` fails, compare it in `dev/hangar.html`.
+3. Commit the version and the models together. After that, a rebuild leaves `git status` clean.
+
+The key art is not reproducible to the byte, and has not been compared between versions.
 
 ## Regenerating
 
