@@ -216,14 +216,24 @@ its own dev server. Limits are in `tools/playtest/perf-limits.json`; exit 0 is w
   increase, rerun with `--update` and give the reason in the commit.
 - **`pnpm perf:layers`** (two or three minutes; needs a GPU and a quiet machine): what each part of
   the scene costs to draw, from the same cameras (`--views woods,low` picks some). For each view it
-  draws bursts of 24 drawings, waits for the GPU once a burst, and alternates "everything" with
+  draws bursts of 24 drawings, waits for the GPU once a burst, and draws "everything", then
   "everything but" the ground, trees, towns, clouds, effects, aerodromes, sea with rivers and roads,
-  sky, aircraft, the shadow map or the glow and grade. The table gives median ms a drawing with its
-  spread over seven batches, what leaving each part out saves, draw calls and triangles; the same at
-  a pixel ratio of 0.05, which leaves the cost of objects and triangles without that of pixels; and
-  the main thread's ms for one drawing. A `?` marks a saving inside the noise, and a warning
-  says when the spread of the whole is too wide to rank small savings. A negative saving is real
-  when a part hides costlier ones behind it: the cockpit covers most of the ground. Defaults to a
+  sky, aircraft, the shadow map or the glow and grade, and "everything" a second time. Each batch
+  starts the list at a different place, so that no part always follows the same one. A part left
+  out is hidden and its matrices are not updated, since three updates those of hidden objects too;
+  the shadow map is kept from the last drawing, through the sun's own `shadow.autoUpdate`, which
+  both renderers read. The table gives median ms a drawing with its spread over seven batches, what
+  leaving each part out saves, draw calls and triangles; the same at a pixel ratio of 0.05, which
+  leaves the cost of objects and triangles without that of pixels; and the main thread's ms for one
+  drawing. The floor line is how far apart the two drawings of everything came out. A `?` marks a
+  saving whose spread overlaps the whole's or that is under twice the floor, and warnings say when
+  the spread of the whole is too wide to rank small savings or the two identical drawings came out
+  further apart than their spreads. A negative saving is real
+  when a part hides costlier ones behind it: the cockpit covers most of the ground. If a drawing in
+  the middle of a burst of everything makes fewer draw calls or triangles than a game frame of the
+  same view, the check stops with exit 2: the renderer drew some passes only once a frame
+  (WebGPURenderer does, unless its frame is advanced for each drawing), and the times would be too
+  low. Defaults to a
   real window, 1512x860 at 1.5; `--slow 6` slows the main thread to stand in for a weak processor,
   and `--json` keeps the figures. Two easier methods mislead: with the frame rate uncapped, frames
   overlap, so main-thread time includes waiting for the GPU; and the GPU timer query counts
@@ -234,7 +244,8 @@ Both see shaders through `tools/playtest/graphics-probe.mjs`, which the leak soa
 WebGL programs linked and WebGPU pipelines created, named by `SHADER_NAME` or `SHADER_TYPE` or by the
 pipeline's label, and the graphics devices made. Both modes print what it saw, and exit 2 if it saw no
 device, or no shader built while the flight loaded: a blind probe would find no late shader whatever
-the game did. `tests/e2e/graphics-probe.spec.ts` shows it catching a leak and a late shader on WebGL 2
+the game did. WebGPU pipelines made with `createRenderPipelineAsync` or `createComputePipelineAsync`
+compile without holding up a frame, so both modes list them apart and never fail on them. `tests/e2e/graphics-probe.spec.ts` shows it catching a leak and a late shader on WebGL 2
 and on WebGPU; where WebGPU has no adapter, as when drawing in software, that half is skipped.
 
 Run `perf:counts` after changing anything drawn, and both after changing the frame loop, the
