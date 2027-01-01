@@ -190,7 +190,7 @@ const FRUIT_TONE: Record<string, string[]> = {
 };
 /**
  * Plot tones by season, near the terrain's own pasture and soil. Lit quads come out lighter than the
- * terrain's shading, so plots are darkened by their shade (about 0.72–0.86) to sit in the painted ground.
+ * terrain's shading, so plots are darkened by their shade (about 0.56–0.68) to sit in the painted ground.
  */
 const PLOT_TONE: Record<string, Record<PlotKind, string[]>> = {
   spring: { garden: ['#5f6f3a', '#6a5a42', '#5a7536'], orchard: ['#6e8f44', '#67873f'], grass: ['#6a8a42', '#73924a'] },
@@ -1195,7 +1195,7 @@ function fillGround(town: TownWorld, c: Ctx, rot: number): void {
       const kind: PlotKind = u < 0.2 + 0.35 * Math.min(1, f) ? 'orchard' : u < 0.62 ? 'garden' : 'grass';
       const hedged = f > 0.3 && h(x0 / 40, z0 / 40, 17) < 0.4;
       for (const [x, z, s] of spots) {
-        c.plan.plots.push({ x, z, rot, w: s - 0.7, d: s - 0.7, kind, shade: 0.72 + r() * 0.14 });
+        c.plan.plots.push({ x, z, rot, w: s - 0.7, d: s - 0.7, kind, shade: 0.56 + r() * 0.12 });
         if (kind === 'orchard' && s === G) {
           // A row of two or a single tree, the rows running on from plot to plot.
           const two = G > 16;
