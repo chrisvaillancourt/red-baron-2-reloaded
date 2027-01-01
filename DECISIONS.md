@@ -1760,3 +1760,24 @@ Sixteen pull requests (#21–#23, #25–#37) split the largest files and made th
   them), the sound engine, the teardown order of a flight (D-055), streaming budgets, shader prewarming and
   splitting `core/types.ts`. Ground-target and balloon attacks are still inside the AI pilot.
 - Probable bugs found on the way: H-35 to H-42 in [DEFERRED-TODOS](docs/DEFERRED-TODOS.md).
+
+## D-131 — Dependencies are updated monthly, by hand, on a reminder
+
+On 2026-12-31 `pnpm audit` listed 13 advisories in development tools, one critical. Nothing had reported them.
+
+- **Dependabot alerts are on.** They email the owner about a vulnerable package. They don't cover the actions in
+  `.github/workflows/`, because those are pinned by commit.
+- **Dependabot updates those actions** (`.github/dependabot.yml`): one pull request a month, and one for each major version.
+- **It doesn't update packages.** Its jobs fail when a repo pins a pnpm 12 version other than its own
+  ([dependabot-core#17187](https://github.com/dependabot/dependabot-core/issues/17187)), and CI can't run the e2e suite.
+- **A monthly issue starts the package update** (`.github/workflows/dependency-reminder.yml`). It lists what is outdated,
+  Node and pnpm included. Act sooner on an alert that reaches the game, or a tool as we use it. To do the update:
+  1. Read the release notes from our version to the new one, and check them against how the repo uses each tool. CI missed
+     a Vite 8.4 change that stopped e2e from starting beside `pnpm dev`.
+  2. Make one commit for each group of packages. Node has two pins: `package.json` and `deploy.yml`.
+  3. Run the full e2e suite, then merge once. If a package breaks something, move it to its own branch and ship the rest.
+  4. Close the issue.
+- **three.js gets its own branch** with before and after pictures, because an upgrade can change how the game looks.
+- **No auto-merge, and CI doesn't fail on advisories.** Every merge deploys, and an advisory in a test tool shouldn't hold
+  up a fix to the game.
+- GitHub turns off scheduled workflows after 60 days without activity in a public repo.

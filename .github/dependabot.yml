@@ -1,0 +1,14 @@
+# GitHub Actions only (DECISIONS D-131). Packages, Node and pnpm are updated by hand:
+# .github/workflows/dependency-reminder.yml opens the issue.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci
+    groups:
+      # Majors are left out, so each gets its own pull request.
+      actions:
+        update-types: [minor, patch]
