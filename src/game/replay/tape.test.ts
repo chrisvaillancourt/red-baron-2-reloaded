@@ -8,6 +8,7 @@ import { castOf } from './tapeRecorder';
 import { tapedQuickFlight, type TapedFlight } from './testing/flights';
 
 const DEG = 180 / Math.PI;
+const ID_KEYS = ['shooterId', 'targetId', 'aircraftId', 'victimId', 'killerId', 'balloonId', 'aId', 'bId'] as const;
 
 interface Gaps {
   /** Worst distance, m, and angle, degrees, of the aircraft still flying; the 99th percentile angle. */
@@ -88,10 +89,14 @@ describe('flight tape', () => {
       player.advance(to, (e) => seen.push({ from, to, e }));
     }
     expect(seen.length).toBe(flight.events.length);
+    expect(seen.filter((s) => 'shooterId' in s.e).length).toBeGreaterThan(10);
     for (let i = 0; i < seen.length; i++) {
       const want = flight.events[i];
       const got = seen[i];
       expect(got.e.type).toBe(want.e.type);
+      // The aircraft (and balloons) each event is about: sounds and effects are placed by them.
+      for (const key of ID_KEYS)
+        if (key in want.e) expect((got.e as Record<string, unknown>)[key], key).toBe((want.e as Record<string, unknown>)[key]);
       if ('position' in want.e && 'position' in got.e) expect(got.e.position.distanceTo(want.e.position)).toBeLessThan(1e-3);
       expect(want.t).toBeGreaterThan(got.from);
       expect(want.t).toBeLessThanOrEqual(got.to);
