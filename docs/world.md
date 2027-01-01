@@ -275,7 +275,11 @@ from the ends of its rows (`ends`), so hedges still stand on the painted edges.
   a dry month's damp, and puddles lie on roads. Water stands only in the bottoms of shell holes, darker and glossier
   (through `tWater`, so it shows the sky at a shallow angle) as the ground is sodden, and in the trench cuts; fields,
   furrows and hollows hold none. A dry summer leaves shell holes emptier than before.
-* Only the renderer reads any of it: the AI, spotting and the sim are unchanged.
+* Only the renderer reads any of it: the AI, spotting and the sim are unchanged. So on Medium and up a player sees
+  dark aircraft and ground targets more easily over snow, while the AI sees them as it does over bare ground, and Low
+  shows no snow. The Weber contrast of the targets' paints (`objects/groundTargets.ts`) against the winter fields'
+  mean luminance and against snow: grey German −0.16 and −0.81, khaki −0.09 and −0.79, dark canvas +0.25 and −0.71.
+  Accepted: the original's snow did the same.
 * `pnpm compare:builds --scenes ground` pictures fields in summer from 60, 300 and 1,000 m, autumn plow, snow, thaw,
   frost, rain over the trench belt and wet ground at a low sun (those scenes are left out of the default set).
 
