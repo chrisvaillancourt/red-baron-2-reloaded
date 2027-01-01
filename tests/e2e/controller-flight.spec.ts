@@ -235,7 +235,11 @@ test('controller flight: each action group dispatches exactly once', async ({ br
 test('controller flight: teardown into the debrief, then a replayed flight binds afresh', async ({ browser, baseURL }) => {
   await withController(browser, baseURL, async (page) => {
     await fly(page);
-    // This flight ends with its pad dropped and back, and focus lost, all with a trigger held: none of it may reach the next.
+    // This flight has used the menus and the map, and ends with its pad dropped and back, and focus lost, all with a trigger
+    // held: none of it may reach the next.
+    await runAction(page, 'map');
+    await tap(page, 1);
+    await expect(page.locator('.hud-map')).toHaveCount(0);
     await hold(page, [7], true, 1);
     await page.evaluate(() => Object.assign(navigator.getGamepads()[1]!, { connected: false }));
     await waitFrames(page);
