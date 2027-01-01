@@ -158,7 +158,8 @@ touch browser path is published; what remains is acceptance on a physical device
 **Non-goals.** Desktop device emulation as acceptance; promising desktop Ultra or
 inferring performance from emulation; claiming mobile support before this passes.
 
-**State.** Blocked on the owner: physical iPhone playtest (planned for 2026-11-04).
+**State.** Blocked on the owner: physical iPhone playtest. It began on 2027-01-01 with the #74 build; what
+it found about the controls is in [Q-18 to Q-20](#q-18--touch-controls-that-fit-the-seat).
 
 **Evidence.** [Original contract](BACKLOG-ARCHIVE.md#q-12--high-end-modern-iphone-playability),
 [implemented browser path](BACKLOG-ARCHIVE.md#implemented-browser-path-cycle-two).
@@ -219,6 +220,302 @@ The Logitech Extreme 3D was one such need: its buttons can be reassigned
 **State.** Deferred until the next controller change.
 
 **Evidence.** [Finish plan](BACKLOG-ARCHIVE.md#finish-plan--2026-11-04).
+
+## iPhone playtest, 2027-01-01
+
+Q-18 to Q-26 come from the owner's playtest on an iPhone on 2027-01-01. None is about the build
+under test (#74). The code was read at `0a87f29`. For all nine:
+
+- **State:** each waits for the owner's word. Building them after #74 merges is a suggestion: #74
+  rewrites parts of `src/game/flightSession.ts`, which several of them would also change.
+- **Suggested order:** Q-26, a small fix, then Q-18 with Q-19, Q-23, Q-22, Q-24, Q-25, Q-21. Q-20 starts with a trial
+  on the owner's phone, so it can run beside them.
+
+## Q-18 — Touch controls that fit the seat
+
+**Goal.** On a touch screen, show only the controls that do something in the seat and view the
+player is in. Reported: flight controls while playing as the rear gunner.
+
+**Findings.** Confirmed. `src/ui/touchControls.ts` shows one fixed set and changes only the seat's
+name. Away from the pilot's seat the AI flies (D-090), so these are dead:
+
+| Control | Pilot | At a gun | Bombsight |
+|---|---|---|---|
+| Stick / aim | flies | aims the gun | swings a gun you can't see |
+| Look | works in the cockpit view | works in the gunner view | does nothing |
+| Fire | works, if the pilot has guns | works | fires that unseen gun (Q-19) |
+| Rudders, Throttle | work | do nothing | do nothing |
+| Blip | works on rotary engines only | does nothing | does nothing |
+
+**Approach.** Add what the player controls (pilot, gun or bombsight) to `TouchControlView`, and show
+controls by it. The freed space can hold a button back to the pilot's seat, which now takes a trip
+through the menu.
+
+**Acceptance.**
+- At a gun: the aim pad (labeled "Aim"), Look and Fire, and no rudders, Blip or throttle. In the
+  bombsight view: only the release button (Q-19) and whatever changes seat or view.
+- Changing seat with a finger down leaves nothing held, as today.
+- A `*.dom.test.ts` checks what each seat shows, and a browser test checks the phone layout in
+  landscape and portrait.
+
+**Non-goals.** A layout the player can edit.
+
+**Evidence.** `touchControls.ts` `setFlying`, `PlayerCrew.pilotControls`, `CameraRig.lookDown`.
+
+## Q-19 — Fire drops the bombs in the bombsight view
+
+**Goal.** Drop a bomb with one tap while looking through the bombsight.
+
+**Findings.** On a touch screen a bomb takes Menu, then Release bomb, and the flight stands still
+while that menu is open, so timing a release is guesswork. In this view Fire shoots the aimer's gun,
+and neither the gun nor its sight is in view. All seven bomb carriers have a gun at the aimer's seat.
+
+**Recommendation.** Yes, reuse Fire, on every input: the touch button, Space, the left mouse button
+and the controller's right trigger. R and the controller's X keep working.
+
+**Acceptance.**
+- In the bombsight view the touch button reads "Drop bomb". One press drops one bomb, and no gun fires.
+- A Fire press held while entering or leaving the view does nothing until it is released: no bomb on
+  the way in, no shots on the way out. Today R is guarded this way across a change of seat
+  (`releaseArmed`), and the controller's X across a change of view (`latchBombButton`).
+- An empty rack says "No bombs left".
+- The release cue, the hints and the Flying Manual name the right control for the input in use. The
+  cue says "RELEASE — R" today, also on a phone.
+
+**Non-goals.** Changing what Fire does in any other view. R already drops bombs from the aimer's seat in
+every view, and still should.
+
+**Evidence.** `PlayerCrew.applyInput` and `command`, `InputManager.bombsightMode`, D-092.
+
+## Q-20 — Easier aiming on a phone, by drag or by tilt
+
+**Goal.** Flying and aiming on a phone that the owner no longer finds difficult.
+
+**Findings.**
+- **The phone flies without the help the mouse gets.** With the default mouse setting, the player
+  points and an instructor works the stick. Touch turns that off (D-108), so the thumb is the raw stick.
+- **The pad is small.** In landscape the thumb moves 44 CSS pixels from the center to full deflection,
+  and about the first 5 do nothing. The center is fixed, so a thumb that lands off it steers at once.
+- **Tilt is possible on an iPhone.** Safari gives motion data to secure pages after a tap grants
+  permission (`DeviceOrientationEvent.requestPermission`, iOS 14.5). It can't lock the screen's
+  rotation, so a large tilt can flip the screen, and a resize drops held touches.
+
+**Recommendation.** Offer tilt as an option, not as the only way: it needs a steady hold and a way to
+recenter. Try dragging first, because it brings the phone the help that the mouse has. Both can move
+the same aim point, so they can share the code behind it.
+
+**Approach.** Build a rough version of each and let the owner fly them on the phone before either is
+finished: (1) drag anywhere on that side to move the aim point, with the instructor flying, or swing
+the gun directly; (2) tilt moves the same aim point; (3) today's stick, larger, centered where the
+thumb lands.
+
+**Acceptance.**
+- The owner picks from the trial. The choice is a setting, and today's stick stays available.
+- Tilt, if kept: asks for permission from a tap, leaves the touch controls working if the player says
+  no, has a sensitivity and a recenter button, and does nothing while the flight is paused.
+- A decision entry says how this amends D-108.
+
+**Non-goals.** Tilt as the default. Tilt for looking around.
+
+**Evidence.** `InputManager.flyByMouse` and `touchAxes`, `axis` in `touchControls.ts`,
+[permission](https://developer.mozilla.org/en-US/docs/Web/API/DeviceOrientationEvent/requestPermission_static),
+[rotation lock](https://developer.mozilla.org/en-US/docs/Web/API/ScreenOrientation/lock).
+
+## Q-21 — Let the AI work the seat you are in
+
+**Goal.** Sit in any seat, pilot or gunner, and switch the AI on to do that seat's job while you watch.
+
+**Findings.** Half of it exists. The AI already flies while the player is at a gun, and hands back
+without a jolt (D-090). It can't fly while he sits in the pilot's seat, because `SimCore` makes that
+AI pilot only when he leaves it. It can't shoot from his seat either: the sim gives a gun to the
+player whenever he is at it.
+
+**Approach.** Keep "which seat" apart from "who works it". In the pilot's seat, create the same AI
+pilot without changing seat. At a gun, an optional flag on `StationInputs` gives the gunner back to the
+AI, and the view follows his aim (`getStationAim`, which is null while he has no target). Some gunners
+work two stations, such as the Gotha's dorsal and tunnel guns, and the AI moves between them, so the
+view must follow or he must be kept at one. For the bomb aimer, the same flag lets the AI release
+(`BombRun.release` leaves it to the player today).
+
+**Acceptance.**
+- One command turns it on and off in any seat, on the keyboard, the controller and the touch screen.
+  The HUD shows when the AI has the seat.
+- Taking over leaves throttle, controls and gun where the AI had them. Changing seat, losing the
+  aircraft or ending the flight leaves nothing behind.
+- The flight report records the time the AI flew or shot in the player's seat, and the gunnery figures
+  (`aim`) leave it out. They count every shot from the player's seat as his, and Q-07 needs human
+  shooting.
+- With it off, flights are the same as before (the exact probes).
+
+**Non-goals.** A new kind of AI pilot. An option to hold a course and height only.
+
+**Evidence.** `SimCore.setPlayerStation`, `src/sim/combat/gunners.ts` `update`, `src/game/aimStats.ts`.
+
+## Q-22 — Change settings during a flight
+
+**Goal.** Change settings from the pause card, such as unlimited ammunition, without ending the flight.
+
+**Findings.** Possible. The pause card has no settings today. The Options screen saves a new settings
+object, while a flight keeps the one it was given at take-off, so the change has to reach that one too.
+If it does, this is when the flight sees it:
+
+| Setting | When the flight reads it |
+|---|---|
+| Flight model, torque, gun jams, fuel, collisions, invulnerability, automatic rudder | Every step |
+| Blackouts, target labels, units, mouse, keys, controller | As it goes |
+| Limited ammunition | Half: switched off, the counter stops where it is; switched on, guns loaded as unlimited stay so for the flight |
+| Enemy skill | When each AI pilot is made, before take-off |
+| Graphics quality, field of view | At take-off |
+
+**Approach.** A Settings card under the pause card, built from the rows of the Options screen. Start
+with realism, sound and controls.
+
+**Acceptance.**
+- A change applies on resuming and is saved as the Options screen saves it.
+- Limited ammunition works both ways: off shows ∞, on loads full guns.
+- Whatever can't change in flight is shown as "from the next flight", or left out.
+- The flight report records realism at take-off and each change to it. It takes the settings at the
+  debrief today, so the autoplayer would replay the whole flight with the last ones.
+- Works by touch, keyboard and controller, and fits a phone in landscape.
+
+**Non-goals.** Graphics quality in flight. Changing the mission.
+
+**Evidence.** `src/ui/hud/cards.ts` `showPauseMenu`, `src/ui/index.ts` `updateSettings`,
+`src/sim/entity.ts` `createGunStates`, `src/core/flightReport.ts`, `src/ui/screens/options.ts`. The
+ammunition row was measured with `SimCore`.
+
+## Q-23 — Unlimited ammunition covers bombs
+
+**Goal.** With Limited ammunition off, bombs don't run out either.
+
+**Findings.** Confirmed: with it off, a D.H.4 takes off with unlimited rounds and four bombs. The
+setting covers every aircraft's guns, the enemy's too.
+
+**Recommendation.** Cover the bombs of the player's aircraft only. An AI bomber with endless bombs
+could keep coming round while it had a target.
+
+**Approach.** Don't count the bomb down at release, as the guns do with a round. Every count then stays
+a normal number, and the aircraft stays at its loaded weight. Two readers of that count need a look:
+- **The AI flying the player's aircraft** ends its bomb runs when the racks are empty. It could now keep
+  coming round while targets remain, which suits practice, but the player needs a way to end it.
+- **The replay** keeps room for each bomb carried at take-off. Many more would shorten how far back it
+  goes (`src/game/replay/tape.ts`).
+
+Turning the limit off in flight (Q-22) must also restore the full bomb load.
+
+**Acceptance.**
+- With the setting off, the player can drop more bombs than the aircraft carries, and the HUD shows ∞.
+- AI bombers, and every flight with the setting on, drop the same bombs as before.
+- The debrief counts every bomb dropped.
+- The setting's text in Options mentions bombs.
+
+**Non-goals.** Bombs on other missions: the player's aircraft carries them only on a bombing raid.
+Choosing which bomb falls next: the heaviest still goes first, so a Gotha's small bombs would never fall.
+
+**Evidence.** `src/sim/combat/bombing.ts` `release`, `src/sim/combat/guns.ts` `fire`,
+`src/game/world.ts` `sortieCarriesBombs`.
+
+## Q-24 — Choose the anti-aircraft fire in a Quick Mission
+
+**Goal.** Set how heavy the anti-aircraft fire is, up to where it changes how you fly.
+
+**Findings.** It is as weak as it feels. In each row a Bristol held a straight, level course 3 km behind
+the front for 200 minutes (40 runs of 5), with the guns always in range. The combat code was the game's
+own. Flight physics was off, so "lost" means that combat destroyed the aircraft or killed its pilot:
+
+| Altitude | AA guns near | Bursts a minute | Bursts close enough to hurt (30 m) | Aircraft lost |
+|---|---|---|---|---|
+| 2,500 m | none | 11 | 10 of 2,140 | 0 of 40 |
+| 2,500 m | 2 | 29 | 18 of 5,828 | 0 of 40 |
+| 2,500 m | 8 | 29 | 18 of 5,828 | 0 of 40 |
+| 1,000 m | 2 | 29 | 34 of 5,869 | 0 of 40 |
+
+- **Shells rarely come close, and hardly hurt when they do.** Each is aimed afresh, with a sideways
+  scatter of 75 m plus 2% of the height above ground, 30% more up and down, and a quarter less near an
+  enemy balloon.
+- **More guns than two change nothing:** the rate is capped there.
+- **There are few guns:** none in a dogfight, intercept or escort, three at the balloons, one in a
+  ground attack, two in a raid.
+- **Where it stops:** no shell is aimed at an aircraft 500 m or less above the ground. Over your own side
+  only a nearby enemy gun or balloon draws fire. Small arms fire below 250 m over enemy ground.
+
+**Approach.** An "Anti-aircraft fire" choice (Off, Light, Heavy, Intense) in the Quick Mission setup,
+carried in the mission to the combat system. Light is today's. Heavier fire needs all three: more
+shells, less scatter and more damage. To make it something to fly against, let the scatter shrink while
+an aircraft holds its course and grow when it turns.
+
+**Acceptance.**
+- Light is the default and leaves every flight as it is (the exact probes).
+- The same measurement shows each level clearly worse than the one before, and that turning helps.
+- The owner flies Heavy and Intense and agrees with the feel before the figures are fixed.
+- The mission carries the choice, so a flight report replays with it.
+
+**Non-goals.** Careers. Shells that visibly leave a particular gun. Airfield Defense.
+
+**Evidence.** `src/sim/combat/flak.ts`, `src/campaign/quickMission.ts`, `src/ui/screens/quick.ts`. Trust
+the code over "Archie" in [sim.md](sim.md), which gives 1.5–3 s between bursts near a balloon (the code
+has 2.5–4.5) and leaves out fire over your own side. Correct it with this change.
+
+## Q-25 — Watch the bombs fall
+
+**Goal.** An option to follow a bomb down and see where it hits and by how much it missed.
+
+**Findings.** Possible. The sim already gives each falling bomb's position every frame, and where it
+burst and which targets it reached. The burst names the aircraft and not the bomb, so several falling
+at once need telling apart. Leaving the sight is safe, because on all seven bomb carriers the
+AI flies while the player aims. From 2,000 m a bomb falls for about 20 seconds.
+
+Until this exists, the replay after a flight shows the bombs falling: debrief, then the replay, with
+the Free camera.
+
+**Approach.** A camera that follows the player's latest bomb from behind and above, stays on the burst
+for about 3 seconds and returns to the bombsight. Use the whole screen: a small second picture would
+draw the scene twice each frame.
+
+**Acceptance.**
+- A setting turns on following by itself after a release, and a command does it once. Either can be
+  left at any time.
+- Another bomb can be dropped while watching. The camera stays with the one it has.
+- After the burst, a line gives the result: what was hit, or the distance and direction to the
+  nearest target.
+- The ground at the burst is drawn in full detail when the camera arrives, checked with pictures.
+- The flight itself is the same with the option on or off.
+
+**Non-goals.** A picture in a picture. A bomb camera in the replay, which can come later.
+
+**Evidence.** `CombatSystem.bombs`, the `bomb-exploded` event, `src/game/cameras.ts`, D-092, D-143.
+
+## Q-26 — A paused flight is silent
+
+**Goal.** Nothing of the flight is heard while it is paused. Reported: the engine keeps running.
+
+**Findings.** Confirmed in a test with the game's own flight session and audio engine: 30 frames into a
+pause, game time stands still and the player's engine and both others in earshot still sound.
+`FlightSession.tick` updates the sound every frame, paused or not, and each update starts the engines
+again. So it happens on every device, and:
+
+- on the pause card, the end-flight card, and the touch Menu and map, which also hold the flight;
+- after switching apps or locking the phone: the flight falls silent, then the first frame back on the
+  pause card brings the engine back.
+
+Photo mode, a paused replay and a paused Airfield Defense raid are silent already.
+
+**Approach.** When the flight is held, fall silent once (`FlightAudio.pause`) and skip the sound update
+until it goes on. The next update starts the engines again. Don't suspend the whole audio context: the
+pause card's own clicks use it too.
+
+**Acceptance.**
+- Silent within about half a second in each case above, and the sound is back on resuming. The cards'
+  clicks are still heard.
+- On a desktop, where the flight goes on under the map, its sound goes on too.
+- A test fails before the change: it pauses a session and looks for engines still sounding.
+- Checked by ear on the iPhone.
+
+**Non-goals.** Hearing a bang after resuming that was still on its way when the flight paused. Pausing
+drops it, as photo mode does today (H-50).
+
+**Evidence.** `src/game/flightSession.ts` `tick`, `setPaused` and `interruptTouch`, `WebAudioEngine.stopFlight`,
+[audio.md](audio.md), which already says that a pause is silent.
 
 ## Closed items
 

@@ -40,7 +40,6 @@ import {
 import { MeshBasicNodeMaterial, type Node, type Renderer } from 'three/webgpu';
 import {
   Fn,
-  If,
   abs,
   attribute,
   ceil,
@@ -61,7 +60,6 @@ import {
   sqrt,
   texture,
   uniform,
-  vec3,
   vec4,
 } from 'three/tsl';
 import { CHUNK_SEGMENTS } from './chunkBuilder';
@@ -95,19 +93,13 @@ export interface PaintedGroundOptions {
    * angle) as crisp as the computed pattern, at the cost of coverage.
    */
   sharpen?: number;
-  /**
-   * What a pixel reads while the level it wants is still being repainted after a jump (default 'computed': the
-   * pattern itself, as sharp as ever and as costly as before, for the few frames it takes; 'coarser': the next
-   * painted level, cheaper but visibly blurred for about half a second).
-   */
-  whileMissing?: 'computed' | 'coarser';
 }
 
 export interface PaintedGroundStats {
   /** Texels painted in the last update, all levels. */
   texels: number;
   tiles: number;
-  /** The finest level readable; `levels` = none (computed). */
+  /** The finest level readable; `levels` = none. */
   finestReady: number;
   pendingTexels: number;
   /** GPU memory of the levels, bytes. */
@@ -121,10 +113,12 @@ export interface PaintedGround {
   readonly sharpen: number;
   readonly levels: number;
   /**
-   * Emit the read of the painted ground at world p with footprint px (metres) into the calling shader function.
-   * `computed` emits the pattern itself, for beyond the coarsest level and before the levels are painted.
+   * Emit the read of the painted ground at world p with footprint px (metres) into the calling shader function. A
+   * level still being repainted after a jump gives way to the next coarser one, and beyond the coarsest level's reach
+   * its edge goes on. The pattern itself is never emitted here: a phone pays for a shader's code whether it runs or
+   * not, and with it the ground took an iPhone 28 ms a frame instead of 2 (D-145).
    */
-  read(p: V2, px: F, computed: () => GroundOutput): GroundOutput & { level: F; wanted: F };
+  read(p: V2, px: F): GroundOutput & { level: F; wanted: F };
   /**
    * Per frame, before the scene is drawn: follow the camera and paint what is due. `chunks` is the terrain's group;
    * its visible meshes are what gets painted, and a mesh that appears or goes repaints its square.
@@ -134,7 +128,7 @@ export interface PaintedGround {
   invalidateAll(): void;
   /** A new feature mask (a new date): its texture and rect; everything is forgotten, as by `reset`. */
   setMask(mask: Texture, rect: Vector4): void;
-  /** Forget everything (a new date or season, a cut): read the computed pattern until coarse levels are repainted. */
+  /** Forget everything (a new date or season): the old picture is read until the levels are repainted, coarsest first. */
   reset(): void;
   /** True once nothing is left to paint. Behind a loading screen, call `update` with no budget until it is. */
   readonly idle: boolean;
@@ -153,7 +147,6 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
   // repaint and stale land, such a frame paints about 1.75 times the recovery budget at most, not three.
   const plan = new PaintPlan({ size: N, levels: L, texel: T0, step, maxTile: N, stripCap: recoveryBudget / 2 });
   const sharpen = o.sharpen ?? 0.5;
-  const whileMissing = o.whileMissing ?? 'computed';
   /** Radians per pixel of the last camera, to tell which levels a chunk is read in. */
   let pxAngle = 0.001;
   const camAt = { x: 0, y: 0, z: 0 };
@@ -304,6 +297,8 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
   const finestU = uniform(L).setGroup(renderGroup);
   const camXZ = uniform(new Vector2()).setGroup(renderGroup);
   const H0 = coverageHalfWidth(0, T0, N, step);
+  /** How far the coarsest level reaches, a few of its texels inside its edge. */
+  const reach = coverageHalfWidth(L - 1, T0, N, step);
 
   const readLevel = (p: V2, k: Node<'int'>, kf: F) => {
     const uv = p.div(exp2(kf).mul(N * T0));
@@ -312,7 +307,8 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
     return { color: c.xyz.mul(c.xyz), water: c.w, bump: r.x };
   };
 
-  const read: PaintedGround['read'] = (p, px, computed) => {
+  const read: PaintedGround['read'] = (at, px) => {
+    const p = camXZ.add(clamp(at.sub(camXZ), -reach, reach)).toVar();
     // The footprint's level: level k is painted at a footprint of T0·2^k.
     const lf = max(log2(px.div(T0)).sub(sharpen), 0);
     // The finest level that covers p, blended towards the next one over the outer tenth of its reach.
@@ -320,32 +316,19 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
     const kc = max(ceil(log2(max(d, 1e-6))), 0);
     const lc = kc.add(smoothstep(0.9, 1, d.div(exp2(kc))));
     const wanted = max(lf, lc).toVar();
-    // A level the pixel wants that isn't painted yet (after a jump): the computed pattern, or the next coarser level.
-    const l = (
-      whileMissing === 'computed' ? finestU.greaterThan(wanted.add(0.01)).select(float(L), max(wanted, finestU)) : max(wanted, finestU)
-    ).toVar();
-    const color = vec3(0).toVar();
-    const bump = float(0).toVar();
-    const water = float(0).toVar();
-    // Beyond the coarsest level, or before it is painted: the pattern itself (emitted once).
-    If(l.greaterThan(L - 1), () => {
-      const g = computed();
-      color.assign(g.color);
-      bump.assign(g.bump);
-      water.assign(g.water);
-    });
-    If(l.lessThan(L), () => {
-      const lp = min(l, L - 1);
-      const kf = min(floor(lp), Math.max(0, L - 2)).toVar();
-      const f = lp.sub(kf);
-      const a = readLevel(p, int(kf), kf);
-      const b = readLevel(p, int(kf).add(1), kf.add(1));
-      const w = clamp(l.sub(L - 1), 0, 1);
-      color.assign(mix(mix(a.color, b.color, f), color, w));
-      bump.assign(mix(mix(a.bump, b.bump, f), bump, w));
-      water.assign(mix(mix(a.water, b.water, f), water, w));
-    });
-    return { color, bump, water, level: l, wanted };
+    // A level the pixel wants that isn't painted yet (after a jump): the next coarser one that is.
+    const l = min(max(wanted, finestU), L - 1).toVar();
+    const k = min(floor(l), Math.max(0, L - 2)).toVar();
+    const f = l.sub(k);
+    const lo = readLevel(p, int(k), k);
+    const hi = L > 1 ? readLevel(p, int(k).add(1), k.add(1)) : lo;
+    return {
+      color: mix(lo.color, hi.color, f),
+      bump: mix(lo.bump, hi.bump, f),
+      water: mix(lo.water, hi.water, f),
+      level: l,
+      wanted,
+    };
   };
 
   let last: PaintedGroundStats = { texels: 0, tiles: 0, finestReady: L, pendingTexels: 0, bytes: N * N * L * 6 };
