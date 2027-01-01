@@ -51,8 +51,10 @@ describe('early-war two-seaters', () => {
     const s = createCampaignService(memoryStorage());
     const p = s.createPilot({ firstName: 'Test', lastName: 'Bomb', nation: 'britain', startDate: '1917-09-15', squadronId: 'rfc56', difficulty: 'pilot' });
     let runs = 0;
-    for (let i = 0; i < 120 && runs < 3; i++) {
-      p.missionsFlown = i;
+    // Fixed careers, so a failure repeats. In the first four, the front bends through the target area.
+    for (const [rngSeed, mission] of [[4751400, 3], [5907574, 14], [28571752, 3], [40149330, 6], [7919, 0], [7919, 1], [7919, 2], [7919, 3], [7919, 4], [7919, 5]]) {
+      p.rngSeed = rngSeed;
+      p.missionsFlown = mission;
       const m = s.generateMission(p);
       for (const f of m.flights.filter((x) => x.task === 'bomb' && x.role !== 'player-flight')) {
         const wp = f.waypoints.find((w) => w.action === 'bomb');
@@ -66,7 +68,7 @@ describe('early-war two-seaters', () => {
         runs++;
       }
     }
-    expect(runs, 'bomber flights seen').toBeGreaterThan(0);
+    expect(runs, 'bomber flights seen').toBeGreaterThanOrEqual(4);
   });
 
   it('names period types in briefings', () => {
