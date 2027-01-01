@@ -126,8 +126,12 @@ class NearFarShadowNode extends ShadowBaseNode {
       If(t.lessThan(1), () => {
         out.assign(near);
       });
-      If(t.greaterThan(0).and(fade.lessThan(1)), () => {
-        out.assign(mix(out, mix(far, float(1), fade), t));
+      If(t.greaterThan(0), () => {
+        const beyond = float(1).toVar(); // no shadow past the far map either
+        If(fade.lessThan(1), () => {
+          beyond.assign(mix(far, float(1), fade));
+        });
+        out.assign(mix(out, beyond, t));
       });
       return out;
     })();
