@@ -547,7 +547,7 @@ export class WorldRendererImpl implements WorldRenderer {
    * Build every pipeline and upload every buffer of everything now in `scene` (and the overlay), hidden or not,
    * and wait for the graphics card to finish, so nothing is compiled in flight (loading screens call it last; see
    * prewarm.ts). It draws through render(), so what it builds is what the flight uses: the same post pass
-   * target and sample count, the same lights and shadow map. compileAsync first lets the fallback compile its
+   * target and sample count, the same lights and shadow map. Compiling first lets the fallback compile its
    * programs in parallel where the browser can (KHR_parallel_shader_compile).
    */
   async prewarm(camera: Camera): Promise<void> {
@@ -555,8 +555,8 @@ export class WorldRendererImpl implements WorldRenderer {
     const undo = revealEverything(this.scene, this.terrain.group);
     const undoOverlay = this.overlay ? revealEverything(this.overlay.scene, null) : () => {};
     try {
-      await this.renderer.compileAsync(this.scene, camera);
-      if (this.overlay) await this.renderer.compileAsync(this.overlay.scene, this.overlay.camera);
+      this.output.overlay = this.overlay;
+      await this.output.compile(this.renderer, this.scene, camera);
       if (!this.deviceLost) this.render(camera);
     } finally {
       undoOverlay();

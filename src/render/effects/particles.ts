@@ -38,7 +38,7 @@ import {
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import { hazeColor, hazeMix } from '../haze';
 import { cloudVeil } from '../volumetric/cloudAccumulation';
-import { billboardLocal, cameraRight, cameraUp, n2, seeThrough, withUniforms, type WithUniforms } from '../nodes/shared';
+import { billboardLocal, cameraRight, cameraUp, n2, withUniforms, type WithUniforms } from '../nodes/shared';
 
 export interface ParticleSpawn {
   x: number;
@@ -138,7 +138,7 @@ function createParticleMaterial(additive: boolean): ParticleMaterial {
     const dist = positionView.z.negate();
     const f = float(1).sub(exp(u.uFogDensity.mul(u.uFogDensity).mul(dist).mul(dist).negate()));
     const hazed = (additive ? rgb.mul(float(1).sub(f)) : hazeMix(rgb, hazeColor.rgb, f)).toVar();
-    return vec4(hazed, additive ? a : seeThrough(a, hazed, hazeColor.rgb));
+    return vec4(hazed, a);
   })();
   mat.colorNode = out.rgb;
   mat.opacityNode = out.a;

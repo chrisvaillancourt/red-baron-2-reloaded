@@ -1,7 +1,8 @@
 /**
  * Post effects on three's RenderPipeline (docs/world.md, "Renderer"), in this order:
  *
- * 1. a scene pass, in linear high dynamic range (half float), multisampled when the preset has anti-aliasing;
+ * 1. a scene pass in high dynamic range (half float), multisampled when the preset has anti-aliasing. It is stored on a
+ *    curve (`sceneEncoding.ts`), so that edges and see-through things average as they look, and decoded here;
  * 2. tone mapping (ACES, the renderer's exposure) and the sRGB encoding;
  * 3. on High and Ultra, a glow: three's bloom blur of the display picture's bright pass (`glowPass`), screen-blended
  *    over it. It is today's glow (D-123) on three's blur: the bright pass works on display values, so a white sky
@@ -40,6 +41,7 @@ import {
 import { RenderPipeline, type Node, type WebGPURenderer } from 'three/webgpu';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { advanceNodeFrame } from '../gpuRenderer';
+import { encodedOutput, sceneDecode } from './sceneEncoding';
 
 /** Grade settings; `PostGrade` values come from the time of day and weather. */
 export interface PostGrade {
@@ -143,7 +145,13 @@ export class PostFx {
   };
   private time = 0;
   private pipeline: RenderPipeline | null = null;
-  private built: { renderer: WebGPURenderer; scene: Scene; camera: Camera; overlay: PostOverlay | null } | null = null;
+  private built: {
+    renderer: WebGPURenderer;
+    scene: Scene;
+    camera: Camera;
+    overlay: PostOverlay | null;
+    passes: ReturnType<typeof pass>[];
+  } | null = null;
   /** Laid over the scene before the effects (Airfield Defense's guns); null for none. */
   overlay: PostOverlay | null = null;
 
@@ -172,19 +180,36 @@ export class PostFx {
     pipeline.render();
   }
 
+  /**
+   * Build the pipelines of everything in the scene and the overlay as the passes will use them, in parallel where the
+   * browser can. `renderer.compileAsync` alone would build others: the passes' context is part of every shader.
+   */
+  async compile(renderer: WebGPURenderer, scene: Scene, camera: Camera): Promise<void> {
+    if (!this.enabled) {
+      await renderer.compileAsync(scene, camera);
+      if (this.overlay) await renderer.compileAsync(this.overlay.scene, this.overlay.camera);
+      return;
+    }
+    this.pipelineFor(renderer, scene, camera);
+    for (const p of this.built!.passes) await p.compileAsync(renderer);
+  }
+
   private pipelineFor(renderer: WebGPURenderer, scene: Scene, camera: Camera): RenderPipeline {
     const b = this.built;
     if (this.pipeline && b && b.renderer === renderer && b.scene === scene && b.camera === camera && b.overlay === this.overlay)
       return this.pipeline;
     this.pipeline?.dispose();
-    const scenePass = pass(scene, camera);
-    let color: Node<'vec4'> = scenePass.getTextureNode('output');
+    const encoded = (s: Scene, c: Camera) => Object.assign(pass(s, c), { contextNode: encodedOutput() });
+    const passes = [encoded(scene, camera)];
+    let stored: V3 = (passes[0].getTextureNode('output') as unknown as Node<'vec4'>).rgb;
     if (this.overlay) {
-      const over = pass(this.overlay.scene, this.overlay.camera).getTextureNode('output') as unknown as Node<'vec4'>;
-      color = vec4(mix(color.rgb, over.rgb, over.a), 1);
+      passes.push(encoded(this.overlay.scene, this.overlay.camera));
+      const over = passes[1].getTextureNode('output') as unknown as Node<'vec4'>;
+      // Its edges already carry their share of the empty background, which is black and has no alpha.
+      stored = stored.mul(float(1).sub(over.a)).add(over.rgb);
     }
     // Tone mapping named here, not left to the context: the glow's high pass draws into a render target.
-    const display = renderOutput(vec4(color.rgb, 1), renderer.toneMapping, renderer.outputColorSpace) as unknown as Node<'vec4'>;
+    const display = renderOutput(vec4(sceneDecode(stored), 1), renderer.toneMapping, renderer.outputColorSpace) as unknown as Node<'vec4'>;
     let shown: V3 = display.rgb;
     if (this.options.effects && this.options.bloom) {
       const glow = bloom(display, this.options.bloomStrength / BLOOM_WEIGHT_SUM, 0, this.options.bloomThreshold);
@@ -199,7 +224,7 @@ export class PostFx {
     const pipeline = new RenderPipeline(renderer, vec4(this.options.effects ? gradeNode(shown, this.u) : shown, 1));
     pipeline.outputColorTransform = false;
     this.pipeline = pipeline;
-    this.built = { renderer, scene, camera, overlay: this.overlay };
+    this.built = { renderer, scene, camera, overlay: this.overlay, passes };
     return pipeline;
   }
 

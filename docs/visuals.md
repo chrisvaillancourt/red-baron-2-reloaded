@@ -258,6 +258,8 @@ name and moved to the scene.
 - three multiplies `colorNode` by the instance color afterwards. A pattern that must come after it overrides `setupDiffuseColor`.
 - Billboards need `positionNode`, not `vertexNode`, or haze and logarithmic depth use the unmoved shape. On logarithmic depth, polygon offset does nothing (`logDepthOffset`).
 - Buffers marked dynamic are uploaded in every frame, changed or not.
+- With tone mapping at the end, anti-aliased edges and see-through effects are averaged in linear light, which thins dark things against a bright sky. A pass's `contextNode` with `getOutput` can store
+  every material's output on another curve. `compileAsync` must then go through the pass, because the context is part of every shader.
 
 ## Reviews
 
