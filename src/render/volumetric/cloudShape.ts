@@ -490,7 +490,8 @@ export function auxAt(u: ShapeUniforms, fxz: Node<'vec2'>): Node<'vec4'> {
  * and the downwind share for the wisps). `fine` adds the second bulge octave and the wisps (near the camera, not in
  * the light rays toward the sun); `near` is the third octave's weight (1 close by, 0 beyond NEAR_BULGES_M).
  * The same arithmetic as `densityCpu`. `crease`, when given, is set to how far the bulges push the surface here (m,
- * negative in the creases between them; 0 where no bulge was read), for the light.
+ * negative in the creases between them; 0 where no bulge was read), for the light. `slabDetail` (default `fine`) adds the
+ * overcast deck's fine cells and torn base; the light toward the sun and the shadow map go without.
  */
 export function cloudDensity(
   u: ShapeUniforms,
@@ -500,6 +501,7 @@ export function cloudDensity(
   fine: boolean,
   near: F | null = null,
   crease: F | null = null,
+  slabDetail: boolean = fine,
 ): F {
   const d = float(0).toVar();
   const s = q.y.sub(m.y).toVar();
@@ -559,13 +561,17 @@ export function cloudDensity(
   If(u.slab.z.greaterThan(0), () => {
     const span = slabSpan(u, q.xz).toVar();
     If(q.y.greaterThan(span.x.sub(SLAB_ROLL.reach)).and(q.y.lessThan(span.y)), () => {
+      // The light toward the sun (and the shadow map) leave out the deck's fine cells and tears: two of its four reads,
+      // six times a lit sample.
       const cells = vol(u.shape, q.mul(vec3(1, 1.6, 1)).div(SLAB.cell))
         .mul(0.65)
-        .add(vol(u.shape, q.div(SLAB.fine).add(vec3(0.5, 0, 0))).mul(0.35));
+        .add(slabDetail ? vol(u.shape, q.div(SLAB.fine).add(vec3(0.5, 0, 0))).mul(0.35) : float(NOISE_STATS.shape.mean * 0.35));
       const cn = cells.sub(NOISE_STATS.shape.mean).div(SLAB.sd).toVar();
-      const rag = vol(u.shape, q.div(SLAB_ROLL.rag).add(vec3(0.21, 0, 0.63)))
-        .sub(NOISE_STATS.shape.mean)
-        .div(NOISE_STATS.shape.sd);
+      const rag = slabDetail
+        ? vol(u.shape, q.div(SLAB_ROLL.rag).add(vec3(0.21, 0, 0.63)))
+            .sub(NOISE_STATS.shape.mean)
+            .div(NOISE_STATS.shape.sd)
+        : float(0);
       const base = span.x.sub(cn.clamp(-2, 2).mul(SLAB_ROLL.hang)).add(rag.mul(SLAB_ROLL.tear)).toVar();
       const inside = smoothstep(base.sub(40), base.add(80), q.y).mul(float(1).sub(smoothstep(span.y.sub(90), span.y, q.y)));
       const cover = min(u.slab.z.mul(SLAB.cover), 1);

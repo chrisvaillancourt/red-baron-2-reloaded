@@ -155,7 +155,7 @@ export function createMarchMaterial(
   const densFar = Fn(([p, m, a]: [V3, Node<'vec4'>, Node<'vec4'>]) => {
     const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
     const crease = float(0).toVar();
-    const d = cloudDensity(su, q, m, a, false, null, crease);
+    const d = cloudDensity(su, q, m, a, false, null, crease, true);
     return vec2(d, crease);
   }).setLayout({
     name: 'vcDensFar',
