@@ -273,6 +273,18 @@ v.dispose();
 * Damage: per-zone charring, bullet-hole decals parented to the hit part, and on
   `structuralFailure` the weakest wing (or the tail) detaches and tumbles away (it's re-parented to
   the visual's parent, so add the visual to the scene, not to a transient group).
+* **Distant version** (`distant.ts`): while the wingspan covers under 14 device pixels (about 600 m
+  for a scout at 70° on a 1290 px tall picture), the aircraft is drawn as one mesh with a color per
+  triangle, plus its propeller discs and the spotting dot, instead of about thirty meshes. It comes
+  back above 16 px. The visual's root is marked `isLOD`, so three calls its `update(camera)` while it
+  collects what to draw, with that frame's camera; zoom and field of view count, the picture's height
+  is the one the spotting dot last saw, and the aircraft the camera sits in stays detailed. The model
+  lives under a `Detailed` group beside `DistantVersion`; a hidden group skips its matrix updates,
+  and is brought up to date the moment it is shown. The shape is built once per type from the
+  template, leaving out the cockpit, gauges, coaming, wires, guns, crew, bombs and blades; each
+  aircraft samples its colors from small copies of its livery canvases. Charring recolors a zone in
+  steps of 1/16, and a lost wing or tail leaves the index as `breakApart` takes it from the model.
+  `drawEverythingOnce` turns the choice off, so both versions are compiled behind the loading screen.
 * Muzzle flashes fire whenever a gun's `roundsLeft` drops — no dependency on control state.
 * If a GLB fails to load, `buildFallbackModel(spec)` provides a boxy stand-in with the same names.
 

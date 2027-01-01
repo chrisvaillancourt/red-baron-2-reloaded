@@ -58,7 +58,9 @@ function dotTexture(): Texture {
   return dotTex;
 }
 
-export function createSpotDot(span: number): { points: Points; material: PointsMaterial } {
+/** The dot, and the height in device pixels of the picture it was last drawn in (0 before then). */
+export function createSpotDot(span: number): { points: Points; material: PointsMaterial; drawnHeight: () => number } {
+  let drawnHeight = 0;
   const geo = new BufferGeometry();
   geo.setAttribute('position', new Float32BufferAttribute([0, 0, 0], 3));
   const material = new PointsMaterial({
@@ -76,13 +78,14 @@ export function createSpotDot(span: number): { points: Points; material: PointsM
   points.renderOrder = 3;
   points.frustumCulled = false;
   points.onBeforeRender = (renderer: WebGLRenderer, _scene, camera: Camera) => {
+    drawnHeight = renderer.domElement.height;
     const h = renderer.domElement.height / renderer.getPixelRatio(); // CSS pixels, like DOT_PX
     const fov = camera instanceof PerspectiveCamera ? camera.fov : 70;
     const pxPerRad = h / 2 / Math.tan((fov * Math.PI) / 180 / 2);
     const dist = camera.position.distanceTo(points.getWorldPosition(_wp));
     material.opacity = spotDotOpacity(span, dist, pxPerRad);
   };
-  return { points, material };
+  return { points, material, drawnHeight: () => drawnHeight };
 }
 
 const _wp = new Vector3();
