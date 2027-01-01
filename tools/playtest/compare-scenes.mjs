@@ -611,6 +611,19 @@ function fireSmokeScenes() {
   }
   out.push(
     {
+      name: 'fs-flames-close',
+      tags: ['fire-smoke', 'fs-close'],
+      title: 'A burning aircraft’s flames from 15 m, midday',
+      page: 'world',
+      query: { ...place, tod: 'midday' },
+      act: (a) => {
+        window.__harness.spawnDemo();
+        window.besideDemo(a);
+      },
+      actArg: { i: 1, d: 15 },
+      seconds: 7,
+    },
+    {
       name: 'film-fs-burning',
       tags: ['films', 'fire-smoke-film'],
       filmOnly: true,

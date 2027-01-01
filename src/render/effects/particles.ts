@@ -204,8 +204,20 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
       const n1 = n2(q).toVar();
       const nz = (simple ? n1 : n1.mul(0.6).add(n2(q.mul(2.3).add(3.1)).mul(0.4))).toVar();
       if (additive) {
-        // Flame: ragged tongues with a hot core, flickering in time.
-        const edge = r.add(nz.sub(0.5).mul(0.95));
+        // Flame: ragged tongues with a hot core, flickering in time. A stretched one (a tongue of a burning
+        // aircraft's fire) narrows toward its tail (uv.x = -1, away from where it is going), and its noise runs
+        // along it, so the edge licks instead of holding still.
+        const stretched = misc.z.greaterThan(0);
+        const tail = select(stretched, float(1).sub(uv.x).mul(0.3), float(0));
+        const lick = select(
+          stretched,
+          n2(vec2(uv.x.mul(1.3).sub(time.mul(3.1)), misc.w.mul(17)))
+            .sub(0.5)
+            .mul(0.5),
+          float(0),
+        );
+        const rs = length(vec2(uv.x, uv.y.mul(float(1).add(tail)).add(lick.mul(0.6))));
+        const edge = rs.add(nz.sub(0.5).mul(0.95));
         a.assign(float(1).sub(smoothstep(0.05, 0.95, edge)));
         a.assign(a.mul(a.sqrt()));
         const core = float(1).sub(smoothstep(0, 0.6, edge));

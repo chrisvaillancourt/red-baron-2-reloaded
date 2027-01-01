@@ -63,6 +63,8 @@ const FLAME_LICK: RGB = [1.5, 0.42, 0.07];
 const FIRE_LIGHT: RGB = [1, 0.55, 0.22];
 /** Meters flown between the puffs of a damage trail: close enough for the smoke to read as one rope from 800 m. */
 export const TRAIL_SPACING = { fire: 2.4, smoke: 2.25 };
+/** Meters flown between the strokes of a burning aircraft's flame sheet, before its random factor of 0.35 to 2 (flameSheet). */
+export const FLAME_GAP = 0.8;
 
 /**
  * Where engine `e` exhausts, body frame (forward −Z): at a twin's nacelle, behind the crew
@@ -104,6 +106,8 @@ export class EffectsSystem {
   private readonly debris: Debris[] = [];
   private readonly emitAcc = new Map<number, number>();
   private readonly twist = new Map<number, number>();
+  private readonly flameAcc = new Map<number, number>();
+  private readonly flameGap = new Map<number, number>();
   private readonly lastPos = new Map<number, Vector3>();
   private readonly exhaustAcc = new Map<number, number>();
   private readonly camPos = new Vector3();
@@ -871,6 +875,73 @@ export class EffectsSystem {
 
   // --- per-frame ---------------------------------------------------------------
 
+  /**
+   * A burning aircraft's flames: a torn sheet of fire streaming back from it, not a row of strokes. Short strokes
+   * are laid at uneven gaps (0.35 to 2 times FLAME_GAP), each stretched along the flight path and
+   * longer than a gap, so they overlap into one flame; each gets its own sideways and upward drift, size and
+   * life, so their slants differ. About one in eight is a larger tongue that licks out and curls up as it slows.
+   * The gas keeps a third of the aircraft's speed, so it flows back along the fuselage as it is left behind.
+   */
+  private flameSheet(ac: AircraftEntity, moved: number, dt: number): void {
+    const p = ac.state.position;
+    const v = ac.state.velocity;
+    let acc = (this.flameAcc.get(ac.id) ?? 0) + moved;
+    let gap = this.flameGap.get(ac.id) ?? FLAME_GAP;
+    let guard = 0;
+    while (acc > gap && guard++ < 40) {
+      acc -= gap;
+      gap = FLAME_GAP * (0.35 + Math.random() * 1.65);
+      const back = acc / Math.max(1e-3, moved);
+      const x = p.x - v.x * dt * back,
+        y = p.y - v.y * dt * back,
+        z = p.z - v.z * dt * back;
+      const h = Math.max(1e-3, Math.hypot(v.x, v.z));
+      const sx = -v.z / h,
+        sz = v.x / h;
+      const drift = rnd(1.4);
+      if (Math.random() < 0.13) {
+        // A tongue licking out of the sheet.
+        const out = rnd(2.6);
+        this.flash({
+          x: x + rnd(0.3),
+          y: y + rnd(0.3),
+          z: z + rnd(0.3),
+          vx: v.x * 0.22 + sx * out,
+          vy: v.y * 0.22 + 1.6 + Math.random() * 1.8,
+          vz: v.z * 0.22 + sz * out,
+          life: 0.45 + Math.random() * 0.4,
+          size0: 0.7 + Math.random() * 0.4,
+          size1: 1.8 + Math.random() * 1.0,
+          color: Math.random() < 0.6 ? FLAME : FLAME_LICK,
+          alpha0: 0.6,
+          alpha1: 0,
+          drag: 2.2,
+          stretch: 2.4 + Math.random() * 2,
+        });
+        continue;
+      }
+      const hot = Math.random() < 0.55;
+      this.flash({
+        x: x + sx * rnd(0.35),
+        y: y + rnd(0.3),
+        z: z + sz * rnd(0.35),
+        vx: v.x * 0.33 + sx * drift,
+        vy: v.y * 0.33 + 0.4 + Math.random() * 1.2,
+        vz: v.z * 0.33 + sz * drift,
+        life: hot ? 0.16 + Math.random() * 0.16 : 0.26 + Math.random() * 0.26,
+        size0: hot ? 0.45 + Math.random() * 0.3 : 0.6 + Math.random() * 0.4,
+        size1: hot ? 0.9 + Math.random() * 0.4 : 1.3 + Math.random() * 0.8,
+        color: hot ? FLAME_CORE : Math.random() < 0.6 ? FLAME : FLAME_LICK,
+        alpha0: hot ? 0.7 : 0.5,
+        alpha1: 0,
+        drag: 2.6,
+        stretch: 2.2 + Math.random() * 2.2,
+      });
+    }
+    this.flameAcc.set(ac.id, acc);
+    this.flameGap.set(ac.id, gap);
+  }
+
   // --- per-frame ---------------------------------------------------------------
 
   /**
@@ -883,7 +954,10 @@ export class EffectsSystem {
     const p = ac.state.position;
     const onGround = ac.state.onGround || ac.outcome === 'crashed';
     if (onGround && !d.onFire) return;
-    if (d.onFire) this.fireLights.add(p.x, p.y + 0.5, p.z, 110, 45, FIRE_LIGHT, ac.id);
+    if (d.onFire) {
+      this.fireLights.add(p.x, p.y + 0.5, p.z, 110, 45, FIRE_LIGHT, ac.id);
+      this.flameSheet(ac, Math.max(moved, onGround ? dt * 6 : 0), dt);
+    }
     const spacing = d.onFire ? TRAIL_SPACING.fire : TRAIL_SPACING.smoke;
     let acc = (this.emitAcc.get(ac.id) ?? 0) + Math.max(moved, onGround ? dt * 6 : 0);
     const v = ac.state.velocity;
@@ -905,40 +979,7 @@ export class EffectsSystem {
       const oy = (this.side.y * Math.cos(phase) + this.upv.y * Math.sin(phase)) * tw;
       const oz = (this.side.z * Math.cos(phase) + this.upv.z * Math.sin(phase)) * tw;
       if (d.onFire) {
-        // Flame tongues: white-hot where it burns, licking back in the airflow.
-        this.flash({
-          x: x + rnd(0.3),
-          y: y + rnd(0.3),
-          z: z + rnd(0.3),
-          vx: v.x * 0.1,
-          vy: 1 + v.y * 0.1,
-          vz: v.z * 0.1,
-          life: 0.25 + Math.random() * 0.2,
-          size0: 0.8,
-          size1: 1.4,
-          color: FLAME_CORE,
-          alpha0: 0.85,
-          alpha1: 0,
-          drag: 3,
-          stretch: 2.2,
-        });
-        this.flash({
-          x: x + rnd(0.6),
-          y: y + rnd(0.6),
-          z: z + rnd(0.6),
-          vx: v.x * 0.05,
-          vy: 1.5 + v.y * 0.05,
-          vz: v.z * 0.05,
-          life: 0.5 + Math.random() * 0.45,
-          size0: 1.2,
-          size1: 2.6,
-          color: Math.random() < 0.5 ? FLAME : FLAME_LICK,
-          alpha0: 0.65,
-          alpha1: 0,
-          drag: 2.5,
-          stretch: 1.6,
-        });
-        // Smoke, glowing where it leaves the fire.
+        // Smoke, glowing where it leaves the fire. (The flames have their own, finer spacing: flameSheet.)
         this.puff({
           x: x + ox + rnd(0.5),
           y: y + oy + rnd(0.5),
@@ -1150,6 +1191,8 @@ export class EffectsSystem {
       for (const id of this.exhaustAcc.keys()) if (!ids.has(id)) this.exhaustAcc.delete(id);
       for (const id of this.emitAcc.keys()) if (!ids.has(id)) this.emitAcc.delete(id);
       for (const id of this.twist.keys()) if (!ids.has(id)) this.twist.delete(id);
+      for (const id of this.flameAcc.keys()) if (!ids.has(id)) this.flameAcc.delete(id);
+      for (const id of this.flameGap.keys()) if (!ids.has(id)) this.flameGap.delete(id);
     }
     this.fireLights.update(dt, this.camPos, !this.simple);
     this.smoke.update(dt, this.wind, camera, true);
