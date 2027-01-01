@@ -132,7 +132,7 @@ export const SCENES = [
     tags: ['places', 'low'],
     title: 'Woods beside Vert Galand aerodrome, 60 m',
     page: 'world',
-    query: { town: 'Vert Galand', alt: 60, pitch: -8, date: '1917-06-01', tod: 'morning', cover: 0.3, back: 700 },
+    query: { town: 'Vert Galand', alt: 60, pitch: -6, yaw: 45, date: '1917-06-01', tod: 'morning', cover: 0.3, back: 700 },
   },
   {
     name: 'trenches-300',
@@ -309,7 +309,7 @@ export const SCENES = [
     filmOnly: true,
     title: 'A low pass beside the woods at Vert Galand, 40 m, 50 m/s',
     page: 'world',
-    query: { town: 'Vert Galand', alt: 40, pitch: -4, yaw: 0, date: '1917-06-01', tod: 'morning', cover: 0.3, back: 900 },
+    query: { town: 'Vert Galand', alt: 40, pitch: -4, yaw: 45, date: '1917-06-01', tod: 'morning', cover: 0.3, back: 900 },
     move: (t) => {
       const h = window.__harness;
       window.__compareStart ??= h.camera.position.clone();
