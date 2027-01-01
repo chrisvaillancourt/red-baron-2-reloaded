@@ -598,7 +598,7 @@ interface Ctx {
   trenchInk: F;
   /** Wood cover. */
   fw: F;
-  /** When a thaw takes a field's snow, 0 first .. 1 last: dark plowed soil first, pasture last, each field its own. */
+  /** How long a field's snow lasts in a thaw, 0 thins soonest .. 1 last: dark plowed soil first, pasture last. */
   melt: F;
 }
 
@@ -1055,7 +1055,7 @@ function seasonGround(ctx: Ctx, m: V4, n: V3 | undefined): void {
   const fresh = clamp(ctx.vFresh.div(max(ctx.crater, 0.05)), 0, 1).toVar();
 
   // --- wet: darker soil (not in a dry month's ordinary damp), puddles on the roads, water in the trenches.
-  ctx.col.mulAssign(float(1).sub(smoothstep(0.2, 0.9, S.wet).mul(soil.mul(0.24).add(0.08))));
+  ctx.col.mulAssign(float(1).sub(smoothstep(0.2, 0.9, S.wet).mul(soil.mul(0.1).add(0.08))));
   If(S.wet.greaterThan(0.3).and(px.lessThan(40)), () => {
     const pud = smoothstep(0.62, 0.76, tblob(p.div(5.5).add(4)))
       .mul(road)
@@ -1083,8 +1083,12 @@ function seasonGround(ctx: Ctx, m: V4, n: V3 | undefined): void {
     const th = S.thaw;
     const fineK = fade(px, 4, 12);
     const thK = smoothstep(0, 0.12, th).toVar();
-    // A thaw takes the snow field by field (ctx.melt): dark plowed soil first, pasture last.
-    const thawed = smoothstep(th.sub(0.06), th.add(0.06), ctx.melt);
+    // A thaw thins the snow everywhere until the ground shows through, a little sooner on dark plowed soil than on
+    // pasture (ctx.melt). Never a field at a time: whole white fields among bare ones looked like paper cut-outs.
+    const pace = float(1.3)
+      .sub(ctx.melt.mul(0.45))
+      .add(tnoise(p.div(95).add(21)).sub(0.5).mul(0.4));
+    const thawed = clamp(float(1).sub(th.mul(pace)), 0, 1);
     // Fresh snow lies whole, scoured thinner in broad streaks by the wind.
     const cover = mix(float(1), thawed, thK).toVar();
     cover.mulAssign(float(1).sub(smoothstep(0.55, 0.85, tblob(p.div(230).add(vec2(p.y.div(900), 0)))).mul(0.22)));
