@@ -1974,3 +1974,17 @@ twelve-pixel aircraft in full detail, and worked out the place of every river an
 - **The loading screen draws one stand-in of each tree shape,** not every tree, to compile the shaders.
 - **Still scenery is placed once** (`src/render/stillGroup.ts`). Moving something inside one throws an error, because it
   would otherwise be drawn in its old place, a mistake that is hard to see.
+
+## D-143 — A flight is taped, and the replay draws the tape
+
+Part of step 9 of the [visuals plan](docs/visuals.md#9-showing-it-off). The older replay tools fly the mission again, and the same mission never
+goes the same way twice for a human pilot. So the flight is recorded and the replay simulates nothing
+([how it works](docs/game.md#replay-and-photo-mode)).
+
+- **Twenty samples a second, with each aircraft's turning rate.** Between samples, aircraft stay within 2 cm and 1° of where they really were.
+  Without the turning rate, orientations were up to 0.95° off, most of it in hard rolls.
+- **30 MB at most, and the last 15 minutes** of a longer flight. Recording takes about 0.3 µs for each step of the simulation and no memory while flying.
+- **Jumping back** clears the effects and builds again only the aircraft, targets and balloons that show damage from later on.
+- **Photo mode in a flight can't be used to scout.** Time stands still, the camera stays within 80 m of the player's own aircraft, and it can't zoom in
+  past 45°. In a replay it may go 2 km and zoom to 15°.
+- **Airfield Defense keeps no tape.**
