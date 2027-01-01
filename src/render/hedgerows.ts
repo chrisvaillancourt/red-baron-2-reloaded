@@ -1,14 +1,16 @@
 /**
  * Hedgerows along the field edges the terrain paints with a hedge, streamed in 500 m cells around the
  * camera. Cells are built in a worker (hedgeCells.ts, nearest first) and handed to `SceneryBatches`:
- * bushy stretches near the camera, a simple mound farther out, and the occasional tree in the hedge.
+ * overlapping bushy stretches near the camera, a simple mound farther out, and now and then a
+ * pollard or a tall oak in the hedge, drawn with the tree layer's shapes and material (treeShapes.ts).
  * Seasons come through the instance colours, as for trees. The draw distance is the preset's
  * `hedgeRadius`; with 0 (Low) the layer builds nothing.
  */
 import { MeshStandardMaterial, Vector3, type Material } from 'three';
 import { terrainHeightAt } from '../world/terrain';
 import { buildHedgeCell, HEDGE_CELL, HEDGE_KINDS, type HedgeCellData, type HedgeCellRequest } from './hedgeCells';
-import { farHedgeGeometry, fruitTreeGeometry, hedgeGeometry } from './hedgeShapes';
+import { farHedgeGeometry, hedgeGeometry } from './hedgeShapes';
+import { broadleafGeometry, farTreeGeometry, pollardGeometry, treeMaterial } from './treeShapes';
 import type { QualityPreset } from './quality';
 import { SceneryBatches } from './sceneryBatches';
 import type { StillGroup } from './stillGroup';
@@ -34,6 +36,8 @@ export class HedgeLayer {
   readonly group: StillGroup;
   private readonly batches: SceneryBatches;
   private readonly material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+  /** Trees in the hedge are the tree layer's trees, in its material, bare in winter. */
+  private readonly trees = treeMaterial();
   private date: string;
   private season: Season = 'summer';
   private readonly checkedAt = new Vector3(Infinity, 0, 0);
@@ -69,13 +73,17 @@ export class HedgeLayer {
           kinds: Array(HEDGE_KINDS).fill(NONE),
         }),
     });
-    const tree = fruitTreeGeometry();
+    const tree = this.trees.material;
     this.batches = new SceneryBatches(this.material, {
       nearDistance: NEAR_DIST,
       farBlock: 4 * HEDGE_CELL,
       kinds: [
         { near: { geometry: hedgeGeometry(), receiveShadow: true }, far: { geometry: farHedgeGeometry(), receiveShadow: false } },
-        { near: { geometry: tree, receiveShadow: true }, far: null },
+        { near: { geometry: pollardGeometry(), receiveShadow: true, material: tree }, far: null },
+        {
+          near: { geometry: broadleafGeometry(true), receiveShadow: true, material: tree },
+          far: { geometry: farTreeGeometry(), receiveShadow: false, material: tree },
+        },
       ],
     });
     this.group = this.batches.group;
@@ -84,7 +92,7 @@ export class HedgeLayer {
 
   /** Lit materials, for renderer-wide shading such as cloud shadows. */
   litMaterials(): Material[] {
-    return [this.material];
+    return [this.material, this.trees.material];
   }
 
   setDate(date: string): void {
@@ -97,6 +105,7 @@ export class HedgeLayer {
   setSeason(s: Season): void {
     if (s === this.season) return;
     this.season = s;
+    this.trees.setSeason(s);
     this.batches.clear();
     this.invalidate();
   }

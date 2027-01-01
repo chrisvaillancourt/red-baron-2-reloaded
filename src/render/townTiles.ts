@@ -18,6 +18,7 @@
  */
 import { Color, Matrix4, Object3D, Quaternion, Vector3 } from 'three';
 import { seasonOf } from './environment';
+import { SEASON_LEAF } from './treeCells';
 import { frontOn, type FrontDay } from '../world/frontline';
 import { forestDensityAt, TOWNS_WORLD, townDensityAt, type TownWorld } from '../world/landuse';
 import { roadNetwork } from '../world/roads';
@@ -55,6 +56,8 @@ export interface TownTileData {
   gardenTrees: InstanceSet;
   /** Lanes, town streets and squares: flat unit quads laid on the ground, a few metres each. */
   lanes: InstanceSet;
+  /** Gardens, orchard meadows and grass plots: flat unit quads laid on the ground, one a plot. */
+  plots: InstanceSet;
 }
 
 function rng(seed: number): () => number {
@@ -138,13 +141,33 @@ export interface TownPlan {
   squares: { x: number; z: number; w: number; d: number; rot: number }[];
   hedges: GardenItem[];
   trees: GardenItem[];
+  /** The old towns' blocks, for checking. */
+  blocks: TownBlock[];
+  /** Ground cover in and around the place. */
+  plots: Plot[];
 }
 
-// Brick reds of Artois and Flanders, limewashed and cob walls of Picardy, grey stone.
-const BRICK = ['#834736', '#8c513c', '#774233', '#7e4a3a', '#93573f'].map((c) => new Color(c));
-const WASH = ['#b5ad9e', '#a9a08e', '#bdb6a6', '#a38e68', '#918b82'].map((c) => new Color(c));
-const TILES = ['#823a2b', '#733426', '#86492f', '#663a2f', '#7a3d2a'].map((c) => new Color(c));
-const SLATE = ['#4a4c52', '#56585e', '#505257'].map((c) => new Color(c));
+export type PlotKind = 'garden' | 'orchard' | 'grass';
+
+/** A garden, orchard meadow or grass plot: centre, size along local x and z, turn. */
+export interface Plot {
+  x: number;
+  z: number;
+  rot: number;
+  w: number;
+  d: number;
+  kind: PlotKind;
+  shade: number;
+}
+
+// Weathered brick of Artois and Flanders, limewashed and cob walls of Picardy, grey stone. Roofs are mostly
+// dull orange-red pantiles and dark slate, in a narrow range: a roofscape, not a patchwork.
+const BRICK = ['#7c5243', '#845a47', '#76503f', '#80584a', '#8a604c'].map((c) => new Color(c));
+const WASH = ['#b3ab9c', '#a9a08e', '#bab3a3', '#a3927a', '#9a948a'].map((c) => new Color(c));
+const TILES = ['#8d5439', '#864e35', '#93603f', '#7f4d38', '#8a5a3e'].map((c) => new Color(c));
+const SLATE = ['#4a4a4d', '#525153', '#454547'].map((c) => new Color(c));
+/** The town hall: dressed stone. */
+const HALL_WALL = new Color('#948b7a');
 const THATCH = ['#6d604a', '#615641', '#72644b'].map((c) => new Color(c));
 const BARN_WALLS = ['#8a7a5c', '#7d4a39', '#9a8d72', '#86523f'].map((c) => new Color(c));
 const RUIN = new Color('#5f5850');
@@ -162,7 +185,15 @@ const FRUIT_TONE: Record<string, string[]> = {
   spring: ['#7c9a52', '#8aa25a', '#c9c4b0'],
   summer: ['#46652f', '#507036', '#3e5a2b'],
   autumn: ['#6e6a3a', '#7d6538', '#5e6634'],
-  winter: ['#4a433d', '#514840', '#453f3a'],
+  // Bare, as every other tree in winter.
+  winter: SEASON_LEAF.winter,
+};
+/** Plot tones by season, near the terrain's own pasture and soil so the plots sit in the painted ground. */
+const PLOT_TONE: Record<string, Record<PlotKind, string[]>> = {
+  spring: { garden: ['#5f6f3a', '#6a5a42', '#5a7536'], orchard: ['#6e8f44', '#67873f'], grass: ['#6a8a42', '#73924a'] },
+  summer: { garden: ['#5b6a36', '#6a5843', '#566b33'], orchard: ['#66823f', '#5f7b3a'], grass: ['#6b8743', '#62803d'] },
+  autumn: { garden: ['#6c5539', '#5f6a38', '#66553a'], orchard: ['#6c7f41', '#657a3d'], grass: ['#6f8244', '#687c40'] },
+  winter: { garden: ['#5c4a35', '#564635', '#5e5240'], orchard: ['#657146', '#5e6a42'], grass: ['#66724a', '#5f6b44'] },
 };
 
 /** Probability a building here lies in ruins: shelled within artillery range of the line, or fought over before. */
@@ -472,7 +503,7 @@ function houseColours(c: Ctx, r: () => number, style: RowStyle): Pick<Building, 
   const brick = style.town || r() < 0.35 + 0.55 * c.north;
   const wall = brick ? pick(BRICK, r) : pick(WASH, r);
   let roof: Color;
-  if (style.town && r() < 0.45) roof = pick(SLATE, r);
+  if (style.town && r() < 0.35) roof = pick(SLATE, r);
   else if (!style.town && c.north < 0.5 && r() < 0.28) roof = pick(THATCH, r);
   else roof = pick(TILES, r);
   return { wall, roof };
@@ -584,7 +615,7 @@ function garden(c: Ctx, b: Building, nx: number, nz: number, width: number, r: (
       shade: 0.85 + r() * 0.3,
     });
   }
-  const trees = Math.floor(r() * (r() < 0.25 ? 6 : 3));
+  const trees = Math.floor(r() * (r() < 0.2 ? 4 : 2.4));
   for (let k = 0; k < trees; k++) {
     const u = (r() - 0.5) * width * 0.8;
     const v = depthB + 5 + r() * (back - depthB - 7);
@@ -786,6 +817,8 @@ function sideLanes(town: TownWorld, c: Ctx, arms: number[], r: () => number): vo
     const arm = c.plan.streets[arms[Math.floor(r() * arms.length)]];
     const w = walker(arm.pts);
     const p = w.at(w.len * (0.25 + r() * 0.45));
+    // In a town the old town's blocks have their own streets: lanes branch off beyond them.
+    if (!village && Math.hypot(p.x - town.x, p.z - town.z) < town.radius * 0.5) continue;
     const ang = Math.atan2(p.dz, p.dx) + (r() < 0.5 ? -1 : 1) * (Math.PI / 2 + (r() - 0.5) * 0.6);
     const o = arm.width / 2 + 0.5;
     const pts = bentLane(p.x + Math.cos(ang) * o, p.z + Math.sin(ang) * o, ang, town.radius * (0.25 + r() * 0.35), r, 0.6);
@@ -813,36 +846,36 @@ function edgeFarms(town: TownWorld, c: Ctx, arms: number[], r: () => number): vo
   }
 }
 
-/** A town's church, streets of houses and, unless it is a village, its grid of blocks around the main square. */
-function placeTown(town: TownWorld, c: Ctx): void {
+/**
+ * A town's church, streets of houses and, unless it is a village, its blocks around the market square.
+ * Returns the turn of the place's square, which its gardens follow.
+ */
+function placeTown(town: TownWorld, c: Ctx): number {
   const r = rng(hashXY(town.x, town.z, 5));
   const R = town.radius;
   const village = town.size === 'village';
-  const big = town.size === 'city';
   const far = (x: number, z: number) => Math.hypot(x - town.x, z - town.z) / (R * (0.85 + 0.3 * r()));
   const first = c.plan.streets.length;
   const { arms, angles } = townArms(town, c, r);
   const mainAng = angles[0];
-  // The square, where the roads meet, with the church beside it.
-  const rs = village ? 14 + r() * 8 : big ? 60 : 44;
-  const sq = {
-    x: town.x,
-    z: town.z,
-    w: village ? rs * 2 : big ? 130 : 95,
-    d: village ? rs * 1.6 : big ? 90 : 65,
-    rot: Math.atan2(Math.cos(mainAng), Math.sin(mainAng)),
-  };
+  // The square, where the roads meet, with the church beside it. In a town it is the old town's middle block.
+  const rs = village ? 14 + r() * 8 : town.size === 'city' ? 60 : 44;
+  let sq = { x: town.x, z: town.z, w: rs * 2, d: rs * 1.6, rot: Math.atan2(Math.cos(mainAng), Math.sin(mainAng)) };
+  let blocks: TownBlock[] = [];
+  if (!village) {
+    // The old town's streets first, so that the church and the lanes keep clear of them.
+    const laid = townBlocks(town, c, mainAng);
+    blocks = laid.blocks;
+    sq = laid.square;
+    townHall(town, c, sq, r);
+  }
   c.plan.squares.push(sq);
+  c.plan.blocks.push(...blocks);
   c.ground.addBox(boxOf(sq.x, sq.z, sq.rot, sq.w, sq.d));
-  // The old town's streets first, so that the church and the lanes keep clear of them.
-  const grid = village ? [] : townGrid(town, c, mainAng);
   placeChurch(town, c, angles, rs, sq.w, r);
   sideLanes(town, c, arms, r);
-  squareSides(town, c, sq, r);
-  // Row houses along the old town's streets, shoulder to shoulder.
-  const core = R * (big ? 0.4 : 0.42);
-  for (const i of grid)
-    for (const side of [-1, 1]) lineSide(c, i, side, 4, Infinity, TOWN_ROW, (x, z) => (Math.hypot(x - town.x, z - town.z) / core) * 0.6, r);
+  if (village) squareSides(town, c, sq, r);
+  buildBlocks(c, blocks, r);
   // Both sides of every street, from the square out to the fields.
   const style = village ? VILLAGE : FAUBOURG;
   const n = c.plan.streets.length;
@@ -851,6 +884,7 @@ function placeTown(town: TownWorld, c: Ctx): void {
     for (const side of [-1, 1]) lineSide(c, i, side, 3, Infinity, style, far, r);
   }
   edgeFarms(town, c, arms, r);
+  return sq.rot;
 }
 
 /** Whether a new lane's path is free of buildings. */
@@ -867,59 +901,349 @@ function laneClear(c: Ctx, s: Street): boolean {
   return true;
 }
 
-/** The old town: a grid of blocks of row houses around the main square, aligned with the main road. */
-function townGrid(town: TownWorld, c: Ctx, ang: number): number[] {
+/** One block of the old town: its corners (counter-clockwise or clockwise), the street along each side and how far out it lies. */
+export interface TownBlock {
+  corners: Pt[];
+  /** The street each side (corner k to k + 1) fronts, as an index into `TownPlan.streets`. */
+  streets: number[];
+  /** 0 at the centre of the old town, 1 at its edge. */
+  far: number;
+}
+
+/**
+ * The old town: blocks of houses standing on all four sides around closed courtyards, between streets
+ * that run both ways, bend at every crossing and vary in width. Block sizes vary from row to row, and
+ * the crossings are moved a little each, so no street is straight-ruled. The block at the centre is
+ * the market square. Lays out the streets and the square; `buildBlocks` puts up the houses.
+ */
+function townBlocks(town: TownWorld, c: Ctx, ang: number): { blocks: TownBlock[]; square: TownPlan['squares'][number] } {
   const big = town.size === 'city';
   const R = town.radius;
-  const core = R * (big ? 0.4 : 0.42);
-  const bw = big ? 88 : 72,
-    bd = big ? 74 : 60;
-  const sw = big ? 9 : 8;
+  const core = R * (big ? 0.5 : 0.52);
+  const h = (a: number, b: number, k: number) => hashXY(a + 500, b + 500, k) / 4294967296;
   const ux = Math.cos(ang),
     uz = Math.sin(ang);
   const vx = -uz,
     vz = ux;
-  const n = Math.ceil(core / Math.min(bw, bd)) + 1;
-  const jit = (k: number, s: number) => (hashXY(k, s, 31) / 4294967296 - 0.5) * 14;
-  // Old streets are neither straight-ruled nor parallel: each leans a little, and ends raggedly short of the core's edge.
-  const lean = (k: number, s: number) => (hashXY(k, s, 33) / 4294967296 - 0.5) * 0.14;
-  const reach = (k: number, s: number) => 0.75 + 0.3 * (hashXY(k, s, 35) / 4294967296);
-  // Streets along u (at v = const) and along v (at u = const), cut to the core.
-  const lines: Pt[][] = [];
-  for (let j = -n; j <= n; j++) {
-    const v = (j + 0.5) * bd + jit(j, 1);
-    if (Math.abs(v) > core) continue;
-    const half = Math.sqrt(core * core - v * v);
-    const a = half * reach(j, 1),
-      b = half * reach(j, 3),
-      l = lean(j, 1);
-    lines.push([
-      { x: town.x - ux * a + vx * (v - l * a), z: town.z - uz * a + vz * (v - l * a) },
-      { x: town.x + ux * b + vx * (v + l * b), z: town.z + uz * b + vz * (v + l * b) },
-    ]);
+  const n = Math.ceil(core / 70) + 1;
+  const N = 2 * n + 1;
+  // Where the lines fall along u and v: line n and n + 1 bound the block at the centre.
+  const line = (k: number, lo: number, hi: number) => {
+    const p = new Array<number>(N);
+    const size = (i: number) => lo + (hi - lo) * h(i, k, 51);
+    p[n] = -size(n) / 2;
+    for (let i = n + 1; i < N; i++) p[i] = p[i - 1] + size(i - 1);
+    for (let i = n - 1; i >= 0; i--) p[i] = p[i + 1] - size(i);
+    return p;
+  };
+  const U = big ? line(1, 88, 128) : line(1, 80, 116);
+  const V = big ? line(2, 66, 96) : line(2, 60, 88);
+  const J = 8;
+  const node: Pt[][] = [];
+  for (let i = 0; i < N; i++) {
+    node.push([]);
+    for (let j = 0; j < N; j++) {
+      // The crossings move a little each, and the whole grid bends gently.
+      const du = U[i] + (h(i, j, 53) - 0.5) * 2 * J + 10 * Math.sin(V[j] / 170 + 1.3);
+      const dv = V[j] + (h(i, j, 55) - 0.5) * 2 * J + 12 * Math.sin(U[i] / 190 + 0.4);
+      node[i].push({ x: town.x + ux * du + vx * dv, z: town.z + uz * du + vz * dv });
+    }
   }
-  for (let i = -n; i <= n; i++) {
-    const u = (i + 0.5) * bw + jit(i, 2);
-    if (Math.abs(u) > core) continue;
-    const half = Math.sqrt(core * core - u * u);
-    const a = half * reach(i, 2),
-      b = half * reach(i, 4),
-      l = lean(i, 2);
-    lines.push([
-      { x: town.x + ux * (u - l * a) - vx * a, z: town.z + uz * (u - l * a) - vz * a },
-      { x: town.x + ux * (u + l * b) + vx * b, z: town.z + uz * (u + l * b) + vz * b },
-    ]);
+  const centre = (i: number, j: number) => {
+    const q = [node[i][j], node[i + 1][j], node[i + 1][j + 1], node[i][j + 1]];
+    return { x: (q[0].x + q[1].x + q[2].x + q[3].x) / 4, z: (q[0].z + q[1].z + q[2].z + q[3].z) / 4 };
+  };
+  const isSquare = (i: number, j: number) => i === n && j === n;
+  const built = (i: number, j: number) => {
+    if (i < 0 || j < 0 || i >= N - 1 || j >= N - 1) return false;
+    if (isSquare(i, j)) return true;
+    const p = centre(i, j);
+    // A ragged edge: some blocks stand out beyond the rest, some are missing.
+    return Math.hypot(p.x - town.x, p.z - town.z) < core * (0.82 + 0.36 * h(i, j, 57)) && dry(p.x, p.z, 20);
+  };
+  // Street widths: wider by the square, lanes here and there.
+  const rowW = Array.from({ length: N }, (_, j) => (j === n || j === n + 1 ? 11 : 5 + 5 * h(j, 0, 59)));
+  const colW = Array.from({ length: N }, (_, i) => (i === n || i === n + 1 ? 11 : 5 + 5 * h(i, 1, 61)));
+  // Streets: runs of sides of built blocks along each line.
+  const rowStreet = new Map<number, number>();
+  const colStreet = new Map<number, number>();
+  for (let j = 0; j < N; j++) {
+    let run: Pt[] = [];
+    let members: number[] = [];
+    const flush = () => {
+      if (run.length > 1) {
+        const idx = addStreet(c, { pts: run, width: rowW[j], network: false, paved: true });
+        c.lined.add(idx);
+        for (const i of members) rowStreet.set(i * N + j, idx);
+      }
+      run = [];
+      members = [];
+    };
+    for (let i = 0; i < N - 1; i++) {
+      if (built(i, j - 1) || built(i, j)) {
+        if (!run.length) run.push(node[i][j]);
+        run.push(node[i + 1][j]);
+        members.push(i);
+      } else flush();
+    }
+    flush();
   }
-  const idx: number[] = [];
-  for (const pts of lines) {
-    const w = walker(pts);
-    const fine: Pt[] = [];
-    for (let s = 0; s <= w.len; s += 20) fine.push(w.at(s));
-    fine.push(pts[1]);
-    idx.push(addStreet(c, { pts: fine, width: sw, network: false, paved: true }));
+  for (let i = 0; i < N; i++) {
+    let run: Pt[] = [];
+    let members: number[] = [];
+    const flush = () => {
+      if (run.length > 1) {
+        const idx = addStreet(c, { pts: run, width: colW[i], network: false, paved: true });
+        c.lined.add(idx);
+        for (const j of members) colStreet.set(i * N + j, idx);
+      }
+      run = [];
+      members = [];
+    };
+    for (let j = 0; j < N - 1; j++) {
+      if (built(i - 1, j) || built(i, j)) {
+        if (!run.length) run.push(node[i][j]);
+        run.push(node[i][j + 1]);
+        members.push(j);
+      } else flush();
+    }
+    flush();
   }
-  for (const i of idx) c.lined.add(i);
-  return idx;
+  const blocks: TownBlock[] = [];
+  for (let i = 0; i < N - 1; i++)
+    for (let j = 0; j < N - 1; j++) {
+      if (!built(i, j) || isSquare(i, j)) continue;
+      const p = centre(i, j);
+      blocks.push({
+        corners: [node[i][j], node[i + 1][j], node[i + 1][j + 1], node[i][j + 1]],
+        streets: [rowStreet.get(i * N + j)!, colStreet.get((i + 1) * N + j)!, rowStreet.get(i * N + j + 1)!, colStreet.get(i * N + j)!],
+        far: Math.hypot(p.x - town.x, p.z - town.z) / core,
+      });
+    }
+  // The square: the centre block, paved out to the streets around it.
+  const q = [node[n][n], node[n + 1][n], node[n + 1][n + 1], node[n][n + 1]];
+  const sc = centre(n, n);
+  const proj = (p: Pt, ax: number, az: number) => (p.x - sc.x) * ax + (p.z - sc.z) * az;
+  const half = (ax: number, az: number) => Math.min(...q.map((p) => Math.abs(proj(p, ax, az))));
+  // In the square's own frame, local x is (cos rot, −sin rot): along u when rot = −ang.
+  const square = { x: sc.x, z: sc.z, w: 2 * half(ux, uz) - 11, d: 2 * half(vx, vz) - 11, rot: -ang };
+  return { blocks, square };
+}
+
+/** Houses along all four sides of each block, fronting its streets, with the corners closed. */
+function buildBlocks(c: Ctx, blocks: TownBlock[], r: () => number): void {
+  for (const b of blocks) {
+    const inner = b.far < 0.7;
+    const style = inner ? TOWN_ROW : FAUBOURG;
+    // Each side keeps one depth, so the next side can start just behind it and the corner is closed.
+    const depth = b.corners.map(() => style.depth[0] + r() * (style.depth[1] - style.depth[0]));
+    const setback = b.corners.map(() => style.setback[0] + r() * (style.setback[1] - style.setback[0]));
+    // Which way is inside: the corners' turning sense.
+    const [p0, p1, p2] = b.corners;
+    const sense = Math.sign((p1.x - p0.x) * (p2.z - p1.z) - (p1.z - p0.z) * (p2.x - p1.x)) || 1;
+    for (let k = 0; k < 4; k++) {
+      const a = b.corners[k],
+        e = b.corners[(k + 1) % 4];
+      const st = c.plan.streets[b.streets[k]];
+      const prev = c.plan.streets[b.streets[(k + 3) % 4]];
+      const next = c.plan.streets[b.streets[(k + 1) % 4]];
+      const len = Math.hypot(e.x - a.x, e.z - a.z);
+      const dx = (e.x - a.x) / len,
+        dz = (e.z - a.z) / len;
+      // Inward normal: to the left of travel for a counter-clockwise ring in x–z with this sense.
+      const nx = -dz * sense,
+        nz = dx * sense;
+      const along = Math.atan2(dx, dz);
+      const off = st.width / 2 + setback[k] + depth[k] / 2;
+      let s = prev.width / 2 + setback[(k + 3) % 4] * 0.5;
+      const end = len - (next.width / 2 + setback[(k + 1) % 4] + depth[(k + 1) % 4]);
+      while (s < end - 3) {
+        const f = Math.min(style.frontage[0] + r() * (style.frontage[1] - style.frontage[0]), end - s);
+        const keep = inner ? 0.97 : Math.max(0.55, 1.2 - b.far * 0.75);
+        const gap = inner ? 0.05 : r() < 0.25 ? 2 + r() * 6 : 0.1;
+        if (f >= 4.5 && r() < keep * c.density) {
+          const h = (style.height[0] + r() * (style.height[1] - style.height[0])) * (b.far < 0.35 ? 1.1 : 1);
+          const d = depth[k] * (0.92 + r() * 0.08);
+          place(
+            c,
+            {
+              x: a.x + dx * (s + f / 2) + nx * (off - (depth[k] - d) / 2),
+              z: a.z + dz * (s + f / 2) + nz * (off - (depth[k] - d) / 2),
+              rot: along,
+              w: d,
+              d: f,
+              h,
+              roofH: 0.5 * d * (0.5 + r() * 0.2),
+              ...houseColours(c, r, style),
+              wallShade: 0.92 + r() * 0.12,
+              roofShade: 0.9 + r() * 0.15,
+              plain: false,
+              front: { x: -nx, z: -nz },
+              street: b.streets[k],
+            },
+            r,
+            0.02,
+            setback[k] - 0.2,
+          );
+        }
+        s += f + gap;
+      }
+    }
+  }
+}
+
+/** The town hall on one side of the square, facing across it. */
+function townHall(town: TownWorld, c: Ctx, sq: TownPlan['squares'][number], r: () => number): void {
+  const big = town.size === 'city';
+  const w = big ? 18 : 15,
+    d = Math.min(big ? 48 : 38, sq.w * 0.6);
+  // Local x of the square is (cos rot, −sin rot), local z (sin rot, cos rot): along one of its long sides,
+  // wherever the roads that cross the square leave room.
+  const ux = Math.cos(sq.rot),
+    uz = -Math.sin(sq.rot),
+    vx = Math.sin(sq.rot),
+    vz = Math.cos(sq.rot);
+  const off = sq.d / 2 - w / 2 - 2;
+  const slide = Math.max(0, sq.w / 2 - d / 2 - 2);
+  for (const [a, b] of [
+    [0, 1],
+    [0, -1],
+    [slide, 1],
+    [-slide, 1],
+    [slide, -1],
+    [-slide, -1],
+  ]) {
+    const hall = place(
+      c,
+      {
+        x: sq.x + ux * a + vx * off * b,
+        z: sq.z + uz * a + vz * off * b,
+        rot: sq.rot + Math.PI / 2,
+        w,
+        d,
+        h: big ? 15 : 12,
+        roofH: w * 0.55,
+        wall: HALL_WALL,
+        roof: pick(SLATE, r),
+        wallShade: 1,
+        roofShade: 1,
+        plain: false,
+      },
+      r,
+      0.5,
+      0.5,
+    );
+    if (hall) return;
+  }
+}
+
+/**
+ * The rest of the place's painted ground, filled: kitchen gardens, orchard meadows with their fruit
+ * trees in rows, grass plots, some hedged, and a shed here and there, on a grid turned with the town,
+ * wherever nothing else stands. Courtyards inside the blocks get their gardens this way too.
+ */
+function fillGround(town: TownWorld, c: Ctx, rot: number): void {
+  const r = rng(hashXY(town.x, town.z, 9));
+  const R = town.radius;
+  const G = town.size === 'city' ? 20 : town.size === 'town' ? 17 : 15;
+  const ux = Math.cos(rot),
+    uz = -Math.sin(rot),
+    vx = Math.sin(rot),
+    vz = Math.cos(rot);
+  const ext = R * 1.1;
+  const h = (x: number, z: number, k: number) => hashXY(x, z, k) / 4294967296;
+  const fits = (x: number, z: number, s: number) => c.ground.clear(boxOf(x, z, rot, s, s), 0.2, 0.4) && dry(x, z, s * 0.7);
+  for (let a = -ext; a <= ext; a += G)
+    for (let b = -ext; b <= ext; b += G) {
+      const x0 = town.x + ux * a + vx * b,
+        z0 = town.z + uz * a + vz * b;
+      if (Math.hypot(a, b) > ext || townDensityAt(x0, z0) < 0.06) continue;
+      // A whole plot, or the quarters of it that fit.
+      const spots: [number, number, number][] = [];
+      if (fits(x0, z0, G)) spots.push([x0, z0, G]);
+      else
+        for (const [da, db] of [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ]) {
+          const x = x0 + (ux * da + vx * db) * (G / 4),
+            z = z0 + (uz * da + vz * db) * (G / 4);
+          if (fits(x, z, G / 2)) spots.push([x, z, G / 2]);
+          else
+            // Down to the quarters of that, by the walls and along the roads.
+            for (const [ea, eb] of [
+              [-1, -1],
+              [1, -1],
+              [1, 1],
+              [-1, 1],
+            ]) {
+              const xq = x + (ux * ea + vx * eb) * (G / 8),
+                zq = z + (uz * ea + vz * eb) * (G / 8);
+              if (fits(xq, zq, G / 4)) spots.push([xq, zq, G / 4]);
+            }
+        }
+      if (!spots.length) continue;
+      const f = Math.hypot(a, b) / R;
+      // Neighbouring plots share their use, in patches: orchards toward the edge, kitchen gardens inside.
+      const u = h(x0 / 60, z0 / 60, 13);
+      const kind: PlotKind = u < 0.2 + 0.35 * Math.min(1, f) ? 'orchard' : u < 0.62 ? 'garden' : 'grass';
+      const hedged = f > 0.3 && h(x0 / 40, z0 / 40, 17) < 0.4;
+      for (const [x, z, s] of spots) {
+        c.plan.plots.push({ x, z, rot, w: s - 0.7, d: s - 0.7, kind, shade: 0.9 + r() * 0.16 });
+        if (kind === 'orchard' && s === G) {
+          // A row of two or a single tree, the rows running on from plot to plot.
+          const two = G > 16;
+          for (const k of two ? [-1, 1] : [0]) {
+            if (r() < 0.12) continue;
+            c.plan.trees.push({
+              x: x + ux * k * (G / 4) + (r() - 0.5) * 1.2,
+              z: z + uz * k * (G / 4) + (r() - 0.5) * 1.2,
+              rot: r() * 6.28,
+              len: 0.7 + r() * 0.3,
+              h: 0,
+              t: 0,
+              shade: 0.88 + r() * 0.2,
+            });
+          }
+        }
+        if (hedged && s === G && r() < 0.7)
+          c.plan.hedges.push({
+            x: x + vx * (s / 2 - 0.6),
+            z: z + vz * (s / 2 - 0.6),
+            rot: rot + Math.PI / 2,
+            len: s,
+            h: 1.2 + r() * 0.5,
+            t: 1.2,
+            shade: 0.88 + r() * 0.2,
+          });
+        if (kind === 'garden' && s === G && r() < 0.06) {
+          const sx = x + ux * (s / 2 - 3) - vx * (s / 2 - 3.5),
+            sz = z + uz * (s / 2 - 3) - vz * (s / 2 - 3.5);
+          place(
+            c,
+            {
+              x: sx,
+              z: sz,
+              rot,
+              w: 3.5,
+              d: 4.5,
+              h: 2.4,
+              roofH: 1.4,
+              wall: pick(BARN_WALLS, r),
+              roof: pick(TILES, r),
+              wallShade: 0.9 + r() * 0.1,
+              roofShade: 0.9 + r() * 0.12,
+              plain: true,
+            },
+            r,
+            0.3,
+            0.5,
+          );
+        }
+      }
+    }
 }
 
 /** Farms (courtyard farmsteads) on a 1.4 km grid, each linked to the nearest road by a track. */
@@ -1005,7 +1329,7 @@ function placeFarms(x0: number, z0: number, c: Ctx): void {
 export function planTownTile(cx: number, cz: number, date: string, buildingDistance: number): TownPlan {
   const x0 = cx - TILE / 2;
   const z0 = cz - TILE / 2;
-  const plan: TownPlan = { houses: [], churches: [], streets: [], squares: [], hedges: [], trees: [] };
+  const plan: TownPlan = { houses: [], churches: [], streets: [], squares: [], hedges: [], trees: [], blocks: [], plots: [] };
   const c: Ctx = {
     front: frontOn(date),
     ground: new Ground(),
@@ -1016,12 +1340,15 @@ export function planTownTile(cx: number, cz: number, date: string, buildingDista
   };
   // Towns whose centre lies in this tile; the larger first, so a village beside a town fits around it.
   const here = TOWNS_WORLD.filter((t) => t.x >= x0 && t.x < x0 + TILE && t.z >= z0 && t.z < z0 + TILE).sort((a, b) => b.radius - a.radius);
+  const turns: number[] = [];
   for (const town of here) {
     c.north = Math.min(1, Math.max(0, (50.3 - town.z / 111_200 - 50.45) / 0.25));
-    placeTown(town, c);
+    turns.push(placeTown(town, c));
   }
   c.north = Math.min(1, Math.max(0, (50.3 - cz / 111_200 - 50.45) / 0.25));
   placeFarms(x0, z0, c);
+  // Then the rest of each place's painted ground: gardens, orchards and plots.
+  here.forEach((town, i) => fillGround(town, c, turns[i]));
   // Garden hedges and trees go where nothing else stands.
   const clearOf = (x: number, z: number, rot: number, w: number, d: number) =>
     c.ground.clear(boxOf(x, z, rot, w, d), 0.3, 0.5) && dry(x, z, 3);
@@ -1087,6 +1414,43 @@ function packLanes(plan: TownPlan): InstanceSet {
   quads.forEach((q, i) => {
     q.m.toArray(out.m, i * 16);
     paint(out, i, q.col, 1);
+  });
+  return out;
+}
+
+/** One flat quad a plot, tilted with the ground, just above it: below the lanes' height, never under them. */
+function packPlots(plan: TownPlan, season: string): InstanceSet {
+  const out: InstanceSet = {
+    m: new Float32Array(plan.plots.length * 16),
+    c: new Float32Array(plan.plots.length * 3),
+    n: plan.plots.length,
+  };
+  const xa = new Vector3(),
+    ya = new Vector3(),
+    za = new Vector3();
+  const m = new Matrix4();
+  const tones = Object.fromEntries(Object.entries(PLOT_TONE[season]).map(([k, v]) => [k, v.map((x) => new Color(x))])) as Record<
+    PlotKind,
+    Color[]
+  >;
+  plan.plots.forEach((p, i) => {
+    // Local z is (sin rot, cos rot).
+    const vx = Math.sin(p.rot),
+      vz = Math.cos(p.rot);
+    const ax = p.x - (vx * p.d) / 2,
+      az = p.z - (vz * p.d) / 2,
+      bx = p.x + (vx * p.d) / 2,
+      bz = p.z + (vz * p.d) / 2;
+    const ay = terrainHeightAt(ax, az) + 0.08,
+      by = terrainHeightAt(bx, bz) + 0.08;
+    za.set(bx - ax, by - ay, bz - az).normalize();
+    xa.set(za.z, 0, -za.x).normalize();
+    ya.crossVectors(za, xa).normalize();
+    m.makeBasis(xa.multiplyScalar(p.w), ya, za.multiplyScalar(Math.hypot(p.d, by - ay)));
+    m.setPosition(p.x, (ay + by) / 2, p.z);
+    m.toArray(out.m, i * 16);
+    const t = tones[p.kind];
+    paint(out, i, t[hashXY(p.x, p.z, 43) % t.length], p.shade);
   });
   return out;
 }
@@ -1166,12 +1530,22 @@ function pack(plan: TownPlan, season: string, front: FrontDay): TownTileData {
     paint(hedges, i, hedgeTone[i % hedgeTone.length], g.shade);
   });
   const gardenTrees = set(treesIn.length, true);
-  const bare = season === 'winter';
   treesIn.forEach((g, i) => {
     q.setFromAxisAngle(up, g.rot);
-    const s = g.len * (bare ? 0.8 : 1);
+    const s = g.len;
     m.compose(pos.set(g.x, terrainHeightAt(g.x, g.z) - 0.2, g.z), q, scl.set(s, s, s)).toArray(gardenTrees.m, i * 16);
     paint(gardenTrees, i, fruitTone[i % fruitTone.length], g.shade);
   });
-  return { walls, roofs, ruins, churches: ch, ruinedChurches: rch, barns, hedges, gardenTrees, lanes: packLanes(plan) };
+  return {
+    walls,
+    roofs,
+    ruins,
+    churches: ch,
+    ruinedChurches: rch,
+    barns,
+    hedges,
+    gardenTrees,
+    lanes: packLanes(plan),
+    plots: packPlots(plan, season),
+  };
 }

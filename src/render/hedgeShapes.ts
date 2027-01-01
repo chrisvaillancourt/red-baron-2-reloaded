@@ -1,96 +1,120 @@
 /**
- * Shapes for hedges and small fruit trees, shared by the town gardens (towns.ts) and the hedgerows
- * (hedgerows.ts). Each is a unit shape standing on y = 0, scaled per instance: a hedge stretch is
- * 1 m thick, 1 m high and 1 m long (local z), so its matrix sets thickness, height and length. Vertex
- * colours darken toward the bottom and inside (cheap self-shadowing); the instance colour gives the tone.
+ * Shapes for hedges, shared by the town gardens (towns.ts) and the hedgerows (hedgerows.ts). Each is a
+ * unit shape standing on y = 0, scaled per instance: a hedge stretch is 1 m thick, 1 m high and 1 m long
+ * (local z), so its matrix sets thickness, height and length. Vertex colours run from a dark foot to a
+ * lighter top (cheap self-shadowing); the instance colour gives the tone. Trees come from treeShapes.ts.
  */
-import { BoxGeometry, BufferGeometry, CylinderGeometry, Float32BufferAttribute, IcosahedronGeometry } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { BufferGeometry, Float32BufferAttribute } from 'three';
 
-function ni(g: BufferGeometry): BufferGeometry {
-  const out = g.index ? g.toNonIndexed() : g;
-  if (out.getAttribute('uv')) out.deleteAttribute('uv');
-  return out;
-}
+/** The stretch's cross-section, foot to foot over a soft, rounded top: (x, y) in the unit box. */
+const PROFILE: [number, number][] = [
+  [-0.5, 0],
+  [-0.5, 0.4],
+  [-0.42, 0.72],
+  [-0.24, 0.94],
+  [0.02, 1],
+  [0.26, 0.93],
+  [0.43, 0.7],
+  [0.5, 0.38],
+  [0.5, 0],
+];
+/** Rings along the stretch; the end ones are drawn in, so that overlapping stretches blend into one hedge. */
+const RINGS: { z: number; k: number; lump: number }[] = [
+  { z: -0.5, k: 0.72, lump: 0 },
+  { z: -0.3, k: 0.96, lump: 0.05 },
+  { z: -0.08, k: 1, lump: -0.04 },
+  { z: 0.12, k: 0.98, lump: 0.06 },
+  { z: 0.32, k: 0.95, lump: -0.03 },
+  { z: 0.5, k: 0.72, lump: 0 },
+];
 
-/** Vertex colours from `lo` at the bottom to `hi` at the top of the geometry's own height range. */
-function shadeByHeight(g: BufferGeometry, lo: number, hi: number, tint: [number, number, number] = [1, 1, 1]): BufferGeometry {
+/** Vertex colours from `lo` at the foot to `hi` at the top. */
+function shadeByHeight(g: BufferGeometry, lo: number, hi: number): BufferGeometry {
   const p = g.getAttribute('position');
-  let y0 = Infinity,
-    y1 = -Infinity;
-  for (let i = 0; i < p.count; i++) {
-    y0 = Math.min(y0, p.getY(i));
-    y1 = Math.max(y1, p.getY(i));
-  }
   const a = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
-    const k = lo + (hi - lo) * ((p.getY(i) - y0) / Math.max(1e-3, y1 - y0));
-    a[i * 3] = k * tint[0];
-    a[i * 3 + 1] = k * tint[1];
-    a[i * 3 + 2] = k * tint[2];
+    const t = Math.min(1, Math.max(0, p.getY(i)));
+    // Darkest in the shade at the foot, lightening quickly up the sides: a hedge's base is in shadow.
+    const k = lo + (hi - lo) * Math.pow(t, 0.7);
+    a[i * 3] = k;
+    a[i * 3 + 1] = k;
+    a[i * 3 + 2] = k * 0.96;
   }
   g.setAttribute('color', new Float32BufferAttribute(a, 3));
   return g;
 }
 
-/** Displace shared vertices outward by a repeatable amount, so lumps don't crack. */
-function lumpy(g: BufferGeometry, amount: number, seed: number): BufferGeometry {
-  const p = g.getAttribute('position');
-  let s = seed;
-  const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  const map = new Map<string, number>();
-  for (let i = 0; i < p.count; i++) {
-    const k = `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`;
-    let f = map.get(k);
-    if (f === undefined) map.set(k, (f = 1 + (r() - 0.5) * amount));
-    p.setXYZ(i, p.getX(i) * f, p.getY(i) * f, p.getZ(i) * f);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-
 /**
- * A bushy stretch of hedge, 1 × 1 × 1 m: overlapping lumps along its length, so a row of them reads as a
- * living hedge rather than a wall. 60 triangles.
+ * A stretch of hedge, 1 × 1 × 1 m: one continuous, slightly uneven body with a soft top and smooth
+ * normals, drawn in at its ends so that stretches laid overlapping along a field edge read as one
+ * bushy hedge. 96 triangles, indexed.
  */
 export function hedgeGeometry(): BufferGeometry {
-  const parts: BufferGeometry[] = [];
-  const lumps = [
-    [-0.32, 0.5, 0.0, 0.62, 0.6, 0.42, 3],
-    [0.02, 0.56, 0.06, 0.6, 0.66, 0.44, 7],
-    [0.34, 0.48, -0.04, 0.6, 0.58, 0.42, 11],
-  ];
-  for (const [z, y, x, sx, sy, sz, seed] of lumps) {
-    const g = lumpy(new IcosahedronGeometry(1, 0).toNonIndexed(), 0.3, seed);
-    g.scale(sx * 0.85, sy * 0.85, sz * 1.15).translate(x, y, z);
-    parts.push(shadeByHeight(ni(g), 0.55, 1.05));
+  const pos: number[] = [];
+  const idx: number[] = [];
+  const P = PROFILE.length;
+  RINGS.forEach((r, ri) => {
+    PROFILE.forEach(([x, y], pi) => {
+      // Lumps on the top and the upper sides only; the foot stays on the ground.
+      const up = Math.max(0, y - 0.5) * 2;
+      const wobble = r.lump * up * (pi % 2 ? 1 : -0.6) + 0.03 * up * Math.sin(ri * 2.1 + pi * 1.3);
+      pos.push(x * r.k * (1 + wobble), y * (r.k * 0.3 + 0.7) * (1 + wobble), r.z);
+    });
+  });
+  for (let ri = 0; ri < RINGS.length - 1; ri++)
+    for (let pi = 0; pi < P - 1; pi++) {
+      const a = ri * P + pi,
+        b = a + 1,
+        c = a + P,
+        d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  // End caps: a fan from a point pulled out along the stretch.
+  for (const [ri, z, flip] of [
+    [0, -0.5, true],
+    [RINGS.length - 1, 0.5, false],
+  ] as const) {
+    const centre = pos.length / 3;
+    pos.push(0, 0.5, z * 1.0);
+    for (let pi = 0; pi < P - 1; pi++) {
+      const a = ri * P + pi,
+        b = a + 1;
+      if (flip) idx.push(centre, a, b);
+      else idx.push(centre, b, a);
+    }
   }
-  const g = mergeGeometries(parts);
-  // Sit on the ground and keep to its unit box.
-  g.computeBoundingBox();
-  const bb = g.boundingBox!;
-  g.translate(0, -bb.min.y, 0);
-  g.scale(1 / (bb.max.x - bb.min.x), 1 / (bb.max.y - bb.min.y), 1 / (bb.max.z - bb.min.z));
-  return g;
-}
-
-/** The same stretch from far away: a rounded box, 20 triangles. */
-export function farHedgeGeometry(): BufferGeometry {
-  const g = ni(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0));
-  // Narrow the top a little, so the silhouette is a mound, not a wall.
-  const p = g.getAttribute('position');
-  for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.9) p.setX(i, p.getX(i) * 0.6);
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
   g.computeVertexNormals();
-  return shadeByHeight(g, 0.6, 1.0);
+  return shadeByHeight(g, 0.42, 1.12);
 }
 
-/** A small fruit tree, about 4.5 m tall at scale 1: a short trunk and a round crown. */
-export function fruitTreeGeometry(): BufferGeometry {
-  const trunk = shadeByHeight(ni(new CylinderGeometry(0.12, 0.18, 1.8, 5).translate(0, 0.9, 0)), 0.5, 0.6, [0.9, 0.75, 0.6]);
-  const crown = shadeByHeight(
-    ni(lumpy(new IcosahedronGeometry(1, 1).toNonIndexed(), 0.3, 17).scale(2.1, 1.7, 2.1).translate(0, 3.1, 0)),
-    0.55,
-    1.05,
-  );
-  return mergeGeometries([trunk, crown]);
+/** The same stretch from far away: a rounded mound of the same section, 14 triangles. */
+export function farHedgeGeometry(): BufferGeometry {
+  const prof: [number, number][] = [
+    [-0.5, 0],
+    [-0.45, 0.65],
+    [0, 1],
+    [0.45, 0.65],
+    [0.5, 0],
+  ];
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (const z of [-0.5, 0.5]) for (const [x, y] of prof) pos.push(x, y, z);
+  for (let pi = 0; pi < prof.length - 1; pi++) idx.push(pi, pi + 5, pi + 1, pi + 1, pi + 5, pi + 6);
+  // Ends.
+  for (const [o, flip] of [
+    [0, true],
+    [5, false],
+  ] as const)
+    for (let pi = 1; pi < prof.length - 1; pi++) {
+      if (flip) idx.push(o, o + pi, o + pi + 1);
+      else idx.push(o, o + pi + 1, o + pi);
+    }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return shadeByHeight(g, 0.5, 1.05);
 }

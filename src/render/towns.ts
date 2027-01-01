@@ -19,9 +19,11 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { addFacades, addRoofTiles } from './facades';
-import { fruitTreeGeometry, hedgeGeometry } from './hedgeShapes';
+import { seasonOf } from './environment';
+import { hedgeGeometry } from './hedgeShapes';
 import type { QualityPreset } from './quality';
 import { StillGroup } from './stillGroup';
+import { orchardTreeGeometry, treeMaterial } from './treeShapes';
 import { buildTownTile, TILE, type InstanceSet, type TownTileData, type TownTileRequest } from './townTiles';
 import { WorkerPool } from './workerPool';
 import { terrainHeightAt } from '../world/terrain';
@@ -166,9 +168,11 @@ export class TownLayer {
   /** Ruins share the wall look without windows (their walls are broken stubs). */
   private readonly ruinMat = new MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   private readonly hedgeGeo = hedgeGeometry();
-  private readonly fruitGeo = fruitTreeGeometry();
+  private readonly fruitGeo = orchardTreeGeometry();
+  /** Fruit trees are the tree layer's trees, in its material, bare in winter. */
+  private readonly fruitLook = treeMaterial();
   private readonly laneGeo = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2).deleteAttribute('uv');
-  /** Hedges and fruit trees: shaded by their vertex colours, toned by the instance colour. */
+  /** Hedges: shaded by their vertex colours, toned by the instance colour. */
   private readonly greenMat = new MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: true });
   private readonly laneMat = new MeshStandardMaterial({
     roughness: 0.95,
@@ -180,7 +184,7 @@ export class TownLayer {
 
   /** Lit materials, for renderer-wide shading such as cloud shadows. */
   litMaterials(): Material[] {
-    return [this.wallMat, this.roofMat, this.churchMat, this.ruinMat, this.greenMat, this.laneMat];
+    return [this.wallMat, this.roofMat, this.churchMat, this.ruinMat, this.greenMat, this.laneMat, this.fruitLook.material];
   }
   private date: string;
   /** Tile placement runs in a worker: a city tile takes longer than a frame has to spare. */
@@ -197,11 +201,13 @@ export class TownLayer {
     private readonly q: QualityPreset,
   ) {
     this.date = date;
+    this.fruitLook.setSeason(seasonOf(date).name);
     this.group.name = 'towns';
     // Hidden, empty stand-ins, so that warming up the shaders (prewarm.ts) finds the garden and lane materials before any tile has come.
     for (const [geo, mat] of [
       [this.hedgeGeo, this.greenMat],
       [this.laneGeo, this.laneMat],
+      [this.fruitGeo, this.fruitLook.material],
     ] as const) {
       const m = new InstancedMesh(geo, mat, 1);
       m.setColorAt(0, new Color(1, 1, 1));
@@ -230,6 +236,7 @@ export class TownLayer {
 
   setDate(date: string): void {
     this.date = date;
+    this.fruitLook.setSeason(seasonOf(date).name);
     this.pool.abandon();
     for (const t of this.tiles.values()) this.clearTile(t);
     this.tiles.clear();
@@ -322,7 +329,8 @@ export class TownLayer {
     // Barns and sheds have plain walls, like the ruins.
     add(this.wallGeo, this.ruinMat, d.barns, true);
     add(this.hedgeGeo, this.greenMat, d.hedges, true, t.detail);
-    add(this.fruitGeo, this.greenMat, d.gardenTrees, true, t.detail);
+    add(this.fruitGeo, this.fruitLook.material, d.gardenTrees, true, t.detail);
+    add(this.laneGeo, this.laneMat, d.plots, true, t.detail);
     add(this.laneGeo, this.laneMat, d.lanes, true, t.detail);
     t.detail.visible = false;
     t.group.add(t.detail);

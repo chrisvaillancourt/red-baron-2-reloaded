@@ -15,18 +15,27 @@ import { frontOn } from '../world/frontline';
 import { aerodromeClearance, forestDensityAt, TOWNS_WORLD } from '../world/landuse';
 import { roadNetwork } from '../world/roads';
 import { coastDistance, riverQuery, terrainHeightAt } from '../world/terrain';
-import type { Season } from './treeCells';
+import { SEASON_LEAF, type Season } from './treeCells';
 import { farmSites } from './townTiles';
 
 export const HEDGE_CELL = 500;
 export const KIND_BUSH = 0;
+/** Pollarded trees standing in the hedge. */
 export const KIND_HEDGE_TREE = 1;
-export const HEDGE_KINDS = 2;
-/** At most this many stretches and trees in a cell (a Flanders cell holds about 1,500). */
+/** Tall hedgerow oaks and ashes, grown out. */
+export const KIND_TALL_TREE = 2;
+export const HEDGE_KINDS = 3;
+/** At most this many stretches and trees in a cell (a Flanders cell holds about 900 stretches). */
 export const MAX_BUSHES = 4000;
 export const MAX_HEDGE_TREES = 150;
 /** The grid the cell is sampled on, m. */
 const STEP = 4;
+/** At most one stretch stands in each square this wide, m: stretches are spaced about this far apart. */
+const SPOT = 2.6;
+/** A stretch's length, m: longer than the spacing, so that neighbours overlap into one hedge. */
+export const HEDGE_LEN: [number, number] = [5.2, 6.6];
+/** Trees in a hedge stand at least this far apart, m. */
+export const TREE_SPACING = 28;
 
 export interface HedgeCellRequest {
   id: number;
@@ -58,7 +67,7 @@ export interface Bush {
 
 export interface HedgePlan {
   bushes: Bush[];
-  trees: { x: number; z: number; rot: number; s: number; shade: number }[];
+  trees: { x: number; z: number; rot: number; s: number; shade: number; tall: boolean }[];
 }
 
 export const HEDGE_TONES: Record<Season, string[]> = {
@@ -68,12 +77,8 @@ export const HEDGE_TONES: Record<Season, string[]> = {
   // Bare hawthorn and hazel: brown-grey twigs.
   winter: ['#4f473a', '#5a5040', '#47423a', '#554b3c'],
 };
-const TREE_TONES: Record<Season, string[]> = {
-  spring: ['#5f8a3a', '#6d9442', '#557f35'],
-  summer: ['#3f5f2b', '#4a6a30', '#355426'],
-  autumn: ['#6c6a3a', '#7b6439', '#5c6634'],
-  winter: ['#4a433d', '#514840', '#453f3a'],
-};
+/** Hedgerow trees wear the season of every other tree. */
+const TREE_TONES = SEASON_LEAF;
 
 function hash(x: number, z: number, k: number): number {
   let h = Math.imul(Math.floor(x) | 0, 0x27d4eb2d) ^ Math.imul(Math.floor(z) | 0, 0x165667b1) ^ Math.imul(k, 0x9e3779b1);
@@ -218,7 +223,7 @@ export function planHedgeCell(ix: number, iz: number, date: string): HedgePlan {
       hedged[j * n + i] = sA.hedge ? 1 : 0;
     }
   const taken = new Set<number>();
-  const spot = (x: number, z: number) => Math.floor(x / 1.7) * 100003 + Math.floor(z / 1.7);
+  const spot = (x: number, z: number) => Math.floor(x / SPOT) * 100003 + Math.floor(z / SPOT);
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const k = j * n + i;
@@ -248,29 +253,39 @@ export function planHedgeCell(ix: number, iz: number, date: string): HedgePlan {
         if (taken.has(spot(px, pz))) continue;
         const rot = Math.atan2(-at.gz, at.gx); // local z along (−gz, gx)
         // Gaps and gates: whole stretches of about 7 m missing here and there.
-        if (hash(px / 7, pz / 7, 21) < 0.1) continue;
+        if (hash(px / 7, pz / 7, 21) < 0.08) continue;
         if (hedgeExcluded(px, pz, ctx)) continue;
         taken.add(spot(px, pz));
         const fl = fieldAt(px, pz, sB).flanders;
+        // Height and thickness vary smoothly along the line: a long swell and a shorter one.
         const tall = 0.5 + 0.5 * Math.sin(px * 0.031 + pz * 0.017) * Math.cos(px * 0.011 - pz * 0.027);
+        const swell = 0.5 + 0.5 * Math.sin(px * 0.11 + pz * 0.083 + 2 * Math.sin(pz * 0.045 - px * 0.02));
         plan.bushes.push({
           x: px,
           z: pz,
           rot,
-          len: 3.6 + 1.4 * hash(px, pz, 22),
-          h: (1.3 + 0.9 * fl) * (0.8 + 0.5 * tall) * (0.85 + 0.3 * hash(px, pz, 23)),
-          t: (both ? 2.9 : 2.1) * (0.85 + 0.3 * hash(px, pz, 24)),
-          shade: 0.8 + 0.35 * hash(px, pz, 25),
+          len: HEDGE_LEN[0] + (HEDGE_LEN[1] - HEDGE_LEN[0]) * hash(px, pz, 22),
+          h: (1.3 + 0.9 * fl) * (0.8 + 0.45 * tall) * (0.9 + 0.2 * swell) * (0.97 + 0.06 * hash(px, pz, 23)),
+          t: (both ? 2.7 : 2.0) * (0.88 + 0.2 * swell),
+          shade: 0.9 + 0.12 * swell + 0.06 * hash(px, pz, 25),
           offset,
         });
-        if (plan.trees.length < MAX_HEDGE_TREES && hash(px, pz, 26) < 0.03 + 0.04 * fl)
+        // Now and then a tree in the hedge, never crowded: pollards mostly, a tall oak here and there.
+        if (
+          plan.trees.length < MAX_HEDGE_TREES &&
+          hash(px, pz, 26) < 0.025 + 0.04 * fl &&
+          !plan.trees.some((t) => Math.hypot(t.x - px, t.z - pz) < TREE_SPACING)
+        ) {
+          const tallTree = hash(px, pz, 32) < 0.35;
           plan.trees.push({
             x: px,
             z: pz,
             rot: hash(px, pz, 27) * 6.28,
-            s: 1.5 + 0.8 * hash(px, pz, 28),
-            shade: 0.85 + 0.3 * hash(px, pz, 29),
+            s: tallTree ? 0.85 + 0.35 * hash(px, pz, 28) : 0.85 + 0.4 * hash(px, pz, 28),
+            shade: 0.88 + 0.24 * hash(px, pz, 29),
+            tall: tallTree,
           });
+        }
       }
     }
   return plan;
@@ -289,17 +304,22 @@ export function buildHedgeCell(ix: number, iz: number, date: string, season: Sea
   plan.bushes.forEach((b, i) => {
     q.setFromAxisAngle(up, b.rot);
     m.compose(p.set(b.x, terrainHeightAt(b.x, b.z) - 0.25, b.z), q, s.set(b.t, b.h + 0.25, b.len)).toArray(bushes.m, i * 16);
-    const c = tones[Math.floor(hash(b.x, b.z, 30) * tones.length) % tones.length];
+    // The tone changes in patches of a few tens of metres, not from stretch to stretch.
+    const c = tones[Math.floor(hash(b.x / 23, b.z / 23, 30) * tones.length) % tones.length];
     bushes.c.set([c.r * b.shade, c.g * b.shade, c.b * b.shade], i * 3);
   });
-  const trees = { m: new Float32Array(plan.trees.length * 16), c: new Float32Array(plan.trees.length * 3), n: plan.trees.length };
-  plan.trees.forEach((t, i) => {
-    q.setFromAxisAngle(up, t.rot);
-    m.compose(p.set(t.x, terrainHeightAt(t.x, t.z) - 0.3, t.z), q, s.set(t.s, t.s * 1.15, t.s)).toArray(trees.m, i * 16);
-    const c = leaf[Math.floor(hash(t.x, t.z, 31) * leaf.length) % leaf.length];
-    trees.c.set([c.r * t.shade, c.g * t.shade, c.b * t.shade], i * 3);
-  });
-  return { key: `${ix},${iz}`, cx: x0c(ix), cz: x0c(iz), kinds: [bushes, trees] };
+  const packTrees = (list: HedgePlan['trees']) => {
+    const out = { m: new Float32Array(list.length * 16), c: new Float32Array(list.length * 3), n: list.length };
+    list.forEach((t, i) => {
+      q.setFromAxisAngle(up, t.rot);
+      m.compose(p.set(t.x, terrainHeightAt(t.x, t.z) - 0.3, t.z), q, s.set(t.s, t.s, t.s)).toArray(out.m, i * 16);
+      const c = leaf[Math.floor(hash(t.x, t.z, 31) * leaf.length) % leaf.length];
+      out.c.set([c.r * t.shade, c.g * t.shade, c.b * t.shade], i * 3);
+    });
+    return out;
+  };
+  const kinds = [bushes, packTrees(plan.trees.filter((t) => !t.tall)), packTrees(plan.trees.filter((t) => t.tall))];
+  return { key: `${ix},${iz}`, cx: x0c(ix), cz: x0c(iz), kinds };
 }
 
 const x0c = (i: number) => (i + 0.5) * HEDGE_CELL;

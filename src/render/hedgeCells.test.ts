@@ -5,7 +5,7 @@ import { frontOn } from '../world/frontline';
 import { aerodromeClearance, forestDensityAt, TOWNS_WORLD } from '../world/landuse';
 import { roadNetwork } from '../world/roads';
 import { riverQuery } from '../world/terrain';
-import { buildHedgeCell, HEDGE_CELL, MAX_BUSHES, MAX_HEDGE_TREES, planHedgeCell } from './hedgeCells';
+import { buildHedgeCell, HEDGE_CELL, HEDGE_LEN, MAX_BUSHES, MAX_HEDGE_TREES, planHedgeCell, TREE_SPACING } from './hedgeCells';
 
 const DATE = '1917-06-01';
 const cellAt = (x: number, z: number) => [Math.floor(x / HEDGE_CELL), Math.floor(z / HEDGE_CELL)] as const;
@@ -97,7 +97,7 @@ describe('hedgerow cells', () => {
     for (const [ix, iz] of [...FLANDERS, ...OPEN]) {
       const cell = buildHedgeCell(ix, iz, DATE, 'summer');
       expect(cell.kinds[0].n).toBeLessThanOrEqual(MAX_BUSHES);
-      expect(cell.kinds[1].n).toBeLessThanOrEqual(MAX_HEDGE_TREES);
+      expect(cell.kinds[1].n + cell.kinds[2].n).toBeLessThanOrEqual(MAX_HEDGE_TREES);
       expect(cell.kinds[0].m.length).toBe(cell.kinds[0].n * 16);
       expect(cell.kinds[0].c.length).toBe(cell.kinds[0].n * 3);
     }
@@ -114,5 +114,37 @@ describe('hedgerow cells', () => {
       expect(w.kinds[k].m).toEqual(a.kinds[k].m);
     }
     expect(w.kinds[0].c).not.toEqual(a.kinds[0].c);
+  });
+
+  it('runs as one hedge: each stretch overlaps the next along the line, with only the gaps and gates between', () => {
+    for (const [ix, iz] of FLANDERS) {
+      const { bushes } = planHedgeCell(ix, iz, DATE);
+      let joined = 0;
+      for (const b of bushes) {
+        // Another stretch near enough along the line that the two overlap.
+        const ax = Math.sin(b.rot),
+          az = Math.cos(b.rot);
+        const near = bushes.some((o) => {
+          if (o === b) return false;
+          const dx = o.x - b.x,
+            dz = o.z - b.z;
+          const along = Math.abs(dx * ax + dz * az),
+            across = Math.abs(dx * az - dz * ax);
+          return along < (b.len + o.len) / 2 - 0.3 && across < 1.5;
+        });
+        if (near) joined++;
+      }
+      expect(joined / bushes.length).toBeGreaterThan(0.85);
+      for (const b of bushes) expect(b.len).toBeGreaterThanOrEqual(HEDGE_LEN[0]);
+    }
+  });
+
+  it('keeps trees in a hedge apart', () => {
+    for (const [ix, iz] of FLANDERS) {
+      const { trees } = planHedgeCell(ix, iz, DATE);
+      for (let i = 0; i < trees.length; i++)
+        for (let j = i + 1; j < trees.length; j++)
+          expect(Math.hypot(trees[i].x - trees[j].x, trees[i].z - trees[j].z)).toBeGreaterThanOrEqual(TREE_SPACING);
+    }
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TOWNS_WORLD } from '../world/landuse';
+import { TOWNS_WORLD, townDensityAt } from '../world/landuse';
 import { riverQuery } from '../world/terrain';
 import { buildTownTile, planTownTile, TILE, type Building, type Street, type TownPlan } from './townTiles';
 
@@ -191,5 +191,75 @@ describe('town tiles', () => {
     };
     expect(near(data.ruins.m, data.ruins.n)).toBeGreaterThan(5 * near(data.walls.m, data.walls.n));
     expect(near(data.hedges.m, data.hedges.n)).toBeLessThan(planFor('Monchy-le-Preux').hedges.length * 0.5);
+  });
+
+  it("closes the old town's blocks with houses along all four sides", () => {
+    for (const name of ['Arras', 'Poperinghe']) {
+      const p = planFor(name);
+      const inner = p.blocks.filter((b) => b.far < 0.7);
+      expect(inner.length, name).toBeGreaterThan(10);
+      let closed = 0;
+      for (const b of inner) {
+        let sides = 0;
+        for (let k = 0; k < 4; k++) {
+          const a = b.corners[k],
+            e = b.corners[(k + 1) % 4];
+          const len = Math.hypot(e.x - a.x, e.z - a.z);
+          // The frontage of the houses fronting this side, counted from their footprints along it.
+          let front = 0;
+          for (const h of p.houses) {
+            if (h.street !== b.streets[k]) continue;
+            const t = ((h.x - a.x) * (e.x - a.x) + (h.z - a.z) * (e.z - a.z)) / (len * len);
+            const off = Math.abs((h.x - a.x) * (e.z - a.z) - (h.z - a.z) * (e.x - a.x)) / len;
+            if (t > 0 && t < 1 && off < 20) front += h.d;
+          }
+          if (front > len * 0.5) sides++;
+        }
+        if (sides === 4) closed++;
+      }
+      // Roads of the network cut some sides, and a church or the town hall stands in a few blocks.
+      expect(closed / inner.length, name).toBeGreaterThan(0.6);
+    }
+  });
+
+  it('keeps the number of houses near what a town had before its blocks', () => {
+    // Before the villages were built around their streets: Arras 1,952 buildings, Poperinghe 1,900.
+    for (const [name, before] of [
+      ['Arras', 1952],
+      ['Poperinghe', 1900],
+    ] as const) {
+      const n = planFor(name).houses.length;
+      expect(n, name).toBeGreaterThan(before * 0.75);
+      expect(n, name).toBeLessThan(before * 1.3);
+    }
+  });
+
+  it('fills the painted ground of a place: no bare disc', () => {
+    for (const name of ['Arras', 'Avesnes-le-Comte']) {
+      const p = planFor(name);
+      const t = town(name);
+      const covered = (x: number, z: number) =>
+        p.plots.some((q) => {
+          const dx = x - q.x,
+            dz = z - q.z;
+          const u = dx * Math.cos(q.rot) - dz * Math.sin(q.rot);
+          const v = dx * Math.sin(q.rot) + dz * Math.cos(q.rot);
+          return Math.abs(u) < q.w / 2 + 1 && Math.abs(v) < q.d / 2 + 1;
+        }) ||
+        p.houses.some((h) => distToBox(h, x, z) < 1.5) ||
+        p.squares.some((q) => Math.hypot(q.x - x, q.z - z) < Math.max(q.w, q.d) / 2) ||
+        p.churches.some((c) => Math.hypot(c.x - x, c.z - z) < 25 * c.s) ||
+        p.streets.some((s) => s.width > 0 && nearestOn(s, x, z).d < s.width / 2 + 2.5);
+      let n = 0,
+        bare = 0;
+      for (let x = t.x - t.radius; x < t.x + t.radius; x += 23)
+        for (let z = t.z - t.radius; z < t.z + t.radius; z += 23) {
+          if (townDensityAt(x, z) < 0.4 || riverQuery(x, z, 100).distance < 40) continue;
+          n++;
+          if (!covered(x, z)) bare++;
+        }
+      expect(n, name).toBeGreaterThan(30);
+      expect(bare / n, name).toBeLessThan(0.1);
+    }
   });
 });
