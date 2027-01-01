@@ -56,7 +56,7 @@ const SUN_GAIN = 5.0;
 /** How far sky light reaches down into a cloud, as a share of its extinction. */
 const SKY_REACH = 0.3;
 /** How deep a crease between bulges is fully in shade (m of inward push), and how much of the sky and bounce light it keeps there. */
-const CREASE_M = 45;
+const CREASE_M = 30;
 const CREASE_SHADE = 0.45;
 
 export interface MarchOptions {
@@ -175,15 +175,15 @@ export function createMarchMaterial(
     return cloudDensity(su, q, mapAt(su, q.xz), auxAt(su, q.xz), false);
   }).setLayout({ name: 'vcDensCoarse', type: 'float', inputs: [{ name: 'p', type: 'vec3' }] });
 
-  /** Optical depth toward the sun from p: six steps, each 1.9 times the last. */
+  /** Optical depth toward the sun from p: six steps, the first 16 m (a bulge's flank must see the bulge), each 1.95 times the last. */
   const sunDepth = Fn(([p]: [V3]) => {
     const tau = float(0).toVar();
-    const s = float(24).toVar();
+    const s = float(16).toVar();
     const t = float(0).toVar();
     Loop(6, () => {
       t.addAssign(s);
       tau.addAssign(densCoarse(p.add(u.sunDir.mul(t.sub(s.mul(0.5))))).mul(s));
-      s.mulAssign(1.9);
+      s.mulAssign(1.95);
     });
     return tau.mul(sigma);
   }).setLayout({ name: 'vcSunDepth', type: 'float', inputs: [{ name: 'p', type: 'vec3' }] });
@@ -249,11 +249,12 @@ export function createMarchMaterial(
           If(d.greaterThan(0.003), () => {
             const st = d.mul(sigma).toVar();
             const tauS = sunDepth(p).toVar();
-            // Multiple scattering: three octaves.
+            // Multiple scattering: three octaves, each with half the extinction of the last (Wrenninge's a = 0.5; softer
+            // octaves lit the far side of a bulge nearly as well as its sunlit side).
             const ms = ph0
               .mul(exp(tauS.negate()))
-              .add(ph1.mul(0.5).mul(exp(tauS.mul(-0.3))))
-              .add(ph2.mul(0.25).mul(exp(tauS.mul(-0.14))))
+              .add(ph1.mul(0.5).mul(exp(tauS.mul(-0.5))))
+              .add(ph2.mul(0.25).mul(exp(tauS.mul(-0.25))))
               .toVar();
             // Dark, dense cores, bright edges; only for light that hasn't bounced much.
             const powder = float(1)
