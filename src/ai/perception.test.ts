@@ -3,7 +3,7 @@ import { Vector3 } from 'three';
 import type { Weather } from '../core/types';
 import { CloudField } from '../world/clouds';
 import { DEG } from './math';
-import { cloudHides, glareFactor, humanSees, likelySpottedBy, Perception, sightFactor, sunAngle } from './perception';
+import { cloudHides, glareFactor, humanSees, likelySpottedBy, Perception, sightFactor, sunAngle, sunGlareStrength } from './perception';
 import { makeSkillProfile } from './skill';
 import { makeAircraft, TestWorld } from './testing/testWorld';
 
@@ -68,6 +68,19 @@ describe('sun glare', () => {
     const dir = new Vector3(Math.cos(20 * DEG), Math.sin(20 * DEG), 0);
     expect(spotted(1500, dir, 0.35, dir)).toBe(false);
     expect(spotted(1500, dir, 0.35, dir, overcast)).toBe(true);
+  });
+
+  it('is gone far below an overcast at dawn, when the sun stands low, and back above it', () => {
+    const overcast: Weather = { cloudCover: 1, cloudBaseM: 1900, cloudTopM: 2700, wind: [0, 0, 0], visibilityM: 30_000, turbulence: 0 };
+    for (const elevation of [2.5, 4, 8]) {
+      const world = new TestWorld({
+        sunDirection: new Vector3(Math.cos(elevation * DEG), Math.sin(elevation * DEG), 0),
+        weather: overcast,
+      });
+      expect(sunGlareStrength(world, new Vector3(0, 300, 0)), `${elevation}°, 300 m`).toBe(0);
+      expect(sunGlareStrength(world, new Vector3(0, 1500, 0)), `${elevation}°, 1,500 m`).toBe(0);
+      expect(sunGlareStrength(world, new Vector3(0, 3200, 0)), `${elevation}°, 3,200 m`).toBeGreaterThan(0.1);
+    }
   });
 });
 

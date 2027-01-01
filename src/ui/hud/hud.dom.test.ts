@@ -441,6 +441,25 @@ describe('HUD markers', () => {
     expect(marks()).toEqual([]);
   });
 
+  it('fades the sun glare out before the rim of its disc, so that no ring shows', () => {
+    const { hud, host } = mount();
+    hud.update(view({ sunGlare: { x: 0.5, y: 0.5, radius: 0.3, strength: 1 } }));
+    const glare = host.querySelector<HTMLElement>('.hud-sunglare')!;
+    expect(glare.getBoundingClientRect().width).toBeCloseTo(0.6 * HEIGHT, 0);
+    const css = getComputedStyle(glare).backgroundImage;
+    const stops = [...css.matchAll(/rgba?\(([^)]+)\) ([\d.]+)%/g)].map((m) => ({
+      alpha: Number(m[1].split(',')[3] ?? 1),
+      at: Number(m[2]),
+    }));
+    expect(stops.length).toBeGreaterThan(3);
+    // The disc is clipped to the circle inside its box; a gradient without a size runs on to the box's corners.
+    const rim = css.includes('closest-side') ? 100 : 100 / Math.SQRT2;
+    const next = stops.findIndex((s) => s.at >= rim);
+    const [a, b] = [stops[next - 1], stops[next]];
+    expect(a.alpha + ((b.alpha - a.alpha) * (rim - a.at)) / (b.at - a.at)).toBeLessThan(0.01);
+    expect(stops[0].alpha).toBe(1);
+  });
+
   it('thins the waypoint out in combat and drops it under the target box', () => {
     const { hud, host } = mount();
     const waypoint = patrol();
