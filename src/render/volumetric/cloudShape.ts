@@ -8,8 +8,9 @@
  * the envelope `E = 1.5 (c - dy²)` is exactly `CloudField.densityAt` for one body.
  *
  * Each body is also a heap of domes, placed as the sprite puffs were: a crown in the middle, rings of lower domes
- * around it, all standing on the flat base (`bodyDomes`). A second map (`relief`) holds, per texel, how far the
- * heap's top lies above or below the ellipsoid's, and how far downwind in its body the texel is. The upper part of
+ * around it, all standing on the flat base (`bodyDomes`). The map's fourth number (`relief`) is how far the heap's
+ * top lies above or below the ellipsoid's there; a second, two-channel map (`aux`) holds the distance to the nearest
+ * cloud, the only number a ray reads in empty air, and how far downwind in its body the texel is. The upper part of
  * the envelope is lifted by that relief (`HEAP.relief` of it), so the top becomes crowns with creases between them
  * while the bulk, and so what hides an aircraft, stays the AI's. Noise at three scales (billows, lobes, and cells
  * near the camera) then carves the surface, wisps thin the edges, more downwind, and the base is cut flat. The core stays at
@@ -102,13 +103,13 @@ export function overcastSlab(w: Weather): { lo: number; hi: number; density: num
 /** The 2D body map, in the drifting frame, around a centre that moves in whole texels. */
 export class CloudMap {
   readonly texture: DataTexture;
-  /** Float copy of the texels (c, middle, half thickness, distance), for the CPU twin. */
+  /** Float copy of the texels (c, middle, half thickness, relief), for the CPU twin. */
   readonly values = new Float32Array(MAP_N * MAP_N * 4);
   private readonly half = new Uint16Array(MAP_N * MAP_N * 4);
-  /** Relief: metres the heap's top lies above the ellipsoid's, and how far downwind (0..1); and its float copy. */
-  readonly relief: DataTexture;
-  readonly reliefValues = new Float32Array(MAP_N * MAP_N * 2);
-  private readonly reliefHalf = new Uint16Array(MAP_N * MAP_N * 2);
+  /** The second map: distance to the nearest cloud (m) and how far downwind (0..1); and its float copy. */
+  readonly aux: DataTexture;
+  readonly auxValues = new Float32Array(MAP_N * MAP_N * 2);
+  private readonly auxHalf = new Uint16Array(MAP_N * MAP_N * 2);
   /** x0, z0 of the map's corner in the drifting frame, and 1 / span. */
   readonly rect = new Vector4(0, 0, 1, 1);
   /** Highest cloud top in the map, metres, for the ray's band. */
@@ -124,13 +125,13 @@ export class CloudMap {
     this.texture.wrapT = ClampToEdgeWrapping;
     this.texture.generateMipmaps = false;
     this.texture.needsUpdate = true;
-    this.relief = new DataTexture(this.reliefHalf, MAP_N, MAP_N, RGFormat, HalfFloatType);
-    this.relief.minFilter = LinearFilter;
-    this.relief.magFilter = LinearFilter;
-    this.relief.wrapS = ClampToEdgeWrapping;
-    this.relief.wrapT = ClampToEdgeWrapping;
-    this.relief.generateMipmaps = false;
-    this.relief.needsUpdate = true;
+    this.aux = new DataTexture(this.auxHalf, MAP_N, MAP_N, RGFormat, HalfFloatType);
+    this.aux.minFilter = LinearFilter;
+    this.aux.magFilter = LinearFilter;
+    this.aux.wrapS = ClampToEdgeWrapping;
+    this.aux.wrapT = ClampToEdgeWrapping;
+    this.aux.generateMipmaps = false;
+    this.aux.needsUpdate = true;
   }
 
   get texel(): number {
@@ -224,7 +225,8 @@ export class CloudMap {
     }
     // Relief: the heap's top less the ellipsoid's, within a half thickness either way, less its mean over the body
     // (so the domes add as much cloud as they take away); and the downwind share.
-    const rv = this.reliefValues;
+    // Relief and downwind share here, swapped into place below.
+    const rv = this.auxValues;
     const sums = new Map<CloudBody, [number, number]>();
     for (let k = 0; k < MAP_N * MAP_N; k++) {
       const b = owner[k];
@@ -266,13 +268,14 @@ export class CloudMap {
     const h = this.half;
     for (let k = 0; k < MAP_N * MAP_N; k++) {
       v[k * 4] = Math.max(-3, v[k * 4]);
-      v[k * 4 + 3] = Math.min(60_000, Math.max(0, dist[k] - 1.5) * texel);
+      v[k * 4 + 3] = rv[k * 2];
+      rv[k * 2] = Math.min(60_000, Math.max(0, dist[k] - 1.5) * texel);
       for (let c = 0; c < 4; c++) h[k * 4 + c] = DataUtils.toHalfFloat(v[k * 4 + c]);
     }
-    for (let k = 0; k < MAP_N * MAP_N * 2; k++) this.reliefHalf[k] = DataUtils.toHalfFloat(rv[k]);
+    for (let k = 0; k < MAP_N * MAP_N * 2; k++) this.auxHalf[k] = DataUtils.toHalfFloat(rv[k]);
     this.top = top + 60 + 0.5 * HEAP.relief * 400;
     this.texture.needsUpdate = true;
-    this.relief.needsUpdate = true;
+    this.aux.needsUpdate = true;
     this.builds++;
     this.lastBuildMs = performance.now() - t0;
   }
@@ -296,8 +299,8 @@ export class CloudMap {
     return out;
   }
 
-  /** Bilinear read of the relief (drifting-frame x, z). */
-  sampleRelief(fx: number, fz: number, out: [number, number]): [number, number] {
+  /** Bilinear read of the second map (drifting-frame x, z). */
+  sampleAux(fx: number, fz: number, out: [number, number]): [number, number] {
     const u = (fx - this.rect.x) * this.rect.z * MAP_N - 0.5;
     const w = (fz - this.rect.y) * this.rect.w * MAP_N - 0.5;
     const x0 = Math.max(0, Math.min(MAP_N - 1, Math.floor(u)));
@@ -306,7 +309,7 @@ export class CloudMap {
     const y1 = Math.min(MAP_N - 1, y0 + 1);
     const tx = Math.max(0, Math.min(1, u - x0));
     const ty = Math.max(0, Math.min(1, w - y0));
-    const v = this.reliefValues;
+    const v = this.auxValues;
     for (let c = 0; c < 2; c++) {
       const a = v[(y0 * MAP_N + x0) * 2 + c] * (1 - tx) + v[(y0 * MAP_N + x1) * 2 + c] * tx;
       const b = v[(y1 * MAP_N + x0) * 2 + c] * (1 - tx) + v[(y1 * MAP_N + x1) * 2 + c] * tx;
@@ -317,7 +320,7 @@ export class CloudMap {
 
   dispose(): void {
     this.texture.dispose();
-    this.relief.dispose();
+    this.aux.dispose();
   }
 }
 
@@ -385,9 +388,9 @@ const _r: [number, number] = [0, 0];
 /** CPU twin of `cloudDensity`: carved density 0..1 at drifting-frame point (fx, y, fz). */
 export function densityCpu(s: ShapeInputs, fx: number, y: number, fz: number, detail = true): number {
   const m = s.map.sample(fx, fz, _m);
-  const r = s.map.sampleRelief(fx, fz, _r);
+  const r = s.map.sampleAux(fx, fz, _r);
   let d = 0;
-  const { e, base, h } = envelopeCpu(m[0], m[1], m[2], y, r[0]);
+  const { e, base, h } = envelopeCpu(m[0], m[1], m[2], y, m[3]);
   if (e > -1.2 && base > 0) {
     const fine = SHAPE_M * SHAPE_FINE.scale;
     const big = sampleVolume(s.noise.shape, SHAPE_N, fx / SHAPE_M, (y * 1.3) / SHAPE_M, fz / SHAPE_M);
@@ -400,7 +403,7 @@ export function densityCpu(s: ShapeInputs, fx: number, y: number, fz: number, de
       ? sampleVolume(s.noise.detail, DETAIL_N, fx / DETAIL_M[0], y / DETAIL_M[0], fz / DETAIL_M[0]) * 0.65 +
         sampleVolume(s.noise.detail, DETAIL_N, fx / DETAIL_M[1], y / DETAIL_M[1], fz / DETAIL_M[1]) * 0.35
       : null;
-    d = carveCpu(e, h, shape, det, r[1]) * base;
+    d = carveCpu(e, h, shape, det, detail ? r[1] : 0) * base;
   }
   const slab = overcastSlab(s.weather);
   if (slab) d = Math.max(d, slabCpu(s, slab, fx, y, fz));
@@ -433,9 +436,9 @@ export const SLAB = { cover: 1.25, sd: 0.134 * 0.85, th0: 1.6, th1: 3.4, soft: 0
 // TSL.
 
 export interface ShapeUniforms {
-  /** The map (CloudMap.texture) and its relief (CloudMap.relief). */
+  /** The map (CloudMap.texture) and the second map (CloudMap.aux). */
   map: DataTexture;
-  relief: DataTexture;
+  aux: DataTexture;
   /** x0, z0, 1/span, 1/span (CloudMap.rect). */
   rect: Node<'vec4'>;
   shape: Data3DTexture;
@@ -451,24 +454,27 @@ export function mapAt(u: ShapeUniforms, fxz: Node<'vec2'>): Node<'vec4'> {
 
 const vol = (t: Data3DTexture, p: V3): F => (texture3D(t, p).level(float(0)) as unknown as Node<'vec4'>).x;
 
+/** Second map texel at drifting-frame (x, z): distance to the nearest cloud, downwind share. */
+export function auxAt(u: ShapeUniforms, fxz: Node<'vec2'>): Node<'vec4'> {
+  return texture(u.aux, fxz.sub(u.rect.xy).mul(u.rect.zw)).level(float(0));
+}
+
 /**
- * Carved density at drifting-frame point `q`, given its map texel `m`. `fine` adds the detail noise (near the
- * camera, and not in the light rays toward the sun).
+ * Carved density at drifting-frame point `q`, given its map texel `m`. `fine` adds the detail noise and the
+ * downwind wisps (`wisp`, from the second map: near the camera, and not in the light rays toward the sun).
  */
-export function cloudDensity(u: ShapeUniforms, q: V3, m: Node<'vec4'>, fine: boolean): F {
+export function cloudDensity(u: ShapeUniforms, q: V3, m: Node<'vec4'>, fine: boolean, wispIn: F | null = null): F {
   const d = float(0).toVar();
-  const uv = q.xz.sub(u.rect.xy).mul(u.rect.zw);
-  const rel = texture(u.relief, uv).level(float(0)).toVar();
   const dy0 = q.y.sub(m.y).div(m.z).toVar();
   const lift = smoothstep(-0.7, 1, dy0.div(max(m.x.max(0.01).sqrt(), 0.1)));
-  const dy = q.y.sub(rel.x.mul(HEAP.relief).mul(lift)).sub(m.y).div(m.z).toVar();
+  const dy = q.y.sub(m.w.mul(HEAP.relief).mul(lift)).sub(m.y).div(m.z).toVar();
   const e = float(1.5)
     .mul(m.x.sub(dy.mul(dy)))
     .toVar();
   const base = smoothstep(-0.95, -0.8, dy0).toVar();
   If(e.greaterThan(-1.2).and(base.greaterThan(0)), () => {
     const h = dy0.add(0.8).div(1.8).clamp(0, 1).toVar();
-    const wisp = rel.y;
+    const wisp = fine && wispIn ? wispIn : float(0);
     // The coarse density (light toward the sun, the ground shadows, clouds beyond the detail range) skips the
     // finer octave: a third of its reads, for detail too small to see in a shadow or at that range.
     const big = vol(u.shape, q.mul(vec3(1, 1.3, 1)).div(SHAPE_M));

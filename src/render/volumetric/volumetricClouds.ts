@@ -121,7 +121,7 @@ export class VolumetricClouds {
     this.detail = volume(new Uint8Array(DETAIL_N * DETAIL_N * DETAIL_N).fill(0), DETAIL_N);
     this.marchMat = createMarchMaterial(
       this.u,
-      { map: this.map.texture, relief: this.map.relief, shape: this.shape, detail: this.detail },
+      { map: this.map.texture, aux: this.map.aux, shape: this.shape, detail: this.detail },
       o,
       shadow,
     );
@@ -131,7 +131,7 @@ export class VolumetricClouds {
       shadows?.gpuTarget != null
         ? new CloudShadowPass(
             shadows.gpuTarget,
-            { map: this.map.texture, relief: this.map.relief, shape: this.shape, detail: this.detail },
+            { map: this.map.texture, aux: this.map.aux, shape: this.shape, detail: this.detail },
             this.u.rect,
             this.u.slab,
             shadows.uniforms.uCloudShadowRect.value as Vector4,

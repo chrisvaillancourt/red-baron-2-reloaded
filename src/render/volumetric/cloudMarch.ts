@@ -37,7 +37,6 @@ import {
   screenUV,
   sqrt,
   struct,
-  texture,
   uniform,
   vec2,
   vec3,
@@ -45,7 +44,7 @@ import {
 } from 'three/tsl';
 import { NodeMaterial, type Node } from 'three/webgpu';
 import { hazeGround, hazeScaleHeight } from '../haze';
-import { EXTINCTION_GAIN, HEAP, OPAQUE_PATH_M, cloudDensity, mapAt, type ShapeUniforms } from './cloudShape';
+import { EXTINCTION_GAIN, HEAP, OPAQUE_PATH_M, auxAt, cloudDensity, mapAt, type ShapeUniforms } from './cloudShape';
 
 type F = Node<'float'>;
 const MarchOut = struct({ col: 'vec4', mom: 'vec4' });
@@ -130,22 +129,23 @@ function shaftLight(u: MarchUniforms, shadow: (xz: Node<'vec2'>) => F, dir: V3, 
 
 export function createMarchMaterial(
   u: MarchUniforms,
-  shape: { map: DataTexture; relief: DataTexture; shape: Data3DTexture; detail: Data3DTexture },
+  shape: { map: DataTexture; aux: DataTexture; shape: Data3DTexture; detail: Data3DTexture },
   o: MarchOptions,
   shadow: ((xz: Node<'vec2'>) => F) | null,
 ): NodeMaterial {
-  const su: ShapeUniforms = { map: shape.map, relief: shape.relief, rect: u.rect, shape: shape.shape, detail: shape.detail, slab: u.slab };
+  const su: ShapeUniforms = { map: shape.map, aux: shape.aux, rect: u.rect, shape: shape.shape, detail: shape.detail, slab: u.slab };
   const sigma = EXTINCTION_GAIN / OPAQUE_PATH_M;
   /** Density at a world point (drifting-frame lookups inside). */
-  const densFine = Fn(([p, m]: [V3, Node<'vec4'>]) => {
+  const densFine = Fn(([p, m, wisp]: [V3, Node<'vec4'>, F]) => {
     const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
-    return cloudDensity(su, q, m, true);
+    return cloudDensity(su, q, m, true, wisp);
   }).setLayout({
     name: 'vcDensFine',
     type: 'float',
     inputs: [
       { name: 'p', type: 'vec3' },
       { name: 'm', type: 'vec4' },
+      { name: 'wisp', type: 'float' },
     ],
   });
   const densCoarse = Fn(([p]: [V3]) => {
@@ -203,22 +203,23 @@ export function createMarchMaterial(
         const p = u.cam.add(dir.mul(t)).toVar();
         const ds = float(20).add(t.mul(0.005)).toVar();
         const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
-        const m = mapAt(su, q.xz).toVar();
+        const a = auxAt(su, q.xz).toVar();
         // Empty air: jump to the nearest cloud's distance (the overcast slab has no empty air to skip).
         If(
-          m.w.greaterThan(0).and(
+          a.x.greaterThan(0).and(
             inSlabBand
               .not()
               .or(p.y.greaterThan(u.slab.y.add(200)))
               .or(p.y.lessThan(u.slab.x.sub(200))),
           ),
           () => {
-            t.addAssign(max(ds, m.w.div(horiz)));
+            t.addAssign(max(ds, a.x.div(horiz)));
           },
         ).Else(() => {
+          const m = mapAt(su, q.xz).toVar();
           const d = float(0).toVar();
           If(t.lessThan(o.detailM), () => {
-            d.assign(densFine(p, m));
+            d.assign(densFine(p, m, a.y));
           }).Else(() => {
             d.assign(densCoarse(p));
           });
@@ -239,9 +240,8 @@ export function createMarchMaterial(
             // Height in the heap (0 base, 1 top) or in the overcast slab, and the cloud above: the heap's top is
             // in the map, so the sky light needs no march of its own.
             // The heap's top here: the ellipsoid's, lifted by the relief of its domes.
-            const rel = texture(shape.relief, q.xz.sub(u.rect.xy).mul(u.rect.zw)).level(float(0)).x;
             const heap = m.x.greaterThan(0).toFloat();
-            const top = m.y.add(m.z.mul(max(m.x, 0).sqrt())).add(rel.mul(HEAP.relief));
+            const top = m.y.add(m.z.mul(max(m.x, 0).sqrt())).add(m.w.mul(HEAP.relief));
             const bottom = m.y.sub(m.z.mul(0.9));
             const hbH = p.y
               .sub(bottom)
