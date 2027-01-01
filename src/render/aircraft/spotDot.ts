@@ -7,9 +7,19 @@
  * pixels, and fades out with distance (spotting range), so it never draws
  * over a visible model and never reveals aircraft beyond the haze.
  *
- * It is a camera-facing quad sized every frame to DOT_PX CSS pixels. The
- * WebGL game drew a point sprite; WebGPU draws points one pixel wide whatever
- * their size, which would make aircraft harder to spot.
+ * It is a camera-facing quad sized every frame to DOT_PX CSS pixels, plus a
+ * margin for the filter below. The WebGL game drew a point sprite; WebGPU draws
+ * points one pixel wide whatever their size, which would make aircraft harder
+ * to spot.
+ *
+ * The sprite's texture was read from its small mipmaps, which spread the dot
+ * over a few pixels at a lower peak: measured in the old game against a clear
+ * sky (960×540, 2,500 m), its darkest pixel had about 0.7 of the dot's opacity at
+ * pixel ratio 1 (0.63–0.72) and 0.93 at 2, over about 12 and 47 device pixels.
+ * Read exactly at each pixel centre, the gradient put almost all of it into one
+ * pixel (0.97). So the gradient is filtered over each pixel's footprint, a tent
+ * DOT_FOOTPRINT_PX device pixels in radius (`spotDotCoverage`), which gives 0.68
+ * and 0.94 with the same total, and blended as `DOT_BLEND_GAMMA` says.
  */
 import { Color, Mesh, PerspectiveCamera, PlaneGeometry, Vector3, type Camera } from 'three';
 import {
@@ -17,6 +27,7 @@ import {
   clamp,
   float,
   length,
+  vec2,
   materialOpacity,
   mix,
   modelPosition,
@@ -39,6 +50,20 @@ export const SPOT_NEAR = 3500;
 export const SPOT_FAR = 9000;
 /** The dot's colour (sRGB), a dark speck against sky and ground. */
 const DOT_COLOR = 0x1a1612;
+/**
+ * Exponent of the dot's blend correction (nodes/shared.ts `seeThrough`). The renderer blends in linear light, and a
+ * dark speck over a bright sky sits where the tone map flattens, so its soft rim loses darkness however the alpha is
+ * corrected without the real background. Measured over a clear sky (display 0.85 to 0.93) at 2,500 m, as a share of
+ * the old game's summed darkness: the usual 1/2.2 kept 60%, the exact tone curve at the haze colour gave 122% (and
+ * would give up to 1.4 times over darker ground), 0.3 gives 60 to 88% with the darkest pixel as the old game's at
+ * pixel ratio 2 and somewhat darker at 1. Over a darker background every correction darkens the dot a little more.
+ */
+export const DOT_BLEND_GAMMA = 0.3;
+/** Radius of the tent each pixel filters the dot's gradient with, in device pixels. */
+export const DOT_FOOTPRINT_PX = 1.2;
+/** The filter's sample grid: offsets along one axis (× DOT_FOOTPRINT_PX) and their tent weights, summing to 2. */
+const TAPS = [-0.75, -0.25, 0.25, 0.75] as const;
+const TAP_WEIGHTS = [0.25, 0.75, 0.75, 0.25] as const;
 
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -60,39 +85,69 @@ export function cssPxPerRad(canvasHeight: number, pixelRatio: number, fovDeg: nu
   return h / 2 / Math.tan((fovDeg * Math.PI) / 180 / 2);
 }
 
-/**
- * Alpha of the dot at `r` (0 centre, 1 rim): the radial gradient the point sprite's texture held (1, 0.9 at 0.55, 0
- * at the rim), evaluated exactly. A 16-texel texture on a quad under 3 px is read from its smallest mipmaps, which
- * averaged the dot to a faint grey.
- */
+/** Alpha of the dot at `r` (0 centre, 1 rim): the radial gradient the point sprite's texture held (1, 0.9 at 0.55, 0 at the rim). */
+export function dotAlphaCpu(r: number): number {
+  return r < 0.55 ? 1 - 0.1 * (r / 0.55) : 0.9 * (1 - Math.min(1, (r - 0.55) / 0.45));
+}
+
 function dotAlpha(r: Node<'float'>): Node<'float'> {
   return select(r.lessThan(0.55), mix(float(1), float(0.9), r.div(0.55)), mix(float(0.9), float(0), clamp(r.sub(0.55).div(0.45), 0, 1)));
 }
 
-export type SpotDotMaterial = MeshBasicNodeMaterial & { uniforms: { metresPerPx: { value: number } } };
+/**
+ * The dot's coverage of a pixel whose centre is (`dx`, `dy`) device pixels from the dot's centre, at `pixelRatio`:
+ * the gradient over a disc DOT_PX CSS pixels across, filtered with the footprint tent. CPU twin of the shader.
+ */
+export function spotDotCoverage(dx: number, dy: number, pixelRatio: number): number {
+  const radius = (DOT_PX / 2) * pixelRatio;
+  let s = 0;
+  for (let i = 0; i < 4; i++)
+    for (let j = 0; j < 4; j++)
+      s +=
+        TAP_WEIGHTS[i] *
+        TAP_WEIGHTS[j] *
+        dotAlphaCpu(Math.hypot(dx + TAPS[i] * DOT_FOOTPRINT_PX, dy + TAPS[j] * DOT_FOOTPRINT_PX) / radius);
+  return s / 4;
+}
+
+/** How far the filtered dot reaches from its centre, in CSS pixels: the quad's half-size. */
+export const spotDotReachPx = (pixelRatio: number): number => DOT_PX / 2 + DOT_FOOTPRINT_PX / pixelRatio;
+
+export type SpotDotMaterial = MeshBasicNodeMaterial & { uniforms: { metresPerPx: { value: number }; pixelRatio: { value: number } } };
 
 /**
- * The dot's material: a quad DOT_PX across at the object's origin, facing the camera. `metresPerPx` is the size
- * of one CSS pixel one metre from the eye (1 / `cssPxPerRad`), set before each draw; `opacity` is the spotting rule.
+ * The dot's material: a quad at the object's origin, facing the camera, 2 · `spotDotReachPx` CSS pixels across.
+ * `metresPerPx` is the size of one CSS pixel one metre from the eye (1 / `cssPxPerRad`) and `pixelRatio` the
+ * renderer's, set before each draw; `opacity` is the spotting rule.
  */
-function createSpotDotMaterial(sizePx: number): SpotDotMaterial {
+function createSpotDotMaterial(): SpotDotMaterial {
   const metresPerPx = uniform(0.001);
+  const pixelRatio = uniform(1);
   const mat = new MeshBasicNodeMaterial({ name: 'SpotDot', transparent: true, depthWrite: false, fog: false, opacity: 0 });
   // The quad is local (±0.5, ±0.5, 0); it is drawn around the object's origin.
   const viewZ = modelViewPosition.z.negate();
-  const size = float(sizePx).mul(viewZ).mul(metresPerPx);
-  mat.positionNode = billboardLocal(modelPosition, positionGeometry.xy.mul(size));
+  const quadPx = float(DOT_PX).add(float(2 * DOT_FOOTPRINT_PX).div(pixelRatio)); // CSS pixels
+  mat.positionNode = billboardLocal(modelPosition, positionGeometry.xy.mul(quadPx.mul(viewZ).mul(metresPerPx)));
   const dark = new Color(DOT_COLOR);
   const rgb = vec3(dark.r, dark.g, dark.b);
   mat.colorNode = rgb;
-  const a = dotAlpha(length(positionGeometry.xy).mul(2)).mul(materialOpacity).toVar();
+  // `spotDotCoverage`, unrolled: this fragment's offset from the centre in device pixels, then the tent's taps.
+  const at = positionGeometry.xy.mul(quadPx.mul(pixelRatio)).toVar();
+  const radius = float(DOT_PX / 2).mul(pixelRatio);
+  let cover: Node<'float'> = float(0);
+  for (let i = 0; i < 4; i++)
+    for (let j = 0; j < 4; j++) {
+      const o = vec2(TAPS[i] * DOT_FOOTPRINT_PX, TAPS[j] * DOT_FOOTPRINT_PX);
+      cover = cover.add(dotAlpha(length(at.add(o)).div(radius)).mul((TAP_WEIGHTS[i] * TAP_WEIGHTS[j]) / 4));
+    }
+  const a = cover.mul(materialOpacity).toVar();
   Discard(a.lessThan(0.002));
-  mat.opacityNode = seeThrough(a, rgb, hazeColor.rgb);
-  return Object.assign(mat, { uniforms: { metresPerPx } });
+  mat.opacityNode = seeThrough(a, rgb, hazeColor.rgb, DOT_BLEND_GAMMA);
+  return Object.assign(mat, { uniforms: { metresPerPx, pixelRatio } });
 }
 
 export function createSpotDot(span: number): { points: Mesh; material: SpotDotMaterial } {
-  const material = createSpotDotMaterial(DOT_PX);
+  const material = createSpotDotMaterial();
   // `points` keeps the name callers know from the point-sprite version.
   const points = new Mesh(new PlaneGeometry(1, 1), material);
   points.name = 'SpotDot';
@@ -104,6 +159,7 @@ export function createSpotDot(span: number): { points: Mesh; material: SpotDotMa
     const dist = camera.position.distanceTo(points.getWorldPosition(_wp));
     material.opacity = spotDotOpacity(span, dist, pxPerRad);
     material.uniforms.metresPerPx.value = 1 / pxPerRad;
+    material.uniforms.pixelRatio.value = renderer.getPixelRatio();
   };
   return { points, material };
 }
