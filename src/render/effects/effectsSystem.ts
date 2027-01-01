@@ -66,7 +66,7 @@ const FIRE_LIGHT: RGB = [1, 0.55, 0.22];
 /** Meters flown between the puffs of a damage trail: close enough for the smoke to read as one rope from 800 m. */
 export const TRAIL_SPACING = { fire: 2.4, smoke: 2.25 };
 /** Meters flown between the flame puffs of a burning aircraft, before its random factor of 0.6 to 1.4 (flameSheet). */
-export const FLAME_GAP = 1;
+export const FLAME_GAP = 1.3;
 /** Meters of a burning aircraft's flight a flame puff lives for: about how long the flame is (flameSheet). */
 const FLAME_LENGTH = 17;
 /**
@@ -961,7 +961,9 @@ export class EffectsSystem {
       const h = Math.max(1e-3, Math.hypot(v.x, v.z));
       const sx = -v.z / h,
         sz = v.x / h;
-      const rise = speed < 8 ? 3 : 0.6; // a wreck's flames stand up
+      // A wreck's flames stand up. In flight they leave along the flight path and rise only as they age (lift), past
+      // the tail: seen from a pursuer's place below, a flame rising from its birth lay over the airframe.
+      const rise = speed < 8 ? 3 : 0;
       if (Math.random() < 0.2) {
         // A tongue licking out of the flame, cooler, tearing off into the smoke.
         const out = (Math.random() < 0.5 ? -1 : 1) * (2.2 + Math.random() * 2);
@@ -971,7 +973,7 @@ export class EffectsSystem {
           y: y + rnd(0.3),
           z: z + rnd(0.3),
           vx: v.x * 0.3 + sx * out,
-          vy: v.y * 0.3 + rise + 1.2 + Math.random() * 1.8,
+          vy: v.y * 0.3 + rise + (speed < 8 ? 1.2 + Math.random() * 1.8 : 0.5 + Math.random() * 0.7),
           vz: v.z * 0.3 + sz * out,
           life: l,
           size0: (0.5 + Math.random() * 0.3) * Math.sqrt(far),

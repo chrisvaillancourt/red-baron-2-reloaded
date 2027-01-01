@@ -2,7 +2,7 @@
  * A burning aircraft must stay about as easy to see through its own fire as before step 7 of the visuals plan: fires
  * can be blown out, so a pursuer must keep seeing the target, and the AI doesn't see flames at all. This renders a
  * Camel (the procedural stand-in, painted dark and then light) flying away at 50 m/s with its fire and smoke, from a
- * chase camera 150 m behind and some meters above, on the WebGL 2 fallback at Low, and measures how much of the
+ * chase camera 150 m behind and some meters above or below, on the WebGL 2 fallback at Low, and measures how much of the
  * contrast between the two paints survives, against the same aircraft with no effects: over the whole picture, and
  * in the eight columns through the fuselage. BEFORE holds the same measure of the trail before step 7 (the additive
  * flames of 09c9880), taken with this test's flight and seeds; the flames may cost at most 10 points more of the
@@ -19,8 +19,13 @@ import { PostFx } from '../post/postFx';
 import { releaseGpuResources } from '../releaseGpu';
 import { EffectsSystem } from './effectsSystem';
 
-/** Contrast kept [whole picture, fuselage columns] at 09c9880, by the camera's height above the aircraft. */
-const BEFORE: Record<number, [number, number]> = { 30: [0.69, 0.31], 60: [0.85, 0.58] };
+/**
+ * Contrast kept [whole picture, fuselage columns] at 09c9880, by the camera's height above the aircraft. From below,
+ * a pursuer's usual place, the flame trailing back between him and the airframe hides most of it: the flames as they
+ * were rose as they trailed and kept 16 and 5% 15 and 12 m below.
+ */
+const BEFORE: Record<number, [number, number]> = { [-15]: [0.41, 0], [-12]: [0.26, 0], 30: [0.69, 0.31], 60: [0.85, 0.58] };
+const HEIGHTS = [-15, -12, 30, 60];
 
 const W = 64;
 const SEEDS = 3;
@@ -75,7 +80,7 @@ it('a burning aircraft stays about as visible through its fire as before step 7'
   const random = Math.random;
   const seen: Record<number, [number, number]> = {};
   try {
-    for (const height of [30, 60]) {
+    for (const height of HEIGHTS) {
       cam.position.set(0, 1000 + height, 150);
       cam.lookAt(0, 1000, 0);
       const clear = contrast();
@@ -114,7 +119,7 @@ it('a burning aircraft stays about as visible through its fire as before step 7'
       seen[height] = [whole, middle];
     }
     const shown = JSON.stringify(seen);
-    for (const h of [30, 60]) {
+    for (const h of HEIGHTS) {
       expect(seen[h][0], `whole picture at ${h} m: ${shown}`).toBeGreaterThan(BEFORE[h][0] - 0.1);
       expect(seen[h][1], `fuselage columns at ${h} m: ${shown}`).toBeGreaterThan(BEFORE[h][1] / 2);
     }

@@ -2092,6 +2092,12 @@ Part of step 7 of the [visuals plan](docs/visuals.md#7-fire-and-smoke). Added fl
   don't read flames or smoke. The smoke-cover check (`smokeCover.test.ts`) measures smoke alone, as a sum of opacities; the trail's smoke
   is a little thinner than before, to pay for the smoke that now starts right behind the flame, so it measures 3% more than before step
   7, within its 15%.
+- **In flight a flame leaves along the flight path and rises only as it ages.** From below, a pursuer's usual place, the flame
+  trailing back between him and the airframe lies over it, and more so the higher it rises: born rising (0.6 m/s, tongues 1.2 to
+  3 m/s), the flames kept 4 to 30% of the contrast 12 to 21 m below, against 18 to 46% with the old flames. Born level, with tongues
+  rising 0.5 to 1.2 m/s and a puff every 1.3 m rather than 1 m (fewer deep along a pursuer's line of sight), they keep 15 to 47%,
+  within 4 points of the old at every height from 21 m below to 90 m above. `burningTarget.dom.test.ts` checks 12 and 15 m below
+  too. A wreck's flames still stand up.
 - **A burning aircraft's fire light sits 7 m behind it and a little low, at power 50.** At 5 m back and 0.8 m up, at power 100, its
   1/d² falloff bleached the upper wing white from 15 m.
 
