@@ -183,6 +183,26 @@ describe('SceneryBatches', () => {
     expect(freed.length).toBeGreaterThan(gone.length + 1);
   });
 
+  it('leaves the far squares alone when a cell that was not far goes', () => {
+    const b = batches();
+    b.view({ x: -600, z: 250, lift: 0, drawRadius: 5000 });
+    b.add(cell(0, 0, [10, 3])); // near, 850 m away
+    b.add(cell(1, 0, [10, 3])); // far, 1,350 m away, in the same square
+    const far = () => drawn(b).filter((m) => m.name.startsWith('far'));
+    const before = far();
+    expect(before).toHaveLength(2);
+    b.remove('0,0');
+    const after = far();
+    expect(after).toHaveLength(2);
+    expect(
+      after.every((m, i) => m === before[i]),
+      'the same meshes',
+    ).toBe(true);
+    // A far cell going still makes its square again.
+    b.remove('1,0');
+    expect(far()).toHaveLength(0);
+  });
+
   it('keeps a hidden, empty stand-in of every shape for shader warm-up', () => {
     const b = batches();
     const standIns = b.group.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh && !o.visible);

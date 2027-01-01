@@ -182,12 +182,10 @@ export class SceneryBatches {
     const c = this.cells.get(key);
     if (!c) return;
     this.cells.delete(key);
+    // A far cell leaving changes its square (setState marks it); any other leaves it as it is.
     this.setState(c, HIDDEN);
     c.block.cells--;
-    if (!c.block.changed) {
-      c.block.changed = true;
-      this.changed.push(c.block);
-    }
+    if (!c.block.cells && !c.block.changed) this.blocks.delete(c.block.key);
     for (const b of c.batches) {
       this.group.remove(b.mesh);
       b.mesh.dispose();
