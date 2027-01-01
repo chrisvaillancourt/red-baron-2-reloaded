@@ -38,7 +38,7 @@ import {
   viewZToReversedPerspectiveDepth,
 } from 'three/tsl';
 import { MeshBasicNodeMaterial, NodeMaterial, QuadMesh, type Node, type WebGPURenderer } from 'three/webgpu';
-import { clearHazeShafts, hazeShafts } from '../haze';
+import { airTransmittanceAlong, clearHazeShafts, hazeShafts } from '../haze';
 import { viewRay } from './cloudMarch';
 
 type F = Node<'float'>;
@@ -266,7 +266,9 @@ export class CloudAccumulation {
     const alpha = float(1).sub(pow(max(float(1).sub(a), 1e-4), 1 / SLICES));
     const rgb = col.rgb.div(max(a, 1e-4));
     mat.colorNode = hazeFor(rgb, dist, dir);
-    mat.opacityNode = alpha.mul(a.greaterThan(0.002).toFloat());
+    // The clear air in front of the sheet: a distant cloud fades into the sky behind it, as the sky's own air would
+    // hide it (haze.ts airTransmittanceAlong), so at 25 km it is a pale shape in the horizon's light.
+    mat.opacityNode = alpha.mul(a.greaterThan(0.002).toFloat()).mul(airTransmittanceAlong(dist, dir));
     // The sheet's depth: its distance along the ray as view z, in whichever depth mode the renderer uses.
     const fwd = u.camWorld.mul(vec4(0, 0, -1, 0)).xyz;
     const viewZ = max(dist.mul(dir.dot(fwd)).negate(), cameraFar.mul(-0.999));

@@ -97,6 +97,50 @@ export function heightFactorCpu(y0: number, y1: number, scale: number, ground = 
 /** Extra density that doesn't thin with height (1/m): the white-out inside a cloud. */
 export const hazeLocalDensity = uniform(0).setGroup(renderGroup);
 
+/**
+ * The clear air's extinction at sea level (1/m), Rayleigh and Mie, as the sky dome's Preetham model has it
+ * (atmosphere.ts `airExtinction`), thinning by e every 8.4 km and 1.25 km of height as the model's own air does. The
+ * weather's haze (above) is the low, thick layer; this is the air the sky's blue and its bright horizon come from.
+ */
+export const hazeAirRayleigh = uniform(1.3e-5).setGroup(renderGroup);
+export const hazeAirMie = uniform(0).setGroup(renderGroup);
+/** Scale heights of the sky model's air (m): Preetham's 8.4 km and 1.25 km. */
+export const AIR_SCALE_M = { rayleigh: 8400, mie: 1250 } as const;
+
+/** Mean of exp(-y / scale) along a ray from height y0 to y1 (sea level 0). */
+const columnFactor = (y0: F, y1: F, scale: number): F => {
+  const a = exp(max(y0, 0).div(-scale));
+  const k = y1.sub(y0).div(scale).clamp(-30, 30).toVar();
+  return a.mul(select(abs(k).lessThan(1e-3), float(1).sub(k.mul(0.5)), float(1).sub(exp(k.negate())).div(k)));
+};
+
+/**
+ * Transmittance of the clear air over `distance` m from the camera along `dir` (world, unit): the share of a distant
+ * cloud's own light and contrast that reaches the eye. The rest is the sky's light scattered in front of it, which is
+ * the sky behind the cloud as far as the eye can tell, so the volumetric clouds fade into the sky by this
+ * (cloudAccumulation.ts). CPU twin: `airTransmittanceCpu`.
+ */
+export const airTransmittanceAlong = (distance: F, dir: Node<'vec3'>): F => {
+  const y1 = cameraPosition.y.add(dir.y.mul(distance));
+  const tau = hazeAirRayleigh
+    .mul(columnFactor(cameraPosition.y, y1, AIR_SCALE_M.rayleigh))
+    .add(hazeAirMie.mul(columnFactor(cameraPosition.y, y1, AIR_SCALE_M.mie)))
+    .mul(distance);
+  return exp(tau.negate());
+};
+
+/** CPU twin of `airTransmittanceAlong` from height `y0` along a ray rising `dirY` a metre. */
+export function airTransmittanceCpu(distance: number, y0: number, dirY: number, rayleigh: number, mie: number): number {
+  const col = (scale: number) => heightFactorCpu(y0, y0 + dirY * distance, scale, 0);
+  return Math.exp(-distance * (rayleigh * col(AIR_SCALE_M.rayleigh) + mie * col(AIR_SCALE_M.mie)));
+}
+
+/** CPU twin of `hazeAmountAlong` (no white-out): the weather's haze over `distance` from height `y0`, rising `dirY` a metre. */
+export function hazeAmountAlongCpu(distance: number, y0: number, dirY: number, density: number, scale = 1100, ground = 0): number {
+  const f = heightFactorCpu(y0, y0 + dirY * distance, scale, ground);
+  return 1 - Math.exp(-((density * distance * f) ** 2));
+}
+
 /** How much haze at `distance` meters along ground level, 0..1, as three's FogExp2. */
 export const hazeAmount = (distance: F): F => float(1).sub(exp(hazeDensity.mul(distance).pow(2).negate()));
 
