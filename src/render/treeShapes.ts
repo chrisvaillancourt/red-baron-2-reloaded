@@ -307,16 +307,16 @@ const SPECIES: Record<TreeKind, Species> = {
     trunk: { r0: 0.1, r1: 0.25, h: 12 },
     limbs: [],
     masses: [
-      { r: [1.25, 2.1, 1.25], c: [0, 3.5, 0], clumps: 9, size: 0.5 },
-      { r: [1.35, 2.3, 1.35], c: [0, 6.6, 0], clumps: 10, size: 0.5 },
-      { r: [1.2, 2.3, 1.2], c: [0, 9.9, 0], clumps: 9, size: 0.52 },
-      { r: [0.85, 2.0, 0.85], c: [0, 12.9, 0], clumps: 6, size: 0.6 },
+      { r: [1.45, 2.1, 1.45], c: [0, 3.5, 0], clumps: 9, size: 0.5 },
+      { r: [1.55, 2.3, 1.55], c: [0, 6.6, 0], clumps: 10, size: 0.5 },
+      { r: [1.4, 2.3, 1.4], c: [0, 9.9, 0], clumps: 9, size: 0.52 },
+      { r: [1.0, 2.0, 1.0], c: [0, 12.9, 0], clumps: 6, size: 0.6 },
       { r: [0.45, 1.1, 0.45], c: [0, 14.8, 0], clumps: 2, size: 0.9 },
     ],
     seed: 5,
     low: -0.95,
     upright: true,
-    core: 0.78,
+    core: 0.85,
   },
   // A pollard willow by a ditch, about 6 m: a thick bole cut at head height with a head of upright shoots.
   pollard: {
@@ -408,7 +408,7 @@ function bodyOf(masses: Mass[]): Body {
 }
 
 /** How light a crown part is: the core of a mass (outer 0) darker, its outside and the top of the tree lighter. */
-export const CROWN_SHADE = { base: 0.65, outer: 0.5, height: 0.42 };
+export const CROWN_SHADE = { base: 0.62, outer: 0.5, height: 0.42 };
 
 /**
  * Give a crown part its colours, normals and uv. Colours darken toward the inside and underside of the tree
@@ -558,7 +558,7 @@ const sunLight = uniform(new Color(0, 0, 0)).setGroup(renderGroup);
  * leaf's own colour with most of its blue gone (light through a leaf is a deeper yellow-green than light off it), so
  * however bright the sun it stays as saturated as the leaf and never turns pale.
  */
-export const LEAF_GLOW = 0.3;
+export const LEAF_GLOW = 0.14;
 
 /** Tell the tree materials where the sun is and how bright its light is (linear, times intensity). */
 export function setTreeSun(towardSun: Vector3, light: Color): void {

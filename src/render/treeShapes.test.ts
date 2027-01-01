@@ -14,6 +14,7 @@ import {
   orchardTreeGeometry,
   pollardGeometry,
   poplarGeometry,
+  LEAFY_STYLE,
   TRIANGLE_BUDGET,
   treeMaterial,
 } from './treeShapes';
@@ -62,7 +63,8 @@ const SIMPLE = {
 describe('leafy tree shapes', () => {
   it.each(KINDS)('%s: the crown fills the size of the simpler tree it replaces', (kind) => {
     const want = measureCrown(SIMPLE[kind]());
-    for (const style of STYLES) {
+    // The drawn style; the rejected solid clumps (D-151) are kept only to picture beside it.
+    for (const style of [LEAFY_STYLE]) {
       const got = measureCrown(leafyTreeGeometry(kind, style));
       const top = got.box.max.y / want.box.max.y;
       const width = widthOf(got.box) / widthOf(want.box);
