@@ -41,8 +41,11 @@ const GLARE_EDGE = 15 * DEG;
 /** Sun elevation (sin) over which glare ramps in: haze near the horizon dims it. */
 const GLARE_EL_LO = Math.sin(2 * DEG);
 const GLARE_EL_HI = Math.sin(6 * DEG);
-/** How far toward the sun the observer's own view of it is checked for cloud, m. */
-const SUN_RAY_M = 3000;
+/**
+ * How high above the observer his own view of the sun is checked for cloud, m: over the top of any cloud, however low
+ * the sun stands. (A ray of fixed length, 3 km, never reached an overcast at dawn, which then dazzled through it.)
+ */
+const SUN_CLIMB_M = 8000;
 
 // ---- cloud -------------------------------------------------------------------
 
@@ -95,7 +98,7 @@ export function glareFactor(angle: number, strength: number, skillT: number): nu
 function sunVisibleFrom(p: Vector3, world: WorldQuery): number {
   const sun = world.sunDirection;
   if (!sun || !world.cloudTransmittance) return 1;
-  _sunEnd.copy(p).addScaledVector(sun, SUN_RAY_M);
+  _sunEnd.copy(p).addScaledVector(sun, SUN_CLIMB_M / Math.max(GLARE_EL_LO, sun.y));
   return world.cloudTransmittance(p, _sunEnd);
 }
 
