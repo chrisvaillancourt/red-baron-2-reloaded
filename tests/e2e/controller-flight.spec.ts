@@ -235,6 +235,15 @@ test('controller flight: each action group dispatches exactly once', async ({ br
 test('controller flight: teardown into the debrief, then a replayed flight binds afresh', async ({ browser, baseURL }) => {
   await withController(browser, baseURL, async (page) => {
     await fly(page);
+    // This flight ends with its pad dropped and back, and focus lost, all with a trigger held: none of it may reach the next.
+    await hold(page, [7], true, 1);
+    await page.evaluate(() => Object.assign(navigator.getGamepads()[1]!, { connected: false }));
+    await waitFrames(page);
+    await page.evaluate(() => Object.assign(navigator.getGamepads()[1]!, { connected: true }));
+    await waitFrames(page);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await waitFrames(page);
+    await hold(page, [7], false, 1);
     await end(page);
     await expect(page.locator('.rb-hud')).toHaveCount(0);
     await tap(page, 0); // A stale session's HUD and callbacks are gone: nothing may throw.
