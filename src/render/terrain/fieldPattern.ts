@@ -6,8 +6,8 @@
  * It is built so that another graphics card draws the same fields. Everything that decides a furlong or a field
  * (its angle, strip width, kind, pasture and hedge) comes from integer hashes, which every card computes bit for bit,
  * and the strips turn about the furlong's own corner, a kilometer or two away, rather than the world origin, up to
- * 100 km away. What a card may still round differently (the warp noise, Voronoi distances, a division, sine and
- * cosine) moves a line by millimeters. The old pattern fed float hashes into further hashes and turned strips about
+ * 100 km away. What a card may still round differently (the warp noise, Voronoi distances, a division) moves a
+ * line by millimeters. Sine and cosine are left out: some cards are off by half a meter at a furlong's far side. The old pattern fed float hashes into further hashes and turned strips about
  * the origin, so one changed bit moved a strip by meters, or gave a field another hedge (D-147).
  *
  * A leaf module with no imports: `tools/dev/fields-vs-shader.mjs` loads it under Node.
@@ -41,6 +41,17 @@ vec2 fvoronoi(vec2 x, uint salt, out ivec2 cell) {
   }
   return vec2(sqrt(F1), sqrt(F2));
 }
+// A direction from a hash: (1 - t², 2t) / (1 + t²) is the cosine and sine of twice the arctangent of t, here up to 45
+// degrees, and three bits choose the eighth of the circle. Not cos() and sin(): a card may be off by 1 part in
+// 2,000 in those, which is half a meter at the far side of a furlong.
+vec2 fturn(uint h) {
+  float t = fhf(h) * 0.41421357; float t2 = t * t;
+  vec2 d = vec2(1.0 - t2, 2.0 * t) * (1.0 / (1.0 + t2));
+  if ((h & 1u) != 0u) d = d.yx;
+  if ((h & 2u) != 0u) d.x = -d.x;
+  if ((h & 4u) != 0u) d.y = -d.y;
+  return d;
+}
 struct FieldInfo {
   float did;      // the furlong's hash, 0..1
   float fid;      // the field's hash, 0..1
@@ -61,9 +72,8 @@ FieldInfo fieldLayout(vec2 p, float flanders) {
   uint dh = fhash3(cx, cy, 4u);
   o.did = fhf(dh);
   float dEdge = (dv.y - dv.x) * 1100.0 * 0.5;
-  float ang = o.did * 6.2832;
-  vec2 cs = vec2(cos(ang), sin(ang));
-  // Turn about the furlong's own corner, so that the error of a card's sine and cosine stays small.
+  vec2 cs = fturn(dh);
+  // Turn about the furlong's own corner, so that a card's rounding stays small.
   vec2 ps = p - vec2(dc) * 1100.0;
   o.q = vec2(cs.x * ps.x - cs.y * ps.y, cs.y * ps.x + cs.x * ps.y);
   o.irregular = fhf(fhash3(cx, cy, 7u)) < flanders * 0.85 + 0.04;

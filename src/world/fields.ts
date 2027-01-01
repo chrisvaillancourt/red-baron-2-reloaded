@@ -8,7 +8,7 @@
  *
  * Everything that decides a furlong or a field comes from integer hashes (`Math.imul` here, `uint` in
  * the shader), so those agree bit for bit on any card; the strips turn about the furlong's own corner,
- * so what a card may round differently (noise, distances, division, sine and cosine) moves a line by
+ * so what a card may round differently (noise, distances, division) moves a line by
  * millimeters, not meters.
  *
  * Pure and Node-safe.
@@ -53,6 +53,20 @@ function fnoise(px: number, py: number, salt: number): number {
     c = fhf(fhash3(ix, iy + 1, salt)),
     d = fhf(fhash3(ix + 1, iy + 1, salt));
   return mix(mix(a, b, ux), mix(c, d, ux), uy);
+}
+
+/**
+ * GLSL `fturn`: a direction from a hash, as cosine and sine, without calling either, because graphics cards may be
+ * off by 1 part in 2,000 in those.
+ */
+function fturn(h: number): [number, number] {
+  const t = mul(fhf(h), F(0.41421357)),
+    t2 = mul(t, t);
+  const k = F(1 / add(1, t2));
+  let x = mul(sub(1, t2), k),
+    y = mul(mul(2, t), k);
+  if (h & 1) [x, y] = [y, x];
+  return [h & 2 ? -x : x, h & 4 ? -y : y];
 }
 
 interface Voronoi {
@@ -146,9 +160,7 @@ export function fieldAt(wx: number, wz: number, out: FieldSample = newFieldSampl
   const dh = fhash3(cx, cy, 4);
   const did = fhf(dh);
   const dEdge = mul(mul(sub(dv.f2, dv.f1), 1100), 0.5);
-  const ang = mul(did, F(6.2832));
-  const cs = F(Math.cos(ang)),
-    sn = F(Math.sin(ang));
+  const [cs, sn] = fturn(dh);
   // About the furlong's own corner.
   const sx = sub(px, cx * 1100),
     sy = sub(py, cy * 1100);
