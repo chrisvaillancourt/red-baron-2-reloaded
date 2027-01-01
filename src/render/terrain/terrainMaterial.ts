@@ -4,6 +4,10 @@
  * Flanders, woods, towns, water and roads from the feature mask, and the war zone: churned chalk or Flanders mud,
  * craters with bump shading, zig-zag trench lines, wire).
  */
+/** How a field is drawn: drilled grain, rows of roots, mown hay, plow, stubble. */
+export type CropKind = 'grain' | 'roots' | 'hay' | 'plow' | 'stubble';
+export const CROP_KINDS: CropKind[] = ['grain', 'roots', 'hay', 'plow', 'stubble'];
+
 export interface TerrainPalette {
   fields: string[]; // 6 crop colours
   pasture: string;
@@ -17,10 +21,13 @@ export interface TerrainPalette {
   water: string;
   sand: string;
   deadWood: string;
+  /** What grows in each of the six crop colours (Medium and up draw each kind its own way). */
+  kinds?: CropKind[];
 }
 
 export const PALETTES: Record<'winter' | 'spring' | 'summer' | 'autumn', TerrainPalette> = {
   spring: {
+    kinds: ['grain', 'grain', 'plow', 'plow', 'roots', 'hay'],
     fields: ['#6b8a40', '#78944a', '#6a5a42', '#8b7d58', '#587636', '#8f8c54'],
     pasture: '#6e8f44',
     forest: '#58793f',
@@ -35,6 +42,7 @@ export const PALETTES: Record<'winter' | 'spring' | 'summer' | 'autumn', Terrain
     deadWood: '#5d554a',
   },
   summer: {
+    kinds: ['grain', 'grain', 'roots', 'plow', 'roots', 'hay'],
     fields: ['#a8935a', '#b5a472', '#5f7639', '#786448', '#4c632d', '#98905c'],
     pasture: '#66823f',
     forest: '#51703b',
@@ -49,6 +57,7 @@ export const PALETTES: Record<'winter' | 'spring' | 'summer' | 'autumn', Terrain
     deadWood: '#62594c',
   },
   autumn: {
+    kinds: ['stubble', 'plow', 'grain', 'roots', 'plow', 'stubble'],
     fields: ['#a2906a', '#6c5539', '#6f8044', '#586d33', '#86754f', '#968358'],
     pasture: '#6c7f41',
     forest: '#6f6a3c',
@@ -63,6 +72,7 @@ export const PALETTES: Record<'winter' | 'spring' | 'summer' | 'autumn', Terrain
     deadWood: '#5a5246',
   },
   winter: {
+    kinds: ['plow', 'grain', 'stubble', 'stubble', 'grain', 'plow'],
     fields: ['#5c4a35', '#667248', '#78705a', '#86826f', '#5b6d3e', '#665741'],
     pasture: '#657146',
     forest: '#686250',

@@ -17,8 +17,10 @@ export interface GroundState {
   thaw: number;
   /** Hoar frost on grass and plow, 0..1, on clear winter mornings without snow. */
   frost: number;
-  /** Soil wetness, 0 dry .. 1 sodden with standing water. */
+  /** Surface wetness, 0 dry .. 1 streaming: darker soil and glints of water. */
   wet: number;
+  /** Soil saturation, 0 .. 1: standing water in hollows, shell holes and the trench belt. */
+  sodden: number;
 }
 
 interface Spell {
@@ -103,7 +105,8 @@ export function groundStateFor(date: string, timeOfDay: TimeOfDay, weather: Weat
   const base = MONTH_WET[month - 1];
   let wet = base + (1 - base) * rain * 0.9;
   if (snow > 0 && thaw > 0) wet = Math.max(wet, 0.7 + 0.3 * thaw);
+  const sodden = snow > 0 && thaw > 0 ? 0.6 + 0.4 * thaw : base * 1.3 + rain * base;
   const clear = 1 - smooth(0.4, 0.9, weather.cloudCover);
   const frost = snow > 0.05 ? 0 : MONTH_FROST[month - 1] * clear * HOUR_FROST[timeOfDay];
-  return { snow: clamp01(snow), thaw: clamp01(thaw), frost: clamp01(frost), wet: clamp01(wet) };
+  return { snow: clamp01(snow), thaw: clamp01(thaw), frost: clamp01(frost), wet: clamp01(wet), sodden: clamp01(sodden) };
 }

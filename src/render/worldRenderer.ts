@@ -30,6 +30,7 @@ import { shadeSunlight } from './cloudShadowNodes';
 import { drawCalls } from './drawCalls';
 import { EffectsSystem } from './effects/effectsSystem';
 import { hourForTimeOfDay, seasonOf, sunPosition, turbidityFor } from './environment';
+import { groundStateFor } from './groundState';
 import { balloonBurnState, createBalloonVisual, syncBalloonVisual } from './objects/balloon';
 import { CraterGridLoader } from './terrain/craterGridLoader';
 import { createGroundTargetVisual, setGroundTargetDestroyed } from './objects/groundTargets';
@@ -222,6 +223,7 @@ export class WorldRendererImpl implements WorldRenderer {
       maskRect: this.mask.rect,
       grain: this.grainTexture,
       ground: painted ? 'painted' : 'computed',
+      rich: this.quality.richGround,
       ...(painted ? { painted } : {}),
     });
     // Cloud shadows dim only the sun's own light, on every lit material (cloudShadowNodes.ts).
@@ -313,6 +315,7 @@ export class WorldRendererImpl implements WorldRenderer {
 
     // Season palette.
     this.terrainMaterial.setPalette(PALETTES[seasonOf(date).name]);
+    this.terrainMaterial.setGround(groundStateFor(date, timeOfDay, weather), this.sunDirection);
     this.aerodromes.setGrassColor(PALETTES[seasonOf(date).name].pasture);
 
     if (dateChanged) {

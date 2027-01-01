@@ -85,3 +85,10 @@ describe('the terrain material, settled', () => {
     expect(await ofOurs({ ground: 'painted', painted: { size: 64, levels: 3 } })).toEqual([]);
   });
 });
+
+describe('the terrain material with the rich ground (Medium and up), settled', () => {
+  it('reads nothing of ours from objectGroup, computed or painted', async () => {
+    expect(await ofOurs({ ground: 'computed', rich: true })).toEqual([]);
+    expect(await ofOurs({ ground: 'painted', rich: true, painted: { size: 64, levels: 3 } })).toEqual([]);
+  });
+});

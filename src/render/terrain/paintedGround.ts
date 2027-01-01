@@ -195,6 +195,7 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
       front: attribute('aFront', 'vec2'),
       px: paintTexel.add(1e-3),
       mask: m,
+      normal: attribute('normal', 'vec3'),
     });
     pBump.assign(g.bump);
     return vec4(sqrt(clamp(g.color, 0, 1)), g.water);

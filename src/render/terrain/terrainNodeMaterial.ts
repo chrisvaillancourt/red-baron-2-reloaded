@@ -9,7 +9,7 @@
  * step 3); the caller then runs `painted.update` before each frame. `ground: 'textures'` swaps the pattern for the
  * five-read stand-in of the performance study.
  */
-import { MathUtils, Vector4, type Camera, type PerspectiveCamera, type Texture } from 'three';
+import { MathUtils, Vector4, type Camera, type Vector3, type PerspectiveCamera, type Texture } from 'three';
 import { MeshStandardNodeMaterial, type Node } from 'three/webgpu';
 import {
   Fn,
@@ -45,6 +45,7 @@ import { createGroundUniforms, groundGrain, groundPattern, type GroundUniforms }
 import { settle } from '../nodes/settled';
 import { createPaintedGround, type PaintedGround, type PaintedGroundOptions } from './paintedGround';
 import type { TerrainPalette } from './terrainMaterial';
+import type { GroundState } from '../groundState';
 
 export interface TerrainNodeOptions {
   mask: Texture;
@@ -59,6 +60,8 @@ export interface TerrainNodeOptions {
   debugLevels?: boolean;
   /** 0 = low quality (no micro-detail). */
   detail?: number;
+  /** Crops drawn each its own way, snow, frost and wet ground (Medium and up; visuals plan step 6). */
+  rich?: boolean;
 }
 
 export interface TerrainNodeMaterial {
@@ -67,6 +70,8 @@ export interface TerrainNodeMaterial {
   /** The painted ground, with ground: 'painted'. */
   painted: PaintedGround | null;
   setPalette(p: TerrainPalette): void;
+  /** The day's ground (groundState.ts) and the direction toward the sun; repaints the painted levels on a change. */
+  setGround(state: GroundState, sun: Vector3): void;
   /** A new feature mask (a new date): the texture and its rect. */
   setMask(mask: Texture, rect: Vector4): void;
   /** Per frame: mission time (ripples) and the camera, for the pixel-angle floor of the footprint. */
@@ -76,7 +81,7 @@ export interface TerrainNodeMaterial {
 type V3 = Node<'vec3'>;
 
 export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMaterial {
-  const u = createGroundUniforms(o.detail ?? 1);
+  const u = createGroundUniforms(o.detail ?? 1, o.rich ?? false);
   // renderGroup: the material is settled (nodes/settled.ts), so a uniform that changes must be shared.
   const time = uniform(0).setGroup(renderGroup);
   const pxAngle = uniform(0.0019).setGroup(renderGroup);
@@ -102,7 +107,7 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
     const m = mask.sample(p.sub(maskRect.xy).mul(maskRect.zw));
     const d1 = grain.sample(p.div(2.6));
     const d2 = grain.sample(p.div(21).add(0.31));
-    const pattern = () => groundPattern(u, { p, land, front, px, mask: m });
+    const pattern = () => groundPattern(u, { p, land, front, px, mask: m, normal: attribute('normal', 'vec3') });
     let base = painted ? null : pattern();
     if (painted) {
       const r = painted.read(p, px, pattern);
@@ -199,6 +204,16 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
       u.setPalette(pal);
       // Repainted while the old picture is read (setEnvironment sets the palette again for every mission).
       painted?.invalidateAll();
+    },
+    setGround: (g, sun) => {
+      const s = u.state;
+      const next = [g.snow, g.thaw, g.frost, g.wet, g.sodden];
+      const sunMoved = s.sun.value.distanceToSquared(sun) > 1e-6;
+      const changed = next.some((v, i) => Math.abs(v - [s.snow, s.thaw, s.frost, s.wet, s.sodden][i].value) > 1e-4);
+      if (!changed && !(sunMoved && g.snow > 0)) return;
+      [s.snow.value, s.thaw.value, s.frost.value, s.wet.value, s.sodden.value] = next;
+      s.sun.value.copy(sun);
+      if (u.rich) painted?.invalidateAll();
     },
     setMask: (m, rect) => {
       mask.value = m;
