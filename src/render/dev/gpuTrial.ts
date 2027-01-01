@@ -271,8 +271,13 @@ function update(): void {
   scenery.update(cam);
 }
 
-function draw(): number {
+// The scene pass renders once per node frame (PassNode.updateBeforeType is FRAME), and three advances the frame only in
+// its own animation loop. Timing loops that draw several times before the next requestAnimationFrame must advance it
+// themselves, or every draw after the first repeats only the tone-map quad.
+const internals = renderer as unknown as { _nodes: { nodeFrame: { update(): void } } };
+function draw(newFrame = false): number {
   const t0 = performance.now();
+  if (newFrame) internals._nodes.nodeFrame.update();
   pipeline.render();
   return performance.now() - t0;
 }
@@ -363,11 +368,11 @@ const trial = {
     const per: number[] = [];
     const cpu: number[] = [];
     for (let i = 0; i < rounds + 1; i++) {
-      for (let j = 0; j < 4; j++) draw();
+      for (let j = 0; j < 4; j++) draw(true);
       await gpuDone();
       let s = 0;
       const t0 = performance.now();
-      for (let j = 0; j < K; j++) s += draw();
+      for (let j = 0; j < K; j++) s += draw(true);
       await gpuDone();
       const t1 = performance.now();
       if (i) {
@@ -384,6 +389,22 @@ const trial = {
       max: r2(Math.max(...per)),
       renderCpu: r2(median(cpu)),
       ...trial.info(),
+    };
+  },
+  /** The terrain shader as built for this backend: its length, and how many times the pattern's functions are called. */
+  shader: async () => {
+    const chunk = terrain.group.children.find((o) => (o as { isMesh?: boolean }).isMesh);
+    if (!chunk) return null;
+    const s = await renderer.debug.getShaderAsync(scene, camera, chunk);
+    const f = s.fragmentShader ?? '';
+    const calls = (name: string) => f.split(`${name}(`).length - 1;
+    return {
+      fragmentChars: f.length,
+      vertexChars: (s.vertexShader ?? '').length,
+      tvoronoi: calls('tvoronoi'),
+      craters: calls('craters'),
+      tnoise: calls('tnoise'),
+      cloudShadow: calls('cloudShadow'),
     };
   },
   hide: (names: string[]) => {
