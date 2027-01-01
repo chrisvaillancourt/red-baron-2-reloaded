@@ -260,7 +260,8 @@ async function settleInPage({ kind, timeoutMs, minFrames, noContextMs }) {
       frames++;
       const w = world();
       const s = w?.stats?.() ?? {};
-      const pending = (s.terrainPending ?? 0) + (w?.trees?.pendingCount ?? 0) + (w?.towns?.pendingCount ?? 0);
+      const pending =
+        (s.terrainPending ?? 0) + (w?.trees?.pendingCount ?? 0) + (w?.towns?.pendingCount ?? 0) + (w?.hedges?.pendingCount ?? 0);
       const key = `${s.drawCalls}/${s.triangles}/${s.terrainChunks}`;
       same = pending === 0 && key === last ? same + 1 : 0;
       last = key;
@@ -381,7 +382,8 @@ async function openScene(browser, server, scene, errors) {
       .join('\n'),
   );
   if (scene.page === 'hangar')
-    // three.js announces each scene it makes to its dev tools: keep the first, the page's own.
+    // three.js announces each scene it makes to its dev tools: keep the first, the page's own in a build from before
+    // three/webgpu, which makes one of its own first (newer pages offer theirs as window.__hangar.scene).
     await context.addInitScript(() => {
       const devtools = new EventTarget();
       devtools.addEventListener('observe', (e) => {

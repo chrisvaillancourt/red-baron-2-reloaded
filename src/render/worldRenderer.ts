@@ -59,6 +59,7 @@ import { createDetailTexture } from './terrain/detailTexture';
 import { TerrainSystem } from './terrain/terrainSystem';
 import { goldenLight, SunShadows } from './sunShadows';
 import { TownLayer } from './towns';
+import { HedgeLayer } from './hedgerows';
 import { TreeLayer } from './trees';
 import { terrainHeightAt } from '../world/terrain';
 
@@ -115,6 +116,7 @@ export class WorldRendererImpl implements WorldRenderer {
   private readonly sea = new Sea();
   private readonly towns: TownLayer;
   private readonly trees: TreeLayer;
+  private readonly hedges: HedgeLayer;
   private readonly aerodromes: AerodromeLayer;
   private readonly clouds: CloudLayer;
   private readonly cloudShadows = new CloudShadows();
@@ -128,6 +130,10 @@ export class WorldRendererImpl implements WorldRenderer {
   readonly effects: EffectsSystem;
   private readonly pmrem: PMREMGenerator;
   private envTarget: CubeRenderTarget | null = null;
+  /** True once the device or context is lost. */
+  get lost(): boolean {
+    return this.deviceLost;
+  }
   /** Set when the device or context is lost; nothing is drawn after that (see onDeviceLost). */
   private deviceLost = false;
   /** Called once when the graphics device or context is lost (flights end or recover on it). */
@@ -241,6 +247,8 @@ export class WorldRendererImpl implements WorldRenderer {
     this.scene.add(this.towns.group);
     this.trees = new TreeLayer(this.date, this.quality);
     this.scene.add(this.trees.group);
+    this.hedges = new HedgeLayer(this.date, this.quality);
+    this.scene.add(this.hedges.group);
     this.aerodromes = new AerodromeLayer(this.date);
     this.scene.add(this.aerodromes.group);
     this.clouds = new CloudLayer(this.quality);
@@ -253,7 +261,8 @@ export class WorldRendererImpl implements WorldRenderer {
     if (this.quality.shadows) {
       this.sunShadows = new SunShadows(this.sun, this.quality.farShadow);
       this.sunShadows.addStill(this.trees.group, 'all');
-      this.sunShadows.addStill(this.towns.group, 'all');
+      this.sunShadows.addStill(this.towns.group, 'flagged');
+      this.sunShadows.addStill(this.hedges.group, 'all');
       this.sunShadows.addStill(this.aerodromes.group, 'flagged');
     } else this.sunShadows = null;
     // Fire lights sit outside the effects group: hiding the effects must not change the lights every material is built with.
@@ -333,9 +342,11 @@ export class WorldRendererImpl implements WorldRenderer {
       this.terrainMaterial.setMask(this.mask.texture, this.mask.rect);
       this.towns.setDate(date);
       this.trees.setDate(date);
+      this.hedges.setDate(date);
       this.aerodromes.setDate(date);
     }
     this.trees.setSeason(seasonOf(date).name);
+    this.hedges.setSeason(seasonOf(date).name);
     this.clouds.setWeather(weather, this.sunDirection, overcast);
     this.cloudShadows.setWeather(weather, this.sunDirection, overcast);
     this.effects.setWind(weather.wind);
@@ -375,7 +386,14 @@ export class WorldRendererImpl implements WorldRenderer {
     this.scene.add(this.sky);
   }
 
-  update(dt: number, camera: Camera, world: WorldQuery, bullets: readonly BulletView[], bombs?: readonly BombView[]): void {
+  update(
+    dt: number,
+    camera: Camera,
+    world: WorldQuery,
+    bullets: readonly BulletView[],
+    bombs?: readonly BombView[],
+    cameraMoved = false,
+  ): void {
     this.debugCameraHook?.(camera);
     this.lastCamera = camera;
     camera.updateMatrixWorld();
@@ -415,6 +433,7 @@ export class WorldRendererImpl implements WorldRenderer {
     }
     T('towns', () => this.towns.update(cam));
     T('trees', () => this.trees.update(cam));
+    T('hedges', () => this.hedges.update(cam));
     T('rivers', () => this.rivers.update(cam));
     T('roads', () => this.roads.update(cam));
     this.aerodromes.update(dt, this.weather);
@@ -422,7 +441,7 @@ export class WorldRendererImpl implements WorldRenderer {
       this.clouds.update(dt, camera, world.time);
       this.cloudShadows.update(cam, world.time);
     });
-    T('effects', () => this.effects.update(dt, camera, world, bullets, bombs));
+    T('effects', () => this.effects.update(dt, camera, world, bullets, bombs, cameraMoved));
     this.syncBalloons(world, dt);
     // In-cloud whiteout: thicken fog when the camera is inside a cloud.
     const inside = this.clouds.densityAt(cam);
@@ -451,7 +470,8 @@ export class WorldRendererImpl implements WorldRenderer {
     for (const b of world.balloons) {
       const v = this.balloonVisuals.get(b.id);
       if (!v) continue;
-      syncBalloonVisual(v, b, this.time, world.groundHeightAt(b.anchor.x, b.anchor.z));
+      // Mission time: a replay jumps back in it, and a burning balloon or a parachute must follow.
+      syncBalloonVisual(v, b, world.time, world.groundHeightAt(b.anchor.x, b.anchor.z));
       const burn = balloonBurnState(v);
       if (burn && v.visible) this.effects.balloonFire(burn.pos, burn.intensity, dt);
     }
@@ -459,6 +479,10 @@ export class WorldRendererImpl implements WorldRenderer {
 
   handleEvent(e: GameEvent): void {
     this.effects.handleEvent(e);
+  }
+
+  clearEffects(): void {
+    this.effects.clear();
   }
 
   /** Dev/QA: called with the game camera just before rendering (screenshot rigs). */
@@ -516,14 +540,19 @@ export class WorldRendererImpl implements WorldRenderer {
     setGroundTargetDestroyed(obj);
   }
 
-  /** Resolves once terrain, near trees and town tiles around the camera have streamed in, or when disposed (loading screens keep calling update()). */
+  /**
+   * Resolves once terrain, near trees, the town tiles within `townDetailDistance` and the near hedgerow cells
+   * around the camera have streamed in, or when disposed (loading screens keep calling update()). Farther town
+   * tiles and hedges follow in the first seconds of flight, nearest first.
+   */
   async whenReady(): Promise<void> {
     await this.terrain.whenReady();
     await this.craterGrids.whenReady();
     await new Promise<void>((resolve) => {
       const t0 = performance.now();
       const check = () => {
-        if ((this.trees.pendingCount === 0 && this.towns.pendingCount === 0) || performance.now() - t0 > 8000) resolve();
+        const ready = this.trees.pendingCount === 0 && this.towns.nearPendingCount === 0 && this.hedges.nearPendingCount === 0;
+        if (ready || performance.now() - t0 > 8000) resolve();
         else setTimeout(check, 40);
       };
       check();
@@ -585,6 +614,7 @@ export class WorldRendererImpl implements WorldRenderer {
       cpu: Object.fromEntries(Object.entries(this.timings).map(([k, v]) => [k, Math.round(v * 100) / 100])),
       trees: {
         ...this.trees.takePerf(),
+        ...this.hedges.takePerf(),
         townBuildMax: this.towns.buildMaxMs,
         frameMax: this.frameTimes.length ? Math.max(...this.frameTimes) : 0,
       },
@@ -602,6 +632,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.craterGrids.dispose();
     this.terrain.dispose();
     this.trees.dispose();
+    this.hedges.dispose();
     this.towns.dispose();
     this.envTarget?.dispose();
     this.pmrem.dispose();

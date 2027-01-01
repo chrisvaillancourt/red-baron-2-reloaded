@@ -147,9 +147,11 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
   const L = o.levels;
   const T0 = o.texel ?? 0.25;
   const step = Math.max(2, Math.round(N / 128));
-  const plan = new PaintPlan({ size: N, levels: L, texel: T0, step, maxTile: N });
   const defaultBudget = o.budget ?? 96_000;
   const recoveryBudget = o.recoveryBudget ?? 360_000;
+  // A camera cut paints at most half the recovery budget of new strips at once, the rest as after a jump: with the
+  // repaint and stale land, such a frame paints about 1.75 times the recovery budget at most, not three.
+  const plan = new PaintPlan({ size: N, levels: L, texel: T0, step, maxTile: N, stripCap: recoveryBudget / 2 });
   const sharpen = o.sharpen ?? 0.5;
   const whileMissing = o.whileMissing ?? 'computed';
   /** Radians per pixel of the last camera, to tell which levels a chunk is read in. */

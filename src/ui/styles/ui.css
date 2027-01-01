@@ -1874,6 +1874,13 @@ select.input option {
   gap: 0.8em;
   margin-top: 1em;
 }
+/* Watch the flight (the replay) beside Continue. */
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.6em;
+}
 /* Playtest strip: rating, note, "Copy flight report". Small and pencilled in, left of Continue. */
 .playtest {
   flex: 1 1 auto;

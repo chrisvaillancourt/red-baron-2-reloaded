@@ -4,9 +4,9 @@ import { SCENE_MAX, sceneDecodeCpu, sceneEncodeCpu } from './sceneEncoding';
 
 describe('sceneEncoding', () => {
   it('gives the light back, up to its limit', () => {
-    for (const c of [0, 0.001, 0.05, 0.4, 1, 5, 30]) expect(sceneDecodeCpu(sceneEncodeCpu(c))).toBeCloseTo(c, 6);
+    for (const c of [0, 0.001, 0.05, 0.4, 1, 3]) expect(sceneDecodeCpu(sceneEncodeCpu(c))).toBeCloseTo(c, 6);
     expect(sceneDecodeCpu(3)).toBe(SCENE_MAX); // added-up fire
-    expect(SCENE_MAX).toBeGreaterThan(30);
+    expect(SCENE_MAX).toBeGreaterThan(3.5);
   });
 
   it('averages like display values: half a pixel of dark wing over a bright sky', () => {

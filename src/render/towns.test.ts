@@ -1,7 +1,10 @@
-import { Group, InstancedMesh, Vector3, type Material } from 'three';
+import { Group, InstancedMesh, Scene, Vector3, type Material } from 'three';
 import { describe, expect, it } from 'vitest';
+import { TOWNS_WORLD } from '../world/landuse';
+import { drawEverythingOnce, SMALL_BATCH } from './prewarm';
 import { QUALITY } from './quality';
-import { TownLayer, gableRoof, spireGeometry } from './towns';
+import { SHADOW_ONLY_LAYER } from './sceneryBatches';
+import { gableRoof, spireGeometry, TownLayer } from './towns';
 
 describe('gableRoof', () => {
   it('faces every triangle outward, so the roof is visible from outside with front-face culling', () => {
@@ -42,26 +45,67 @@ describe('spireGeometry', () => {
   });
 });
 
-describe('TownLayer stand-ins', () => {
-  it('has a hidden stand-in for every kind of mesh a tile makes, so prewarm builds their pipelines', () => {
-    const layer = new TownLayer('1917-06-01', QUALITY.low);
-    const one = (colors: boolean) => ({ m: new Float32Array(16), c: colors ? new Float32Array(3) : null, n: 1 });
-    const tile = { key: 't', group: new Group(), built: false, requested: false, cx: 0, cz: 0 };
-    const data = { walls: one(true), roofs: one(true), ruins: one(true), churches: one(false), ruinedChurches: one(false) };
-    (layer as unknown as { addTile(t: unknown, d: unknown): void }).addTile(tile, data);
-    const key = (m: InstancedMesh) => `${m.geometry.uuid}|${(m.material as Material).uuid}|${m.instanceColor !== null}|${m.receiveShadow}`;
-    const meshes = (g: Group) => g.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh);
-    const standIns = meshes(layer.group).filter((m) => m.name === 'stand-in');
-    const drawn = meshes(tile.group);
-    expect(drawn).toHaveLength(5);
-    for (const m of drawn) expect(standIns.map(key), m.name).toContain(key(m));
-    expect(standIns.every((m) => !m.visible && m.count === 0)).toBe(true);
-    // Both ways three reads instance matrices: a uniform buffer (up to 1,024) and vertex attributes beyond.
-    for (const m of drawn)
-      expect(
-        standIns.some((s) => key(s) === key(m) && s.instanceMatrix.count > 1024),
-        m.name,
-      ).toBe(true);
+describe('TownLayer prewarm', () => {
+  it('warms every program of its tiles with its stand-ins, without revealing hidden gardens and streets', () => {
+    const layer = new TownLayer('1917-06-01', { ...QUALITY.high });
+    const arras = TOWNS_WORLD.find((t) => t.name === 'Arras')!;
+    // Far above, so every tile's gardens and lanes are hidden.
+    const cam = new Vector3(arras.x, 3000, arras.z);
+    for (let f = 0; f < 60 && (f === 0 || layer.nearPendingCount > 0); f++) layer.update(cam);
+    const meshes: InstancedMesh[] = [];
+    layer.group.traverse((o) => {
+      if (o instanceof InstancedMesh && o.name !== 'stand-in') meshes.push(o);
+    });
+    expect(meshes.length).toBeGreaterThan(5);
+    const key = (m: InstancedMesh) =>
+      `${m.geometry.uuid}/${(m.material as Material).uuid}/${m.receiveShadow}/${!!m.instanceColor}/${m.castShadow}/${m.instanceMatrix.count > SMALL_BATCH}`;
+    const scene = new Scene().add(layer.group);
+    const drawn = new Set<string>();
+    drawEverythingOnce(scene, new Group(), () =>
+      scene.traverseVisible((o) => {
+        if (!(o instanceof InstancedMesh)) return;
+        if (o.name === 'stand-in') drawn.add(key(o));
+      }),
+    );
+    for (const m of meshes) expect(drawn.has(key(m)), key(m)).toBe(true);
+    // And the tiles' gardens and lanes, hidden up here, stay hidden (traverseVisible does not enter a hidden group).
+    let revealed = 0;
+    drawEverythingOnce(scene, new Group(), () =>
+      layer.group.traverseVisible((o) => {
+        if (o instanceof InstancedMesh && o.parent?.name === 'detail') revealed++;
+      }),
+    );
+    expect(revealed).toBe(0);
+  });
+});
+
+describe('TownLayer shadow casters', () => {
+  it('casts its buildings, gives garden hedges and fruit trees a simpler shadow shape, and casts no lanes', () => {
+    const layer = new TownLayer('1917-06-01', { ...QUALITY.high });
+    const arras = TOWNS_WORLD.find((t) => t.name === 'Arras')!;
+    const cam = new Vector3(arras.x, 300, arras.z);
+    for (let f = 0; f < 60 && (f === 0 || layer.nearPendingCount > 0); f++) layer.update(cam);
+    const drawn: InstancedMesh[] = [];
+    const proxies: InstancedMesh[] = [];
+    layer.group.traverse((o) => {
+      if (!(o instanceof InstancedMesh) || o.name === 'stand-in') return;
+      (o.name === 'shadow' ? proxies : drawn).push(o);
+    });
+    const detail = drawn.filter((m) => m.parent?.name === 'detail');
+    const buildings = drawn.filter((m) => m.parent?.name !== 'detail');
+    expect(buildings.length).toBeGreaterThan(0);
+    expect(buildings.every((m) => m.castShadow)).toBe(true);
+    // In the gardens nothing drawn casts: the hedges and fruit trees cast through their stand-ins, lanes not at all.
+    expect(detail.length).toBeGreaterThan(0);
+    expect(detail.every((m) => !m.castShadow)).toBe(true);
+    expect(proxies.length).toBeGreaterThan(0);
+    for (const p of proxies) {
+      expect(p.castShadow).toBe(true);
+      expect(p.layers.mask).toBe(1 << SHADOW_ONLY_LAYER);
+      const twin = detail.find((m) => m.instanceMatrix === p.instanceMatrix)!;
+      expect(twin, 'shares its garden mesh instances').toBeDefined();
+      expect(p.geometry.getAttribute('position').count).toBeLessThan(twin.geometry.getAttribute('position').count);
+    }
     layer.dispose();
   });
 });

@@ -1,16 +1,15 @@
 // What can be checked of the ported surface materials without a GPU: the settings three reads when it builds
 // and draws them. The pictures are checked in a browser (docs/world.md, "QA harness").
 import { MeshStandardMaterial, NormalBlending } from 'three';
-import { uniform } from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 import { addGroundBounce } from './aircraft/aircraftVisual';
 import { FacadeMaterial, RoofTileMaterial } from './facades';
 import { isSettled } from './nodes/settled';
-import { treeMaterial } from './trees';
+import { treeMaterial } from './treeShapes';
 
 describe('tree material', () => {
   it('is opaque and drawn with alpha-to-coverage, never blended', () => {
-    const m = treeMaterial(uniform(1));
+    const m = treeMaterial().material;
     expect(m.alphaToCoverage).toBe(true);
     // Three blends only transparent materials (WebGPUPipelineUtils, WebGLState): a crown must not be.
     expect(m.transparent).toBe(false);
@@ -20,7 +19,7 @@ describe('tree material', () => {
   });
 
   it('is settled: tree batches never move, so three need not refresh them fully in every drawing', () => {
-    expect(isSettled(treeMaterial(uniform(1)))).toBe(true);
+    expect(isSettled(treeMaterial().material)).toBe(true);
   });
 });
 

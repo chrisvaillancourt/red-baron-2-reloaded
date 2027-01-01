@@ -21,5 +21,7 @@ export interface DefensePresentation {
   project(local: Vector3, out: Vector3): boolean;
   /** Set by the session: called once if the graphics device is lost (nothing is drawn after). */
   onDeviceLost?: (() => void) | null;
+  /** True once the graphics device is lost, even before onDeviceLost was set. */
+  readonly lost: boolean;
   dispose(): void;
 }

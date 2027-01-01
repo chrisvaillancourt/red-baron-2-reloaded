@@ -105,6 +105,8 @@ export class WebAudioEngine implements ReloadedAudioEngine {
   private readonly uiBus: GainNode;
   private readonly music: MusicPlayer;
   private activeOneShots = 0;
+  /** The flight's one-shots playing or still on their way (sound travel), each ended once. */
+  private readonly flightShots = new Map<AudioBufferSourceNode, () => void>();
 
   // Flight state
   private playerId: number | null = null;
@@ -469,6 +471,13 @@ export class WebAudioEngine implements ReloadedAudioEngine {
 
   stopFlight(): void {
     this.whistles.clear();
+    // Silence is silence: a burst still travelling to the listener must not arrive in it.
+    const t = this.context.currentTime;
+    for (const [src, end] of this.flightShots) {
+      src.stop(t + 0.05);
+      end();
+    }
+    this.flightShots.clear();
     this.releasePlayer();
     for (const [, r] of this.remote) {
       r.voice.dispose(0.3);
@@ -614,10 +623,26 @@ export class WebAudioEngine implements ReloadedAudioEngine {
       g.connect(o.bus ?? this.fxBus);
     }
     this.activeOneShots++;
-    src.onended = () => {
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
       this.activeOneShots--;
+      this.flightShots.delete(src);
       for (const n of nodes) n.disconnect();
     };
+    src.onended = end;
+    if (o.bus !== this.uiBus) {
+      this.flightShots.set(src, () => {
+        // A short fade rather than a click; the nodes are let go once it has run.
+        g.gain.setTargetAtTime(0, c.currentTime, 0.01);
+        ended = true;
+        this.activeOneShots--;
+        setTimeout(() => {
+          for (const n of nodes) n.disconnect();
+        }, 200);
+      });
+    }
     src.start(t);
   }
 }

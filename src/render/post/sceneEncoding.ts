@@ -19,9 +19,12 @@ type V3 = Node<'vec3'>;
 type V4 = Node<'vec4'>;
 
 const K = 5.2;
-/** Largest stored value read back: added-up fire and flashes can pass 1, which stands for endless light. */
-const E_MAX = 0.995;
-/** The most light the pass can hold, about 38 times white paper in the sun. */
+/**
+ * Largest stored value read back: added-up fire and flashes can pass 1, which stands for endless light. This one shows
+ * as 0.975 of white. More would only bleach: the tone map turns very bright orange white.
+ */
+const E_MAX = 0.95;
+/** The most light the pass gives back. */
 export const SCENE_MAX = E_MAX / (1 - E_MAX) / K;
 
 export const sceneEncodeCpu = (c: number): number => (K * c) / (1 + K * c);
@@ -40,13 +43,17 @@ export const sceneDecode = (stored: V3): V3 => {
 };
 
 interface OutputBuilder {
-  material: { premultipliedAlpha: boolean };
+  material: { premultipliedAlpha: boolean; userData: { writesStored?: boolean } };
 }
 
-/** The context of a pass that stores its scene encoded: three calls `getOutput` at the end of every node material. */
+/**
+ * The context of a pass that stores its scene encoded: three calls `getOutput` at the end of every node material.
+ * A material with `userData.writesStored` already writes what the pass stores (effects/tracers.ts).
+ */
 export const encodedOutput = () =>
   context({
     getOutput: (output: V4, { material }: OutputBuilder) => {
+      if (material.userData.writesStored) return output;
       const o = output.toVar();
       if (!material.premultipliedAlpha) return vec4(sceneEncode(o.rgb), o.a);
       const a = o.a.max(1e-4).toVar();

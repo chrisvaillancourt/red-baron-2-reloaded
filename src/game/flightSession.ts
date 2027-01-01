@@ -4,7 +4,7 @@
  * 120 Hz simulation (AI at 30 Hz) with time compression and pause, and
  * resolves a MissionResult when the flight ends.
  */
-import { Vector3 } from 'three';
+import { Vector3, type PerspectiveCamera } from 'three';
 import { createEventBus } from '../core/events';
 import type { AircraftVisual, AudioEngine, CombatSystem, EventBus, FlightLauncher, GameServices, WorldRenderer } from '../core/interfaces';
 import type { AircraftEntity, CrewStationId, GameEvent, GameSettings, MissionDefinition, MissionResult } from '../core/types';
@@ -35,6 +35,10 @@ import { PixelSampler, type PixelStats } from './pixelSampler';
 import { viewCommand } from './viewCommands';
 import { WingmanOrders } from './wingmanOrders';
 import { FlightRecorder } from './flightRecorder';
+import { lastTape, startTaping, type FlightTaping } from './replay/lastTape';
+import { ReplaySession } from './replay/replaySession';
+import { livePhotoFocus, openLivePhoto } from './replay/livePhoto';
+import type { PhotoMode } from './replay/photoMode';
 import { findBattery, flightDisplay, type Battery } from './flightDisplay';
 import { PlayerAwareness } from './playerAwareness';
 import { SimCore, SIM_HZ } from './simCore';
@@ -43,6 +47,7 @@ import { getErrorOverlay, showFlightInterrupted } from './errorOverlay';
 import { bindFlightController, ControllerHint } from './flightController';
 import { markErrorReported } from '../core/flightErrors';
 import { getActiveFlight, setActiveFlight } from './activeFlight';
+import { RendererRecovery } from './rendererRecovery';
 
 const MAX_FRAME_DT = 0.1;
 const DEFAULT_EYE = new Vector3(0, 1, 0);
@@ -70,6 +75,8 @@ export interface SessionDebug {
   readonly rig: CameraRig;
   readonly visuals: Map<number, AircraftVisual>;
   freeze(frozen: boolean): void;
+  /** Photo mode's camera while it is open (QA). */
+  readonly photoCamera: PerspectiveCamera | null;
   /** AI behaviour label of an aircraft ("formation", "engage #4"...), for tests. */
   aiState(id: number): string | undefined;
   /** Test hook: set the player down, stopped, on the home aerodrome (to exercise landing rules). */
@@ -78,7 +85,9 @@ export interface SessionDebug {
    * Robustness hooks: lose the graphics device or WebGL context. The flight builds a new renderer; with
    * `recoverable` false that fails too, as when no graphics device is left. Throw inside the next frame.
    */
-  simulateContextLoss(recoverable: boolean): void;
+  simulateContextLoss(recoverable: boolean, opts?: { loseNext?: number }): void;
+  /** New renderers this flight has started after losing its graphics device. */
+  readonly rendererStarts: number;
   throwNextFrame(message: string): void;
 }
 
@@ -89,11 +98,25 @@ declare global {
 }
 
 const PAD_LOST = 'The controller disconnected. Reconnect it, or carry on with the keyboard and mouse.';
-/** How long a lost WebGL context may stay lost before the flight is abandoned. */
 /** How long a new renderer may take to start after the graphics device is lost. */
 const CONTEXT_RESTORE_TIMEOUT_MS = 8000;
 /** How long the terrain around the aircraft may take to stream into a new renderer. */
 const RECOVER_TERRAIN_MS = 6000;
+/** New renderers one flight may start after losing its graphics device; another loss then ends the flight. */
+const MAX_RENDERER_STARTS = 4;
+
+/** Lose `r`'s graphics device or WebGL context, as the browser would (test hooks). */
+function loseDevice(r: WorldRenderer): void {
+  const backend = r.renderer.backend as { gl?: WebGL2RenderingContext; device?: { destroy(): void } };
+  const ext = backend.gl?.getExtension('WEBGL_lose_context');
+  if (ext) {
+    ext.loseContext();
+    return;
+  }
+  // three ignores a device lost to destroy(), so report this one as a real loss would be.
+  r.renderer.onDeviceLost({ api: 'WebGPU', message: 'simulated', reason: null, originalEvent: null });
+  backend.device?.destroy();
+}
 
 export function createFlightLauncher(modules: GameModules, audio: AudioEngine): FlightLauncher {
   return {
@@ -101,6 +124,14 @@ export function createFlightLauncher(modules: GameModules, audio: AudioEngine): 
       if (getActiveDefense()) return Promise.reject(new Error('Another combat session is active'));
       const session = new FlightSession(modules, audio, mission, settings, container);
       return session.run();
+    },
+    replay: {
+      available: () => lastTape() !== null,
+      watch(settings, container) {
+        const tape = lastTape();
+        if (!tape) return Promise.reject(new Error('No flight to watch'));
+        return new ReplaySession(modules, audio, tape, settings, container).run();
+      },
     },
   };
 }
@@ -110,6 +141,8 @@ export class FlightSession {
   private core!: SimCore;
   /** Statistics for the debrief's flight report (MissionResult.telemetry). */
   private recorder: FlightRecorder | null = null;
+  /** The flight on tape, for the replay (src/game/replay). */
+  private taping: FlightTaping | null = null;
   private battery: Battery | null = null;
   private world!: SessionWorld;
   private renderer!: WorldRenderer;
@@ -138,6 +171,8 @@ export class FlightSession {
     radio: (from, text) => this.bus.emit({ type: 'radio', from, text }),
   });
   private scene: FlightScene | null = null;
+  /** Photo mode over the paused flight, while it is open. */
+  private photo: PhotoMode | null = null;
   private interp = new RenderInterpolator();
   private root!: HTMLDivElement;
   private canvas!: HTMLCanvasElement;
@@ -187,70 +222,103 @@ export class FlightSession {
   private onContextLost = () => {
     if (this.finished || this.contextLost) return;
     this.contextLost = true;
+    // Photo mode draws with the renderer that is gone: back to the pause card, which waits for the new one.
+    if (this.photo) this.closePhoto();
     this.cancelInputs();
     if (this.input) this.input.enabled = false;
     if (this.touch) this.updateTouch();
     this.hud?.showMessage('Graphics device reset: restoring…', { kind: 'warning', duration: 4 });
-    this.recoverRenderer().catch((e: unknown) => {
-      console.error('[flight] renderer recovery failed', e);
-      this.fail(new Error('The graphics device was lost and did not recover.'));
-    });
+    // Before take-off, setup() recovers once its loading work is done (the camera and aircraft exist then).
+    if (this.started) void this.recoverRenderer();
   };
-  /** Test hook: the next recovery fails, as when no graphics device is left. */
-  private failRecovery = false;
+  /** Test hooks: how many of the next renderer starts fail (no graphics device left), or lose their device at once. */
+  private refuseStarts = 0;
+  private loseStarts = 0;
+  /** Set when the flight ended because no renderer could be brought back (MissionResult.graphicsLost). */
+  private graphicsLost = false;
+  private recovery: RendererRecovery | null = null;
 
   /**
-   * Replace the lost renderer: a new canvas over the old one (which keeps the input listeners and focus, so
-   * it stays underneath, transparent), a new world renderer from the same mission, the same aircraft visuals,
-   * terrain streamed in and every pipeline built again, then the flight goes on.
+   * Replace the lost renderer (rendererRecovery.ts): a new canvas beneath the input surface, a new world renderer from
+   * the same mission, the same aircraft visuals, terrain streamed in and every pipeline built again, then the flight
+   * goes on. If that can't be done, the flight ends there with its result (endForGraphics).
    */
-  private async recoverRenderer(): Promise<void> {
+  private async recoverRenderer(): Promise<boolean> {
     const { mission, settings } = this;
-    const canvas = document.createElement('canvas');
-    canvas.style.cssText = this.canvas.style.cssText + ';pointer-events:none';
-    this.canvas.style.opacity = '0';
-    this.canvas.after(canvas);
-    const start = this.failRecovery
-      ? Promise.reject(new Error('simulated: no graphics device left'))
-      : this.modules.createWorldRenderer(canvas, { quality: settings.graphics, date: mission.date });
-    let timer = 0;
-    const next = await Promise.race([
-      start,
-      new Promise<never>(
-        (_, reject) => (timer = window.setTimeout(() => reject(new Error('renderer start timed out')), CONTEXT_RESTORE_TIMEOUT_MS)),
-      ),
-    ]).finally(() => clearTimeout(timer));
-    if (this.finished) {
-      next.dispose();
-      return;
+    this.recovery ??= new RendererRecovery(
+      {
+        surface: this.canvas,
+        ended: () => this.finished,
+        start: (canvas) => {
+          if (this.refuseStarts > 0) {
+            this.refuseStarts--;
+            return Promise.reject(new Error('simulated: no graphics device left'));
+          }
+          const started = this.modules.createWorldRenderer(canvas, { quality: settings.graphics, date: mission.date });
+          if (this.loseStarts <= 0) return started;
+          this.loseStarts--;
+          // On the next frame: while the new renderer streams the terrain in and builds its pipelines.
+          return started.then((r) => (requestAnimationFrame(() => loseDevice(r)), r));
+        },
+        adopt: (next) => {
+          next.setEnvironment(mission.date, mission.timeOfDay, mission.weather);
+          // The old renderer first, while the aircraft are in its scene, so none of their resources keeps it alive.
+          const old = this.renderer;
+          old.onDeviceLost = null;
+          old.dispose();
+          this.renderer = next;
+          this.scene?.rebind(next);
+          this.resize();
+        },
+        prepare: (next) => this.streamAndPrewarm(next, RECOVER_TERRAIN_MS),
+      },
+      { timeoutMs: CONTEXT_RESTORE_TIMEOUT_MS, maxStarts: MAX_RENDERER_STARTS },
+    );
+    let next: WorldRenderer | null;
+    try {
+      next = await this.recovery.recover();
+    } catch (e) {
+      console.error('[flight] renderer recovery failed', e);
+      if (this.started) this.endForGraphics();
+      return false;
     }
-    next.setEnvironment(mission.date, mission.timeOfDay, mission.weather);
-    // The old renderer first, while the aircraft are in its scene, so none of their resources keeps it alive.
-    const old = this.renderer;
-    old.onDeviceLost = null;
-    old.dispose();
-    old.renderer.domElement.remove();
-    this.renderer = next;
+    if (!next || this.finished) return false;
     next.onDeviceLost = this.onContextLost;
-    this.scene?.rebind(next);
-    this.resize();
-    const cam = this.rig.camera;
-    let ready = !next.whenReady;
-    void next.whenReady?.().then(() => (ready = true));
-    const deadline = performance.now() + RECOVER_TERRAIN_MS;
-    while (!ready && !this.finished && performance.now() < deadline) {
-      next.update(0, cam, this.world, []);
-      next.render(cam);
-      await new Promise((r) => requestAnimationFrame(r));
-    }
-    if (this.finished) return;
-    await next.prewarm?.(cam);
-    if (this.finished) return;
     this.contextLost = false;
     this.lastT = performance.now();
     if (this.input) this.input.enabled = !this.inputCaptured;
     if (this.touch) this.updateTouch();
-    this.hud?.showMessage('Graphics restored.', { kind: 'info', duration: 2 });
+    if (this.started) this.hud?.showMessage('Graphics restored.', { kind: 'info', duration: 2 });
+    return true;
+  }
+
+  /**
+   * Stream the terrain around the camera into `renderer` (up to `ms`) and build every pipeline. A lost device
+   * stops both: the caller sees `renderer.lost`.
+   */
+  private async streamAndPrewarm(renderer: WorldRenderer, ms: number): Promise<void> {
+    const cam = this.rig.camera;
+    let ready = !renderer.whenReady;
+    void renderer.whenReady?.().then(() => (ready = true));
+    const deadline = performance.now() + ms;
+    while (!ready && !this.finished && !renderer.lost && performance.now() < deadline) {
+      renderer.update(0, cam, this.world, []);
+      renderer.render(cam);
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    // After the wait, not as part of it: if the terrain is late, this still happens before take-off.
+    if (!this.finished && !renderer.lost) await renderer.prewarm?.(cam);
+  }
+
+  /**
+   * No renderer could be brought back: the flight ends there, as if the player had ended it (a safe end where
+   * "End flight" would be one, otherwise an abandon), with its debrief, its career entry and every victory scored.
+   */
+  private endForGraphics(): void {
+    if (this.finished) return;
+    this.graphicsLost = true;
+    if (!this.director.requestEndFlight()) this.director.abort();
+    this.finish();
   }
 
   constructor(
@@ -292,6 +360,7 @@ export class FlightSession {
     this.core = new SimCore(modules, mission, () => settings.realism, { bus: this.bus });
     void findBattery().then((battery) => (this.battery = battery));
     this.recorder = new FlightRecorder(this.core, { playerKnows: (id) => this.awareness.knows(id, this.world.time) });
+    this.taping = startTaping(this.core);
     this.world = this.core.world;
     this.combat = this.core.combat;
     this.director = this.core.director;
@@ -304,6 +373,7 @@ export class FlightSession {
     }
     this.renderer = renderer;
     renderer.onDeviceLost = this.onContextLost;
+    if (renderer.lost) this.onContextLost();
     this.renderer.setEnvironment(mission.date, mission.timeOfDay, mission.weather);
     this.hud = modules.createHud(this.root, settings);
 
@@ -382,6 +452,11 @@ export class FlightSession {
     await this.warmUpTerrain(loading);
     await sounds;
     if (this.finished) return;
+    // Lost while loading: a new renderer now, behind the loading screen, or a clean end (nothing was flown yet).
+    if (this.contextLost && !(await this.recoverRenderer())) {
+      if (!this.finished) this.fail(new Error('The graphics device was lost and did not recover.'));
+      return;
+    }
     loading.remove();
     this.canvas.focus();
 
@@ -442,20 +517,18 @@ export class FlightSession {
       freeze: (f: boolean) => {
         self.paused = f;
       },
+      get photoCamera() {
+        return self.photo?.cameras.camera ?? null;
+      },
       aiState: (id) => self.core.ai.get(id)?.debugState,
       placeAtHome: () => self.placeAtHome(),
-      simulateContextLoss: (recoverable) => {
-        self.failRecovery = !recoverable;
-        const r = self.renderer.renderer;
-        const backend = r.backend as { gl?: WebGL2RenderingContext; device?: { destroy(): void } };
-        const ext = backend.gl?.getExtension('WEBGL_lose_context');
-        if (ext) {
-          ext.loseContext();
-          return;
-        }
-        // three ignores a device lost to destroy(), so report this one as a real loss would be.
-        r.onDeviceLost({ api: 'WebGPU', message: 'simulated', reason: null, originalEvent: null });
-        backend.device?.destroy();
+      simulateContextLoss: (recoverable, opts) => {
+        self.refuseStarts = recoverable ? 0 : MAX_RENDERER_STARTS;
+        self.loseStarts = opts?.loseNext ?? 0;
+        loseDevice(self.renderer);
+      },
+      get rendererStarts() {
+        return self.recovery?.starts ?? 0;
       },
       throwNextFrame: (message) => {
         self.throwOnNextFrame = message;
@@ -472,6 +545,7 @@ export class FlightSession {
     const { width, height } = this.viewSize();
     this.renderer.resize(width, height);
     this.rig.setAspect(width / Math.max(1, height));
+    this.photo?.setAspect(width / Math.max(1, height));
   }
 
   private get flightHeld(): boolean {
@@ -561,6 +635,8 @@ export class FlightSession {
 
   /** Pause/resume the simulation; `menu` shows the HUD pause card while paused, with the `reason` if the player didn't ask for it. */
   private setPaused(p: boolean, menu = true, reason?: string): void {
+    // Anything that pauses again or resumes (focus lost, the pause key, the card) ends photo mode.
+    this.dropPhoto();
     this.cancelInputs();
     this.paused = p;
     if (p && document.pointerLockElement) document.exitPointerLock?.();
@@ -581,11 +657,59 @@ export class FlightSession {
         this.setPaused(false);
       },
       onEndFlight: () => this.promptEndFlight(true),
+      onPhotoMode: livePhotoFocus(this.world) ? () => this.openPhoto() : undefined,
       onQuit: () => {
         this.director.abort();
         this.setPaused(false);
       },
     });
+  }
+
+  /** From the pause card: the flight stays paused, the HUD goes, and photo mode has the screen. */
+  private openPhoto(): void {
+    if (this.finished || this.contextLost) return;
+    this.dropPhoto(); // one at most
+    this.photo = openLivePhoto({
+      root: this.root,
+      canvas: this.canvas,
+      renderer: this.renderer,
+      world: this.world,
+      combat: this.combat,
+      camera: this.rig.camera,
+      pad: () => this.input.getGamepad(),
+      gamepadEnabled: () => this.settings.controls.gamepadEnabled,
+      onLeave: () => this.closePhoto(),
+    });
+    if (!this.photo) return this.setPaused(true);
+    // Seen from outside: the whole aircraft, not the cockpit (the next flight frame puts the view back).
+    const vis = this.scene?.visuals.get(this.world.player!.id);
+    vis?.setCockpitView(false);
+    if (vis) vis.object.visible = true;
+    this.hud.setVisible(false);
+    this.touch?.update({ active: false, blocked: true, throttle: 0, stationLabel: '', hasCrew: false, hasBombs: false });
+    // The world stands still, and so does its sound (the pause card's frames bring it back).
+    this.audio.pause();
+  }
+
+  /** Back from photo mode to the pause card, at the same moment. */
+  private closePhoto(): void {
+    this.dropPhoto();
+    this.lastT = performance.now();
+    this.setPaused(true);
+  }
+
+  private dropPhoto(): void {
+    const photo = this.photo;
+    this.photo = null;
+    photo?.dispose();
+  }
+
+  private photoFrame(now: number): void {
+    const dt = Math.min(MAX_FRAME_DT, Math.max(0, (now - this.lastT) / 1000));
+    this.lastT = now;
+    const cam = this.photo!.frame(dt);
+    this.renderer.update(0, cam, this.world, this.combat.bullets, this.combat.bombs, true);
+    this.renderer.render(cam);
   }
 
   /**
@@ -635,16 +759,7 @@ export class FlightSession {
       cam.position.copy(focus.state.position);
       cam.quaternion.copy(focus.state.orientation);
     }
-    let ready = false;
-    void this.renderer.whenReady().then(() => (ready = true));
-    const deadline = performance.now() + 12000;
-    while (!ready && !this.finished && performance.now() < deadline) {
-      this.renderer.update(0, cam, this.world, []);
-      this.renderer.render(cam);
-      await new Promise((r) => requestAnimationFrame(r));
-    }
-    // After the wait, not as part of it: if the terrain is late, this still happens before take-off.
-    if (!this.finished) await this.renderer.prewarm?.(cam);
+    await this.streamAndPrewarm(this.renderer, 12000);
   }
 
   private onEvent(e: GameEvent): void {
@@ -721,7 +836,8 @@ export class FlightSession {
         throw new Error(msg);
       }
       const began = performance.now();
-      this.tick(now);
+      if (this.photo) this.photoFrame(now);
+      else this.tick(now);
       this.recorder?.frameWork(performance.now() - began);
     } catch (e) {
       this.fail(e);
@@ -853,6 +969,7 @@ export class FlightSession {
   private step(h: number): void {
     for (const ac of this.core.step(h)) this.scene?.show(ac);
     this.recorder?.afterStep();
+    this.taping?.afterStep();
   }
 
   private updateGEffect(dt: number): void {
@@ -884,7 +1001,8 @@ export class FlightSession {
     } catch (e) {
       console.error('[flight] flight recorder failed', e);
     }
-    this.teardown();
+    if (this.graphicsLost) result.graphicsLost = true;
+    this.teardown(true);
     try {
       this.bus.emit({ type: 'mission-end', result });
     } catch (e) {
@@ -914,7 +1032,7 @@ export class FlightSession {
    * stop the rest, or the fly() promise would never settle and the UI would
    * stay in its "flying" state for good.
    */
-  private teardown(): void {
+  private teardown(keepTape = false): void {
     this.finished = true;
     if (getActiveFlight() === this) setActiveFlight(null);
     const step = (label: string, fn: () => void) => {
@@ -936,6 +1054,8 @@ export class FlightSession {
     step('audio', () => this.audio.stop());
     step('director', () => this.director?.dispose());
     step('recorder', () => this.recorder?.dispose());
+    step('photo mode', () => this.photo?.dispose());
+    step('replay tape', () => this.taping?.stop(keepTape));
     // Renderer first, while aircraft visuals are still in its scene: its dispose sweeps
     // every geometry/material/texture in the scene, including shared model caches, so
     // none of them keeps this flight's WebGL context alive (src/render/releaseGpu.ts).

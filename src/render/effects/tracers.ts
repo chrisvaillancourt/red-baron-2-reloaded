@@ -5,15 +5,15 @@
  * camera's recent motion (see update()).
  */
 import {
-  CustomBlending,
   DoubleSide,
+  CustomBlending,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
   Float32BufferAttribute,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Matrix4,
   Mesh,
-  OneFactor,
-  OneMinusSrcAlphaFactor,
   Quaternion,
   Vector3,
   type Camera,
@@ -39,7 +39,9 @@ import {
   vec4,
 } from 'three/tsl';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
-import { displayToLinear } from '../nodes/shared';
+
+/** Display values of the tracer's color to what the scene pass stores (see the end of `createTracerMaterial`). */
+const STORED = vec3(0.88, 0.78, 0.3);
 
 /**
  * The tracer material: the WebGL game's tracer shader in TSL. Instanced quads with
@@ -47,9 +49,7 @@ import { displayToLinear } from '../nodes/shared';
  *
  * The WebGL shader wrote display values with no tone map, premultiplied, with an emissive lift (colour × 1.7,
  * clipped by the framebuffer) so a streak glows on dark ground yet stays orange against bright sky and cloud.
- * The renderer now tone-maps everything at the end, so this outputs the linear radiance that tone-maps to those
- * display values (`displayToLinear`): on dark ground a streak shows as before, and its core is bright radiance
- * for the bloom of step 4.
+ * The scene pass stores nearly display values, so this lays the same color over what the pass holds.
  */
 function createTracerMaterial(): MeshBasicNodeMaterial {
   const start = attribute<'vec3'>('iStart', 'vec3');
@@ -99,9 +99,12 @@ function createTracerMaterial(): MeshBasicNodeMaterial {
     .mul(heat)
     .toVar();
   const col = mix(vec3(1.0, 0.45, 0.12), vec3(1.0, 0.92, 0.6), core.mul(positionGeometry.x));
-  // Premultiplied display value of the WebGL shader, then its linear pre-image.
-  mat.colorNode = displayToLinear(col.mul(1.7).mul(a));
+  // The WebGL shader laid `1.7 · a` of the color over `1 − a` of the picture, in display values, and the screen cut off what
+  // passed white. The pass stores nearly display values (post/sceneEncoding.ts), so this does the same on them. STORED was
+  // fitted to the old colors over sky and ground, one to six tracers deep: 0.05 off (rms), where linear light was 0.12.
+  mat.colorNode = col.mul(1.7).mul(a).mul(STORED);
   mat.opacityNode = a;
+  mat.userData.writesStored = true;
   return mat;
 }
 
@@ -147,12 +150,17 @@ export class Tracers {
    *   as it was when the tail point was seen (the eye's persistence), so rounds
    *   smear across the view as you turn: the "hosepipe" that makes your own
    *   tracers readable from the cockpit, where they otherwise converge to a dot.
-   * @param dt Real frame time; 0 (paused) keeps the camera history frozen.
+   * @param dt Real frame time; 0 (paused) keeps the camera history frozen, so an ordinary pause
+   *   shows the streaks exactly as the last frame flown drew them.
+   * @param cameraMoved The camera moves while time stands still (photo mode, a paused replay): it
+   *   is not the eye that saw the history, which would stretch into beams, so no persistence.
    */
-  update(bullets: readonly BulletView[], camera?: Camera, dt = 0): void {
+  update(bullets: readonly BulletView[], camera?: Camera, dt = 0, cameraMoved = false): void {
     const S = this.aStart.array as Float32Array;
     const E = this.aEnd.array as Float32Array;
     const H = this.aHeat.array as Float32Array;
+    // What the eye saw before the camera was moved by hand must not smear when time runs again.
+    if (cameraMoved) this.hist.length = 0;
     if (camera) this.recordCamera(camera, dt);
     let n = 0;
     for (const b of bullets) {
@@ -164,7 +172,7 @@ export class Tracers {
       E[n * 3 + 1] = b.position.y;
       E[n * 3 + 2] = b.position.z;
       tail.set(b.position.x - b.velocity.x * len, b.position.y - b.velocity.y * len, b.position.z - b.velocity.z * len);
-      const m = camera ? this.persistenceMatrix(len) : null;
+      const m = camera && !cameraMoved ? this.persistenceMatrix(len) : null;
       if (m) tail.applyMatrix4(m);
       S[n * 3] = tail.x;
       S[n * 3 + 1] = tail.y;

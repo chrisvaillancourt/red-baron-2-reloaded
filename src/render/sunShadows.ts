@@ -3,7 +3,7 @@
  *
  * - **Near map:** the sun's own shadow (440 m across, `sun.shadow`), drawn in every frame, with everything that casts
  *   a shadow in it, aircraft included. It follows the camera in whole texels, so edges don't crawl as it moves.
- * - **Far map:** the still scenery (trees, houses, hangars), several kilometres across and a few metres a texel. The
+ * - **Far map:** the still scenery (trees, hedgerows, houses, hangars), several kilometres across and a few metres a texel. The
  *   sun doesn't move in a flight and neither does that scenery, so the map is drawn once and kept, and drawn again only
  *   when the camera has moved far enough from its centre, or the scenery in it has changed and has since been still for
  *   half a second, or keeps changing and the last drawing is 150 frames old (`farShadowPlan.ts`). It lands on the same texel grid each time, so a redraw changes nothing
@@ -15,8 +15,8 @@
  * and cloud shadows still dim that light as before (`cloudShadowNodes.ts`).
  *
  * Which objects cast: three draws only `castShadow` objects into a shadow map. The still layers are registered here
- * (`addStill`), with `'all'` for layers whose every mesh casts (trees, houses), or `'flagged'` for layers that mark
- * their casters themselves (the aerodromes' hangars). The far map draws only those; the near map draws them too, and
+ * (`addStill`), with `'all'` for layers whose every mesh casts (woods, hedgerows), or `'flagged'` for layers that mark
+ * their casters themselves (the aerodromes' hangars; the towns' buildings, garden hedges and fruit trees, not their lanes). The far map draws only those; the near map draws them too, and
  * everything else that has `castShadow`.
  */
 import { DirectionalLight, Vector3, type Object3D } from 'three';

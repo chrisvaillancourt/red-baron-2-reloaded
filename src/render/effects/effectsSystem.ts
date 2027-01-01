@@ -1048,8 +1048,15 @@ export class EffectsSystem {
     this.emitAcc.set(ac.id, acc);
   }
 
-  update(dt: number, camera: Camera, world: WorldQuery, bullets: readonly BulletView[], bombs?: readonly BombView[]): void {
-    this.tracers.update(bullets, camera, dt);
+  update(
+    dt: number,
+    camera: Camera,
+    world: WorldQuery,
+    bullets: readonly BulletView[],
+    bombs?: readonly BombView[],
+    cameraMoved = false,
+  ): void {
+    this.tracers.update(bullets, camera, dt, cameraMoved);
     this.bombs.update(world, bombs);
     camera.getWorldPosition(this.camPos);
     // Smoke/fire trails from damaged aircraft (emitted by distance travelled).
@@ -1198,6 +1205,22 @@ export class EffectsSystem {
     this.fireLights.update(dt, this.camPos, !this.simple);
     this.smoke.update(dt, this.wind, camera, true);
     this.glow.update(dt, this.wind, camera, false);
+  }
+
+  /** Nothing left in flight or on the ground (a replay jumping back). */
+  clear(): void {
+    this.smoke.clear();
+    this.glow.clear();
+    this.bombs.clear();
+    this.fires.length = 0;
+    this.debris.length = 0;
+    this.emitAcc.clear();
+    this.lastPos.clear();
+    this.exhaustAcc.clear();
+    this.twist.clear();
+    this.flameAcc.clear();
+    this.flameGap.clear();
+    this.fireLights.clear();
   }
 
   dispose(): void {

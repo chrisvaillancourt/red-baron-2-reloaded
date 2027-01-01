@@ -57,6 +57,11 @@ vi.mock('./townTiles', async (original) => ({
       ruins: none(),
       churches: none(),
       ruinedChurches: none(),
+      barns: none(),
+      hedges: none(),
+      gardenTrees: none(),
+      lanes: none(),
+      plots: none(),
     };
   },
 }));

@@ -13,15 +13,24 @@ import {
   InstancedBufferAttribute,
   InstancedMesh,
   MeshStandardMaterial,
+  PlaneGeometry,
   Vector3,
   type Material,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { FacadeMaterial, RoofTileMaterial } from './facades';
+import { seasonOf } from './environment';
+import { hedgeGeometry, hedgeShadowGeometry } from './hedgeShapes';
+import { logDepthOffset } from './nodes/shared';
 import type { QualityPreset } from './quality';
 import { StillGroup } from './stillGroup';
+import { orchardTreeGeometry, treeMaterial, treeShadowGeometry } from './treeShapes';
+import { SHADOW_ONLY_LAYER } from './sceneryBatches';
 import { buildTownTile, TILE, type InstanceSet, type TownTileData, type TownTileRequest } from './townTiles';
+import { instancedStandIns, warmsWithStandIns } from './prewarm';
 import { WorkerPool } from './workerPool';
+import { terrainHeightAt } from '../world/terrain';
 
 function rng(seed: number): () => number {
   let s = seed >>> 0 || 1;
@@ -136,6 +145,8 @@ function churchGeometry(): BufferGeometry {
 interface Tile {
   key: string;
   group: Group;
+  /** Lanes, garden hedges and fruit trees: drawn only near the camera. */
+  detail: Group;
   built: boolean;
   /** The pool is building it. */
   requested: boolean;
@@ -158,26 +169,42 @@ export class TownLayer {
   private readonly churchMat = new MeshStandardMaterial({ roughness: 0.9, vertexColors: true });
   /** Ruins share the wall look without windows (their walls are broken stubs). */
   private readonly ruinMat = new MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
-  /**
-   * A hidden, empty stand-in of each kind of mesh a tile can hold (geometry, material, instance colours, shadows),
-   * so that warming up the shaders (`prewarm.ts`) builds every pipeline the tiles can need. Without them, a tile
-   * that came in flight with the first church or ruined church in range built its pipelines in a frame of the
-   * flight: three on Low in the perf check's fight.
-   * They are ordinary hidden children, not `warmsWithStandIns`: prewarm still reveals the tiles too, as before, since
-   * with only the stand-ins Medium and High built one ruin pipeline in flight, for a cause not yet found.
-   */
-  private readonly standIns: InstancedMesh[] = [];
+  private readonly hedgeGeo = hedgeGeometry();
+  private readonly fruitGeo = orchardTreeGeometry();
+  /** What garden hedges and fruit trees cast in the sun's shadow maps in their place: a few triangles, not ~100–200. */
+  private readonly hedgeShadowGeo = hedgeShadowGeometry();
+  private readonly fruitShadowGeo = treeShadowGeometry('orchard');
+  /** Fruit trees are the tree layer's trees, in its material, bare in winter. */
+  private readonly fruitLook = treeMaterial();
+  private readonly laneGeo = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2).deleteAttribute('uv');
+  /** Hedges: shaded by their vertex colours, toned by the instance colour. */
+  private readonly greenMat = new MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: true });
+  private readonly laneMat = logDepthOffset(
+    new MeshStandardNodeMaterial({
+      roughness: 0.95,
+      metalness: 0,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    }),
+    0.002,
+  );
 
   /** Lit materials, for renderer-wide shading such as cloud shadows. */
   litMaterials(): Material[] {
-    return [this.wallMat, this.roofMat, this.churchMat, this.ruinMat];
+    return [this.wallMat, this.roofMat, this.churchMat, this.ruinMat, this.greenMat, this.laneMat, this.fruitLook.material];
   }
   private date: string;
   /** Tile placement runs in a worker: a city tile takes longer than a frame has to spare. */
   private readonly pool: WorkerPool<Tile, TownTileRequest, TownTileData>;
 
-  /** Tiles in range still waiting to be built (for loading screens). */
+  /** Tiles in range still waiting to be built. */
   pendingCount = 0;
+  /**
+   * Those of them with ground within the preset's `townDetailDistance` of the camera, which a loading screen waits
+   * for. The rest stream in during the first seconds of flight, nearest first: a city tile takes up to 0.2 s.
+   */
+  nearPendingCount = 0;
   private readonly checkedAt = new Vector3(Infinity, 0, 0);
   /** Diagnostics: worst main-thread tile build/upload since last read. */
   buildMaxMs = 0;
@@ -187,21 +214,35 @@ export class TownLayer {
     private readonly q: QualityPreset,
   ) {
     this.date = date;
+    this.fruitLook.setSeason(seasonOf(date).name);
     this.group.name = 'towns';
-    // Two of each: three reads instance matrices from a uniform buffer while they fit its limit (1,024 at WebGPU's
-    // default 64 KiB) and from vertex attributes beyond (`Instance.js`), a different shader. A front-line tile on
-    // Medium and High holds more ruins than that: with one small stand-in, its ruins built a pipeline in flight.
-    for (const [geo, mat, colors, shadows] of this.kinds())
-      for (const room of [1, 2048]) {
-        const m = new InstancedMesh(geo, mat, room);
-        if (colors) m.setColorAt(0, new Color(1, 1, 1));
-        m.count = 0;
-        m.visible = false;
-        m.receiveShadow = shadows;
-        m.name = 'stand-in';
-        this.standIns.push(m);
-        this.group.add(m);
+    // Hidden, empty stand-ins for each way addTile draws (geometry, material, shadows, colours): warming up the
+    // shaders (prewarm.ts) draws these instead of every tile, whose hidden gardens and lanes would be millions of
+    // triangles, and finds every program before any tile has come.
+    // Stand-ins cast as their kind does, and the shadow-only shapes sit on their layer, so that the shadow maps'
+    // pipelines are warmed too.
+    const standIns: InstancedMesh[] = [];
+    for (const [geo, mat, shadows, colors, casts] of [
+      [this.wallGeo, this.wallMat, true, true, true],
+      [this.roofGeo, this.roofMat, true, true, true],
+      [this.ruinGeo, this.ruinMat, true, true, true],
+      [this.churchGeo, this.churchMat, false, false, true],
+      [this.ruinGeo, this.ruinMat, false, true, true],
+      [this.wallGeo, this.ruinMat, true, true, true],
+      [this.hedgeGeo, this.greenMat, true, true, false],
+      [this.fruitGeo, this.fruitLook.material, true, true, false],
+      [this.laneGeo, this.laneMat, true, true, false],
+      [this.hedgeShadowGeo, this.greenMat, false, true, 'proxy'],
+      [this.fruitShadowGeo, this.fruitLook.material, false, true, 'proxy'],
+    ] as const) {
+      for (const m of instancedStandIns(geo, mat, { receiveShadow: shadows, colors })) {
+        m.castShadow = casts !== false;
+        if (casts === 'proxy') m.layers.set(SHADOW_ONLY_LAYER);
+        standIns.push(m);
       }
+    }
+    this.group.add(...standIns);
+    warmsWithStandIns(this.group, standIns);
     this.pool = new WorkerPool({
       name: 'towns',
       workers: 1,
@@ -220,6 +261,7 @@ export class TownLayer {
 
   setDate(date: string): void {
     this.date = date;
+    this.fruitLook.setSeason(seasonOf(date).name);
     this.pool.abandon();
     for (const t of this.tiles.values()) this.clearTile(t);
     this.tiles.clear();
@@ -248,7 +290,15 @@ export class TownLayer {
         const key = `${ix},${iz}`;
         let t = this.tiles.get(key);
         if (!t) {
-          t = { key, group: new Group(), built: false, requested: false, cx: (ix + 0.5) * TILE, cz: (iz + 0.5) * TILE };
+          t = {
+            key,
+            group: new Group(),
+            detail: Object.assign(new Group(), { name: 'detail' }),
+            built: false,
+            requested: false,
+            cx: (ix + 0.5) * TILE,
+            cz: (iz + 0.5) * TILE,
+          };
           this.tiles.set(key, t);
         }
         wanted.push(t);
@@ -258,9 +308,14 @@ export class TownLayer {
     this.pool.start(wanted.filter((t) => !t.built && !t.requested));
     this.buildMaxMs = Math.max(this.buildMaxMs, performance.now() - t0);
     this.pendingCount = wanted.reduce((n, t) => n + (t.built ? 0 : 1), 0);
+    this.nearPendingCount = wanted.reduce(
+      (n, t) => n + (!t.built && Math.hypot(t.cx - cam.x, t.cz - cam.z) - TILE * 0.71 < this.q.townDetailDistance ? 1 : 0),
+      0,
+    );
     // Release tiles left behind. Wanted tiles have centres within R + TILE/2 of
     // the camera on each axis; the extra margin stops edge tiles thrashing.
     const keep = R + TILE * 2;
+    const agl = cam.y - terrainHeightAt(cam.x, cam.z);
     for (const [key, t] of this.tiles) {
       if (Math.max(Math.abs(t.cx - cam.x), Math.abs(t.cz - cam.z)) > keep) {
         // A late result finds no tile and is dropped (see onTile).
@@ -270,6 +325,8 @@ export class TownLayer {
       }
       const d = Math.max(0, Math.hypot(t.cx - cam.x, t.cz - cam.z) - TILE * 0.71);
       t.group.visible = t.built && d < R;
+      // Lanes and gardens: near the tile (by preset) and below 2,500 m.
+      t.detail.visible = d < this.q.townDetailDistance && agl < 2500;
     }
   }
 
@@ -283,36 +340,56 @@ export class TownLayer {
     this.buildMaxMs = Math.max(this.buildMaxMs, performance.now() - tb);
   }
 
-  /** What a tile holds, in the order of its sets: geometry, material, instance colours, receives shadows. */
-  private kinds(): [BufferGeometry, Material, boolean, boolean][] {
-    return [
-      [this.wallGeo, this.wallMat, true, true],
-      [this.roofGeo, this.roofMat, true, true],
-      [this.ruinGeo, this.ruinMat, true, true],
-      [this.churchGeo, this.churchMat, false, false],
-      [this.ruinGeo, this.ruinMat, false, false],
-    ];
-  }
-
   private addTile(t: Tile, d: TownTileData): void {
     t.built = true;
-    const add = (geo: BufferGeometry, mat: Material, s: InstanceSet, shadows: boolean) => {
+    // Houses, barns, churches and ruins cast in both sun shadow maps (sunShadows.ts, `'flagged'`); garden hedges
+    // and fruit trees cast a simpler shape on the shadow-only layer, sharing their instances; lanes and plots
+    // lie flat and cast nothing.
+    const add = (
+      geo: BufferGeometry,
+      mat: Material,
+      s: InstanceSet,
+      shadows: boolean,
+      into = t.group,
+      caster: BufferGeometry | boolean = true,
+    ) => {
       if (!s.n) return;
       const im = new InstancedMesh(geo, mat, s.n);
       im.instanceMatrix.array.set(s.m);
       if (s.c) im.instanceColor = new InstancedBufferAttribute(s.c, 3);
       im.computeBoundingSphere();
       im.receiveShadow = shadows;
-      t.group.add(im);
+      im.castShadow = caster === true;
+      into.add(im);
+      if (typeof caster === 'boolean') return;
+      const sh = new InstancedMesh(caster, mat, s.n);
+      sh.instanceMatrix = im.instanceMatrix;
+      sh.instanceColor = im.instanceColor;
+      sh.boundingSphere = im.boundingSphere;
+      sh.layers.set(SHADOW_ONLY_LAYER);
+      sh.castShadow = true;
+      sh.name = 'shadow';
+      into.add(sh);
     };
-    const sets = [d.walls, d.roofs, d.ruins, d.churches, d.ruinedChurches];
-    this.kinds().forEach(([geo, mat, , shadows], i) => add(geo, mat, sets[i], shadows));
+    add(this.wallGeo, this.wallMat, d.walls, true);
+    add(this.roofGeo, this.roofMat, d.roofs, true);
+    add(this.ruinGeo, this.ruinMat, d.ruins, true);
+    add(this.churchGeo, this.churchMat, d.churches, false);
+    add(this.ruinGeo, this.ruinMat, d.ruinedChurches, false);
+    // Barns and sheds have plain walls, like the ruins.
+    add(this.wallGeo, this.ruinMat, d.barns, true);
+    add(this.hedgeGeo, this.greenMat, d.hedges, true, t.detail, this.hedgeShadowGeo);
+    add(this.fruitGeo, this.fruitLook.material, d.gardenTrees, true, t.detail, this.fruitShadowGeo);
+    add(this.laneGeo, this.laneMat, d.plots, true, t.detail, false);
+    add(this.laneGeo, this.laneMat, d.lanes, true, t.detail, false);
+    t.detail.visible = false;
+    t.group.add(t.detail);
     this.group.add(t.group);
   }
 
   dispose(): void {
     this.pool.dispose();
-    for (const m of this.standIns) m.dispose();
     this.pendingCount = 0;
+    this.nearPendingCount = 0;
   }
 }

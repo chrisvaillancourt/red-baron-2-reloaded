@@ -151,6 +151,14 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
           ),
         ),
         h('hr', { class: 'rule double' }),
+        // Said first, so the player knows why the flight stopped where it did.
+        result.graphicsLost
+          ? h(
+              'p',
+              { class: 'typed muted graphics-lost' },
+              'The graphics device failed and could not be restarted, so the flight ended here. Its result stands.',
+            )
+          : null,
         h(
           'div',
           { class: 'report-body' },
@@ -217,7 +225,7 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
               )
             : null,
         ),
-        h('div', { class: 'report-foot' }, playtestStrip(), continueBtn()),
+        h('div', { class: 'report-foot' }, playtestStrip(), h('div', { class: 'report-actions' }, watchBtn(), continueBtn())),
       );
     },
   });
@@ -465,6 +473,16 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
   const typing: number[] = [];
   const stage = h('div', { class: 'debrief' });
   const glow = h('div', { class: 'glow-rays' });
+
+  /** The flight again, from its tape (src/game/replay); none when there is no tape. */
+  function watchBtn(): HTMLButtonElement | null {
+    if (!ctx.canWatch()) return null;
+    return h(
+      'button',
+      { class: 'btn', type: 'button', 'data-testid': 'watch-flight', onClick: () => void ctx.watch() },
+      'Watch the flight',
+    );
+  }
 
   function continueBtn(light = false, label?: string): HTMLButtonElement {
     const last = index >= pages.length - 1;

@@ -104,7 +104,7 @@ describe('aircraft GLB models', () => {
       for (const m of ['Livery_Fuselage', 'Livery_WingTop', 'Livery_WingBottom', 'Livery_Tail', 'Metal', 'Wood'])
         expect(mats.has(m), m).toBe(true);
       expect(tris).toBeGreaterThan(3000);
-      expect(tris).toBeLessThan(12000);
+      expect(tris).toBeLessThan(24000); // about three times the 2026 models at most (docs/models.md)
 
       // Body frame: nose toward -Z, tail toward +Z, up +Y, span along X.
       root.updateMatrixWorld(true);

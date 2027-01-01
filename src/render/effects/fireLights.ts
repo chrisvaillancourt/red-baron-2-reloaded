@@ -41,6 +41,7 @@ interface Flash {
 const MAX_SOURCES = 64;
 const MAX_FLASHES = 48;
 const FAR = -1e5;
+const ANY_CAMERA = new Vector3();
 
 export class FireLights {
   readonly group = new Group();
@@ -191,6 +192,13 @@ export class FireLights {
       }
     }
     this.n = 0;
+  }
+
+  /** Put every fire and flash out at once (a replay jumping): the lights go dark and the smoke stops glowing. */
+  clear(): void {
+    this.flashes.length = 0;
+    this.n = 0;
+    this.update(0, ANY_CAMERA, false);
   }
 
   dispose(): void {

@@ -44,6 +44,8 @@ renderer.shadowMap.type = PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new Scene();
+// Offered by name (window.__hangar.scene): three/webgpu makes scenes of its own before this one.
+scene.name = 'Hangar';
 scene.background = new Color(0x9fb7cf);
 scene.fog = new Fog(0x9fb7cf, 60, 400);
 const pmrem = new PMREMGenerator(renderer);
@@ -374,6 +376,7 @@ declare global {
   }
 }
 window.__hangar = {
+  scene,
   async show(id: AircraftId, livery = 'Default', opts: Partial<typeof state> = {}) {
     state.id = id;
     state.livery = livery;
@@ -393,9 +396,21 @@ window.__hangar = {
     scene.background = new Color(0xff00ff);
     scene.fog = null;
   },
+  /** Hide the control panel (or show it again), for pictures of the aircraft alone. */
+  hideUi(hide = true) {
+    document.getElementById('ui')!.style.display = hide ? 'none' : '';
+  },
   /** No haze, to look at an aircraft hundreds of metres away (the distant version, distant.ts). */
   clearFog() {
     scene.fog = null;
+  },
+  /** Move the sun (a direction toward it) and set its strength, to compare the same shot in another light. */
+  setSun(toward: [number, number, number], intensity = 2.6) {
+    sun.position
+      .set(...toward)
+      .normalize()
+      .multiplyScalar(24);
+    sun.intensity = intensity;
   },
   async set(opts: Partial<typeof state>) {
     const oldQuality = state.quality;

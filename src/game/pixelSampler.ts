@@ -41,7 +41,9 @@ let small: HTMLCanvasElement | null = null;
  * on both of WebGPURenderer's backends while the frame is current (same task as the draw), and
  * nearest-neighbor scaling picks single pixels, as the old per-pixel readPixels did.
  */
-function read(canvas: HTMLCanvasElement): PixelStats {
+export function read(canvas: HTMLCanvasElement): PixelStats {
+  // A picture nobody can see is no picture: a canvas out of the page, of no size, transparent, or under an opaque one.
+  if (!shownInPage(canvas)) return { distinctColors: 0, nonBlack: 0, total: GRID * GRID };
   small ??= Object.assign(document.createElement('canvas'), { width: GRID, height: GRID });
   const ctx = small.getContext('2d', { willReadFrequently: true })!;
   ctx.imageSmoothingEnabled = false;
@@ -58,4 +60,13 @@ function read(canvas: HTMLCanvasElement): PixelStats {
     if (r + g + b > 24) nonBlack++;
   }
   return { distinctColors: colors.size, nonBlack, total: GRID * GRID };
+}
+/** Whether `canvas` is in the page, has a size, is not hidden or transparent, and no opaque canvas lies over it. */
+export function shownInPage(canvas: HTMLCanvasElement): boolean {
+  if (!canvas.isConnected || canvas.clientWidth === 0 || canvas.clientHeight === 0) return false;
+  if (!canvas.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+  for (let c = canvas.nextElementSibling; c; c = c.nextElementSibling) {
+    if (c instanceof HTMLCanvasElement && c.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+  }
+  return true;
 }

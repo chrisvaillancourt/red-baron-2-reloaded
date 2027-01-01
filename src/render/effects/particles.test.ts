@@ -26,6 +26,16 @@ function rows(p: ParticlePool): { x: number; size: number; r: number; stretch: n
 }
 
 describe('ParticlePool', () => {
+  it('clear drops every particle, and spawning starts again from none (a replay jumping back)', () => {
+    const p = new ParticlePool(100, false);
+    spawnRow(p);
+    p.clear();
+    expect(p.count).toBe(0);
+    expect((p.mesh.geometry as unknown as { instanceCount: number }).instanceCount).toBe(0);
+    spawnRow(p);
+    expect(p.count).toBe(10);
+  });
+
   it('removes dead particles without tearing attribute rows', () => {
     const p = new ParticlePool(100, false);
     spawnRow(p);

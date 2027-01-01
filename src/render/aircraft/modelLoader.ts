@@ -3,7 +3,7 @@
  * clones (shared geometry); materials are assigned per instance by the
  * visual. Falls back to a procedural model if the GLB can't be loaded.
  */
-import type { Object3D } from 'three';
+import { BufferAttribute, type Mesh, type Object3D } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { AircraftId, AircraftSpec } from '../../core/types';
 import { getAircraft } from '../../data/aircraft';
@@ -19,6 +19,30 @@ function findRoot(scene: Object3D, id: string): Object3D {
   return scene.getObjectByName(`Aircraft_${id}`) ?? scene.children[0] ?? scene;
 }
 
+/**
+ * The GLBs store normals as signed bytes (KHR_mesh_quantization, tools/blender/quantize-normals.mjs), to
+ * download less. Turn them back into floats, so that merging, damage and the distant version see what
+ * they saw before.
+ */
+export function dequantizeNormals(root: Object3D): void {
+  root.traverse((o) => {
+    const g = (o as Mesh).isMesh ? (o as Mesh).geometry : null;
+    const n = g?.getAttribute('normal');
+    if (!g || !n || (!('isInterleavedBufferAttribute' in n) && n.array instanceof Float32Array)) return;
+    const out = new Float32Array(n.count * 3);
+    for (let i = 0; i < n.count; i++) {
+      const x = n.getX(i),
+        y = n.getY(i),
+        z = n.getZ(i);
+      const l = Math.hypot(x, y, z) || 1;
+      out[i * 3] = x / l;
+      out[i * 3 + 1] = y / l;
+      out[i * 3 + 2] = z / l;
+    }
+    g.setAttribute('normal', new BufferAttribute(out, 3));
+  });
+}
+
 export function loadTemplate(spec: AircraftSpec): Promise<Object3D> {
   let p = templates.get(spec.id);
   if (!p) {
@@ -28,6 +52,7 @@ export function loadTemplate(spec: AircraftSpec): Promise<Object3D> {
       .then((gltf) => {
         const root = findRoot(gltf.scene, spec.id);
         root.removeFromParent();
+        dequantizeNormals(root);
         root.updateMatrixWorld(true);
         bakeFixedParts(root);
         return root;

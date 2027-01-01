@@ -33,4 +33,20 @@ describe('FireLights', () => {
     fl.update(1 / 60, cam, true);
     expect(fl.lights.every((l) => l.intensity === 0)).toBe(true);
   });
+
+  it('puts every light and flash out at once with clear(), as a replay jumping needs', () => {
+    const lighting = createSmokeLighting();
+    const fl = new FireLights(2, lighting);
+    const cam = new Vector3();
+    fl.flash(new Vector3(5, 0, 0), 1000, 50, 2, [1, 0.5, 0.2]);
+    fl.add(10, 0, 0, 100, 40, [1, 0.5, 0.2], 2);
+    fl.update(1 / 60, cam, true);
+    expect(fl.lights.some((l) => l.intensity > 0)).toBe(true);
+    fl.clear();
+    expect(fl.lights.every((l) => l.intensity === 0)).toBe(true);
+    for (const c of lighting.fireCol) expect(c.x).toBe(0);
+    // The flash, with most of its life left, does not come back next frame.
+    fl.update(1 / 60, cam, true);
+    expect(fl.lights.every((l) => l.intensity === 0)).toBe(true);
+  });
 });

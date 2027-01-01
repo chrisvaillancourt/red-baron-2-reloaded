@@ -345,7 +345,8 @@ export const SCENES = [
       const h = window.__hangar;
       await h.show('sopwith_camel', 'Default', { turntable: false, animationTime: 0, flying: true, damage: 0 });
       h.setCamera([5.5, 4.6, -5.5], [0, 3.5, 0]);
-      const scene = window.__compareScene;
+      // The page's own scene where it offers it; an older build's first scene otherwise.
+      const scene = h.scene ?? window.__compareScene;
       const sun = scene.children.find((c) => c.isDirectionalLight);
       const below = new sun.constructor(0xfff1dc, 1.6);
       below.position.set(-10, -16, -6);

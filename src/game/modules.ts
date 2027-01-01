@@ -47,6 +47,11 @@ export function createLazyFlightLauncher(menu: MenuModules, audio: AudioEngine):
       }
       return launcher.fly(mission, settings, container);
     },
+    // Only a flight flown this visit has a tape, and flying loaded the flight code.
+    replay: {
+      available: () => launcher?.replay?.available() ?? false,
+      watch: (settings, container) => launcher?.replay?.watch(settings, container) ?? Promise.resolve(),
+    },
   };
 }
 

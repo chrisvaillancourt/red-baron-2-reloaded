@@ -1,0 +1,188 @@
+/* The replay bar and photo mode: the paper of the HUD's cards (src/ui/hud/hud.css), in a strip along the foot. */
+/* The flight's screens sit outside the menus' .rb-ui, where these are set (src/ui/styles/ui.css). */
+.rb-replay,
+.rb-photo {
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  --font-type: 'American Typewriter', 'Courier Prime', 'Courier New', Courier, monospace;
+}
+.rb-replay[hidden],
+.rb-photo[hidden] {
+  display: none;
+}
+.rb-replay-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #efe6cf;
+  font:
+    18px Georgia,
+    serif;
+  background: #000;
+  z-index: 2;
+}
+.rb-replay {
+  position: absolute;
+  left: max(0.6em, env(safe-area-inset-left));
+  right: max(0.6em, env(safe-area-inset-right));
+  bottom: max(0.6em, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 0.45em;
+  padding: 0.6em 0.8em;
+  color: #2a2118;
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .32 0 0 0 0 .22 0 0 0 0 .1 0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
+    linear-gradient(170deg, #f1e7cf, #e2d4b3);
+  box-shadow:
+    inset 0 0 2em rgba(120, 82, 34, 0.35),
+    0 0.5em 1.5em rgba(0, 0, 0, 0.55);
+  border-radius: 2px;
+  font-family: var(--font-type);
+  font-size: 14px;
+  z-index: 3;
+}
+.rb-replay-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45em;
+}
+.rb-replay-group {
+  display: flex;
+  align-items: center;
+  gap: 0.25em;
+}
+.rb-replay button,
+.rb-photo button {
+  appearance: none;
+  font: inherit;
+  font-family: var(--font-display);
+  font-variant: small-caps;
+  letter-spacing: 0.08em;
+  font-weight: 600;
+  padding: 0.3em 0.7em;
+  min-height: 2.2em;
+  border: 2px solid #2a2118;
+  border-radius: 3px;
+  background: transparent;
+  color: #2a2118;
+  cursor: pointer;
+}
+.rb-replay button.primary,
+.rb-replay button[aria-pressed='true'],
+.rb-photo button[aria-pressed='true'] {
+  background: #2a2118;
+  color: #f1e7cf;
+}
+.rb-replay button:hover,
+.rb-replay button:focus-visible,
+.rb-replay button.nav-focus,
+.rb-replay input:focus-visible,
+.rb-replay input.nav-focus,
+.rb-photo input:focus-visible,
+.rb-photo input.nav-focus {
+  outline: 3px solid #f2c75c;
+  outline-offset: 2px;
+}
+.rb-replay-track {
+  position: relative;
+  flex: 1 1 12em;
+  min-width: 8em;
+  height: 2.2em;
+  display: flex;
+  align-items: center;
+}
+.rb-replay-range,
+.rb-photo input[type='range'] {
+  width: 100%;
+  accent-color: #2a2118;
+  margin: 0;
+}
+.rb-replay-marks {
+  position: absolute;
+  left: 0.5em;
+  right: 0.5em;
+  bottom: 0;
+  height: 0.6em;
+  pointer-events: none;
+}
+.rb-mark {
+  position: absolute;
+  bottom: 0;
+  width: 3px;
+  height: 0.6em;
+  margin-left: -1px;
+}
+.rb-mark-hit {
+  background: #27406e;
+}
+.rb-mark-kill {
+  background: #2f5d34;
+  height: 0.9em;
+}
+.rb-mark-loss {
+  background: #a8262c;
+  height: 0.9em;
+}
+.rb-replay-time {
+  font-variant-numeric: tabular-nums;
+  min-width: 7.5em;
+  text-align: right;
+}
+.rb-replay-focus {
+  min-width: 10em;
+  max-width: 18em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+}
+.hud-card.rb-photo {
+  position: absolute;
+  top: max(0.8em, env(safe-area-inset-top));
+  right: max(0.8em, env(safe-area-inset-right));
+  width: min(17em, 80vw);
+  padding: 1em 1.2em;
+  z-index: 3;
+}
+.rb-photo h2 {
+  font-size: 1.2em;
+}
+.rb-photo-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2em;
+  margin-bottom: 0.7em;
+  font-size: 0.9em;
+}
+.hud-card .rb-photo-views {
+  margin-bottom: 0.8em;
+  justify-content: center;
+}
+.rb-photo-hint {
+  margin: 0.8em 0 0;
+  font-size: 0.75em;
+  opacity: 0.8;
+}
+@media (max-width: 700px) {
+  .rb-replay {
+    font-size: 12px;
+    padding: 0.5em;
+  }
+  .rb-replay-focus {
+    min-width: 6em;
+    max-width: 10em;
+  }
+  .hud-card.rb-photo {
+    top: auto;
+    bottom: max(0.6em, env(safe-area-inset-bottom));
+    right: max(0.6em, env(safe-area-inset-right));
+    left: max(0.6em, env(safe-area-inset-left));
+    width: auto;
+  }
+  .rb-photo-hint {
+    display: none;
+  }
+}
