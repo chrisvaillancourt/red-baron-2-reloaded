@@ -298,7 +298,13 @@ export class WorldRendererImpl implements WorldRenderer {
     // Haze is a little greyer/brighter than the clear-sky horizon.
     const grey = (disp[0] + disp[1] + disp[2]) / 3;
     const hz = 0.12 + 0.24 * Math.min(1, 25_000 / weather.visibilityM);
-    this.fogDisplay.setRGB(disp[0] + (grey - disp[0]) * hz, disp[1] + (grey - disp[1]) * hz, disp[2] + (grey - disp[2]) * hz);
+    // Under an overcast the haze is in the deck's shade: the sky's horizon colour made it a bright band below the deck.
+    const shade = 1 - 0.28 * overcast;
+    this.fogDisplay.setRGB(
+      (disp[0] + (grey - disp[0]) * hz) * shade,
+      (disp[1] + (grey - disp[1]) * hz) * shade,
+      (disp[2] + (grey - disp[2]) * hz) * shade,
+    );
     const fog = this.scene.fog as FogExp2;
     // three encodes fog.color (linear) to the output space before mixing; our display-space value must be decoded.
     fog.color.setRGB(this.fogDisplay.r, this.fogDisplay.g, this.fogDisplay.b, SRGBColorSpace);
