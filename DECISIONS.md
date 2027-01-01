@@ -1917,3 +1917,19 @@ drawing every frame, and 77 s drawing on demand.
   4.1 minutes, drawing every frame at full graphics, against 4.9 on six Linux machines drawing on demand. But only five Mac jobs
   run at once, and about half of the pull request runs so far started while another's was still going, so they would
   queue. One of three trial runs also waited five minutes for a machine.
+
+## D-140 — A merge that can't change the game doesn't deploy
+
+Amends D-072, which deployed on every push. Of the 88 deploys after the first, up to 2027-01-01, 33 changed nothing
+the site is built from. Agents worked around that: they left known mistakes in the docs for a later merge, and stopped to ask before merging tools and notes.
+
+- **The deploy job compares `main` with the live commit** (`tools/dev/site-changed.mjs`) and publishes only if a file the site is
+  built from differs. The checks and the build still run on every push.
+- **It compares with what is live, not with the previous push.** GitHub cancels a run when another merge follows within
+  seconds, so a game change can reach the site only through the next merge's deploy, and that one may be docs.
+- **When in doubt it deploys.** Only listed files are ignored: docs, tests, tools and lint settings. Anything new counts, and so does `deploy.yml`, which builds the site.
+  If the live commit can't be found, it publishes. A test builds the game and checks that every file it reads counts.
+- **`paths-ignore` on the workflow was rejected:** it looks only at the push itself, and `main` would go unchecked after a docs merge.
+- **Checked on real merges:** five that touched only docs, tests or tools (#54, #55, #56, #61 and #62) each built the same
+  files as the merge before them, once the build's time and commit stamps were held fixed.
+- **To publish anyway,** run the deploy job again from its page on GitHub.
