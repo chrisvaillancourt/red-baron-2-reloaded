@@ -241,8 +241,11 @@ describe('damage on the distant version', () => {
     }
     expect(upper).toBeGreaterThan(100);
     expect(lowerLeft).toBeGreaterThan(100);
+    const uploads = () => (far.mesh.geometry.getIndex() as unknown as { version: number }).version;
+    const sent = uploads();
     far.drop('leftWing');
     expect(far.drawnTriangles).toBe(all - upper);
+    expect(uploads(), 'the new index is sent to the graphics card').toBeGreaterThan(sent);
     const index = far.mesh.geometry.getIndex()!;
     for (let i = 0; i < far.drawnTriangles * 3; i += 3) expect(shape.part[index.getX(i) / 3]).not.toBe(1);
     far.drop('tail');
@@ -251,6 +254,25 @@ describe('damage on the distant version', () => {
 });
 
 describe('livery colors', () => {
+  it('converts an sRGB texture to linear light, and leaves a linear one', async () => {
+    const shape = buildDistantShape(await template('sopwith_camel'));
+    // Mid grey: 128 in sRGB is about 0.216 in linear light.
+    const grey = (space: typeof SRGBColorSpace | '') => {
+      const tex = new DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+      tex.colorSpace = space;
+      const far = new DistantAircraft(
+        shape,
+        (s) => ({ color: new Color(1, 1, 1), map: s.name.startsWith('Livery_') ? tex : null, chars: false }),
+        material,
+      );
+      const t = [...shape.source.keys()].find((i) => shape.sources[shape.source[i]].name.startsWith('Livery_'))!;
+      return far.mesh.geometry.getAttribute('color').getX(t * 3);
+    };
+    expect(grey(SRGBColorSpace)).toBeCloseTo(new Color().setRGB(128 / 255, 0, 0, SRGBColorSpace).r, 5);
+    expect(grey(SRGBColorSpace)).toBeCloseTo(0.216, 2);
+    expect(grey('')).toBeCloseTo(128 / 255, 5);
+  });
+
   it('takes each triangle its texture color, in linear light', async () => {
     const shape = buildDistantShape(await template('sopwith_camel'));
     // Left half red, right half blue.
