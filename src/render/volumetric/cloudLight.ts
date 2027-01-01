@@ -15,6 +15,11 @@ export const SKY_REACH = 0.3;
 export const LIGHT_EXTINCTION = 1.7;
 /** Sky and bounce light's share: less, so a shaded side is grey-blue beside a sunlit one. */
 export const AMBIENT = 0.75;
+/**
+ * The overcast deck's light, as a multiple of what the heaps' model gives it: without it the deck was a dark, stormy grey
+ * (mean luminance 0.12 in the `overcast` compare scene against the live game's 0.26). A multiple keeps its cells' contrast.
+ */
+export const DECK_LIGHT = 2.2;
 /** How deep a crease between bulges is fully in shade (m of inward push), and how much of the sky and bounce light it keeps there. */
 export const CREASE_M = 30;
 export const CREASE_SHADE = 0.45;

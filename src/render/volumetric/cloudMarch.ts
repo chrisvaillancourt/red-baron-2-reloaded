@@ -46,7 +46,18 @@ import {
 } from 'three/tsl';
 import { NodeMaterial, type Node } from 'three/webgpu';
 import { hazeGround, hazeScaleHeight } from '../haze';
-import { AMBIENT, CREASE_M, CREASE_SHADE, DIFFUSE_GAIN, FORWARD_POWER, LIGHT_EXTINCTION, SIGMA, SKY_REACH, SUN_GAIN } from './cloudLight';
+import {
+  AMBIENT,
+  CREASE_M,
+  CREASE_SHADE,
+  DECK_LIGHT,
+  DIFFUSE_GAIN,
+  FORWARD_POWER,
+  LIGHT_EXTINCTION,
+  SIGMA,
+  SKY_REACH,
+  SUN_GAIN,
+} from './cloudLight';
 import { NEAR_BULGES_M, SLAB_ROLL, SLAB_SLOPE, auxAt, cloudDensity, mapAt, slabSpan, type ShapeUniforms } from './cloudShape';
 
 type F = Node<'float'>;
@@ -82,7 +93,7 @@ export function createMarchUniforms() {
     skyAnti: uniform(new Vector3(0.4, 0.45, 0.5)),
     ground: uniform(new Vector3(0.05, 0.06, 0.04)),
     /** Light of the overcast deck's samples, a share of what the heaps' light model gives (DECK_LIGHT). */
-    deckLight: uniform(1),
+    deckLight: uniform(DECK_LIGHT),
   };
 }
 export type MarchUniforms = ReturnType<typeof createMarchUniforms>;

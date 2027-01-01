@@ -190,7 +190,8 @@ no shader reads anything of them: the veil and the haze's shafts are left out wh
   the maps, so this needs no samples of its own), by sunlight diffused down through the cloud above (about
   1 / (1 + 0.11 τ) of it, brighter toward the sun's place; in a heap only where there is cloud above, as under a base: on a top
   or a side facing away from the sun it made the shade nearly as bright as the light; in the overcast the sample's own cell, half and half with the slab's mean, stands for the cloud above,
-  so dense cells have dark bellies and thin places glow), and by grey bounce light from the ground; in a crease between
+  so dense cells have dark bellies and thin places glow, and the deck's light is `DECK_LIGHT` (2.2) times the model's, which left it a
+  dark, stormy grey beside the live game's pale deck), and by grey bounce light from the ground; in a crease between
   bulges (where they push the surface in, fully at 30 m) the sky and bounce light drop to 45 %, so the creases are soft
   grey-blue between bright bulges. Sky and bounce light count 0.75 (`AMBIENT`), the sun 4.2 times the phase. In linear high dynamic
   range. The sun's light is the light above the clouds (the overcast's dimming of the ground's sun is the clouds' own doing);
