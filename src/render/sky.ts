@@ -35,7 +35,7 @@ import {
   vec3,
 } from 'three/tsl';
 import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
-import { hazeColor as sceneHazeColor, hazeMix } from './haze';
+import { hazeColorToward, hazeMix } from './haze';
 
 export const SKY_GAIN = 0.55;
 
@@ -135,7 +135,7 @@ export function createSkyMaterial(skyGain: number): SkyMaterial {
 
     // Haze toward the horizon and below it (ground beyond the far plane).
     const haze = float(1).sub(smoothstep(-0.01, u.hazeBand, direction.y));
-    const inView = hazeMix(linear, sceneHazeColor.rgb, haze);
+    const inView = hazeMix(linear, hazeColorToward(direction), haze);
     const inEnvironment = mix(linear, u.hazeColor.rgb, haze);
     return select(u.sunDisc.greaterThan(0.5), inView, inEnvironment);
   })();

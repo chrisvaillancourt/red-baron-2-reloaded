@@ -42,7 +42,15 @@ import {
   type DepthMode,
   type RendererBackend,
 } from './gpuRenderer';
-import { displayToLinear, hazeColor, hazeDensity, hazeFogNode } from './haze';
+import {
+  displayToLinear,
+  hazeColor,
+  hazeDensity,
+  hazeFogNode,
+  hazeLocalDensity,
+  hazeSunDir,
+  hazeSunGlow,
+} from './haze';
 import { releaseGpuResources } from './releaseGpu';
 import { PostFx, type PostOverlay } from './post/postFx';
 import { revealEverything } from './prewarm';
@@ -294,6 +302,12 @@ export class WorldRendererImpl implements WorldRenderer {
     const lowSun = Math.min(1, el / 6);
     this.sun.intensity = (0.3 + 2.3 * lowSun) * (1 - 0.75 * overcast);
 
+    // Haze toward the sun: forward scattering, weaker under cloud; shafts deeper at low sun (volumetric presets).
+    hazeSunDir.value.copy(this.sunDirection);
+    hazeSunGlow.value
+      .setRGB(this.sun.color.r, this.sun.color.g, this.sun.color.b)
+      .multiplyScalar(this.sun.intensity * 0.035 * (1 - 0.8 * overcast) * (0.5 + 0.5 * Math.min(1, 12_000 / weather.visibilityM)));
+
     // Image-based ambient from the sky.
     this.renderEnvironment();
     this.scene.environmentIntensity = 0.65 * (1 - 0.3 * overcast) + 0.15;
@@ -388,6 +402,7 @@ export class WorldRendererImpl implements WorldRenderer {
     const fog = this.scene.fog as FogExp2;
     const base = 2.0 / Math.max(2000, this.weather.visibilityM);
     fog.density = base + inside * 0.012;
+    hazeLocalDensity.value = inside * 0.012;
     this.tmpColor.copy(this.fogDisplay).lerp(this.clouds.insideColor, Math.min(1, inside * 1.5));
     fog.color.setRGB(this.tmpColor.r, this.tmpColor.g, this.tmpColor.b, SRGBColorSpace);
     this.syncHaze(this.tmpColor);
@@ -399,7 +414,8 @@ export class WorldRendererImpl implements WorldRenderer {
    * color was a display value, mixed in after tone mapping). scene.fog keeps the display color sRGB-decoded.
    */
   private syncHaze(display: Color = this.fogDisplay): void {
-    hazeDensity.value = (this.scene.fog as FogExp2).density;
+    // The white-out inside a cloud is hazeLocalDensity, which doesn't thin with height.
+    hazeDensity.value = 2.0 / Math.max(2000, this.weather.visibilityM);
     if (display.equals(this.hazeDisplay)) return;
     this.hazeDisplay.copy(display);
     const lin = displayToLinear([display.r, display.g, display.b], this.renderer.toneMappingExposure);
