@@ -2001,8 +2001,10 @@ Step 3 of the plan. The ground pattern is painted into nested square textures ar
 
 - **The terrain chunks are drawn from straight above to paint,** because the land use the pattern needs is on their corners.
 - **Work in each frame is limited:** 96,000 texels and 4 tiles in flight, 360,000 after a jump. Without the limit, single frames of a dive took 25 ms.
-- **Where a level isn't painted yet, the pattern is computed as before.** Reading a coarser level instead was visibly blurred for half a second after a camera cut.
-- **Memory:** about 201 MB on Ultra, 127 MB on High and Medium, 57 MB on Low and phones. `?ground=computed` switches back, for comparison.
+- **The pattern is not in the ground's own shader, not even as a fallback.** It was at first, for places not painted yet and beyond 30 km. On an M3 Max that cost nothing to
+  speak of. On the owner's iPhone the ground then took 28 ms a frame instead of 2, in a view where no pixel used the fallback: 27 frames a second instead of 59. So a level not painted yet gives
+  way to the next coarser one, which leaves the ground close by soft for a moment after a camera cut, and the levels reach 60 km, into the haze.
+- **Memory:** about 226 MB on Ultra, 142 MB on High and Medium, 63 MB on Low and phones. `?ground=computed` switches back, for comparison.
 
 ## D-146 — Still things are refreshed only when they change
 
