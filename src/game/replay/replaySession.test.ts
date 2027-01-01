@@ -5,6 +5,7 @@ import { abortActiveFlight, getActiveFlight } from '../activeFlight';
 import { headlessModules } from '../autoplay';
 import { ReplayCameras } from './replayCameras';
 import { ReplayInput } from './replayInput';
+import { ReplayScene } from './replayScene';
 import { ReplaySession } from './replaySession';
 import { tapedQuickFlight } from './testing/flights';
 
@@ -118,17 +119,20 @@ describe('replay session', () => {
   it('puts the scene right after a jump either way: no flame or fire light of the time it left survives', async () => {
     // Forward jumps skipped this, so a burning aircraft's flames piled up at the new place and a flash's light
     // stayed at the old one.
+    // Through the real scene: a stand-in for afterJump still passed with the renderer's reset taken out of it.
     const { s, frame } = session();
-    let cleared = 0;
-    Reflect.set(Reflect.get(s, 'scene'), 'afterJump', () => {
-      cleared++;
-      return Promise.resolve();
-    });
+    const clears: boolean[] = [];
+    const renderer = { ...Reflect.get(s, 'renderer'), clearEffects: (keepCraters: boolean) => void clears.push(keepCraters) };
+    Object.assign(s, { renderer, scene: new ReplayScene(headlessModules as never, renderer as never, Reflect.get(s, 'player'), 'low') });
     for (let i = 0; i < 90; i++) frame();
     await Reflect.get(s, 'seek').call(s, 0.5);
-    expect(cleared).toBe(1);
+    expect(clears).toEqual([false]);
     await Reflect.get(s, 'seek').call(s, 1.2);
-    expect(cleared).toBe(2);
+    expect(clears).toEqual([false, true]);
+    // A jump to the time already shown (L at the end of the film) is no jump: the flames stay.
+    await Reflect.get(s, 'seek').call(s, tape.endTime);
+    await Reflect.get(s, 'seek').call(s, tape.endTime + 10);
+    expect(clears).toEqual([false, true, true]);
   });
 
   it('is the flight in progress, so error recovery ends it', async () => {

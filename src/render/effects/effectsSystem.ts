@@ -11,6 +11,8 @@
 import { Color, Group, Vector3, type Camera } from 'three';
 import type { BombView, BulletView, WorldQuery } from '../../core/interfaces';
 import type { AircraftEntity, GameEvent, Side } from '../../core/types';
+import { AIRCRAFT_LIST } from '../../data/aircraft';
+import { getCoefficients } from '../../sim/coefficients';
 import { landUseAt } from '../../world/landuse';
 import { BombEffects } from './bombEffects';
 import { FireLights } from './fireLights';
@@ -64,7 +66,7 @@ const FIRE_LIGHT: RGB = [1, 0.55, 0.22];
 /** Meters flown between the puffs of a damage trail: close enough for the smoke to read as one rope from 800 m. */
 export const TRAIL_SPACING = { fire: 2.4, smoke: 2.25 };
 /** Meters flown between the flame puffs of a burning aircraft, before its random factor of 0.6 to 1.4 (flameSheet). */
-export const FLAME_GAP = 1;
+export const FLAME_GAP = 1.3;
 /** Meters of a burning aircraft's flight a flame puff lives for: about how long the flame is (flameSheet). */
 const FLAME_LENGTH = 17;
 /**
@@ -75,12 +77,24 @@ const SMOKE_TAKEOVER = 20;
 /** How much wider a burning aircraft's flame is drawn at 400 m and beyond than up close (flameSheet). */
 const FLAME_FAR_GROWTH = 1.7;
 /**
- * Meters an aircraft covers in a second of the effects' time at most: a dive at some 90 m/s under the flight's top time
- * compression (8x, game/timeCompression.ts), which moves aircraft faster than the effects' own dt. A step longer than
- * this in a frame (plus a meter) is a jump,
- * not flight (EffectsSystem.update).
+ * Meters a second of flight an aircraft covers at most: the highest never-exceed speed of any aircraft (112 m/s, the
+ * S.E.5a, SPAD XIII and D.H.4) with half again to spare, for a wreck falling past it and true airspeed at height. A step
+ * longer than this times the time compression in force (setTimeScale) and the frame's dt, plus a meter, is a jump,
+ * not flight (EffectsSystem.update). Computed when first needed.
  */
-const JUMP_SPEED = 800;
+/**
+ * A damaged aircraft's trail laid at once when its effects start from nothing (a replay's jump, photo mode after one):
+ * the last LAID_SECONDS of it, or LAID_METERS of flight if that is shorter, in LAID_STEPS steps (layTrail), so a
+ * burning aircraft shows its whole flame and the start of its smoke with a bounded number of puffs.
+ */
+const LAID_SECONDS = 1.5;
+const LAID_METERS = 90;
+const LAID_STEPS = 12;
+let fastest = 0;
+function fastestFlight(): number {
+  if (fastest === 0) fastest = 1.5 * Math.max(...AIRCRAFT_LIST.map((s) => getCoefficients(s).vne));
+  return fastest;
+}
 
 /**
  * Where engine `e` exhausts, body frame (forward −Z): at a twin's nacelle, behind the crew
@@ -128,6 +142,12 @@ export class EffectsSystem {
   private readonly exhaustAcc = new Map<number, number>();
   private readonly camPos = new Vector3();
   private readonly tmp = new Vector3();
+  private timeScale = 1;
+  /** Seconds old the puffs spawned now are born (layTrail), else 0. */
+  private aged = 0;
+  private readonly laidAt = new Vector3();
+  /** Set by clear(): the next update lays the trail of each damaged aircraft (layTrail). */
+  private fromNothing = false;
   private readonly side = new Vector3();
   private readonly upv = new Vector3();
   private date = '1917-06-01';
@@ -182,10 +202,12 @@ export class EffectsSystem {
   }
 
   private puff(s: ParticleSpawn): void {
+    if (this.aged > 0) s.age = this.aged;
     this.smoke.spawn(s);
   }
 
   private flash(s: ParticleSpawn): void {
+    if (this.aged > 0) s.age = this.aged;
     this.glow.spawn(s);
   }
 
@@ -939,7 +961,9 @@ export class EffectsSystem {
       const h = Math.max(1e-3, Math.hypot(v.x, v.z));
       const sx = -v.z / h,
         sz = v.x / h;
-      const rise = speed < 8 ? 3 : 0.6; // a wreck's flames stand up
+      // A wreck's flames stand up. In flight they leave along the flight path and rise only as they age (lift), past
+      // the tail: seen from a pursuer's place below, a flame rising from its birth lay over the airframe.
+      const rise = speed < 8 ? 3 : 0;
       if (Math.random() < 0.2) {
         // A tongue licking out of the flame, cooler, tearing off into the smoke.
         const out = (Math.random() < 0.5 ? -1 : 1) * (2.2 + Math.random() * 2);
@@ -949,7 +973,7 @@ export class EffectsSystem {
           y: y + rnd(0.3),
           z: z + rnd(0.3),
           vx: v.x * 0.3 + sx * out,
-          vy: v.y * 0.3 + rise + 1.2 + Math.random() * 1.8,
+          vy: v.y * 0.3 + rise + (speed < 8 ? 1.2 + Math.random() * 1.8 : 0.5 + Math.random() * 0.7),
           vz: v.z * 0.3 + sz * out,
           life: l,
           size0: (0.5 + Math.random() * 0.3) * Math.sqrt(far),
@@ -999,7 +1023,7 @@ export class EffectsSystem {
    * and glowing billows that cool into one rope of black oily smoke, twisting round the flight path, with sparks
    * and burning scraps. Smoking: pale grey (a light hit) or dark oily grey (a dead engine).
    */
-  private damageTrail(ac: AircraftEntity, moved: number, dt: number): void {
+  private damageTrail(ac: AircraftEntity, moved: number, dt: number, light = true): void {
     const d = ac.damage;
     const p = ac.state.position;
     const onGround = ac.state.onGround || ac.outcome === 'crashed';
@@ -1010,7 +1034,7 @@ export class EffectsSystem {
       // Far enough back and low enough that no part of the aircraft is within about 5 m of it: closer, its
       // 1/d² falloff bleached the upper wing white (power 190, then a hot spot at 100 and 5 m back).
       const k = 7 / Math.max(7, v.length());
-      this.fireLights.add(p.x - v.x * k, p.y - 0.3 - v.y * k, p.z - v.z * k, 50, 45, FIRE_LIGHT, ac.id);
+      if (light) this.fireLights.add(p.x - v.x * k, p.y - 0.3 - v.y * k, p.z - v.z * k, 50, 45, FIRE_LIGHT, ac.id);
       this.flameSheet(ac, Math.max(moved, onGround ? dt * 6 : 0), dt);
     }
     const spacing = d.onFire ? TRAIL_SPACING.fire : TRAIL_SPACING.smoke;
@@ -1107,6 +1131,35 @@ export class EffectsSystem {
     this.emitAcc.set(ac.id, acc);
   }
 
+  /** Seconds of flight in each second of `update`'s dt: the flight's time compression (flightSession.ts), else 1. */
+  setTimeScale(scale: number): void {
+    this.timeScale = Math.max(1, scale);
+  }
+
+  /**
+   * Lay the last moments of a damaged aircraft's trail at once, along its path as its velocity gives it now, each puff
+   * born as old as it would be had the aircraft flown there (LAID_SECONDS): its effects start from nothing after a
+   * replay's jump, and a paused replay or photo mode has no flight to lay them by. On the ground a wreck's flames
+   * stand up where it lies.
+   */
+  private layTrail(ac: AircraftEntity): void {
+    const p = ac.state.position;
+    const v = ac.state.velocity;
+    const speed = v.length();
+    const h = Math.min(LAID_SECONDS, LAID_METERS / Math.max(1, speed)) / LAID_STEPS;
+    const at = this.laidAt.copy(p);
+    try {
+      for (let k = LAID_STEPS - 1; k >= 0; k--) {
+        this.aged = k * h;
+        p.copy(at).addScaledVector(v, -k * h);
+        this.damageTrail(ac, speed * h, h, k === 0);
+      }
+    } finally {
+      p.copy(at);
+      this.aged = 0;
+    }
+  }
+
   update(
     dt: number,
     camera: Camera,
@@ -1125,11 +1178,12 @@ export class EffectsSystem {
       const last = this.lastPos.get(ac.id);
       if (!last) {
         this.lastPos.set(ac.id, p.clone());
+        if (this.fromNothing && (d.smoking || d.onFire || d.engineDead)) this.layTrail(ac);
         continue;
       }
       const moved = last.distanceTo(p);
       last.copy(p);
-      if (moved > JUMP_SPEED * dt + 1) {
+      if (moved > fastestFlight() * this.timeScale * dt + 1) {
         // Farther than it can fly in the frame (a replay's jump, a respawn): not flight, so nothing is laid over
         // the distance, and the emitters start again from here.
         this.emitAcc.delete(ac.id);
@@ -1141,6 +1195,7 @@ export class EffectsSystem {
       if (!(d.smoking || d.onFire || d.engineDead)) continue;
       this.damageTrail(ac, moved, dt);
     }
+    this.fromNothing = false;
     // Burning balloons are driven by the renderer from each visual's burn state (balloonFire).
     // Burning debris thrown by explosions.
     for (let i = this.debris.length - 1; i >= 0; i--) {
@@ -1309,7 +1364,8 @@ export class EffectsSystem {
 
   /**
    * Nothing left in flight or on the ground (a replay jumping): puffs, flashes, fires, fire lights and the emitters'
-   * distance counts. `keepCraters` (a jump forward) keeps the craters already made.
+   * distance counts. `keepCraters` (a jump forward) keeps the craters already made. The next update lays the last
+   * moments of each damaged aircraft's trail again (layTrail).
    */
   clear(keepCraters = false): void {
     this.smoke.clear();
@@ -1324,6 +1380,7 @@ export class EffectsSystem {
     this.flameAcc.clear();
     this.flameGap.clear();
     this.fireLights.clear();
+    this.fromNothing = true;
   }
 
   dispose(): void {

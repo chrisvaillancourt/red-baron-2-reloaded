@@ -583,6 +583,28 @@ function besideDemo({ i, d }) {
   };
 }
 
+/**
+ * The camera `d` metres straight behind demo aircraft `i`, along its heading (the harness flies each on a circle, `orbit`,
+ * and its velocity is zero in a frame with no time), and `below` metres under it, looking at it: where a pursuer sits.
+ */
+function behindDemo({ i, d, below }) {
+  const w = window.__harness.world;
+  const update = w.update.bind(w);
+  w.update = (dt, camera, query, ...rest) => {
+    const ac = query.aircraft[i];
+    const o = ac?.orbit;
+    if (ac && o) {
+      const p = ac.state.position;
+      const s = Math.sign(o.w) * d;
+      camera.position.set(p.x + Math.sin(o.a) * s, p.y - below, p.z - Math.cos(o.a) * s);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(p);
+      camera.updateMatrixWorld();
+    }
+    return update(dt, camera, query, ...rest);
+  };
+}
+
 /** Effects set off `d` metres ahead of the camera, `spread` apart. */
 function effectsAt({ d, kind }) {
   const h = window.__harness;
@@ -678,6 +700,20 @@ function fireSmokeScenes() {
       seconds: 20,
     });
   }
+  for (const tod of ['midday', 'dusk'])
+    out.push({
+      name: `fs-burning-below-${tod}`,
+      tags: ['fire-smoke', 'fs-below'],
+      title: `A burning aircraft from a pursuer's place, 150 m behind and 18 m below, ${tod}`,
+      page: 'world',
+      query: { ...place, tod },
+      act: (a) => {
+        window.__harness.spawnDemo();
+        window.behindDemo(a);
+      },
+      actArg: { i: 1, d: 150, below: 18 },
+      seconds: 7,
+    });
   out.push(
     {
       name: 'fs-flames-close',
@@ -841,4 +877,4 @@ function treeScenes() {
 }
 
 /** Installed in every page as globals, so scene functions can call them by name. */
-export const PAGE_HELPERS = { ahead, besideDemo, besideEnemy, effectsAt, enemySubject, firstEnemy, watchCamera };
+export const PAGE_HELPERS = { ahead, behindDemo, besideDemo, besideEnemy, effectsAt, enemySubject, firstEnemy, watchCamera };

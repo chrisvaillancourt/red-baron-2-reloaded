@@ -167,6 +167,9 @@ function createDeckMaterial(windOffset: Vector3, top: boolean): CloudMaterial {
   return withUniforms(mat, u);
 }
 
+/** The overcast sheets are drawn before the puffs (10), the far one of the two first. */
+const DECK_ORDER = 9;
+
 export class CloudLayer {
   readonly group = new Group();
   readonly insideColor = new Color(0.8, 0.82, 0.85);
@@ -211,7 +214,7 @@ export class CloudLayer {
         createDeckMaterial(this.windOffset, top),
       );
       m.frustumCulled = false;
-      m.renderOrder = 9;
+      m.renderOrder = DECK_ORDER;
       m.visible = false;
       this.group.add(m);
       return m;
@@ -313,6 +316,12 @@ export class CloudLayer {
       const top = deck === this.deckTop;
       deck.position.set(cam.x, top ? w.cloudBaseM + (w.cloudTopM - w.cloudBaseM) * 0.6 : w.cloudBaseM + 60, cam.z);
     }
+    // The sheet on the camera's side of the cloud lies over the other. Left to three, which sorts by how far ahead
+    // their centers are, the two changed places whenever the nose crossed the horizon, since both centers are straight
+    // above or below the camera: an overcast sky jumped between light and dark.
+    const above = cam.y > (this.deckBase.position.y + this.deckTop.position.y) / 2;
+    this.deckBase.renderOrder = above ? DECK_ORDER : DECK_ORDER + 0.5;
+    this.deckTop.renderOrder = above ? DECK_ORDER + 0.5 : DECK_ORDER;
     if (w.cloudCover <= 0.02) {
       this.geo.instanceCount = 0;
       return;

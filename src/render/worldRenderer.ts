@@ -57,7 +57,7 @@ import { PALETTES } from './terrain/terrainMaterial';
 import { createTerrainNodeMaterial, type TerrainNodeMaterial } from './terrain/terrainNodeMaterial';
 import { createDetailTexture } from './terrain/detailTexture';
 import { TerrainSystem } from './terrain/terrainSystem';
-import { LIGHT_BACK, nearShadowFar } from './farShadowPlan';
+import { LIGHT_BACK, keptShadowFar, nearShadowFar } from './farShadowPlan';
 import { goldenLight, SunShadows } from './sunShadows';
 import { TownLayer } from './towns';
 import { HedgeLayer } from './hedgerows';
@@ -426,9 +426,9 @@ export class WorldRendererImpl implements WorldRenderer {
     // The shadow box must reach the ground down the sun's ray from the camera: with a reversed depth
     // buffer, fragments beyond the shadow camera's far plane read as shadowed.
     {
-      const far = nearShadowFar(cam.y, this.sunDirection.y);
       const sc = this.sun.shadow.camera;
-      if (Math.abs(sc.far - far) > far * 0.08) {
+      const far = keptShadowFar(sc.far, nearShadowFar(cam.y, this.sunDirection.y));
+      if (far !== sc.far) {
         sc.far = far;
         sc.updateProjectionMatrix();
         this.sun.shadow.bias = -SHADOW_BIAS_M / (sc.far - sc.near);
@@ -486,6 +486,10 @@ export class WorldRendererImpl implements WorldRenderer {
 
   clearEffects(keepCraters = false): void {
     this.effects.clear(keepCraters);
+  }
+
+  setTimeScale(scale: number): void {
+    this.effects.setTimeScale(scale);
   }
 
   /** Dev/QA: called with the game camera just before rendering (screenshot rigs). */

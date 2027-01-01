@@ -120,4 +120,31 @@ describe('ParticlePool', () => {
     expect(C()[3]).toBeCloseTo(1, 3);
     expect(C()[7]).toBeCloseTo(0.25, 2);
   });
+
+  it('moves a particle born old on as far as updates over its age would have', () => {
+    // A trail laid at once (EffectsSystem layTrail): each puff is where a puff born that long ago would be by now.
+    const cam = new PerspectiveCamera();
+    const wind = new Vector3(4, 0, -2);
+    const spec = { x: 1, y: 2, z: 3, vx: 30, vy: -5, vz: -20, life: 5, size0: 1, size1: 1, color: [1, 1, 1] as [number, number, number] };
+    for (const phys of [
+      { drag: 2.5, lift: 2, windFollow: 0 },
+      { drag: 0.6, lift: 0.7, windFollow: 1 },
+      { drag: 0, lift: -9.8 },
+    ]) {
+      const stepped = new ParticlePool(4, false);
+      const born = new ParticlePool(4, false);
+      stepped.update(0, wind, cam, false);
+      born.update(0, wind, cam, false);
+      stepped.spawn({ ...spec, ...phys });
+      for (let i = 0; i < 1200; i++) stepped.update(1.2 / 1200, wind, cam, false);
+      born.spawn({ ...spec, ...phys, age: 1.2 });
+      born.update(0, wind, cam, false);
+      const at = (p: ParticlePool) => Array.from((p.mesh.geometry.getAttribute('iPos').array as Float32Array).slice(0, 3));
+      at(born).forEach((v, c) => expect(v, JSON.stringify(phys)).toBeCloseTo(at(stepped)[c], 1));
+    }
+    // Older than its life, it is not born.
+    const p = new ParticlePool(4, false);
+    p.spawn({ ...spec, age: 6 });
+    expect(p.count).toBe(0);
+  });
 });
