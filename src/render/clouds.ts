@@ -12,7 +12,6 @@
 import {
   Color,
   DoubleSide,
-  DynamicDrawUsage,
   Group,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
@@ -221,8 +220,7 @@ export class CloudLayer {
     this.geo.setAttribute('position', quad.getAttribute('position'));
     this.puffAttr = new InstancedBufferAttribute(new Float32Array(q.cloudPuffBudget * 4), 4);
     this.shadeAttr = new InstancedBufferAttribute(new Float32Array(q.cloudPuffBudget * 2), 2);
-    this.puffAttr.setUsage(DynamicDrawUsage);
-    this.shadeAttr.setUsage(DynamicDrawUsage);
+    // Not DynamicDrawUsage: three r188 uploads such a buffer for every render() call, changed or not. Rebuilds set needsUpdate.
     this.geo.setAttribute('iPuff', this.puffAttr);
     this.geo.setAttribute('iShade', this.shadeAttr);
     this.geo.instanceCount = 0;

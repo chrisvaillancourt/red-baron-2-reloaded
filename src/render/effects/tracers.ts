@@ -7,7 +7,6 @@
 import {
   CustomBlending,
   DoubleSide,
-  DynamicDrawUsage,
   Float32BufferAttribute,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
@@ -132,11 +131,8 @@ export class Tracers {
     // Quad: x in {0,1} along, y in {-1,1} side.
     this.geo.setAttribute('position', new Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3));
     this.geo.setIndex([0, 1, 2, 0, 2, 3]);
-    const mk = (n: number) => {
-      const a = new InstancedBufferAttribute(new Float32Array(cap * n), n);
-      a.setUsage(DynamicDrawUsage);
-      return a;
-    };
+    // Not DynamicDrawUsage: three r188 uploads such a buffer for every render() call, changed or not. update() sets needsUpdate.
+    const mk = (n: number) => new InstancedBufferAttribute(new Float32Array(cap * n), n);
     this.aStart = mk(3);
     this.aEnd = mk(3);
     this.aHeat = mk(1);

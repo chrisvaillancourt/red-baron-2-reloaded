@@ -1,4 +1,5 @@
 import type { GraphicsQuality } from '../core/types';
+import { levelsFor } from './terrain/paintedGroundPlan';
 
 export interface QualityPreset {
   pixelRatioCap: number;
@@ -26,6 +27,8 @@ export interface QualityPreset {
    * per ray, and how far the fine detail reaches (m). Null: the sprite clouds.
    */
   volumetricClouds: { scale: number; steps: number; detailM: number } | null;
+  /** Texels a side of each level of the painted ground (terrain/paintedGround.ts); phones use 1024 whatever the preset. */
+  paintedSize: number;
 }
 
 export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
@@ -49,6 +52,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     postFx: false,
     bloom: false,
     volumetricClouds: null,
+    paintedSize: 1024,
   },
   medium: {
     pixelRatioCap: 1.25,
@@ -70,6 +74,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     postFx: true,
     bloom: false,
     volumetricClouds: { scale: 0.4, steps: 72, detailM: 5000 },
+    paintedSize: 1536,
   },
   high: {
     pixelRatioCap: 1.5,
@@ -91,6 +96,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     postFx: true,
     bloom: true,
     volumetricClouds: { scale: 0.5, steps: 96, detailM: 8000 },
+    paintedSize: 1536,
   },
   ultra: {
     pixelRatioCap: 2,
@@ -112,5 +118,30 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     postFx: true,
     bloom: true,
     volumetricClouds: { scale: 0.5, steps: 128, detailM: 12000 },
+    paintedSize: 2048,
   },
 };
+
+/** Metres around the camera the painted ground covers; beyond, the ground pattern is computed as before. */
+export const PAINTED_REACH_M = 30_000;
+
+/** What the URL asks the ground to be: `?ground=computed` computes the pattern for every pixel, as before step 3. */
+export function requestedGround(search: string = globalThis.location?.search ?? ''): 'computed' | 'painted' {
+  return new URLSearchParams(search).get('ground') === 'computed' ? 'computed' : 'painted';
+}
+
+/** A phone or tablet: a touch screen as its main pointer. */
+export function isPhone(): boolean {
+  return (globalThis.navigator?.maxTouchPoints ?? 0) > 0 && !!globalThis.matchMedia?.('(pointer: coarse)').matches;
+}
+
+/** The painted ground's levels for a preset, or null for the computed ground. */
+export function paintedGroundFor(
+  q: QualityPreset,
+  ground: 'computed' | 'painted',
+  phone: boolean,
+): { size: number; levels: number } | null {
+  if (ground === 'computed') return null;
+  const size = phone ? Math.min(1024, q.paintedSize) : q.paintedSize;
+  return { size, levels: levelsFor(PAINTED_REACH_M, 0.25, size, Math.max(2, Math.round(size / 128))) };
+}

@@ -7,6 +7,8 @@
 //   pnpm compare:builds --before ../other-worktree --film film-woods [--seconds 6] [--stills 3]
 //   pnpm compare:builds --list
 //   --after-renderer webgpu|webgl forces the after build's backend (the game's ?renderer=).
+//   --before-renderer likewise for the before build; --before-ground and --after-ground computed|painted
+//   add the game's ?ground= (the computed ground, or the painted one of visuals plan step 3).
 //
 // It starts a dev server in each checkout on a free port (never 5173), with flight reports sent to
 // tools/dev/scratch/compare-builds/flight-reports/, and stops them at the end. Both checkouts need
@@ -358,10 +360,12 @@ async function startServer(root, name) {
 
 // --- Scenes ------------------------------------------------------------------------------------
 
-function sceneUrl({ url: base, renderer }, scene) {
-  if (scene.page === 'hangar') return `${base}/dev/hangar.html${renderer ? `?renderer=${renderer}` : ''}`;
-  if (scene.page !== 'world') return `${base}/${renderer ? `?renderer=${renderer}` : ''}`;
-  const q = new URLSearchParams({ q: o.graphics, ...(renderer ? { renderer } : {}) });
+function sceneUrl({ url: base, renderer, ground }, scene) {
+  const forced = { ...(renderer ? { renderer } : {}), ...(ground ? { ground } : {}) };
+  const query = Object.keys(forced).length ? `?${new URLSearchParams(forced)}` : '';
+  if (scene.page === 'hangar') return `${base}/dev/hangar.html${query}`;
+  if (scene.page !== 'world') return `${base}/${query}`;
+  const q = new URLSearchParams({ q: o.graphics, ...forced });
   for (const [k, v] of Object.entries(scene.query)) q.set(k, String(v));
   return `${base}/dev/world.html?${q}`;
 }
@@ -715,6 +719,9 @@ try {
   servers.before = await startServer(o.before, 'before');
   servers.after = o.after === o.before ? { ...servers.before, stop: () => {} } : await startServer(o.after, 'after');
   if (o.afterRenderer) servers.after = { ...servers.after, renderer: o.afterRenderer };
+  if (o.afterGround) servers.after = { ...servers.after, ground: o.afterGround };
+  if (o.beforeRenderer) servers.before = { ...servers.before, renderer: o.beforeRenderer };
+  if (o.beforeGround) servers.before = { ...servers.before, ground: o.beforeGround };
   console.log(`Before: ${servers.before.root} ${servers.before.commit ?? ''}${servers.before.dirty ? ' (uncommitted changes)' : ''}`);
   console.log(`After:  ${servers.after.root} ${servers.after.commit ?? ''}${servers.after.dirty ? ' (uncommitted changes)' : ''}`);
   browser = await chromium.launch(automationLaunchOptions());

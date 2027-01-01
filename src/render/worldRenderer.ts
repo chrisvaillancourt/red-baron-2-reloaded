@@ -59,7 +59,7 @@ import { releaseGpuResources } from './releaseGpu';
 import { PostFx, type PostOverlay } from './post/postFx';
 import { revealEverything } from './prewarm';
 import { gradeFor } from './post/grade';
-import { QUALITY, type QualityPreset } from './quality';
+import { isPhone, paintedGroundFor, QUALITY, requestedGround, type QualityPreset } from './quality';
 import { RiverRibbons } from './rivers';
 import { RoadRibbons } from './roadRibbons';
 import { Sea } from './sea';
@@ -222,7 +222,14 @@ export class WorldRendererImpl implements WorldRenderer {
 
     this.mask = buildFeatureMask(this.date, this.quality.maskResolution);
     this.grainTexture = createDetailTexture(Math.min(8, this.renderer.getMaxAnisotropy()));
-    this.terrainMaterial = createTerrainNodeMaterial({ mask: this.mask.texture, maskRect: this.mask.rect, grain: this.grainTexture });
+    const painted = paintedGroundFor(this.quality, requestedGround(), isPhone());
+    this.terrainMaterial = createTerrainNodeMaterial({
+      mask: this.mask.texture,
+      maskRect: this.mask.rect,
+      grain: this.grainTexture,
+      ground: painted ? 'painted' : 'computed',
+      ...(painted ? { painted } : {}),
+    });
     // Cloud shadows dim only the sun's own light, on every lit material (cloudShadowNodes.ts). With volumetric
     // clouds they are drawn from the clouds' own density.
     if (this.quality.volumetricClouds) this.cloudShadows.useGpu(SHADOW_N);
@@ -375,6 +382,7 @@ export class WorldRendererImpl implements WorldRenderer {
 
   update(dt: number, camera: Camera, world: WorldQuery, bullets: readonly BulletView[], bombs?: readonly BombView[]): void {
     this.debugCameraHook?.(camera);
+    this.lastCamera = camera;
     camera.updateMatrixWorld();
     this.time += dt;
     this.sideOfGround = (x, z) => world.sideOfFrontAt(x, z);
@@ -459,6 +467,8 @@ export class WorldRendererImpl implements WorldRenderer {
 
   /** Dev/QA: called with the game camera just before rendering (screenshot rigs). */
   private readonly craterGrids = new CraterGridLoader();
+  /** The camera of the last update(), for painting the ground behind the loading screen. */
+  private lastCamera: Camera | null = null;
   /** Raw CPU ms per subsystem for the most recent frame (hitch diagnosis). */
   readonly lastCpu: Record<string, number> = {};
   debugCameraHook: ((camera: Camera) => void) | null = null;
@@ -478,6 +488,14 @@ export class WorldRendererImpl implements WorldRenderer {
     const t0 = performance.now();
     this.renderer.info.reset();
     const dt = Math.min(0.1, this.frameTimes[this.frameTimes.length - 1] / 1000);
+    // The painted ground first (paintedGround.ts): the strips that came into range, then stale land use within a budget.
+    const painted = this.terrainMaterial.painted;
+    if (painted) {
+      const p0 = performance.now();
+      painted.update(this.renderer, camera, this.terrain.group);
+      this.lastCpu.paint = performance.now() - p0;
+      this.timings.paint = (this.timings.paint ?? 0) * 0.9 + this.lastCpu.paint * 0.1;
+    }
     this.output.overlay = this.overlay;
     this.clouds.prepare(this.renderer, camera);
     this.output.render(this.renderer, this.scene, camera, dt);
@@ -516,6 +534,13 @@ export class WorldRendererImpl implements WorldRenderer {
       };
       check();
     });
+    // Behind the loading screen: paint the ground whole around the camera the flight starts with.
+    const painted = this.terrainMaterial.painted;
+    const cam = this.lastCamera;
+    if (painted && cam && !this.deviceLost) {
+      cam.updateMatrixWorld();
+      for (let i = 0; i < 20 && !painted.idle; i++) painted.update(this.renderer, cam, this.terrain.group, Infinity);
+    }
   }
 
   /**
@@ -581,6 +606,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.envTarget?.dispose();
     this.pmrem.dispose();
     this.output.dispose();
+    this.terrainMaterial.painted?.dispose();
     this.mask.texture.dispose();
     this.grainTexture.dispose();
     this.effects.dispose();

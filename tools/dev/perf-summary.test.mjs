@@ -32,6 +32,13 @@ test('finds a pause that a 60 Hz frame interval hides', () => {
   assert.deepEqual(s.late, []);
 });
 
+test('spreads the time the game spent painting the ground, when it reports one', () => {
+  const frames = steady(300);
+  assert.equal(summarizeFlight(frames).paintMs, undefined);
+  frames.forEach((f, i) => (f.paint = i === 50 ? 2.345 : 0.1));
+  assert.deepEqual(summarizeFlight(frames).paintMs, { p50: 0.1, p99: 0.1, max: 2.35 });
+});
+
 test('finds a gap whose cause is outside the frame callback', () => {
   const frames = steady(626);
   frames[200].gap = 83;
@@ -286,6 +293,7 @@ test('fills in each mode defaults and refuses options for another mode', () => {
     ['layers', { seconds: '30' }, /--seconds is for flight/],
     ['layers', { graphics: 'epic' }, /--graphics/],
     ['counts', { renderer: 'webgl2' }, /--renderer must be webgpu or webgl/],
+    ['layers', { ground: 'flat' }, /--ground must be computed or painted/],
     ['flight', { seconds: '2' }, /--seconds/],
     ['flight', { runs: '1.5' }, /--runs/],
     ['layers', { size: '1512' }, /--size/],
@@ -296,6 +304,7 @@ test('fills in each mode defaults and refuses options for another mode', () => {
   assert.equal(parseOptions('layers', { slow: '20' }, VIEWS).slow, 20);
   assert.equal(parseOptions('flight', {}, VIEWS).renderer, undefined);
   for (const mode of ['flight', 'counts', 'layers']) assert.equal(parseOptions(mode, { renderer: 'webgl' }, VIEWS).renderer, 'webgl');
+  for (const mode of ['flight', 'counts', 'layers']) assert.equal(parseOptions(mode, { ground: 'computed' }, VIEWS).ground, 'computed');
   // Counts has always ignored these, and scripts may still pass them.
   const counts = parseOptions('counts', { seconds: '30', runs: '1', size: '1280x720', 'pixel-ratio': '1' }, VIEWS);
   assert.equal(counts.error, undefined);

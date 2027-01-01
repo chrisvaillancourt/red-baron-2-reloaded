@@ -26,6 +26,8 @@
 //
 // All: [--graphics low|medium|high|ultra] [--renderer webgpu|webgl] [--json <file>] [--shots <dir>]
 // --renderer forces a backend (the game's ?renderer=); without it the game picks, as for a player.
+// --ground computed|painted sets the game's ?ground= (computed: the ground pattern for every pixel, as
+// before visuals plan step 3).
 // Exit 0 = within tools/playtest/perf-limits.json (layers has no limits), 1 = over a limit, 2 = could not measure.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -113,6 +115,7 @@ function probe({ hold, startMark }) {
       } finally {
         current.work += performance.now() - t0;
         current.heap = performance.memory.usedJSHeapSize; // Chrome only; throws elsewhere rather than reading 0
+        current.paint = window.__rb2render?.lastCpu?.paint ?? 0;
         for (const s of window.__graphics.takeEach()) (s.blocking ? current.shaders : current.asyncShaders).push(s.name);
       }
     });
@@ -148,6 +151,9 @@ async function startFight(browser, url, { graphics, view: { width, height, pixel
       const host = document.createElement('div');
       host.style.cssText = 'position:fixed;inset:0;z-index:1000';
       document.body.appendChild(host);
+      const began = performance.now();
+      const wait = () => (window.__rb2.session ? (window.__loadMs = performance.now() - began) : setTimeout(wait, 5));
+      wait();
       s.launcher.fly(s.campaign.buildQuickMission(fight, seed), settings, host).catch((e) => {
         window.__flightError = String(e);
       });
@@ -155,6 +161,8 @@ async function startFight(browser, url, { graphics, view: { width, height, pixel
     { fight: FIGHT, seed: SEED, graphics },
   );
   await waitForFlightReady(page);
+  // No limit: it depends on the machine and on what else runs. An idle M3 Max takes 1.3 to 1.8 s (F-162).
+  console.log(`flight loaded in ${((await page.evaluate(() => window.__loadMs)) / 1000).toFixed(1)} s`);
   return { context, page, errors };
 }
 
@@ -290,6 +298,7 @@ function printFlight(s) {
   console.log(
     `pauses over ${PAUSE_MS} ms: ${s.pauses.length}; late frames: ${s.late.length} (longest gap ${s.longestGapMs} ms); allocated ${s.allocMBPerSecond} MB/s, ${s.collections} collections`,
   );
+  if (s.paintMs) console.log(`painting the ground, main thread: p50 ${s.paintMs.p50}, p99 ${s.paintMs.p99}, worst ${s.paintMs.max} ms`);
   for (const p of s.pauses.slice(0, 8))
     console.log(`  ${(p.t / 1000).toFixed(1)} s: ${p.ms} ms${p.shaders.length ? `, compiled ${p.shaders.join(', ')}` : ''}`);
   for (const g of s.late.slice(0, 8)) console.log(`  ${(g.t / 1000).toFixed(1)} s: ${g.ms} ms between frames`);
@@ -317,7 +326,7 @@ function explainGaps(s, began, recording) {
 }
 
 const USAGE =
-  'Usage: perf-check.mjs flight|counts|layers [--seconds 60] [--runs 2] [--graphics low|medium|high|ultra] [--renderer webgpu|webgl] [--json <file>] [--shots <dir>] [--trace <dir>] [--headed] [--size 1512x860] [--pixel-ratio 1.5] [--update] [--views woods,low] [--slow 6]';
+  'Usage: perf-check.mjs flight|counts|layers [--seconds 60] [--runs 2] [--graphics low|medium|high|ultra] [--renderer webgpu|webgl] [--ground computed|painted] [--json <file>] [--shots <dir>] [--trace <dir>] [--headed] [--size 1512x860] [--pixel-ratio 1.5] [--update] [--views woods,low] [--slow 6]';
 let o;
 try {
   const { values, positionals } = parseArgs({
@@ -327,6 +336,7 @@ try {
       runs: { type: 'string' },
       graphics: { type: 'string' },
       renderer: { type: 'string' },
+      ground: { type: 'string' },
       json: { type: 'string' },
       shots: { type: 'string' },
       trace: { type: 'string' },
@@ -365,11 +375,20 @@ try {
     server: { port: 0, strictPort: false, host: '127.0.0.1', hmr: false, headers },
   });
   await server.listen();
-  const url = `http://127.0.0.1:${server.httpServer.address().port}/${o.renderer ? `?renderer=${o.renderer}` : ''}`;
+  const forced = new URLSearchParams({ ...(o.renderer ? { renderer: o.renderer } : {}), ...(o.ground ? { ground: o.ground } : {}) });
+  const url = `http://127.0.0.1:${server.httpServer.address().port}/${forced.size ? `?${forced}` : ''}`;
   // Playwright mutes only a headless browser.
   browser = await chromium.launch({ ...automationLaunchOptions(['--enable-precise-memory-info', '--mute-audio']), headless: !o.headed });
   let failures = [];
-  const report = { mode, graphics: o.graphics, renderer: o.renderer ?? 'automatic', view, seed: SEED, runs: [] };
+  const report = {
+    mode,
+    graphics: o.graphics,
+    renderer: o.renderer ?? 'automatic',
+    ground: o.ground ?? 'painted',
+    view,
+    seed: SEED,
+    runs: [],
+  };
   if (mode === 'flight') {
     if (o.trace) mkdirSync(o.trace, { recursive: true });
     for (let run = 1; run <= runs; run++) {

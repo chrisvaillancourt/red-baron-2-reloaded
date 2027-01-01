@@ -19,7 +19,8 @@
  * shafts of sunlight (`hazeShafts`, the share of each pixel's ray in sunlight, from the cloud march).
  *
  * The uniforms are module-level: one world renderer draws at a time, and each sets them in
- * `setEnvironment` and `update`. They hold no GPU resource.
+ * `setEnvironment` and `update`. They hold no GPU resource. They are in renderGroup, uploaded once a drawing for
+ * every object: in the default objectGroup, an object three doesn't refresh (one that hasn't moved) keeps old values.
  */
 import { Color, DataTexture, Vector3 } from 'three';
 import {
@@ -35,6 +36,7 @@ import {
   output,
   positionView,
   positionWorld,
+  renderGroup,
   pow,
   screenUV,
   select,
@@ -53,19 +55,19 @@ import { displayToLinear as displayToLinearNode, displayToLinearCpu, linearToDis
 export const HAZE_KNEE = 2.5;
 
 /** Linear fog color: `displayToLinear` of the display color today's game mixed toward. */
-export const hazeColor = uniform(new Color(0.7, 0.75, 0.8));
+export const hazeColor = uniform(new Color(0.7, 0.75, 0.8)).setGroup(renderGroup);
 /** FogExp2 density (1/m): amount = 1 - exp(-(density × distance)²). */
-export const hazeDensity = uniform(0.00005);
+export const hazeDensity = uniform(0.00005).setGroup(renderGroup);
 
 /** Height over which the haze thins by e (m); 1e9 gives today's flat haze. */
-export const hazeScaleHeight = uniform(1100);
+export const hazeScaleHeight = uniform(1100).setGroup(renderGroup);
 /** Height where the haze has the weather's density (m). */
-export const hazeGround = uniform(0);
+export const hazeGround = uniform(0).setGroup(renderGroup);
 /** Direction to the sun, and the linear light the haze adds looking toward it. */
-export const hazeSunDir = uniform(new Vector3(0, 1, 0));
-export const hazeSunGlow = uniform(new Color(0, 0, 0));
+export const hazeSunDir = uniform(new Vector3(0, 1, 0)).setGroup(renderGroup);
+export const hazeSunGlow = uniform(new Color(0, 0, 0)).setGroup(renderGroup);
 /** How much of the haze's light is sunlight that cloud shade takes away (0 = no shafts). */
-export const hazeShaftDepth = uniform(0);
+export const hazeShaftDepth = uniform(0).setGroup(renderGroup);
 
 const white = new DataTexture(new Float32Array([1, 1, 1, 1]), 1, 1);
 white.needsUpdate = true;
@@ -93,7 +95,7 @@ export function heightFactorCpu(y0: number, y1: number, scale: number, ground = 
 }
 
 /** Extra density that doesn't thin with height (1/m): the white-out inside a cloud. */
-export const hazeLocalDensity = uniform(0);
+export const hazeLocalDensity = uniform(0).setGroup(renderGroup);
 
 /** How much haze at `distance` meters along ground level, 0..1, as three's FogExp2. */
 export const hazeAmount = (distance: F): F => float(1).sub(exp(hazeDensity.mul(distance).pow(2).negate()));

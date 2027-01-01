@@ -1974,3 +1974,27 @@ twelve-pixel aircraft in full detail, and worked out the place of every river an
 - **The loading screen draws one stand-in of each tree shape,** not every tree, to compile the shaders.
 - **Still scenery is placed once** (`src/render/stillGroup.ts`). Moving something inside one throws an error, because it
   would otherwise be drawn in its old place, a mistake that is hard to see.
+
+## D-144 — The game draws with WebGPU, and every shader is TSL
+
+Step 2 of the [visuals plan](docs/visuals.md#2-move-to-webgpu-same-picture). three's `WebGPURenderer` draws on native WebGPU, or on its WebGL 2 fallback where
+a browser has none. `?renderer=webgpu` and `?renderer=webgl` force one. It goes live only after the owner's iPhone and Safari check.
+
+- **A trial came first** and said go. The ported ground shader gives the same colors as the old one to one part in 100,000, and depth holds at 20 km on both paths.
+- **The scene is drawn in high dynamic range and tone-mapped at the end.** Haze used to be mixed after tone mapping, so it is now mixed in a space close to
+  display values (`haze.ts`; the exponent 1/7 has the smallest measured error). The glow still judges brightness by display values. Without that, the whole bright sky glowed.
+- **Cloud shadows dim the sun's own light,** not each material (`cloudShadowNodes.ts`). So aircraft get them too (H-33), and light from a fire won't be dimmed.
+- **Each flight still gets its own canvas and graphics device.** When the device is lost, the flight holds still, starts a new one and goes on.
+  It ends, with its result kept, only if that fails. Airfield Defense ends the battery, as before.
+- **Shared contracts:** `WorldRenderer.renderer` is a `WebGPURenderer`, `createWorldRenderer` returns a promise, and `onDeviceLost` is new and optional. `src/core` may import
+  three's WebGPU types, never its code.
+
+## D-145 — The ground is painted once
+
+Step 3 of the plan. The ground pattern is painted into nested square textures around the camera, and each frame only reads and lights them
+(`src/render/terrain/paintedGround.ts`). Views measured on High cost about half as much.
+
+- **The terrain chunks are drawn from straight above to paint,** because the land use the pattern needs is on their corners.
+- **Work in each frame is limited:** 96,000 texels and 4 tiles in flight, 360,000 after a jump. Without the limit, single frames of a dive took 25 ms.
+- **Where a level isn't painted yet, the pattern is computed as before.** Reading a coarser level instead was visibly blurred for half a second after a camera cut.
+- **Memory:** about 201 MB on Ultra, 127 MB on High and Medium, 57 MB on Low and phones. `?ground=computed` switches back, for comparison.
