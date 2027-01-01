@@ -24,6 +24,7 @@ import { PMREMGenerator, type CubeRenderTarget, type Node, type WebGPURenderer }
 import type { BombView, BulletView, WorldQuery, WorldRenderer } from '../core/interfaces';
 import type { BalloonEntity, RendererInfo, GameEvent, GraphicsQuality, GroundTargetType, Side, TimeOfDay, Weather } from '../core/types';
 import { AerodromeLayer } from './aerodromes';
+import { cirrusFor } from './cirrus';
 import { CloudLayer } from './clouds';
 import { CloudShadows } from './cloudShadows';
 import { shadeSunlight } from './cloudShadowNodes';
@@ -308,6 +309,16 @@ export class WorldRendererImpl implements WorldRenderer {
       .setRGB(this.sun.color.r, this.sun.color.g, this.sun.color.b)
       .multiplyScalar(this.sun.intensity * 0.035 * (1 - 0.8 * overcast) * (0.5 + 0.5 * Math.min(1, 12_000 / weather.visibilityM)));
 
+    // High thin cloud, lit like the sky around it.
+    {
+      const zen: [number, number, number] = [0, 0, 0];
+      skyRadiance(new Vector3(0, 1, 0), p, zen);
+      const sunLit = new Color(this.sun.color.r, this.sun.color.g, this.sun.color.b).multiplyScalar(
+        this.sun.intensity / (1 - 0.75 * overcast),
+      );
+      this.sky.setHighCloud(cirrusFor(date, weather), this.sunDirection, sunLit, new Color(zen[0], zen[1], zen[2]).multiplyScalar(1.3));
+    }
+
     // Image-based ambient from the sky.
     this.renderEnvironment();
     this.scene.environmentIntensity = 0.65 * (1 - 0.3 * overcast) + 0.15;
@@ -360,6 +371,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.sideOfGround = (x, z) => world.sideOfFrontAt(x, z);
     const cam = camera.getWorldPosition(new Vector3());
     this.sky.position.copy(cam);
+    this.sky.setTime(world.time);
     const T = (k: string, f: () => void) => {
       const t0 = performance.now();
       f();
