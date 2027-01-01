@@ -5,10 +5,45 @@
  * season's leaf tone. Crowns carry a `crown` attribute of 1 (trunks 0), which the material uses in
  * winter to turn them into a see-through tangle of bare twigs.
  */
-import { BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, IcosahedronGeometry, OctahedronGeometry } from 'three';
+import {
+  BackSide,
+  DoubleSide,
+  BufferGeometry,
+  Color,
+  CylinderGeometry,
+  Float32BufferAttribute,
+  IcosahedronGeometry,
+  OctahedronGeometry,
+  PlaneGeometry,
+  Quaternion,
+  Vector3,
+} from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Fn, attribute, dot, float, floor, fract, mix, renderGroup, screenCoordinate, uniform, vec2 } from 'three/tsl';
+import {
+  Discard,
+  Fn,
+  attribute,
+  cameraPosition,
+  diffuseColor,
+  dot,
+  float,
+  floor,
+  fract,
+  fwidth,
+  max,
+  mix,
+  positionWorld,
+  pow,
+  renderGroup,
+  saturate,
+  screenCoordinate,
+  uniform,
+  uv,
+  vec4,
+  vec2,
+} from 'three/tsl';
 import { MeshStandardNodeMaterial, type Node, type NodeBuilder, type UniformNode } from 'three/webgpu';
+import { n2 } from './nodes/shared';
 import { settle } from './nodes/settled';
 import type { Season } from './treeCells';
 
@@ -18,8 +53,7 @@ function paint(g: BufferGeometry, c: Color): BufferGeometry {
   for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
   g.setAttribute('color', new Float32BufferAttribute(a, 3));
   g.setAttribute('crown', new Float32BufferAttribute(new Float32Array(n), 1));
-  if (g.getAttribute('uv')) g.deleteAttribute('uv');
-  return g;
+  return withUv(g);
 }
 
 /** Vertex colours darkening toward the bottom of the crown (cheap self-shadowing). */
@@ -41,8 +75,7 @@ function paintCrown(g: BufferGeometry): BufferGeometry {
   }
   g.setAttribute('color', new Float32BufferAttribute(a, 3));
   g.setAttribute('crown', new Float32BufferAttribute(new Float32Array(p.count).fill(1), 1));
-  if (g.getAttribute('uv')) g.deleteAttribute('uv');
-  return g;
+  return withUv(g);
 }
 
 function jitterSphere(g: BufferGeometry, amount: number, seed: number): BufferGeometry {
@@ -82,34 +115,6 @@ export function broadleafGeometry(detail: boolean): BufferGeometry {
     return mergeGeometries([ni(trunk), ni(crown), ni(c2)]);
   }
   return mergeGeometries([ni(trunk), ni(crown)]);
-}
-
-/**
- * Four overlapping growth masses, with branches visible through crown gaps. `shadow`: the shape it casts in the
- * shadow maps instead, 96 triangles for 384 (twenty-sided lobes, a four-sided trunk, no branches), each lobe a
- * little smaller, so that it stays inside the drawn crown and no sunlit surface lies in its own shadow.
- */
-export function clusteredBroadleafGeometry(shadow = false): BufferGeometry {
-  const parts = shadow
-    ? [paint(new CylinderGeometry(0.16, 0.26, 3.6, 4).translate(0, 1.8, 0), BARK)]
-    : [
-        paint(new CylinderGeometry(0.18, 0.28, 3.2, 6).translate(0, 1.6, 0), BARK),
-        paint(new CylinderGeometry(0.07, 0.15, 3.2, 5).rotateZ(0.55).translate(-0.7, 3.8, 0), BARK),
-        paint(new CylinderGeometry(0.06, 0.14, 3.0, 5).rotateZ(-0.6).translate(0.7, 3.7, 0), BARK),
-      ];
-  const lobes = [
-    // radius xyz, centre xyz, jitter seed; keep the existing overall tree scale.
-    [2.3, 2.7, 2.2, 0.0, 6.0, 0.0, 11],
-    [2.0, 2.2, 1.9, -1.7, 4.7, 0.4, 23],
-    [2.0, 2.4, 1.8, 1.6, 5.1, 0.5, 37],
-    [2.1, 2.2, 1.9, 0.2, 4.8, -1.5, 53],
-  ];
-  for (const [sx, sy, sz, x, y, z, seed] of lobes) {
-    const k = shadow ? SHADOW_SHRINK : 1;
-    const g = shadow ? new IcosahedronGeometry(1, 0) : jitterSphere(new IcosahedronGeometry(1, 1), 0.45, seed);
-    parts.push(paintCrown(g.scale(sx * k, sy * k, sz * k).translate(x, y, z)));
-  }
-  return mergeGeometries(parts.map(ni));
 }
 
 /** How much smaller a shadow shape's crowns are than the drawn ones, so they stay inside them. */
@@ -162,8 +167,19 @@ export function stumpGeometry(): BufferGeometry {
 }
 
 export function farTreeGeometry(): BufferGeometry {
-  const crown = paintCrown(new OctahedronGeometry(1, 0).scale(3.2, 4.2, 3.2).translate(0, 5, 0));
+  const crown = paintCrown(new OctahedronGeometry(1, 0).scale(3.6, 4.3, 3.6).translate(0, 5.3, 0));
   return ni(crown);
+}
+
+/**
+ * A far Lombardy poplar: a tall, narrow eight-sided crown, so a row along a road doesn't swell into round trees at
+ * the switch. A little darker than the far broadleaf, as the near poplar's dense column is.
+ */
+export function farPoplarGeometry(): BufferGeometry {
+  const g = ni(paintCrown(new OctahedronGeometry(1, 0).scale(1.5, 6.9, 1.5).translate(0, 8.7, 0)));
+  const c = g.getAttribute('color');
+  for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * 0.9, c.getY(i) * 0.9, c.getZ(i) * 0.9);
+  return g;
 }
 
 /**
@@ -195,6 +211,256 @@ export function pollardGeometry(): BufferGeometry {
   return mergeGeometries(parts.map(ni));
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Leafy crowns (High and Ultra): a crown is a few masses of leaves, each a cluster of leaf clumps over a dark core.
+
+/** The kinds of tree with a leafy crown. */
+export type TreeKind = 'broadleaf' | 'poplar' | 'pollard' | 'orchard';
+
+/** How a leafy crown's clumps are drawn: crossed cards with a cutout leaf mask, or small solid lumps. */
+export type CrownStyle = 'cards' | 'clumps';
+
+/** The style High and Ultra draw. */
+export const LEAFY_STYLE: CrownStyle = 'cards';
+
+/** A mass of leaves: an ellipsoid (radii, centre) with its clumps' count and size as a share of the mass. */
+interface Mass {
+  r: [number, number, number];
+  c: [number, number, number];
+  clumps: number;
+  size: number;
+}
+
+interface Limb {
+  r0: number;
+  r1: number;
+  len: number;
+  /** Tilt from upright, rad, and the direction it leans to, rad about y. */
+  tilt: number;
+  yaw: number;
+  /** Where it starts. */
+  at: [number, number, number];
+}
+
+interface Species {
+  trunk: { r0: number; r1: number; h: number };
+  limbs: Limb[];
+  masses: Mass[];
+  seed: number;
+  /** How far the clumps reach below a mass's middle, in its radius (-1 the bottom, 0 the middle). */
+  low: number;
+}
+
+/**
+ * The shapes, at scale 1. Their crowns fill the same boxes as the simpler shapes of Low and Medium
+ * (treeShapes.test.ts), which the far tree and the shadow stand-ins were made for.
+ */
+const SPECIES: Record<TreeKind, Species> = {
+  // An oak or elm of a wood or a hedge, about 9.5 m: a trunk forking into three limbs under four masses.
+  broadleaf: {
+    trunk: { r0: 0.2, r1: 0.3, h: 3.6 },
+    limbs: [
+      { r0: 0.06, r1: 0.15, len: 3.6, tilt: 0.55, yaw: 0.2, at: [0, 3.0, 0] },
+      { r0: 0.05, r1: 0.14, len: 3.4, tilt: 0.6, yaw: 2.6, at: [0, 3.2, 0] },
+      { r0: 0.05, r1: 0.12, len: 3.0, tilt: 0.5, yaw: 4.4, at: [0, 3.4, 0] },
+    ],
+    masses: [
+      { r: [2.2, 2.4, 2.1], c: [0.1, 6.5, 0.0], clumps: 9, size: 0.6 },
+      { r: [1.8, 1.9, 1.7], c: [-1.4, 4.9, 0.4], clumps: 6, size: 0.62 },
+      { r: [1.7, 2.0, 1.7], c: [1.4, 5.3, 0.5], clumps: 6, size: 0.62 },
+      { r: [1.8, 1.8, 1.6], c: [0.2, 4.7, -1.3], clumps: 5, size: 0.64 },
+    ],
+    seed: 11,
+    low: -0.65,
+  },
+  // A Lombardy poplar, about 15 m: a narrow flame of small clumps around a straight stem.
+  poplar: {
+    trunk: { r0: 0.1, r1: 0.25, h: 12 },
+    limbs: [],
+    masses: [
+      { r: [1.15, 2.6, 1.15], c: [0, 4.6, 0], clumps: 7, size: 0.55 },
+      { r: [1.1, 2.6, 1.1], c: [0, 8.4, 0], clumps: 7, size: 0.55 },
+      { r: [0.85, 2.6, 0.85], c: [0, 12.2, 0], clumps: 6, size: 0.6 },
+      { r: [0.5, 1.1, 0.5], c: [0, 14.4, 0], clumps: 3, size: 0.8 },
+    ],
+    seed: 5,
+    low: -0.9,
+  },
+  // A pollard willow by a ditch, about 6 m: a thick bole cut at head height with a head of upright shoots.
+  pollard: {
+    trunk: { r0: 0.3, r1: 0.38, h: 2.6 },
+    limbs: [
+      { r0: 0.03, r1: 0.07, len: 2.6, tilt: 0.25, yaw: 0, at: [0.1, 2.5, 0] },
+      { r0: 0.03, r1: 0.07, len: 2.4, tilt: 0.35, yaw: 1.6, at: [0, 2.5, 0.1] },
+      { r0: 0.03, r1: 0.07, len: 2.5, tilt: 0.3, yaw: 3.2, at: [-0.1, 2.5, 0] },
+      { r0: 0.03, r1: 0.07, len: 2.3, tilt: 0.4, yaw: 4.7, at: [0, 2.5, -0.1] },
+    ],
+    masses: [
+      { r: [1.6, 1.4, 1.6], c: [0, 4.5, 0], clumps: 10, size: 0.5 },
+      { r: [1.0, 0.9, 1.0], c: [0.2, 5.6, -0.2], clumps: 3, size: 0.75 },
+    ],
+    seed: 41,
+    low: -0.55,
+  },
+  // An apple tree of an orchard or garden, about 4.5 m: a short trunk, two limbs, a low, wide, uneven crown.
+  orchard: {
+    trunk: { r0: 0.11, r1: 0.17, h: 1.5 },
+    limbs: [
+      { r0: 0.04, r1: 0.09, len: 1.7, tilt: 0.75, yaw: 0, at: [0, 1.3, 0] },
+      { r0: 0.04, r1: 0.09, len: 1.6, tilt: 0.7, yaw: 2.9, at: [0, 1.35, 0] },
+    ],
+    masses: [
+      { r: [1.4, 1.1, 1.4], c: [-0.3, 3.1, 0.2], clumps: 6, size: 0.6 },
+      { r: [1.2, 1.0, 1.2], c: [0.6, 2.8, -0.4], clumps: 5, size: 0.6 },
+    ],
+    seed: 17,
+    low: -0.5,
+  },
+};
+
+/** The most triangles each leafy shape may have (and its shadow stand-in). */
+export const TRIANGLE_BUDGET: Record<TreeKind, { near: number; shadow: number }> = {
+  broadleaf: { near: 420, shadow: 100 },
+  poplar: { near: 360, shadow: 100 },
+  pollard: { near: 300, shadow: 60 },
+  orchard: { near: 240, shadow: 60 },
+};
+
+const rng = (seed: number) => {
+  let s = seed;
+  return () => (s = (s * 16807) % 2147483647) / 2147483647;
+};
+
+/** Where a mass's clumps sit: spread over its surface by a golden-angle spiral, jittered, most of them outside. */
+function clumpPlaces(m: Mass, low: number, r: () => number): { p: Vector3; out: Vector3; size: number }[] {
+  const out: { p: Vector3; out: Vector3; size: number }[] = [];
+  const centre = new Vector3(...m.c);
+  const mean = (m.r[0] + m.r[1] + m.r[2]) / 3;
+  for (let i = 0; i < m.clumps; i++) {
+    // y from the top down to `low`, evenly by area, then jittered.
+    const y = 1 - ((i + 0.5) / m.clumps) * (1 - low) + (r() - 0.5) * 0.25;
+    const a = i * 2.39996 + r() * 0.8;
+    const ring = Math.sqrt(Math.max(0, 1 - y * y));
+    const dir = new Vector3(Math.cos(a) * ring, Math.max(-1, Math.min(1, y)), Math.sin(a) * ring).normalize();
+    // Clumps stand a little inside the surface, some deeper: an uneven edge, with room for hollows.
+    const depth = 0.62 + 0.3 * r();
+    const p = new Vector3(dir.x * m.r[0], dir.y * m.r[1], dir.z * m.r[2]).multiplyScalar(depth).add(centre);
+    out.push({ p, out: dir, size: mean * m.size * (0.8 + 0.4 * r()) });
+  }
+  return out;
+}
+
+/** An open cylinder from `at`, leaning `tilt` toward `yaw`. */
+function limb(l: Limb): BufferGeometry {
+  const g = new CylinderGeometry(l.r0, l.r1, l.len, 5, 1, true).translate(0, l.len / 2, 0);
+  g.rotateZ(-l.tilt)
+    .rotateY(l.yaw)
+    .translate(...l.at);
+  return paint(g, BARK);
+}
+
+/**
+ * Give a crown part its colours, normals and uv. Colours darken toward the inside and underside of the tree
+ * (light that gets into a real crown only from above and outside); normals point away from the mass's middle,
+ * blended with the clump's own, so the crown is lit as one rounded body rather than as flat cards.
+ */
+function shadeCrownPart(g: BufferGeometry, mass: Mass, clumpAt: Vector3, outer: number, top: number, cardUv: boolean): BufferGeometry {
+  const p = g.getAttribute('position');
+  const n = g.getAttribute('normal');
+  const centre = new Vector3(...mass.c);
+  const v = new Vector3();
+  const nm = new Vector3();
+  const col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    nm.copy(v)
+      .sub(centre)
+      .divide(new Vector3(...mass.r));
+    const own = v.clone().sub(clumpAt).normalize();
+    nm.normalize().multiplyScalar(0.75).addScaledVector(own, 0.45).normalize();
+    n.setXYZ(i, nm.x, nm.y, nm.z);
+    // Height in the whole crown (0 bottom, 1 top), and how far out in the mass.
+    const h = Math.max(0, Math.min(1, v.y / top));
+    const k = Math.min(1.08, (0.42 + 0.38 * outer + 0.3 * h) * (0.8 + 0.25 * Math.max(0, nm.y)));
+    col.set([k, k, k * 0.95], i * 3);
+  }
+  g.setAttribute('color', new Float32BufferAttribute(col, 3));
+  g.setAttribute('crown', new Float32BufferAttribute(new Float32Array(p.count).fill(1), 1));
+  if (!cardUv) withUv(g);
+  return g;
+}
+
+/** Three quads crossed at 60° about a tilted axis, 2s wide: 6 triangles. Their uv sits in square `cell`. */
+function cardClump(s: number, r: () => number, cell: number): BufferGeometry {
+  const parts: BufferGeometry[] = [];
+  const tilt = new Vector3(r() - 0.5, 1.6, r() - 0.5).normalize();
+  const q = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), tilt);
+  const spin = r() * Math.PI;
+  for (let k = 0; k < 3; k++) {
+    const g = new PlaneGeometry(2 * s, 2 * s).rotateX(k === 2 ? -Math.PI / 2 + 0.5 : 0).rotateY(spin + (k * Math.PI) / 3);
+    g.applyQuaternion(q);
+    const uv = g.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) + cell * 3 + k, uv.getY(i) + (cell % 7));
+    parts.push(g.toNonIndexed());
+  }
+  return mergeGeometries(parts);
+}
+
+/** A small, lumpy solid clump: a jittered twenty-sided ball. */
+function lumpClump(s: number, seed: number): BufferGeometry {
+  const g = jitterSphere(new IcosahedronGeometry(1, 0), 0.5, seed)
+    .scale(s, s * 0.85, s)
+    .toNonIndexed();
+  withUv(g);
+  return g;
+}
+
+/**
+ * The detailed tree of High and Ultra. Its crown is several masses of leaves; each mass is a cluster of leaf
+ * clumps over a dark core, so sky shows between the clumps at the edge, the limbs show through, and the
+ * inside and underside are darker. `style` says how a clump is drawn (LEAFY_STYLE for the game).
+ */
+export function leafyTreeGeometry(kind: TreeKind, style: CrownStyle = LEAFY_STYLE): BufferGeometry {
+  const sp = SPECIES[kind];
+  const r = rng(sp.seed * 7919 + 1);
+  const parts: BufferGeometry[] = [
+    paint(new CylinderGeometry(sp.trunk.r0, sp.trunk.r1, sp.trunk.h, 6, 1, true).translate(0, sp.trunk.h / 2, 0), BARK),
+    ...sp.limbs.map(limb),
+  ];
+  const top = Math.max(...sp.masses.map((m) => m.c[1] + m.r[1]));
+  let cell = 0;
+  for (const m of sp.masses) {
+    const centre = new Vector3(...m.c);
+    if (style === 'cards') {
+      // The dark core keeps the middle of the crown from being see-through and gives it its shadowed inside.
+      const core = new IcosahedronGeometry(1, 0)
+        .scale(m.r[0] * 0.62, m.r[1] * 0.62, m.r[2] * 0.62)
+        .translate(...m.c)
+        .toNonIndexed();
+      parts.push(shadeCrownPart(core, m, centre, 0, top, false));
+    }
+    // Solid lumps are 20 triangles to a card clump's 6: fewer and larger, for the same budget.
+    const mm = style === 'cards' ? m : { ...m, clumps: Math.ceil(m.clumps * 0.6), size: m.size * 1.2 };
+    for (const c of clumpPlaces(mm, sp.low, r)) {
+      const g = style === 'cards' ? cardClump(c.size, r, cell++) : lumpClump(c.size, sp.seed * 31 + cell++);
+      g.translate(c.p.x, c.p.y, c.p.z);
+      const outer = Math.max(0, Math.min(1, c.p.clone().sub(centre).length() / ((m.r[0] + m.r[1] + m.r[2]) / 3)));
+      parts.push(shadeCrownPart(g, m, c.p, outer, top, style === 'cards'));
+    }
+  }
+  for (const g of parts) if (!g.getAttribute('uv')) withUv(g);
+  return mergeGeometries(parts.map(ni));
+}
+
+/** What a leafy tree casts in the shadow maps: its masses as twenty-sided balls, a little smaller, on a four-sided trunk. */
+export function leafyShadowGeometry(kind: TreeKind): BufferGeometry {
+  const sp = SPECIES[kind];
+  const parts = [shadowTrunk(sp.trunk.r0, sp.trunk.r1, Math.min(sp.trunk.h, sp.masses[0].c[1]))];
+  // The clumps stand out past the masses, so a shadow ball a little larger than its mass still fits inside the crown.
+  for (const m of sp.masses) parts.push(shadowBall(m.r[0] * 1.12, m.r[1] * 1.05, m.r[2] * 1.12, ...m.c));
+  return withUv(mergeGeometries(parts));
+}
+
 /** The share of a bare winter crown's texels that cast a shadow. */
 export const BARE_SHADOW = 0.3;
 
@@ -218,6 +484,47 @@ export interface TreeMaterial {
   setSeason(s: Season): void;
 }
 
+/** Where the sun is (a unit vector toward it) and its light, for the glow of leaves lit from behind. One for every tree material. */
+const sunToward = uniform(new Vector3(0, 1, 0)).setGroup(renderGroup);
+const sunLight = uniform(new Color(0, 0, 0)).setGroup(renderGroup);
+
+/** How much of the sun's light a leafy crown passes on toward an eye looking at the sun through it. */
+export const LEAF_GLOW = 0.18;
+
+/** Tell the tree materials where the sun is and how bright its light is (linear, times intensity). */
+export function setTreeSun(towardSun: Vector3, light: Color): void {
+  sunToward.value.copy(towardSun).normalize();
+  sunLight.value.copy(light);
+}
+
+/**
+ * The leaf cards' cutout: a ragged, round clump of leaves in each unit square of uv, eaten at its edge by two
+ * scales of noise and broken into single leaves, with a few holes inside, by a third (`leaves`, about 27 to a card).
+ * 1 inside, 0 outside, with an edge about a pixel wide (the derivative), which alpha-to-coverage turns into partly
+ * covered samples: no hard stair-step to shimmer in motion. Solid parts have uv (0.5, 0.5), the middle of a
+ * square, where the mask is always 1.
+ */
+export function leafMask(p: Node<'vec2'>, leaves: Node<'float'>): Node<'float'> {
+  const f = fract(p).sub(0.5).mul(2);
+  const d2 = dot(f, f);
+  const n = n2(p.mul(4.3))
+    .mul(0.6)
+    .add(n2(p.mul(11.7).add(3.7)).mul(0.4));
+  const v = float(0.92)
+    .sub(d2)
+    .sub(n.sub(0.5).mul(1.1))
+    .sub(leaves.sub(0.5).mul(d2.mul(0.5).add(0.25)));
+  return saturate(
+    v
+      .div(max(fwidth(v), 1e-4))
+      .mul(0.6)
+      .add(0.5),
+  );
+}
+
+/** The leaf-sized noise of a card, shared by its cutout and its shading. Solid parts get a constant. */
+const leafNoise = () => n2(uv().mul(27.3).add(1.7));
+
 /**
  * Vertex colors, and in winter crowns become a sparse tangle of bare twigs.
  * Alpha 0.38 where the geometry's `crown` attribute is 1, drawn with alpha-to-coverage: the multisampled
@@ -230,18 +537,46 @@ export interface TreeMaterial {
  * count, as three's own `shapeCircle` does. Three builds a separate shader for each case (RenderObject's
  * cache key carries `alphaToCoverage && currentSamples > 0`).
  *
+ * `leafy` (High and Ultra, whose shapes are `leafyTreeGeometry`): the leaf cards are cut out by `leafMask`, by
+ * coverage where there are samples and by a discard where there are none, and crowns glow a little where the
+ * eye looks toward the sun through them (LEAF_GLOW). Without it the material is as it was, so Low and Medium
+ * pay for neither.
+ *
  * Settled (nodes/settled.ts): trees don't move, and `bare` must be in renderGroup. In winter bare crowns cast a
  * thin, dappled shadow (`bareShadowMask`).
  */
-export function treeMaterial(): TreeMaterial {
+export function treeMaterial(leafy = false): TreeMaterial {
   const bare = uniform(0).setGroup(renderGroup);
   const material = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
   material.name = 'trees';
   material.alphaToCoverage = true;
   settle(material);
-  material.opacityNode = Fn((builder: NodeBuilder) =>
-    builder.renderer.currentSamples > 0 ? mix(float(1), float(0.38), bare.mul(attribute<'float'>('crown', 'float'))) : float(1),
-  )();
+  const crown = attribute<'float'>('crown', 'float');
+  const bareAlpha = mix(float(1), float(0.38), bare.mul(crown));
+  const leaves = leafy ? leafNoise() : null;
+  material.opacityNode = Fn((builder: NodeBuilder) => {
+    const samples = builder.renderer.currentSamples > 0;
+    if (!leaves) return samples ? bareAlpha : float(1);
+    const m = leafMask(uv(), leaves);
+    if (samples) return m.mul(bareAlpha);
+    Discard(m.lessThan(0.5));
+    return float(1);
+  })();
+  if (leaves) {
+    // A card is seen from both sides. Its shadow stand-in still casts from its back faces, as a one-sided tree does.
+    if (LEAFY_STYLE === 'cards') {
+      material.side = DoubleSide;
+      material.shadowSide = BackSide;
+    }
+    // Single leaves lighter and darker, so a card is not one flat tone; solid parts (uv 0.5, 0.5) keep theirs.
+    const onCard = saturate(dot(uv().sub(0.5), uv().sub(0.5)).mul(1e4));
+    const tone = mix(float(1), leaves.mul(0.5).add(0.75), onCard);
+    material.colorNode = vec4(tone, tone, tone, 1);
+    // Forward scattering: strongest looking straight at the sun, faint 30° from it; only leaves, not bark or twigs.
+    const look = positionWorld.sub(cameraPosition).normalize();
+    const through = pow(saturate(dot(look, sunToward)), 8);
+    material.emissiveNode = diffuseColor.rgb.mul(sunLight).mul(through.mul(crown).mul(float(1).sub(bare)).mul(LEAF_GLOW));
+  }
   const mask = bareShadowMask(bare);
   return {
     material,
@@ -254,4 +589,10 @@ export function treeMaterial(): TreeMaterial {
       material.needsUpdate = true;
     },
   };
+}
+
+/** Give every vertex uv (0.5, 0.5), the middle of a leaf square, where `leafMask` is 1: solid parts are never cut. */
+function withUv(g: BufferGeometry): BufferGeometry {
+  g.setAttribute('uv', new Float32BufferAttribute(new Float32Array(g.getAttribute('position').count * 2).fill(0.5), 2));
+  return g;
 }

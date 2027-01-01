@@ -13,12 +13,15 @@ import { SceneryBatches } from './sceneryBatches';
 import type { StillGroup } from './stillGroup';
 import {
   broadleafGeometry,
-  clusteredBroadleafGeometry,
+  leafyShadowGeometry,
+  leafyTreeGeometry,
+  farPoplarGeometry,
   farTreeGeometry,
   poplarGeometry,
   stumpGeometry,
   treeMaterial,
   treeShadowGeometry,
+  type TreeMaterial,
 } from './treeShapes';
 import { WorkerPool } from './workerPool';
 
@@ -40,8 +43,8 @@ export class TreeLayer {
   readonly group: StillGroup;
   private readonly batches: SceneryBatches;
   /** The shared tree material; in winter crowns become a see-through tangle of twigs (treeShapes.ts). */
-  private readonly look = treeMaterial();
-  private readonly material = this.look.material;
+  private readonly look: TreeMaterial;
+  private readonly material: Material;
   private date: string;
   private season: Season = 'summer';
   private readonly checkedAt = new Vector3(Infinity, 0, 0);
@@ -54,6 +57,8 @@ export class TreeLayer {
     private readonly q: QualityPreset,
   ) {
     this.date = date;
+    this.look = treeMaterial(q.leafyTrees);
+    this.material = this.look.material;
     this.pool = new WorkerPool({
       name: 'trees',
       workers: 1,
@@ -68,23 +73,29 @@ export class TreeLayer {
       settle: (c, cell) => this.onCell(c.key, cell),
       skip: (c) => this.onCell(c.key, { key: c.key, cx: (c.ix + 0.5) * CELL, cz: (c.iz + 0.5) * CELL, kinds: Array(KINDS).fill(NO_TREES) }),
     });
-    // Near cells get detailed trees that receive shadows; far ones one simple crown for broadleaf
-    // and poplar alike. Stumps are small and cheap: they keep their shape at every distance.
+    // Near cells get detailed trees that receive shadows; far ones one simple crown (on High a tall, narrow one for poplars,
+    // so a row along a road stays a row). Stumps are small and cheap: they keep their shape at every distance.
     const far = { geometry: farTreeGeometry(), receiveShadow: false };
     const near = (geometry: BufferGeometry) => ({ geometry, receiveShadow: true });
     // In the shadow maps near trees cast a simpler shape: the near map holds every tree within 220 m, and the
     // detailed ones were most of its triangles. The far shape has no trunk, so its shadow would come loose from it.
     const cast = (geometry: BufferGeometry) => (q.shadows ? { geometry, receiveShadow: false } : null);
+    const leafy = q.leafyTrees;
     this.batches = new SceneryBatches(this.material, {
       nearDistance: NEAR_DIST,
       farBlock: 4 * CELL,
       kinds: [
         {
-          near: near(q.clusteredTreeCrowns ? clusteredBroadleafGeometry() : broadleafGeometry(true)),
+          near: near(leafy ? leafyTreeGeometry('broadleaf') : broadleafGeometry(true)),
           far,
-          shadow: cast(q.clusteredTreeCrowns ? clusteredBroadleafGeometry(true) : treeShadowGeometry('broadleaf')),
+          shadow: cast(leafy ? leafyShadowGeometry('broadleaf') : treeShadowGeometry('broadleaf')),
         },
-        { near: near(poplarGeometry(true)), far, shadow: cast(treeShadowGeometry('poplar')) },
+        {
+          near: near(leafy ? leafyTreeGeometry('poplar') : poplarGeometry(true)),
+          // On High a row of poplars stays tall and narrow past the switch; Low keeps one far shape, one draw fewer a block.
+          far: leafy ? { geometry: farPoplarGeometry(), receiveShadow: false } : far,
+          shadow: cast(leafy ? leafyShadowGeometry('poplar') : treeShadowGeometry('poplar')),
+        },
         { near: near(stumpGeometry()), far: null },
       ],
     });

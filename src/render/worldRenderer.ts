@@ -61,6 +61,7 @@ import { goldenLight, SunShadows } from './sunShadows';
 import { TownLayer } from './towns';
 import { HedgeLayer } from './hedgerows';
 import { TreeLayer } from './trees';
+import { setTreeSun } from './treeShapes';
 import { terrainHeightAt } from '../world/terrain';
 
 export interface WorldRendererOptions {
@@ -325,6 +326,8 @@ export class WorldRendererImpl implements WorldRenderer {
     const sunlight = (0.3 + 2.3 * lowSun) * (1 - 0.75 * overcast);
     const golden = this.sunShadows ? goldenLight(el) : { sun: 1, sky: 1 };
     this.sun.intensity = sunlight * golden.sun;
+    // Leaves lit from behind glow in the sun's light (treeShapes.ts): a uniform of the settled tree materials.
+    setTreeSun(this.sunDirection, this.sun.color.clone().multiplyScalar(this.sun.intensity));
 
     // Image-based ambient from the sky.
     this.renderEnvironment(sunlight);
