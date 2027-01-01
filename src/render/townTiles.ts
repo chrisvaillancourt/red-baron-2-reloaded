@@ -903,7 +903,10 @@ function townArms(town: TownWorld, c: Ctx, r: () => number): { arms: number[]; a
   return { arms, angles };
 }
 
-/** The church, facing east–west in the widest gap between the streets, as near the square as it fits; on the square if nothing else does. */
+/**
+ * The church, facing east–west in the widest gap between the streets, as near the square as it fits; on the square if
+ * nothing else does, and nowhere if the square is on an aerodrome in use.
+ */
 function placeChurch(town: TownWorld, c: Ctx, angles: number[], rs: number, sqW: number, r: () => number): void {
   const cs = town.size === 'village' ? 0.9 : town.size === 'city' ? 1.8 : 1.25;
   const gapAng = widestGap(angles);
@@ -920,6 +923,7 @@ function placeChurch(town: TownWorld, c: Ctx, angles: number[], rs: number, sqW:
       c.plan.churches.push({ x, z, y: terrainHeightAt(x, z), rot, s: cs, ruined, town: town.name });
       return;
     }
+  if (onAirfield(c, town.x, town.z)) return;
   const s = Math.min(cs, (sqW * 0.9) / 36);
   c.plan.churches.push({ x: town.x, z: town.z, y: terrainHeightAt(town.x, town.z), rot, s, ruined, town: town.name });
 }
@@ -1007,7 +1011,7 @@ function placeTown(town: TownWorld, c: Ctx): number {
     sq = laid.square;
     townHall(town, c, sq, r);
   }
-  c.plan.squares.push(sq);
+  if (!onAirfield(c, sq.x, sq.z)) c.plan.squares.push(sq);
   c.plan.blocks.push(...blocks);
   c.ground.addBox(boxOf(sq.x, sq.z, sq.rot, sq.w, sq.d));
   placeChurch(town, c, angles, rs, sq.w, r);

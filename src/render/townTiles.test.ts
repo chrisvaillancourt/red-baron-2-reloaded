@@ -415,6 +415,8 @@ describe('town tiles', () => {
       ['douai', '1917-06-01'],
       ['bailleul', '1917-07-01'],
       ['harlebeke', '1917-06-01'],
+      // Its village square lies on the field, where the church went when it fitted nowhere else.
+      ['bertincourt', '1916-10-01'],
     ] as const) {
       const a = AERODROMES.find((x) => x.id === id)!;
       const boxes = airfieldKeepOut(date).filter((b) => Math.hypot(b.x - a.x, b.z - a.z) < 1);
@@ -429,6 +431,8 @@ describe('town tiles', () => {
       const things: [string, number, number][] = [
         ...p.houses.flatMap((h) => corners(h).map(([x, z]) => ['house', x, z] as [string, number, number])),
         ...p.plots.map((q) => ['plot', q.x, q.z] as [string, number, number]),
+        ...p.churches.map((q) => ['church', q.x, q.z] as [string, number, number]),
+        ...p.squares.map((q) => ['square', q.x, q.z] as [string, number, number]),
         ...p.hedges.flatMap((g) =>
           [-0.5, 0.5].map(
             (e) => ['hedge', g.x + Math.sin(g.rot) * g.len * e, g.z + Math.cos(g.rot) * g.len * e] as [string, number, number],
