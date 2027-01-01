@@ -269,6 +269,94 @@ export const SCENES = [
     },
     seconds: 2,
   },
+  // Sky and air (docs/visuals.md step 4).
+  {
+    name: 'sky-among',
+    tags: ['sky', 'clouds'],
+    title: 'Among cumulus at 1,900 m, midday',
+    page: 'world',
+    query: { town: 'Amiens', alt: 1900, pitch: 0, yaw: 80, date: '1917-07-01', tod: 'midday', cover: 0.45, base: 1400, back: 2000 },
+  },
+  {
+    name: 'sky-dawn-wall',
+    tags: ['sky', 'clouds'],
+    title: 'A wall of cumulus at dawn, sun behind, 700 m',
+    page: 'world',
+    query: { town: 'Amiens', alt: 700, pitch: 5, yaw: 80, date: '1917-07-01', tod: 'dawn', cover: 0.62, base: 1000, back: 0 },
+  },
+  {
+    name: 'sky-evening-shafts',
+    tags: ['sky', 'clouds'],
+    title: 'Low sun through broken cloud over the ground, 450 m',
+    page: 'world',
+    query: { town: 'Arras', alt: 450, pitch: -4, yaw: 250, date: '1917-07-01', tod: 'dusk', cover: 0.5, base: 1100, vis: 20000, back: 0 },
+  },
+  {
+    name: 'sky-ground-shadows',
+    tags: ['sky', 'clouds'],
+    title: 'Cloud shadows on the ground from 2,600 m, afternoon',
+    page: 'world',
+    query: { town: 'Cambrai', alt: 2600, pitch: -35, yaw: 200, date: '1917-08-01', tod: 'afternoon', cover: 0.45, base: 1500, back: 0 },
+  },
+  {
+    name: 'sky-smoke',
+    tags: ['sky', 'clouds', 'effects'],
+    title: 'Flak smoke in front of, inside and behind a cumulus',
+    page: 'world',
+    query: { town: 'Amiens', alt: 1500, pitch: 0, yaw: 80, date: '1917-07-01', tod: 'afternoon', cover: 0.5, base: 1300, back: 2000 },
+    act: () => {
+      const h = window.__harness;
+      const V = h.camera.position.constructor;
+      const field = h.world.clouds.field;
+      const cam = h.camera.position;
+      let best = null;
+      let bestD = 1e9;
+      for (let i = -3; i <= 3; i++)
+        for (let j = -3; j <= 3; j++)
+          for (const b of field.bodiesInCell(Math.floor(cam.x / 3000) + i, Math.floor(cam.z / 3000) + j)) {
+            const d = Math.hypot(b.cx - cam.x, b.cz - cam.z);
+            if (b.top - b.base > 300 && b.rx > 700 && d > 2000 && d < bestD) {
+              bestD = d;
+              best = b;
+            }
+          }
+      const c = new V(best.cx, (best.base + best.top) / 2, best.cz);
+      const eye = c.clone().add(new V(-2200, 0, 0));
+      h.camera.position.copy(eye);
+      h.camera.lookAt(c);
+      const fwd = c.clone().sub(eye).normalize();
+      const side = new V(-fwd.z, 0, fwd.x);
+      const fx = h.world.effects;
+      for (let i = 0; i < 4; i++)
+        fx.flak(
+          eye
+            .clone()
+            .addScaledVector(fwd, 500 + i * 90)
+            .addScaledVector(side, (i - 1.5) * 70),
+          true,
+        );
+      for (let i = 0; i < 3; i++) fx.flak(c.clone().addScaledVector(side, (i - 1) * 160), false);
+      for (let i = 0; i < 4; i++)
+        fx.flak(
+          c
+            .clone()
+            .addScaledVector(fwd, best.rx * 0.75 + 500)
+            .addScaledVector(side, (i - 1.5) * 250)
+            .add(new V(0, 60, 0)),
+          true,
+        );
+    },
+    seconds: 1.5,
+  },
+  {
+    name: 'sky-aircraft-cloud',
+    tags: ['sky', 'clouds', 'aircraft'],
+    title: 'Two circling aircraft, wires and struts against cloud, 1,350 m',
+    page: 'world',
+    query: { town: 'Bapaume', alt: 1350, pitch: 2, date: '1917-05-01', tod: 'afternoon', cover: 0.6, base: 1400, back: 2500 },
+    act: () => window.__harness.spawnDemo(),
+    seconds: 1.5,
+  },
   // Airfield Defense.
   { name: 'defense', tags: ['airfield'], title: 'Airfield Defense, seed 1917, first frame', page: 'defense' },
   // Films (also usable as pictures by name).
@@ -326,6 +414,27 @@ export const SCENES = [
     page: 'flight',
     view: 'viewChase',
     filmSeconds: 10,
+  },
+  {
+    name: 'film-fast-turn',
+    tags: ['films', 'sky'],
+    filmOnly: true,
+    title: 'A fast level turn among cumulus at 1,650 m, 120 degrees a second',
+    page: 'world',
+    query: { town: 'Amiens', alt: 1650, pitch: 2, yaw: 80, date: '1917-07-01', tod: 'midday', cover: 0.55, base: 1400, back: 2000 },
+    move: (t) => {
+      const h = window.__harness;
+      window.__compareStart ??= h.camera.position.clone();
+      const V = h.camera.position.constructor;
+      h.camera.position.copy(window.__compareStart);
+      const yaw = (120 * t * Math.PI) / 180;
+      h.camera.position.x += 60 * t * Math.sin(yaw);
+      h.camera.position.z -= 60 * t * Math.cos(yaw);
+      const look = h.camera.position.clone().add(new V(Math.sin(yaw), 0.03, -Math.cos(yaw)));
+      h.camera.up.set(Math.sin(yaw) * 0.6, 1, -Math.cos(yaw) * 0.6).normalize();
+      h.camera.lookAt(look);
+    },
+    filmSeconds: 4,
   },
 ];
 

@@ -211,7 +211,8 @@ async function settleInPage({ kind, timeoutMs, minFrames }) {
       frames++;
       const w = world();
       const s = w?.stats?.() ?? {};
-      const pending = (s.terrainPending ?? 0) + (w?.trees?.pendingCount ?? 0) + (w?.towns?.pendingCount ?? 0);
+      const pending =
+        (s.terrainPending ?? 0) + (w?.trees?.pendingCount ?? 0) + (w?.towns?.pendingCount ?? 0) + (w?.clouds?.pendingCount ?? 0);
       const key = `${s.drawCalls}/${s.triangles}/${s.terrainChunks}`;
       same = pending === 0 && key === last ? same + 1 : 0;
       last = key;
