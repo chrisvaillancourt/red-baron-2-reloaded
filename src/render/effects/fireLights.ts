@@ -7,7 +7,7 @@
  * only the sun (cloudShadowNodes.ts), so these light the ground under a cloud too.
  *
  * The first `FIRE_LIGHT_SLOTS` chosen are also handed to the smoke shader (particles.ts), which lights the smoke
- * near a fire with the same falloff: `color × power / (d² + 9)`, cut off at the light's radius.
+ * near a fire with a falloff of its own: `color × power × (1 − d²/r²) / (d² + 9)`, softer than three's up close.
  */
 import { Group, PointLight, Vector3 } from 'three';
 import { FIRE_LIGHT_SLOTS, type SmokeLighting } from './particles';
@@ -38,7 +38,8 @@ interface Flash {
   life: number;
 }
 
-const MAX_SOURCES = 64;
+/** Fires offered in one frame, at most: the pool of sources grows to this, reused from frame to frame. */
+const MAX_SOURCES = 1024;
 const MAX_FLASHES = 48;
 const FAR = -1e5;
 const ANY_CAMERA = new Vector3();
@@ -46,21 +47,13 @@ const ANY_CAMERA = new Vector3();
 export class FireLights {
   readonly group = new Group();
   readonly lights: PointLight[] = [];
-  private readonly sources: Source[] = Array.from({ length: MAX_SOURCES }, () => ({
-    x: 0,
-    y: 0,
-    z: 0,
-    r: 0,
-    g: 0,
-    b: 0,
-    power: 0,
-    radius: 1,
-    seed: 0,
-    score: 0,
-  }));
+  /** Every fire offered this frame, far ones too: update() drops those out of reach before it chooses. */
+  private readonly sources: Source[] = [];
   private readonly picked: Source[] = [];
   private n = 0;
   private readonly flashes: Flash[] = [];
+  /** Live flashes: the first `nf` of `flashes`. */
+  private nf = 0;
   private clock = 0;
 
   constructor(
@@ -84,14 +77,19 @@ export class FireLights {
 
   /** Offer a steady fire for this frame: `power` ≈ candela (irradiance `power / d²`), `radius` where it ends. */
   add(x: number, y: number, z: number, power: number, radius: number, rgb: readonly [number, number, number], seed: number): void {
+    this.offer(x, y, z, power, radius, rgb[0], rgb[1], rgb[2], seed);
+  }
+
+  private offer(x: number, y: number, z: number, power: number, radius: number, r: number, g: number, b: number, seed: number): void {
     if (power <= 0 || this.n >= MAX_SOURCES) return;
+    if (this.n === this.sources.length) this.sources.push({ x: 0, y: 0, z: 0, r: 0, g: 0, b: 0, power: 0, radius: 1, seed: 0, score: 0 });
     const s = this.sources[this.n++];
     s.x = x;
     s.y = y;
     s.z = z;
-    s.r = rgb[0];
-    s.g = rgb[1];
-    s.b = rgb[2];
+    s.r = r;
+    s.g = g;
+    s.b = b;
     s.power = power;
     s.radius = radius;
     s.seed = seed;
@@ -101,13 +99,17 @@ export class FireLights {
   flash(p: Vector3, power: number, radius: number, life: number, rgb: readonly [number, number, number]): void {
     if (this.lights.length === 0 && this.lighting.firePos.length === 0) return;
     let f: Flash;
-    if (this.flashes.length < MAX_FLASHES) {
-      f = { x: 0, y: 0, z: 0, r: 0, g: 0, b: 0, power: 0, radius: 1, t: 0, life: 1 };
-      this.flashes.push(f);
+    if (this.nf < MAX_FLASHES) {
+      // Flash objects are kept when they end and used again, so a flash makes nothing new once the pool is warm.
+      if (this.nf === this.flashes.length) this.flashes.push({ x: 0, y: 0, z: 0, r: 0, g: 0, b: 0, power: 0, radius: 1, t: 0, life: 1 });
+      f = this.flashes[this.nf++];
     } else {
       // Replace the one nearest its end.
       f = this.flashes[0];
-      for (const o of this.flashes) if (o.life - o.t < f.life - f.t) f = o;
+      for (let i = 1; i < this.nf; i++) {
+        const o = this.flashes[i];
+        if (o.life - o.t < f.life - f.t) f = o;
+      }
     }
     f.x = p.x;
     f.y = p.y;
@@ -124,16 +126,18 @@ export class FireLights {
   /** Age the flashes, choose the fires that matter most from `cam` and hand them to the lights and the smoke. */
   update(dt: number, cam: Vector3, enabled: boolean): void {
     this.clock += dt;
-    for (let i = this.flashes.length - 1; i >= 0; i--) {
+    for (let i = this.nf - 1; i >= 0; i--) {
       const f = this.flashes[i];
       f.t += dt;
       if (f.t >= f.life) {
-        this.flashes[i] = this.flashes[this.flashes.length - 1];
-        this.flashes.pop();
+        // Swap the spent one past the live ones, where it waits to be used again.
+        const last = --this.nf;
+        this.flashes[i] = this.flashes[last];
+        this.flashes[last] = f;
         continue;
       }
       const k = 1 - f.t / f.life;
-      this.add(f.x, f.y, f.z, f.power * k * k, f.radius, [f.r, f.g, f.b], -1);
+      this.offer(f.x, f.y, f.z, f.power * k * k, f.radius, f.r, f.g, f.b, -1);
     }
     const picked = this.picked;
     picked.length = 0;
@@ -196,7 +200,7 @@ export class FireLights {
 
   /** Put every fire and flash out at once (a replay jumping): the lights go dark and the smoke stops glowing. */
   clear(): void {
-    this.flashes.length = 0;
+    this.nf = 0;
     this.n = 0;
     this.update(0, ANY_CAMERA, false);
   }
