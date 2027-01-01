@@ -23,7 +23,7 @@ The key art is not reproducible to the byte, and has not been compared between v
 ## Regenerating
 
 ```sh
-node --experimental-strip-types tools/export-aircraft-json.ts          # src/data -> tools/blender/out/*.json
+pnpm exec node --experimental-strip-types tools/export-aircraft-json.ts  # src/data -> tools/blender/out/*.json
 blender --background --factory-startup --python-exit-code 1 \
   --python tools/blender/build_models.py -- [--only camel_id,...] [--preview]
 zsh tools/blender/contact_sheet.sh                                      # previews -> out/sheet_N.png

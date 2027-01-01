@@ -1,0 +1,2 @@
+# Updates only take versions that have been out for 3 days (in minutes), so a hijacked release has time to be caught.
+minimumReleaseAge: 4320

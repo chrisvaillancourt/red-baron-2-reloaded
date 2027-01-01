@@ -1,6 +1,6 @@
 /**
  * Export the aircraft roster (src/data/aircraft.ts) to JSON for the Blender
- * model pipeline. Run: node --experimental-strip-types tools/export-aircraft-json.ts
+ * model pipeline. Run: pnpm exec node --experimental-strip-types tools/export-aircraft-json.ts
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
