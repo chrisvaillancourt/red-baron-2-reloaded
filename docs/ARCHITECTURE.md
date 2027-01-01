@@ -101,7 +101,7 @@ Both launcher directions reject overlapping flight/defense sessions.
 * `pnpm dev` — play at http://localhost:5173
 * `pnpm test` — Vitest unit tests followed by CPU-only tool regressions (also used by CI); `pnpm typecheck`; `pnpm build`
 * `pnpm check` — complete CPU gate: typecheck, all unit/tool tests, then production bundling; typechecks once
-* `pnpm e2e` — Playwright browser tests; `pnpm e2e:soak` — 20-flight leak soak
+* `pnpm e2e` — Playwright browser tests (also run on each pull request, without a GPU: D-133); `pnpm e2e:soak` — 20-flight leak soak
 * `pnpm build && pnpm preview --port 5325` then `pnpm prodcheck 5325` — production-build check
 * `blender --background --factory-startup --python tools/blender/build_models.py` — regenerate models
 * `pnpm test:tools` — only the Node-based `tools/dev/*.test.mjs` regressions

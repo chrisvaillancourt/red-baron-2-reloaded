@@ -22,10 +22,11 @@ nothing on a local machine. `AGENTS.md` still applies; where the two differ, thi
   up here, so don't add or upgrade dependencies; name what you need in the PR.
 - There is no GPU, gamepad or `playtests/inbox/`. `E2E_SWIFTSHADER=1` is set, so Playwright
   renders in software. Measured 2026-12-29 at 1280×720: menus and briefing work normally; a
-  flight takes 18–25 s to load and runs at about 1 fps on High and 2 fps on Low.
+  flight takes 18–25 s to load and runs at about 1 fps on High and 2 fps on Low. `pnpm e2e` flies on
+  Low at a quarter of that resolution, which is much faster, so its screenshots are small.
 - `pnpm perf:counts` works here; `pnpm perf:flight` does not, since it times frames.
-- So check menus and still pictures of a flight here. Leave the full e2e suite, frame times,
-  stutter and control feel to the Mac, and list them in the PR.
+- So check menus and still pictures of a flight here, and the e2e specs your change touches. The pull
+  request runs the whole suite. Leave frame times, stutter and control feel to the Mac, and list them in the PR.
 
 ## Working
 - Verify before claiming done, and report what you ran. Reproduce a bug before fixing it.

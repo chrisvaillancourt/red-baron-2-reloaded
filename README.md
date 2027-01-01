@@ -175,7 +175,7 @@ A fresh clone has everything the game needs, the finished models and art include
 |---|---|
 | Run or build the game | pnpm 12. It fetches the exact pnpm and Node that `package.json` pins. |
 | Run `pnpm test` | Google Chrome as well |
-| Run `pnpm e2e` | Google Chrome and a real GPU |
+| Run `pnpm e2e` | Google Chrome, and a real GPU unless you set `E2E_SWIFTSHADER=1` |
 | Rebuild the models or the art | The Blender version in `tools/blender/VERSION` ([how to install it](docs/models.md#blender-version)) |
 
 To rebuild the models or the art:
