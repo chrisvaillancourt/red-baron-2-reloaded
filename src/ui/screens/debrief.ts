@@ -31,13 +31,6 @@ const MINISTRY: Record<Nation, string> = {
   usa: 'War Department, Washington',
 };
 
-const EPITAPH: Record<Nation, [string, string]> = {
-  britain: ['They shall grow not old, as we that are left grow old: age shall not weary them, nor the years condemn.', 'Laurence Binyon, 1914'],
-  germany: ['Getreu bis in den Tod.', 'Faithful unto death'],
-  france: ['Mort pour la France.', 'Died for France'],
-  usa: ['Take up our quarrel with the foe: to you from failing hands we throw the torch; be yours to hold it high.', 'John McCrae, 1915'],
-};
-
 function newspaperBody(report: DebriefReport): string {
   const conf = report.claims.filter((c) => c.confirmed);
   const balloons = conf.filter((c) => c.victimAircraftId === 'balloon').length;
@@ -151,7 +144,7 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
                 h(
                   'div',
                   { class: 'claim' },
-                  h('span', null, `${victimName(c)}${c.victimAceId ? ' — a famous ace!' : ''}${c.shared ? ' (shared)' : ''}`),
+                  h('span', null, `${victimName(c)}${c.victimAceId ? ' (ace)' : ''}${c.shared ? ' (shared)' : ''}`),
                   report ? stamp(c.confirmed ? 'Confirmed' : 'Unconfirmed', c.confirmed ? '' : 'blue', 'slam') : stamp('Claimed', 'blue'),
                 ),
               )
@@ -372,17 +365,16 @@ export const debriefScreen: ScreenFactory<'debrief'> = (ctx, params) => {
       music: fate === 'killed' ? 'defeat' : undefined,
       render: () => {
         const confirmed = pilot?.victories.filter((v) => v.confirmed).length ?? 0;
-        const [ep, by] = EPITAPH[nation];
         const cross = `<svg viewBox="0 0 60 90" class="cross" aria-hidden="true"><path d="M24,0 H36 V24 H60 V36 H36 V90 H24 V36 H0 V24 H24 Z" fill="#d8c9a6"/></svg>`;
         return h(
           'div',
           { class: 'memorial' },
           fate === 'killed' ? svg(cross) : svg(pilotPortrait(nation, 110, 'memorial')),
-          h('div', { class: 'c-kicker engraved', style: 'color:var(--brass-hi)' }, fate === 'killed' ? 'In memoriam' : fate === 'captured' ? 'Prisoner of War' : 'The war is over'),
+          h('div', { class: 'c-kicker engraved', style: 'color:var(--brass-hi)' }, fate === 'killed' ? 'Killed in action' : fate === 'captured' ? 'Prisoner of War' : 'The war is over'),
           h('h2', null, pilot ? `${pilot.firstName} ${pilot.lastName}` : name),
           h('div', { class: 'typed' }, `${pilot ? rankDisplay(pilot.rankId).title : ''}${squadron ? `, ${squadron.name}` : ''}`),
           h('div', { class: 'typed' }, `${count(pilot?.missionsFlown ?? 0, 'sortie')} · ${count(confirmed, 'confirmed victory', 'confirmed victories')} · ${count(pilot?.medals.length ?? 0, 'decoration')}`),
-          fate === 'killed' ? h('p', { class: 'epitaph' }, `“${ep}”`, h('br'), h('small', null, `— ${by}`)) : h('p', { class: 'epitaph' }, fate === 'captured' ? 'Held in captivity until the Armistice. The skies went on without you.' : 'You survived the war in the air — few can say the same.'),
+          fate === 'killed' ? null : h('p', { class: 'epilogue' }, fate === 'captured' ? 'Held as a prisoner until the Armistice.' : 'You survived the war.'),
           continueBtn(true, 'Close the record'),
         );
       },

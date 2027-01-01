@@ -52,7 +52,7 @@ export const defenseBriefingScreen: ScreenFactory<'defense-briefing'> = (ctx, pa
   }, 'Man the guns');
   const orders = h('article', { class: 'defense-orders paper', tabIndex: 0 },
     h('div', { class: 'defense-masthead' }, h('div', null, h('div', { class: 'engraved muted' }, 'Royal Flying Corps · Battery orders'), h('h2', null, 'Hold Bertangles')), stamp('Stand to', 'blue')),
-    h('p', { class: 'typed' }, 'A five-raid defense exercise at the historical Bertangles aerodrome north of Amiens. These authored attacks are arcade-balanced, not a reenactment of a particular historical raid. Take the ground battery, not a cockpit; defend the field with your guns and your judgment.'),
+    h('p', { class: 'typed' }, 'A five-raid defense exercise at the historical Bertangles aerodrome north of Amiens. These authored attacks are arcade-balanced, not a reenactment of a particular historical raid. You man a ground battery, not an aircraft.'),
     h('h3', null, 'Your orders'),
     h('ul', { class: 'objectives' },
       h('li', { class: 'primary' }, 'Keep at least one of the three assets standing until the fifth raid is over.'),
@@ -64,10 +64,10 @@ export const defenseBriefingScreen: ScreenFactory<'defense-briefing'> = (ctx, pa
       h('section', null, h('h3', null, 'Ammo depot'), h('p', null, 'Keeps the guns reloading quickly. Losing it slows the battery.')),
       h('section', null, h('h3', null, 'Hospital'), h('p', null, 'Repairs surviving assets after each raid. Destroyed assets require requisition to rebuild.')),
     ),
-    h('h3', null, 'Three guns, three jobs'),
+    h('h3', null, 'The three guns'),
     h('p', null, h('strong', null, '1 · Machine gun. '), 'Fast close threats and falling bombs. ', h('strong', null, '2 · Cannon. '), 'Direct hits on heavier targets. ', h('strong', null, '3 · Timed flak. '), 'Range-set bursts against formations and heavy raiders.'),
     h('p', null, 'Ammunition, reload time and heat matter. Rounds take time to arrive; machine-gun and cannon fire falls under gravity. Switch weapons while a hot gun cools; set the flak fuze to the target’s range.'),
-    h('h3', null, 'Requisition is a choice'),
+    h('h3', null, 'Spending requisition'),
     h('p', null, 'Repair or rebuild the field, or improve firepower, cooling and reload speed. A destroyed asset can be rebuilt only while another survives. If all three fall, the defense is lost. Upgrades and requisition reset for every new run.'),
     h('p', { class: 'typed muted' }, 'About 3–5 minutes of combat, plus resupply decisions. No pilot record, career result or flight report is written.'),
   );
@@ -92,7 +92,7 @@ export const defenseBriefingScreen: ScreenFactory<'defense-briefing'> = (ctx, pa
   );
   choices.querySelectorAll('.seg')[0].setAttribute('aria-labelledby', 'defense-difficulty-label');
   choices.querySelectorAll('.seg')[1].setAttribute('aria-labelledby', 'defense-assistance-label');
-  shell.content.append(h('div', { class: 'defense-brief-layout' }, orders, choices), h('div', { class: 'defense-foot' }, h('span', { class: 'typed' }, 'Man the guns. Hold the line.'), launch));
+  shell.content.append(h('div', { class: 'defense-brief-layout' }, orders, choices), h('div', { class: 'defense-foot' }, h('span', { class: 'typed' }, 'Five raids. Keep at least one asset standing.'), launch));
   withHints(shell);
   return { el: shell.el, music: 'briefing', dispose() { live = false; } };
 };

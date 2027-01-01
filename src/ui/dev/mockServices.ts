@@ -73,7 +73,7 @@ export const MOCK_SQUADRONS: SquadronInfo[] = [
     bases: [{ from: '1918-03-01', to: '1918-11-11', aerodromeId: 'allonville' }],
     equipment: [{ from: '1918-03-01', to: '1918-07-31', aircraft: ['nieuport_28'] }, { from: '1918-08-01', to: '1918-11-11', aircraft: ['spad_xiii'] }],
     livery: liv('#d8d2bd', '#b3202a', 'roundel-usa'), notableAces: ['rickenbacker', 'lufbery'], motto: 'Hat in the Ring',
-    description: 'Uncle Sam\'s top hat tossed into the ring: the first American squadron to fight, home of Rickenbacker.',
+    description: 'The first American pursuit squadron in action, commanded by Eddie Rickenbacker from September 1918.',
   },
 ];
 

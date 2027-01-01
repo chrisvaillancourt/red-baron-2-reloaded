@@ -6,6 +6,10 @@ All art is SVG/canvas generated in code; Blender art in `public/art/` is used
 when present (`title.jpg`, `menu-aerodrome.jpg`, `briefing-desk.jpg`,
 `debrief-sky.jpg`) with CSS fallbacks when missing.
 
+**Copy.** Menus, blurbs, empty states, credits and the README say plainly what something is
+or does: no dedications, slogans, jokes or sentiment. Period voice belongs only in documents
+from the game's world: orders, telegrams, medal citations, the newspaper and the CO's remarks.
+
 ## Integrator API
 
 ```ts
