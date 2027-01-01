@@ -176,6 +176,7 @@ A fresh clone has everything the game needs, the finished models and art include
 | Run or build the game | pnpm 12. It fetches the exact pnpm and Node that `package.json` pins. |
 | Run `pnpm test` | Google Chrome as well |
 | Run `pnpm e2e` | Google Chrome, and a real GPU unless you set `E2E_SWIFTSHADER=1` |
+| Retake the menu pictures | Google Chrome and ffmpeg |
 | Rebuild the models or the art | The Blender version in `tools/blender/VERSION` ([how to install it](docs/models.md#blender-version)) |
 
 To rebuild the models or the art:
@@ -198,6 +199,7 @@ zsh tools/blender/render_art.sh
 | `pnpm perf:counts` | Draw calls, triangles and late shader compiles in a fixed scene, against `tools/playtest/perf-limits.json`. A few seconds, or about 5 minutes in a cloud session |
 | `pnpm prodcheck <port>` | Checks a served production build (`pnpm build && pnpm preview --port <port>`): assets, workers, a flight, no errors. Pass a full URL to check a deployed site, e.g. the live build |
 | `node dev/walk-menus.mjs <url>` | screenshots every menu screen with real campaign data (dev server) |
+| `node dev/walk-menus.mjs --publish <url>` | Retakes the menu pictures in `docs/screenshots` after a change to a menu (dev server) |
 
 Developer test pages served by `pnpm dev`:
 
