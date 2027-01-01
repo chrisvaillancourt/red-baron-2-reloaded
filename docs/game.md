@@ -138,7 +138,7 @@ ring even after mouse use. No new settings or shared core contracts are introduc
 
 ```
 per rAF frame (dt clamped to 0.1 s):
-  if contextLost: hold simulation, await restore/timeout; return before tick
+  if contextLost: hold simulation while a new renderer starts (rendererRecovery.ts); return before tick
   updateTouch; input.enabled = !inputCaptured
   input.update -> handle edge commands (views, seats, time, wingmen, pause...)
   held = flightHeld (pause, touch capture, touch map/background)
@@ -398,11 +398,12 @@ statically lands in the boot bundle (see Robustness → Bundles).
 
 `window.__rb2 = { services, session }`. `session` exposes `time`,
 `timeScale`, `paused`, `cameraMode`, `station` (the player's crew station), `player`, `world`, `frames`, `samplePixels()` (reads
-back the WebGL drawing buffer right after a render), `command(action)`,
+back the picture right after a render; blank if its canvas isn't shown in the page), `command(action)`,
 `endFlight()`, `abandon()`, and test hooks: `aiState(id)` (an AI's
 behaviour label, e.g. `formation`, `engage #4`, `rtb`), `placeAtHome()`
 (parks the player, stopped, on the home strip to exercise the landing rules),
-`simulateContextLoss(restoreAfterMs | null)` and `throwNextFrame(message)`
+`simulateContextLoss(recoverable, { loseNext })` (lose the device; with `recoverable` false no new renderer starts;
+`loseNext` new renderers lose theirs too, while they load), `rendererStarts` and `throwNextFrame(message)`
 (see Robustness).
 
 - `pnpm test`: `missionDirector.test.ts` (claims, witnesses, objectives,
@@ -558,7 +559,7 @@ mission in a running dev server through `window.__rb2.services.launcher.fly`.
 
 ### Long sessions (no per-flight leaks)
 
-A flight builds a fresh canvas, `WebGLRenderer`, scene, workers and audio
+A flight builds a fresh canvas, `WebGPURenderer`, scene, workers and audio
 loops; all of it must go when the flight ends.
 
 - **GPU sweep.** three.js adds a `'dispose'` listener to every geometry,
@@ -598,7 +599,8 @@ loops; all of it must go when the flight ends.
 |---|---|
 | Exception in a frame or in flight setup | Flight tears down, `fly()` rejects, "Flight interrupted" card (`#rb-flight-error`). Nothing is recorded. |
 | Exception in audio during a flight | Audio is switched off for that flight; the flight continues. |
-| WebGL context lost | Simulation holds still, HUD says "restoring"; resumes on `webglcontextrestored`. Not restored within `CONTEXT_RESTORE_TIMEOUT_MS` (8 s): flight ends as an error. |
+| Graphics device or WebGL context lost | Three restores neither, so the simulation holds still, the HUD says "restoring", and a new renderer starts on a new canvas beneath the flight's first one, which keeps the input, focus and pointer lock (`rendererRecovery.ts`). Terrain streams in, every pipeline is built, and the flight goes on: "Graphics restored". A device lost again meanwhile starts another, up to 4 in a flight; a loss while the flight loads recovers behind the loading screen. A renderer that starts after `CONTEXT_RESTORE_TIMEOUT_MS` (8 s) is released when it arrives. If none can be brought back, the flight ends there as if the player had ended it (a safe end where "End flight" would be one, else an abandon): debrief, career entry and victories kept, and the debrief says the graphics failed (`MissionResult.graphicsLost`). Before take-off nothing is kept: "The flight could not start". Airfield Defense, lost at any time, ends the battery. |
+| WebGL 2 without float color buffers | The renderer refuses to start, with a message saying why (every preset draws through half-float targets). |
 | Uncaught error / rejection outside a flight | Fatal overlay (`#rb-fatal`) with "Return to menu" (`App.restart()`: aborts any flight, remounts the UI) and "Reload". ResizeObserver loop noise is ignored. |
 | Missing aircraft GLB | Procedural fallback mesh (`src/render/aircraft/fallbackModel.ts`). |
 | No WebAudio | `NullAudioEngine` (silent). |
