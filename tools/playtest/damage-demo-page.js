@@ -23,7 +23,7 @@ const host = document.createElement('div');
 host.style.cssText = 'position:fixed;inset:0;z-index:1000';
 document.body.append(host);
 const over = services.launcher.fly(mission, settings, host);
-over.then(() => { panel.textContent = 'The flight is over. Press 0 to start again.'; }, (e) => { panel.textContent = `The flight failed: ${e?.message ?? e}`; });
+over.then(() => { panel.textContent = 'The flight is over. Reload the page to start again.'; }, (e) => { panel.textContent = `The flight failed: ${e?.message ?? e}`; });
 
 const session = await until(() => window.__rb2.session);
 const flight = (await import('/src/game/activeFlight.ts')).getActiveFlight();
@@ -105,25 +105,25 @@ const ACTIONS = {
   6: ['Enemy ahead / weaving behind', () => { behind = !behind; look(behind && rearGun ? 'your gunner' : 'your cockpit'); }],
   7: ['Next enemy, undamaged', () => { if (line.length > 1) line.shift(); falling = null; draw(); }],
   8: ['Camera', () => { const names = Object.keys(cameras); look(names[(names.indexOf(view) + 1) % names.length]); }],
-  0: ['Start again', () => location.reload()],
 };
 function draw() {
-  panel.replaceChildren(...Object.entries({ ...ACTIONS }).sort(([a], [b]) => (a === '0') - (b === '0')).map(([key, [label, run]]) => {
+  panel.replaceChildren(...Object.entries(ACTIONS).map(([key, [label, run]]) => {
     const row = document.createElement('div');
     row.style.cursor = 'pointer';
     const extra = key === '7' ? ` (${line.length - 1} left)` : key === '8' ? `: ${view}` : '';
     row.textContent = `${key}  ${label}${extra}`;
     row.onpointerdown = (e) => { e.preventDefault(); run(); };
     return row;
-  }));
+  }), 'Reload the page to start again');
 }
-// Before the game sees them: with no wingmen to order about, the number keys are free.
+// Before the game sees them: 1 to 5 are orders to wingmen, and there are none here. 9, 0 and the
+// numeric keypad stay with the game (throttle and looking around).
 window.addEventListener('keydown', (e) => {
-  const action = /^(Digit|Numpad)\d$/.test(e.code) && ACTIONS[e.code.at(-1)];
+  const action = e.code.startsWith('Digit') && ACTIONS[e.code.at(-1)];
   if (!action || e.metaKey || e.ctrlKey || e.altKey) return;
   e.stopImmediatePropagation();
   e.preventDefault();
-  if (!e.repeat && (e.code.endsWith('0') || window.__rb2.session === session)) action[1]();
+  if (!e.repeat && window.__rb2.session === session) action[1]();
 }, true);
 look('your cockpit');
 window.__damageDemo = { ACTIONS, look, target };
