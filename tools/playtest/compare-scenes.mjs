@@ -371,7 +371,11 @@ export const SCENES = [
             }
           }
       const c = new V(best.cx, (best.base + best.top) / 2, best.cz);
-      const eye = c.clone().add(new V(-2200, 0, 0));
+      // From the west, or the first other side whose eye is in clear air (inside another cloud it would see only white).
+      const clearAir = (p) => h.world.clouds.densityAt(p) === 0;
+      const eye =
+        [new V(-2200, 0, 0), new V(0, 0, -2200), new V(2200, 0, 0), new V(0, 0, 2200)].map((o) => c.clone().add(o)).find(clearAir) ??
+        c.clone().add(new V(-2200, 0, 0));
       h.camera.position.copy(eye);
       h.camera.lookAt(c);
       const fwd = c.clone().sub(eye).normalize();
@@ -517,6 +521,118 @@ export const SCENES = [
       h.camera.lookAt(look);
     },
     filmSeconds: 4,
+  },
+  {
+    name: 'film-roll',
+    tags: ['films', 'skyfilms'],
+    filmOnly: true,
+    title: 'A full roll in two seconds among cumulus at 1,650 m, 60 m/s',
+    page: 'world',
+    query: { town: 'Amiens', alt: 1650, pitch: 2, yaw: 80, date: '1917-07-01', tod: 'midday', cover: 0.55, base: 1400, back: 2000 },
+    move: (t) => {
+      const h = window.__harness;
+      const V = h.camera.position.constructor;
+      window.__compareStart ??= h.camera.position.clone();
+      window.__compareFwd ??= h.camera.getWorldDirection(new V()).setY(0).normalize();
+      const f = window.__compareFwd;
+      h.camera.position.copy(window.__compareStart).addScaledVector(f, 60 * t);
+      const roll = Math.max(0, Math.min(1, (t - 0.5) / 2)) * Math.PI * 2;
+      const side = new V(-f.z, 0, f.x);
+      h.camera.up.set(0, Math.cos(roll), 0).addScaledVector(side, Math.sin(roll)).normalize();
+      h.camera.lookAt(
+        h.camera.position
+          .clone()
+          .add(f)
+          .add(new V(0, 0.03, 0)),
+      );
+    },
+    filmSeconds: 3,
+  },
+  {
+    name: 'film-cut',
+    tags: ['films', 'skyfilms'],
+    filmOnly: true,
+    title: 'A camera cut between two views of broken cloud, 1,500 m',
+    page: 'world',
+    query: { town: 'Amiens', alt: 1500, pitch: 1, yaw: 80, date: '1917-07-01', tod: 'afternoon', cover: 0.55, base: 1300, back: 2000 },
+    move: (t) => {
+      const h = window.__harness;
+      const V = h.camera.position.constructor;
+      window.__compareStart ??= h.camera.position.clone();
+      const cut = t >= 1.5;
+      const p = window.__compareStart.clone().add(cut ? new V(4000, 300, 2500) : new V(0, 0, 0));
+      const a = cut ? 2.4 : 0.3;
+      p.x += 50 * (t % 1.5) * Math.sin(a);
+      p.z -= 50 * (t % 1.5) * Math.cos(a);
+      h.camera.position.copy(p);
+      h.camera.up.set(0, 1, 0);
+      h.camera.lookAt(p.clone().add(new V(Math.sin(a), 0.02, -Math.cos(a))));
+    },
+    filmSeconds: 3,
+  },
+  {
+    name: 'film-cloud-pass',
+    tags: ['films', 'skyfilms'],
+    filmOnly: true,
+    title: 'Passing a cumulus 100 m from its edge at 70 m/s, midday',
+    page: 'world',
+    query: { town: 'Amiens', alt: 1500, pitch: 0, yaw: 80, date: '1917-07-01', tod: 'midday', cover: 0.5, base: 1300, back: 2000 },
+    move: (t) => {
+      const h = window.__harness;
+      const V = h.camera.position.constructor;
+      if (!window.__compareBody) {
+        const field = h.world.clouds.field;
+        const cam = h.camera.position;
+        let best = null;
+        for (let i = -2; i <= 2; i++)
+          for (let j = -2; j <= 2; j++)
+            for (const b of field.bodiesInCell(Math.floor(cam.x / 3000) + i, Math.floor(cam.z / 3000) + j))
+              if (b.top - b.base > 350 && b.rz > 600 && (!best || b.size > best.size)) best = b;
+        window.__compareBody = best;
+      }
+      const b = window.__compareBody;
+      const off = h.world.clouds.field.weather.wind;
+      const time = h.world.clouds.time ?? 0;
+      const x = b.cx + off[0] * time - 1200 + 70 * t;
+      const z = b.cz + off[2] * time - b.rz * 0.75 - 100;
+      const y = b.base + (b.top - b.base) * 0.45;
+      h.camera.position.set(x, y, z);
+      h.camera.up.set(0, 1, 0);
+      h.camera.lookAt(new V(x + 1, y + 0.02, z + 0.35));
+    },
+    filmSeconds: 5,
+  },
+  {
+    name: 'film-climb-through',
+    tags: ['films', 'skyfilms'],
+    filmOnly: true,
+    title: 'Climbing through a cumulus and out of its top, 100 m/s, midday',
+    page: 'world',
+    query: { town: 'Amiens', alt: 1200, pitch: 20, yaw: 80, date: '1917-07-01', tod: 'midday', cover: 0.5, base: 1300, back: 2000 },
+    move: (t) => {
+      const h = window.__harness;
+      const V = h.camera.position.constructor;
+      if (!window.__compareBody) {
+        const field = h.world.clouds.field;
+        const cam = h.camera.position;
+        let best = null;
+        for (let i = -2; i <= 2; i++)
+          for (let j = -2; j <= 2; j++)
+            for (const b of field.bodiesInCell(Math.floor(cam.x / 3000) + i, Math.floor(cam.z / 3000) + j))
+              if (b.top - b.base > 400 && (!best || b.top - b.base > best.top - best.base)) best = b;
+        window.__compareBody = best;
+      }
+      const b = window.__compareBody;
+      const off = h.world.clouds.field.weather.wind;
+      const time = h.world.clouds.time ?? 0;
+      // Up a 40-degree climb that passes through the body's middle halfway through the film.
+      const y = b.base - 250 + ((b.top - b.base + 500) * t) / 6;
+      const x = b.cx + off[0] * time + (y - (b.base + b.top) / 2) / Math.tan((40 * Math.PI) / 180);
+      h.camera.position.set(x, y, b.cz + off[2] * time);
+      h.camera.up.set(0, 1, 0);
+      h.camera.lookAt(new V(x + 1, y + 0.84, b.cz + off[2] * time));
+    },
+    filmSeconds: 6,
   },
 ];
 
