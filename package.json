@@ -27,20 +27,20 @@
     "three": "^0.186.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.63.0",
+    "@playwright/test": "^1.66.1",
     "@types/three": "^0.186.0",
-    "@vitest/browser-playwright": "5.0.5",
-    "playwright": "1.63.0",
-    "typescript": "^7.0.2",
-    "vite": "^8.3.0",
-    "vitest": "5.0.5"
+    "@vitest/browser-playwright": "5.1.2",
+    "playwright": "1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "5.1.2"
   },
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": "26.12.1",
+      "version": "26.15.1",
       "onFail": "download"
     }
   },
-  "packageManager": "pnpm@12.16.1"
+  "packageManager": "pnpm@12.31.0"
 }
