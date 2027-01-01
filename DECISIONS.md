@@ -1986,6 +1986,7 @@ goes the same way twice for a human pilot. So the flight is recorded and the rep
 - **30 MB at most, and the last 15 minutes** of a longer flight. Recording takes about 0.3 µs for each step of the simulation and no memory while flying.
 - **Falling bombs** have their own store, sized for every bomb aboard at take-off falling for 45 s (8 MB at most), so a big raid doesn't shorten the
   replay or lose bombs from it.
+- **Pausing changes nothing in the picture.** Only a camera that moves while time stands still, in photo mode or a paused replay, draws tracers without their smear.
 - **Jumping back** clears the effects and builds again only the aircraft, targets and balloons that show damage from later on.
 - **Photo mode in a flight can't be used to scout.** Time stands still, the camera stays within 80 m of the player's own aircraft, and it can't zoom in
   past 45°. In a replay it may go 2 km and zoom to 15°.
