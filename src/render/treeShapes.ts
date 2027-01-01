@@ -631,7 +631,10 @@ export const LEAF_COVER = 0.74;
  * sky between them, where `leaves` is low. 1 inside, 0 outside, each edge about a pixel wide (the derivative), which
  * alpha-to-coverage turns into partly covered samples: no hard stair-step to shimmer in motion. Where a leaf
  * shrinks to under about a pixel the leaves give way to their mean cover (LEAF_COVER), so a far card keeps the
- * same share of sky and doesn't sparkle. Solid parts have uv (0.5, 0.5), the middle of a square, where the mask is 1.
+ * same share of sky and doesn't sparkle. Solid parts (bark, cores) have uv (0.5, 0.5), the middle of a square, where
+ * the mask is 1 (treeVariety.dom.test.ts): there the clump is whole, and `leaves`, at 5.5 (0.5 times LEAVES_ACROSS, the
+ * middle of a noise cell, not a lattice point), is 0.53, above the holes' threshold; uv doesn't change across a solid
+ * part, so its derivatives are 0 and both edges are hard, at 1.
  * Two noise lookups a pixel: `leaves` (leafNoise) is the card's one leaf-sized noise, shared with its shading.
  */
 export function leafMask(p: Node<'vec2'>, leaves: Node<'float'>): Node<'float'> {
@@ -648,8 +651,7 @@ export function leafMask(p: Node<'vec2'>, leaves: Node<'float'>): Node<'float'> 
       .mul(0.6)
       .add(0.5),
   );
-  // Single leaves: where the leaf-sized noise is low there is a hole. Solid parts sit at uv 0.5 of a
-  // square, a lattice point of the noise, far above the holes' threshold.
+  // Single leaves: where the leaf-sized noise is low there is a hole.
   const lv = leaves.sub(0.4);
   const leaf = saturate(
     lv

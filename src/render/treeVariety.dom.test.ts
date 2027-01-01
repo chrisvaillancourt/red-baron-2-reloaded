@@ -67,6 +67,8 @@ interface Shot {
   flat?: boolean;
   /** The bend to draw with, in place of TREE_VARIETY's. */
   variety?: Partial<typeof TREE_VARIETY>;
+  /** With the round crowns' material (Low and Medium) in place of the leafy one. */
+  round?: boolean;
   /** Draw front faces only. */
   frontOnly?: boolean;
 }
@@ -77,7 +79,7 @@ async function shoot(s: Shot): Promise<Float32Array> {
   scene.background = new Color(0, 0, 0);
   const keep = { ...TREE_VARIETY };
   Object.assign(TREE_VARIETY, s.variety ?? {});
-  const look = treeMaterial(true);
+  const look = treeMaterial(!s.round);
   look.setSeason(s.season ?? 'summer');
   if (s.frontOnly) look.material.side = FrontSide;
   const mesh = new InstancedMesh(s.geometry, look.material, s.trees.length);
@@ -275,5 +277,71 @@ describe('a tree taller or shorter than its shape', () => {
     expect(lo, said).toBeGreaterThan(1 - TREE_VARIETY.height - 0.01);
     // And it does vary.
     expect(hi - lo, said).toBeGreaterThan(TREE_VARIETY.height);
+  });
+});
+
+/** The triangles of a shape that `keep` says yes to (by their first corner), as a geometry of their own. */
+function part(g: BufferGeometry, keep: (crown: number, u: number, v: number) => boolean): BufferGeometry {
+  const crown = g.getAttribute('crown');
+  const uv = g.getAttribute('uv');
+  const tris: number[] = [];
+  for (let t = 0; t < crown.count / 3; t++) if (keep(crown.getX(t * 3), uv.getX(t * 3), uv.getY(t * 3))) tris.push(t);
+  const out = new BufferGeometry();
+  for (const [name, a] of Object.entries(g.attributes)) {
+    const v = new Float32Array(tris.length * 3 * a.itemSize);
+    tris.forEach((t, j) => {
+      for (let c = 0; c < 3; c++) for (let e = 0; e < a.itemSize; e++) v[(j * 3 + c) * a.itemSize + e] = a.getComponent(t * 3 + c, e);
+    });
+    out.setAttribute(name, new Float32BufferAttribute(v, a.itemSize));
+  }
+  return out;
+}
+
+const light = (px: Float32Array) => px.reduce((a, v) => a + v, 0);
+const solid = (u: number, v: number) => u === 0.5 && v === 0.5;
+
+describe('a leafy tree in winter', () => {
+  const tree = leafyTreeGeometry('broadleaf');
+  const view = { trees: [placed(new Vector3(0, 0, 0))], eye: new Vector3(0, 5.5, 32), at: new Vector3(0, 5.5, 0), fov: 30, flat: true };
+  it('keeps about BARE_ALPHA of its crown and all of its bark, drawn as the game draws it', async () => {
+    const leaves = part(tree, (c) => c === 1);
+    const bark = part(tree, (c) => c === 0);
+    const crown = light(await shoot({ ...view, geometry: leaves, season: 'winter' })) / light(await shoot({ ...view, geometry: leaves }));
+    const wood = light(await shoot({ ...view, geometry: bark, season: 'winter' })) / light(await shoot({ ...view, geometry: bark }));
+    const said = `winter against summer: crown ${crown.toFixed(3)}, bark ${wood.toFixed(3)}`;
+    // The bare crown keeps 0.38 of its samples (treeShapes.ts), the bark all of them.
+    expect(crown, said).toBeGreaterThan(0.25);
+    expect(crown, said).toBeLessThan(0.5);
+    expect(wood, said).toBeGreaterThan(0.97);
+    expect(wood, said).toBeLessThan(1.03);
+  });
+});
+
+describe('the leaf mask on solid parts', () => {
+  // Bark and the dark cores carry uv (0.5, 0.5), where `leafMask` must be 1: the leafy material draws them as whole as
+  // the round one, which has no mask.
+  it.each([
+    ['bark', (c: number, u: number, v: number) => c === 0 && solid(u, v)],
+    ['cores', (c: number, u: number, v: number) => c === 1 && solid(u, v)],
+  ] as const)('%s: drawn whole', async (_, keep) => {
+    const g = part(leafyTreeGeometry('broadleaf'), keep);
+    const unbent = { lean: 0, height: 0, bulge: 0 };
+    const view = { trees: [placed(new Vector3(0, 0, 0))], eye: new Vector3(0, 5, 14), at: new Vector3(0, 5, 0), fov: 50 };
+    const leafy = await shoot({
+      ...view,
+      geometry: g,
+      flat: true,
+      variety: unbent,
+    });
+    const round = await shoot({
+      ...view,
+      geometry: g,
+      flat: true,
+      round: true,
+    });
+    let n = 0;
+    for (let i = 0; i < SIZE * SIZE; i++) if (lit(round, i)) n++;
+    expect(n, 'pixels of the part').toBeGreaterThan(500);
+    expect(changed(leafy, round), 'pixels one draws and the other does not').toBeLessThan(n * 0.002 + 2);
   });
 });
