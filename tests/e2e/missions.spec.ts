@@ -11,7 +11,7 @@ import { bootApp, expect, GAME_TIME_TIMEOUT_MS, test, waitFlightClock, waitForFl
  * into a full-screen host above the menus, so these tests don't depend on menu layout.
  */
 
-type Win = Window & { __result?: unknown; __host?: HTMLElement };
+type Win = Window & { __result?: unknown; __host?: HTMLElement; __said?: string[] };
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -32,6 +32,11 @@ async function flyQuick(page: Page, opts: Record<string, unknown>): Promise<void
     document.body.appendChild(host);
     (window as Win).__host = host;
     (window as Win).__result = undefined;
+    // Every message from the first frame on: each is on screen for 6.7 s, and a slow machine can spend that on one look.
+    const said: string[] = ((window as Win).__said = []);
+    new MutationObserver((changes) => {
+      for (const c of changes) for (const n of c.addedNodes) if (n instanceof HTMLElement && n.matches('.hud-msg')) said.push(n.innerText);
+    }).observe(host, { childList: true, subtree: true });
     void s.launcher.fly(m, s.getSettings(), host).then((r) => ((window as Win).__result = r));
   }, opts);
   await waitForFlightReady(page);
@@ -66,6 +71,9 @@ const pace = (page: Page, seconds: number) =>
 async function hudText(page: Page): Promise<string> {
   return page.locator('.rb-hud').innerText();
 }
+
+/** All the messages of this flight so far, those gone from the screen too. */
+const said = (page: Page) => page.evaluate(() => ((window as Win).__said as string[]).join('\n'));
 
 async function wingmanStates(page: Page): Promise<string[]> {
   return page.evaluate(() => {
@@ -133,8 +141,8 @@ test('enemies near: no compression, no end flight; abandoning fails the mission'
     wingmen: 1,
     startPosition: 'head-on',
   });
-  // The wingman calls the bounce as soon as the enemy is within 5 km (messages fade after a while).
-  await expect.poll(() => hudText(page), { timeout: GAME_TIME_TIMEOUT_MS }).toMatch(/Enemy aircraft!/);
+  // The wingman calls the bounce as soon as the enemy is within 5 km, here in the first frames.
+  await expect.poll(() => said(page), { timeout: GAME_TIME_TIMEOUT_MS }).toMatch(/Enemy aircraft!/);
   // Head-on start ~5 km apart: wait until they're inside the compression-safe range.
   await page.waitForFunction(
     () => {

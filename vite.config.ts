@@ -130,6 +130,8 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'ui-dom',
+          // Some of these draw scenes. CI has no graphics card and draws them in software, 15 to 30 s for the longest.
+          testTimeout: 60_000,
           // Same glob the unit project excludes, so no *.dom.test.ts falls between the two.
           include: ['src/**/*.dom.test.ts'],
           browser: {
