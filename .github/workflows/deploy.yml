@@ -15,11 +15,13 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  # The checks are spread over two machines. `build` below is the one the ruleset requires (D-134), and it passes only
+  # if both of these did.
+  check:
     runs-on: ubuntu-26.04
     # Keep PR/ref validation separate from publication and manual main runs.
     concurrency:
-      group: ${{ github.workflow }}-build-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+      group: ${{ github.workflow }}-check-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,12 +38,43 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       # The ui-dom Vitest project drives the runner's preinstalled Google Chrome (D-120).
-      - run: pnpm test
+      - run: pnpm test:fast
+      - run: pnpm test:tools
       - run: pnpm build
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           path: dist
+
+  # Minutes of simulated flight: most of the unit tests' time (SIM_TESTS in vite.config.ts).
+  sim:
+    runs-on: ubuntu-26.04
+    concurrency:
+      group: ${{ github.workflow }}-sim-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Every core: nothing else runs here, and Vitest would leave one free.
+      - run: pnpm test:unit --project sim --maxWorkers=100%
+
+  build:
+    needs: [check, sim]
+    # GitHub counts a skipped required check as passed, so this runs, and fails, even when one it needs has failed.
+    if: always()
+    runs-on: ubuntu-26.04
+    steps:
+      - run: test "$CHECK" = success && test "$SIM" = success
+        env:
+          CHECK: ${{ needs.check.result }}
+          SIM: ${{ needs.sim.result }}
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

@@ -1882,3 +1882,20 @@ three over 100: the flight model's step, the autopilot and the career debrief.
   (`debrief-equivalence`). One-off comparisons covered tactics that are off by default, cameras, input
   (a flight stick too), menus, sounds and the aircraft drawings. Simulation is as fast as before.
 - **A near miss can heal a wounded pilot.** Found on the way and kept as it was: H-46 in [DEFERRED-TODOS](docs/DEFERRED-TODOS.md).
+
+## D-XXX — Checks run side by side
+
+The owner asked for shorter waits on checks. `pnpm test` took 57 s in CI in late September and about 105 s from early October on,
+and since D-133 a pull request also waited 6 to 11 minutes for the browser tests. No test was removed or made to check less.
+
+- **The simulated flights are a Vitest project of their own, `sim`.** They are one test file in seven, and about three quarters of the time.
+  Vitest starts projects in order of name, so the long ones now go first; the 21 s collision test used to run alone at the end.
+  `pnpm test:fast` is everything else.
+- **`pnpm test` runs the unit and tool tests at once,** and the exact probes are in three files, because Node runs the tests of
+  one file one after the other. On the M3 Max `pnpm test` went from 37 s to 18 s.
+- **CI checks on two machines.** `build`, which the ruleset requires (D-134), now only reports whether both passed. It has to run
+  `always()`: GitHub counts a required job that was skipped, because one it needs failed, as passed.
+- **The browser tests are divided by test, not by file,** and the longest one (3 to 5 minutes) is three. One of the six machines
+  had seven times the work of another. Playwright divides by number of tests, not by time, so more machines would help little.
+- **Times vary by half between GitHub's machines:** the same tests took 415 s on one and 627 s on another that started in the same
+  second. Compare several runs before calling a check slower.
