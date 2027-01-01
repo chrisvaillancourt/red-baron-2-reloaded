@@ -338,6 +338,12 @@ function frame(now: number) {
       }
       controls.target.set(0, visual.object.position.y + 0.3, 0);
       controls.update();
+      // Far enough out for a Gotha at the distant version's size on a 4K screen, about 4 km, and
+      // the near plane moved out with it so the depth buffer still separates its parts.
+      const d = camera.position.distanceTo(controls.target);
+      camera.near = Math.max(0.05, d / 1000);
+      camera.far = Math.max(2000, d * 4);
+      camera.updateProjectionMatrix();
     }
   }
   renderer.render(scene, camera);
@@ -384,6 +390,10 @@ window.__hangar = {
   debugBackdrop() {
     ground.visible = false;
     scene.background = new Color(0xff00ff);
+    scene.fog = null;
+  },
+  /** No haze, to look at an aircraft hundreds of metres away (the distant version, distant.ts). */
+  clearFog() {
     scene.fog = null;
   },
   async set(opts: Partial<typeof state>) {

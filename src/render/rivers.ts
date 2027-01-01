@@ -3,7 +3,8 @@
  * terrain LOD resolves the flat valley floor. Farther away the terrain
  * shader's feature mask carries the water.
  */
-import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Mesh, MeshStandardMaterial, Vector3 } from 'three';
+import { StillGroup } from './stillGroup';
 import { riverPolylines } from '../world/terrain';
 
 const PIECE = 1500; // metres of river per mesh
@@ -20,7 +21,7 @@ interface Piece {
 }
 
 export class RiverRibbons {
-  readonly group = new Group();
+  readonly group = new StillGroup();
   private readonly pieces: Piece[] = [];
   private readonly checkedAt = new Vector3(Infinity, 0, 0);
   private readonly material = new MeshStandardMaterial({

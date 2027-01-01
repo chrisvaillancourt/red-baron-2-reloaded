@@ -4,7 +4,8 @@
  * whose children aren't ready yet keeps drawing in their place, so there are
  * never holes.
  */
-import { Box3, BufferAttribute, BufferGeometry, Group, Mesh, Sphere, Vector3, type Camera, type Material } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, Mesh, Sphere, Vector3, type Camera, type Material } from 'three';
+import { StillGroup } from '../stillGroup';
 import { WorkerPool } from '../workerPool';
 import { buildChunk, buildChunkIndices, type ChunkData, type ChunkRequest } from './chunkBuilder';
 
@@ -77,7 +78,7 @@ export interface TerrainOptions {
 }
 
 export class TerrainSystem {
-  readonly group = new Group();
+  readonly group = new StillGroup();
   private roots = createRoots();
   /** The nodes with a mesh. */
   private loaded: Node[] = [];
