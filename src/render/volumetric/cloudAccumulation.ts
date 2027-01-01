@@ -77,9 +77,13 @@ function emptyTexture(v: [number, number, number, number]): DataTexture {
   return t;
 }
 
+/** The placeholders, made once and shared by every world, so that no world leaves its own behind when it goes. */
+const NO_CLOUD = emptyTexture([0, 0, 0, 0]);
+const NO_MOMENTS = emptyTexture([1e6, 0, 0, 1]);
+
 /** The resolved cloud, as the veil reads it (module-level, like haze.ts's uniforms: one world draws at a time). */
-const veilColor = texture(emptyTexture([0, 0, 0, 0]));
-const veilMoments = texture(emptyTexture([1e6, 0, 0, 1]));
+const veilColor = texture(NO_CLOUD);
+const veilMoments = texture(NO_MOMENTS);
 
 /**
  * Whether the volumetric clouds are being drawn (their slices are in the scene): see-through things that clouds
@@ -127,10 +131,10 @@ export class CloudAccumulation {
   private readonly quad: QuadMesh;
   private readonly resolveMat: NodeMaterial;
   private readonly copyMat: NodeMaterial;
-  private readonly cur = { col: texture(emptyTexture([0, 0, 0, 0])), mom: texture(emptyTexture([1e6, 0, 0, 1])) };
-  private readonly hist = { col: texture(emptyTexture([0, 0, 0, 0])), mom: texture(emptyTexture([1e6, 0, 0, 1])) };
+  private readonly cur = { col: texture(NO_CLOUD), mom: texture(NO_MOMENTS) };
+  private readonly hist = { col: texture(NO_CLOUD), mom: texture(NO_MOMENTS) };
   /** What the slices read: the latest resolved result. */
-  private readonly out = { col: texture(emptyTexture([0, 0, 0, 0])), mom: texture(emptyTexture([1e6, 0, 0, 1])) };
+  private readonly out = { col: texture(NO_CLOUD), mom: texture(NO_MOMENTS) };
   readonly slices: Mesh[] = [];
   private readonly prevViewProj = new Matrix4();
   private reset = true;
@@ -321,8 +325,8 @@ export class CloudAccumulation {
       (s.material as NodeMaterial).dispose();
     }
     cloudVeilState.active = false;
-    veilColor.value = emptyTexture([0, 0, 0, 0]);
-    veilMoments.value = emptyTexture([1e6, 0, 0, 1]);
+    veilColor.value = NO_CLOUD;
+    veilMoments.value = NO_MOMENTS;
     clearHazeShafts();
   }
 }
