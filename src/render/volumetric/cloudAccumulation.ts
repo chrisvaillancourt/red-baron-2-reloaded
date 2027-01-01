@@ -67,6 +67,12 @@ function emptyTexture(v: [number, number, number, number]): DataTexture {
 const veilColor = texture(emptyTexture([0, 0, 0, 0]));
 const veilMoments = texture(emptyTexture([1e6, 0, 0, 1]));
 
+/**
+ * Whether the volumetric clouds are being drawn (their slices are in the scene): see-through things that clouds
+ * should cover from behind (the spotting dot) then draw after the slices, dimmed by `cloudVeil`.
+ */
+export const cloudVeilState = { active: false };
+
 /** Distances (m) where the cloud's opacity begins and ends along this pixel's ray. */
 function cloudRange(mom: Node<'vec4'>): { near: F; far: F } {
   const half = mom.y.mul(1.732);
@@ -166,6 +172,7 @@ export class CloudAccumulation {
     renderer.setRenderTarget(null);
     this.out.col.value = dst.textures[0];
     this.out.mom.value = dst.textures[1];
+    cloudVeilState.active = true;
     veilColor.value = dst.textures[0];
     veilMoments.value = dst.textures[1];
     hazeShafts.value = dst.textures[1];
@@ -272,6 +279,7 @@ export class CloudAccumulation {
       s.geometry.dispose();
       (s.material as NodeMaterial).dispose();
     }
+    cloudVeilState.active = false;
     veilColor.value = emptyTexture([0, 0, 0, 0]);
     veilMoments.value = emptyTexture([1e6, 0, 0, 1]);
     clearHazeShafts();
