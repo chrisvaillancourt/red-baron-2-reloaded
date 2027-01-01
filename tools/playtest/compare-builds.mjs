@@ -25,7 +25,7 @@
 //
 // Exit 0 = compared (and within --max-diff), 1 = a scene over it, 2 = could not compare.
 import { spawn, execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -165,10 +165,10 @@ function holdClock() {
   };
 }
 
-/** Init script: hide everything but the canvas in pictures, and keep our own labels. */
+/** Init script: hide everything but the canvas (menus, HUD, the harness panel and its fps). */
 function hidePageUi() {
   const style = document.createElement('style');
-  style.textContent = `body * { visibility: hidden !important; } canvas, .__compare-label, .__compare-label * { visibility: visible !important; }`;
+  style.textContent = `body * { visibility: hidden !important; } canvas { visibility: visible !important; }`;
   const add = () => document.head.appendChild(style);
   if (document.head) add();
   else addEventListener('DOMContentLoaded', add);
@@ -177,6 +177,8 @@ function hidePageUi() {
 /**
  * Wait until the scene has loaded: nothing left to stream and the same draw counts for five frames.
  * Reads whatever the build offers; a build without the counts waits for the frames alone.
+ * With the clock taken, a flight's simulation is frozen meanwhile: the AI would otherwise act in
+ * each of these frames, and their number varies from run to run.
  */
 async function settleInPage({ kind, timeoutMs, minFrames }) {
   const clock = window.__compareClock;
@@ -193,26 +195,32 @@ async function settleInPage({ kind, timeoutMs, minFrames }) {
   let last = '';
   let frames = 0;
   let info = {};
-  for (;;) {
-    if (window.__compareError) throw new Error(window.__compareError);
-    if (clock.manual) {
-      clock.step(0);
-      await clock.wait(10);
-    } else await clock.nextFrame();
-    if (!present()) {
-      if (Date.now() - began > timeoutMs) throw new Error(`The ${kind} page never started.`);
-      continue;
+  const session = clock.manual && kind === 'flight' ? window.__rb2?.session : null;
+  session?.freeze?.(true);
+  try {
+    for (;;) {
+      if (window.__compareError) throw new Error(window.__compareError);
+      if (clock.manual) {
+        clock.step(0);
+        await clock.wait(10);
+      } else await clock.nextFrame();
+      if (!present()) {
+        if (Date.now() - began > timeoutMs) throw new Error(`The ${kind} page never started.`);
+        continue;
+      }
+      frames++;
+      const w = world();
+      const s = w?.stats?.() ?? {};
+      const pending = (s.terrainPending ?? 0) + (w?.trees?.pendingCount ?? 0) + (w?.towns?.pendingCount ?? 0);
+      const key = `${s.drawCalls}/${s.triangles}/${s.terrainChunks}`;
+      same = pending === 0 && key === last ? same + 1 : 0;
+      last = key;
+      info = { frames, pending, drawCalls: s.drawCalls, triangles: s.triangles };
+      if (same >= 5 && frames >= minFrames) return info;
+      if (Date.now() - began > timeoutMs) throw new Error(`The scene never finished loading: ${JSON.stringify(info)}`);
     }
-    frames++;
-    const w = world();
-    const s = w?.stats?.() ?? {};
-    const pending = (s.terrainPending ?? 0) + (w?.trees?.pendingCount ?? 0) + (w?.towns?.pendingCount ?? 0);
-    const key = `${s.drawCalls}/${s.triangles}/${s.terrainChunks}`;
-    same = pending === 0 && key === last ? same + 1 : 0;
-    last = key;
-    info = { frames, pending, drawCalls: s.drawCalls, triangles: s.triangles };
-    if (same >= 5 && frames >= minFrames) return info;
-    if (Date.now() - began > timeoutMs) throw new Error(`The scene never finished loading: ${JSON.stringify(info)}`);
+  } finally {
+    session?.freeze?.(false);
   }
 }
 
@@ -468,21 +476,6 @@ async function film(browser, servers, scene) {
   const errors = { before: [], after: [] };
   const pages = await Promise.all(sides.map((side) => openScene(browser, servers[side], scene, errors[side])));
   try {
-    await Promise.all(
-      pages.map((page, i) =>
-        page.evaluate(
-          ({ label, title }) => {
-            const tag = document.createElement('div');
-            tag.className = '__compare-label';
-            tag.innerHTML = `<b>${label}</b><div style="font-size:13px;font-weight:400">${title}</div>`;
-            tag.style.cssText =
-              'position:fixed;left:12px;top:10px;z-index:9999;font:600 18px -apple-system,Helvetica,sans-serif;color:#fff;background:#000b;padding:6px 12px;border-radius:6px';
-            document.body.appendChild(tag);
-          },
-          { label: esc(sideLabel(sides[i], servers[sides[i]])), title: esc(scene.title) },
-        ),
-      ),
-    );
     const t0 = Date.now();
     for (let f = 0; f < n; f++) {
       await Promise.all(
@@ -503,7 +496,6 @@ async function film(browser, servers, scene) {
   for (let k = 0; k < o.stills; k++) {
     const f = Math.min(n - 1, Math.round(((k + 0.5) * n) / o.stills));
     const name = String(f).padStart(4, '0');
-    const { readFileSync } = await import('node:fs');
     const png = await compose(composer, {
       title: scene.title,
       subtitle: `${scene.name} · ${o.graphics} · frame ${f} (${(f / 30).toFixed(2)} s)`,
@@ -516,29 +508,42 @@ async function film(browser, servers, scene) {
     writeFileSync(file, png);
     stills.push(file);
   }
+  // Two builds drawing the same thing give the same bytes: a quick check of a film of one build against itself.
+  let same = 0;
+  for (let f = 0; f < n; f++) {
+    const name = `${String(f).padStart(4, '0')}.jpg`;
+    if (readFileSync(join(dir, 'before', name)).equals(readFileSync(join(dir, 'after', name)))) same++;
+  }
+  console.log(`Frames identical in both builds: ${same} of ${n}`);
   const mp4 = join(o.out, `${scene.name}.mp4`);
   const ff = spawnSync('ffmpeg', ['-version'], { encoding: 'utf8' });
   if (ff.error || ff.status !== 0) {
     console.error(`ffmpeg is not installed, so no MP4 was made. The frames are in ${dir}. Install it (brew install ffmpeg) and rerun.`);
     return { frames: dir, stills, mp4: null };
   }
-  const args = [
-    '-y',
-    '-loglevel',
-    'error',
-    '-framerate',
-    '30',
-    '-i',
-    join(dir, 'before/%04d.jpg'),
-    '-framerate',
-    '30',
-    '-i',
-    join(dir, 'after/%04d.jpg'),
-  ];
+  // A label bar above each build's pictures, drawn by the browser (ffmpeg may lack drawtext), so the
+  // frames themselves stay clean and comparable.
+  const bars = [];
+  for (const side of sides) {
+    await composer.setViewportSize({ width: o.width, height: 40 });
+    await composer.setContent(
+      `<body style="margin:0;background:#111;color:#fff;font:600 17px -apple-system,Helvetica,sans-serif"><div id="b" style="width:${o.width}px;height:40px;box-sizing:border-box;padding:9px 12px;white-space:nowrap;overflow:hidden">${esc(
+        sideLabel(side, servers[side]),
+      )}<span style="font-weight:400;color:#bbb"> · ${esc(scene.title)}</span></div>`,
+    );
+    const bar = join(dir, `${side}-label.png`);
+    await composer.locator('#b').screenshot({ path: bar });
+    bars.push(bar);
+  }
+  const args = ['-y', '-loglevel', 'error'];
+  for (const side of sides) args.push('-framerate', '30', '-i', join(dir, `${side}/%04d.jpg`));
+  for (const bar of bars) args.push('-loop', '1', '-framerate', '30', '-i', bar);
   const stack = o.width >= o.height * 1.2 ? 'vstack' : 'hstack';
   args.push(
     '-filter_complex',
-    `[0:v][1:v]${stack}=inputs=2,scale=trunc(iw/2)*2:trunc(ih/2)*2`,
+    `[2:v][0:v]vstack=inputs=2:shortest=1[a];[3:v][1:v]vstack=inputs=2:shortest=1[b];[a][b]${stack}=inputs=2,scale=trunc(iw/2)*2:trunc(ih/2)*2`,
+    '-frames:v',
+    String(n),
     '-c:v',
     'libx264',
     '-preset',
@@ -565,10 +570,11 @@ let code = 2;
 const stopAll = () => {
   for (const s of Object.values(servers)) s?.stop();
 };
-process.on('SIGINT', () => {
-  stopAll();
-  process.exit(130);
-});
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
+  process.on(signal, () => {
+    stopAll();
+    process.exit(signal === 'SIGINT' ? 130 : 143);
+  });
 try {
   let scenes;
   if (o.film) {
