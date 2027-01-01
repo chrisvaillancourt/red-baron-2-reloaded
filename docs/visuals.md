@@ -44,8 +44,20 @@ frames reached 8.2 ms.
 a full dogfight, Safari, any phone, and whether the visible edge matches where the AI counts a pilot as hidden. Known
 faults: specks of cloud color on thin wires, a dull full overcast, and near clouds that lack fine detail.
 
-**It can stay on WebGL.** three r188's WebGPU renderer doesn't run the GLSL shaders in our 12 shader files, so moving would
-mean rewriting them first and would not by itself change the picture.
+## WebGPU
+
+Step 1 stays on WebGL. Step 2 starts with a trial port to three's WebGPU renderer, and the port goes ahead if the trial
+holds up.
+
+- **For moving:** in r188, three's ready-made contact shading, reflections, light shafts and temporal smoothing exist
+  only for the WebGPU renderer, and so do compute shaders. Steps 2 to 4 want several of these.
+- **Cost:** the WebGPU renderer rejects our GLSL materials. About 1,100 lines in 12 files need porting, 461 of them the
+  terrain. The cloud shaders from step 1 would be added to that.
+- **Why with step 2:** that renderer draws to an off-screen buffer and tone-maps at the end. Our haze, clouds and particles mix their
+  fog color after tone mapping (D-123), so a port forces the same color retune that step 2 needs. Doing them together means
+  one retune.
+- **Risk:** browsers without WebGPU get three's WebGL 2 fallback, and a slowdown with many separate objects is still an
+  open three issue ([#30560](https://github.com/mrdoob/three.js/issues/30560)). The trial must measure our own dogfight on both paths.
 
 ## Steps
 
@@ -55,7 +67,7 @@ from the same camera, `pnpm perf:counts`, and alternating `pnpm perf:flight` run
 1. **Sky and air.** Build the prototype properly: volumetric clouds, height haze, light shafts, high thin cloud.
    Done when a fast turn shows no smearing, flying into a cloud hides you where the AI thinks it does, and a dogfight
    on High holds 60 fps at a real window size.
-2. **Light.** Render in high dynamic range with one tone-mapping step at the end, so the sun, fire and tracers can be
+2. **Light.** Try the WebGPU port first (above). Render in high dynamic range with one tone-mapping step at the end, so the sun, fire and tracers can be
    truly bright. Shadows out to several kilometers, soft contact shading, and cloud shadows on aircraft (H-33). This
    replaces D-123's approach and changes every color, so it needs a full retune.
 3. **Ground.** Hedgerows and tree lines on field edges, real tree shapes, field and soil textures, villages built
