@@ -9,16 +9,16 @@
   "counts": {
     "low": {
       "cockpit": {
-        "drawCalls": 228,
-        "triangles": 458735
+        "drawCalls": 231,
+        "triangles": 476480
       },
       "chase": {
-        "drawCalls": 246,
-        "triangles": 465043
+        "drawCalls": 249,
+        "triangles": 482788
       },
       "fight": {
-        "drawCalls": 340,
-        "triangles": 481585
+        "drawCalls": 352,
+        "triangles": 518696
       },
       "down": {
         "drawCalls": 82,
@@ -26,89 +26,89 @@
       },
       "low": {
         "drawCalls": 231,
-        "triangles": 484544
+        "triangles": 495834
       },
       "woods": {
         "drawCalls": 194,
-        "triangles": 473203
+        "triangles": 494169
       }
     },
     "medium": {
       "cockpit": {
-        "drawCalls": 381,
-        "triangles": 816066
+        "drawCalls": 396,
+        "triangles": 859632
       },
       "chase": {
-        "drawCalls": 403,
-        "triangles": 822992
+        "drawCalls": 418,
+        "triangles": 866558
       },
       "fight": {
-        "drawCalls": 495,
-        "triangles": 837114
+        "drawCalls": 520,
+        "triangles": 900047
       },
       "down": {
-        "drawCalls": 224,
-        "triangles": 661023
+        "drawCalls": 237,
+        "triangles": 686844
       },
       "low": {
         "drawCalls": 265,
-        "triangles": 826633
+        "triangles": 837923
       },
       "woods": {
         "drawCalls": 263,
-        "triangles": 853898
+        "triangles": 874865
       }
     },
     "high": {
       "cockpit": {
-        "drawCalls": 417,
-        "triangles": 938031
+        "drawCalls": 433,
+        "triangles": 981597
       },
       "chase": {
-        "drawCalls": 439,
-        "triangles": 944083
+        "drawCalls": 455,
+        "triangles": 987649
       },
       "fight": {
-        "drawCalls": 529,
-        "triangles": 947014
+        "drawCalls": 554,
+        "triangles": 1009947
       },
       "down": {
-        "drawCalls": 248,
-        "triangles": 843060
+        "drawCalls": 261,
+        "triangles": 868882
       },
       "low": {
         "drawCalls": 303,
-        "triangles": 988834
+        "triangles": 1000123
       },
       "woods": {
         "drawCalls": 311,
-        "triangles": 1724948
+        "triangles": 1745914
       }
     },
     "ultra": {
       "cockpit": {
-        "drawCalls": 452,
-        "triangles": 1449116
+        "drawCalls": 468,
+        "triangles": 1492683
       },
       "chase": {
-        "drawCalls": 474,
-        "triangles": 1455916
+        "drawCalls": 490,
+        "triangles": 1499482
       },
       "fight": {
-        "drawCalls": 572,
-        "triangles": 1602004
+        "drawCalls": 597,
+        "triangles": 1664937
       },
       "down": {
-        "drawCalls": 268,
-        "triangles": 1177584
+        "drawCalls": 281,
+        "triangles": 1203405
       },
       "low": {
         "drawCalls": 356,
-        "triangles": 1528378
+        "triangles": 1539668
       },
       "woods": {
         "drawCalls": 377,
-        "triangles": 2487697
+        "triangles": 2508664
       }
     }
   }

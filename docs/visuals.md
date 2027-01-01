@@ -208,7 +208,9 @@ Thick smoke lit by the sun, fire that lights aircraft and ground, and larger, lo
 
 ### 8. Aircraft up close
 
-Finer models and cockpits, sunlight through fabric wings, oil and torn fabric. Step 1's distant version keeps the finer
+**Done: finer cockpits, guns, engines, rigging and wing ribs** (D-148).
+
+Still to do: sunlight through fabric wings, oil and torn fabric. Step 1's distant version keeps the finer
 models from being drawn far away.
 
 ### 9. Showing it off

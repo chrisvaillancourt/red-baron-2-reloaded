@@ -169,3 +169,20 @@ describe('aircraft visual: distant version', () => {
     }
   });
 });
+
+describe('aircraft visual: windscreen', () => {
+  // The propeller, clouds, smoke, tracers and the dots of distant aircraft are drawn after it, because of their render order.
+  it('hides nothing that is drawn after it, and casts no shadow', async () => {
+    const { detailed } = await setup('se5a');
+    const glass: Mesh[] = [];
+    detailed.traverse((o) => {
+      const m = (o as Mesh).material;
+      if (m && [m].flat().some((x) => x.name === 'Glass')) glass.push(o as Mesh);
+    });
+    expect(glass.length).toBeGreaterThan(0);
+    for (const g of glass) {
+      for (const m of [g.material].flat()) if (m.name === 'Glass') expect(m.depthWrite, g.name).toBe(false);
+      if (!Array.isArray(g.material)) expect(g.castShadow, g.name).toBe(false);
+    }
+  });
+});

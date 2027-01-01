@@ -26,6 +26,7 @@ The key art is not reproducible to the byte, and has not been compared between v
 pnpm exec node --experimental-strip-types tools/export-aircraft-json.ts  # src/data -> tools/blender/out/*.json
 blender --background --factory-startup --python-exit-code 1 \
   --python tools/blender/build_models.py -- [--only camel_id,...] [--preview]
+pnpm exec node tools/blender/quantize-normals.mjs public/models/*.glb     # normals as bytes: always run it
 zsh tools/blender/contact_sheet.sh                                      # previews -> out/sheet_N.png
 zsh tools/blender/render_art.sh [samples] [title aerodrome desk debrief] # public/art/*.jpg (Cycles, Metal)
 ```
@@ -85,8 +86,8 @@ avoid generating preview images as well.
   O/400 carries its sixteen 112 lb bombs inside (`INTERNAL_BOMBS`), so it has no bomb nodes.
 * `tools/blender/build_models.py` — builds and exports every type to `public/models/<id>.glb`
   and optionally renders EEVEE previews. `--stats` prints the largest parts by
-  triangle count. The current ceiling is 12,000 triangles per model (the Gotha, at 11,968,
-  is the closest); later cockpit evidence in this file records regenerated counts.
+  triangle count. The ceiling is 24,000 triangles per model, about three times the models of
+  2026 (Camel 7,832); with the close-up detail below the largest is the Gotha, at 16,096.
   Historical bomber-wave inventory at `ba65d43`: 33 types, 9.0 MB total;
   single-seaters 4.9–6.7k triangles (195–255 KB), two-seaters 6.9–7.7k (260–305 KB),
   Voisin/D.H.9/Breguet 7.5–9.3k, twins 10.3–10.8k (≈420–460 KB), about 1.45× the
@@ -96,6 +97,11 @@ avoid generating preview images as well.
 * `dev/hangar.html` — in-engine inspection (any type × livery, turntable, cockpit view, RPM,
   control wiggle, firing, damage, wing break). `pnpm exec node tools/hangar-shots.mjs <url> <outDir> '<json>'`
   screenshots it with Playwright (uses the installed Chrome channel).
+* `tools/blender/quantize-normals.mjs` stores every normal as three signed bytes
+  (`KHR_mesh_quantization`, which three's GLTFLoader reads without a decoder) instead of three floats:
+  8 bytes less per vertex, a fifth of the download. `dequantizeNormals()` in `modelLoader.ts` turns them back
+  into floats as a model loads, so merging, damage and the distant version see what they did before.
+  `quantized.test.ts` fails on a model built without it. A second run changes nothing.
 * `src/render/aircraft/models.test.ts` parses every GLB in Node and checks the contract below.
 
 ## Joints
@@ -139,7 +145,7 @@ translations only.
 
 Materials: `Livery_Fuselage`, `Livery_WingTop`, `Livery_WingBottom`, `Livery_Tail`, `Livery_Cowling`,
 `Livery_Accent` (wheel covers, spinner) plus `Metal`, `Wood`, `Rubber`, `Pilot`, `Skin`, `Leather`,
-`Glass`, `Gauge`, `Cloth`, `Bomb` and `BombRacks`. The runtime replaces all of them.
+`Glass`, `Gauge`, `Cloth`, `Fittings`, `Bomb` and `BombRacks`. The runtime replaces all of them.
 
 **Fixed parts** (`parts.ts`): when a model loads, the parts that never move, break off or get
 hidden on their own (fuselage, engine, guns, struts, wires, undercarriage, wheels, cockpit) are
@@ -162,7 +168,7 @@ session graphics preset without changing livery colours or instrument readabilit
 |---|---|
 | Low | Base/livery maps and wood grain; no detail roughness/bump maps or clearcoat |
 | Medium | Roughness detail only; no bump maps or clearcoat |
-| High / ultra | Full relief, roughness detail and wood varnish, as before |
+| High / ultra | Full relief, roughness detail and wood varnish, as before; the wings' rib relief (below) |
 
 Materials are cached by finish, never mutated when another quality loads. High/ultra
 share the full finish; wood colour and detail textures are generated lazily once.
@@ -197,6 +203,64 @@ These are refinements of the existing period-styled models, not newly researched
 historical panels. All 33 GLBs are regenerated without new mesh/material primitives
 or changes to gauge, eye, crew or muzzle transforms. Camel: 6,988 → 7,708 triangles;
 Gotha: 11,516 → 11,844, the largest model, below the unchanged 12,000 ceiling.
+
+**Close-up detail** (2027-01-01, visuals plan step 8). Shared builders add the small parts a
+player sees from the cockpit and from a few metres, to all 33 models:
+
+| Mesh | What | Where in the generator |
+|---|---|---|
+| `CockpitDetail` (under `Cockpit`) | a flange round each dial's case with four round brass screw heads, an engraved name plate under the revolution counter, air speed indicator and altimeter (by nation: `FITTINGS_PLATES`), a magneto switch, fuel and pressure taps with T handles, a pulsometer on rotaries; the stick's grip (two-handed bar on German types, spade grip on British, a knob on French and American); a throttle quadrant on the left wall (two levers on rotaries: throttle and fine adjustment); pedals with toe straps; cables from pedals and column aft; shoulder and lap belts with a buckle; longerons, posts and cross-bracing wires inside the cockpit; thongs laid over the padded coaming every 8.5 cm, on the roll's own section; a framed windscreen on Allied tractor types | `build_cockpit_detail()` |
+| `Guns` | Vickers: long cooling louvres; Spandau (LMG 08/15): rows of short slots; both: feed block (left), cocking handle (right); on British types an open Aldis tube 1.5 degrees under the line of aim (on the line, as pilots had it, it hid 60% of the sky round an enemy); on the others a ring on the line and a bead just under it; each on posts to the decking | `gun_mesh()`, `gun_sight()` |
+| `Wires` | flying wires doubled (3 cm apart), a turnbuckle near each wire's lower end, steel sockets where interplane struts meet the spars | `wire()`, `build_struts()` |
+| `RotaryDetail` (under `Propeller`, spins) | three cooling fins per cylinder, pushrods, induction pipes | `build_engine()` |
+| `EngineDetail` | on the exposed Mercedes-style heads (`EXPOSED_HEADS`): valve springs, rockers, the overhead camshaft housing and its drive, plug leads | `build_engine()` |
+| `GearDetail` | shock cord bound round axle at each vee, axle nuts, the skid's steel shoe | `build_gear()` |
+| `PropBlades` | hub plates and six hub bolts | `_propeller()` |
+
+`CockpitDetail`, `EngineDetail` and `GearDetail` are fixed parts (`FIXED` in `parts.ts`) and use only
+materials the fixed parts already had, except `Fittings` and `Glass` (the windscreen): one or two draw
+calls more per pass. `Fittings` is a small atlas the runtime paints (`fittingsMaterial()` in
+`aircraftVisual.ts`, `FIT_*` in the generator): name plates in rows by nation and columns by dial (brass
+with black letters; German plates black with the letters cut to the brass), over a strip of plain brass
+(screw heads, the belt buckle) and plain webbing (belts, shock cord), which those faces sample from one
+texel (`MB.fill`). It replaced `Cloth` in the fixed parts, so the draw calls stay as they were; the crew
+figures keep `Cloth`.
+
+**The line of aim.** The HUD puts the guns' convergence 150 m ahead of the centre of gravity and draws no
+reticle in the cockpit view, so the pilot aims along the line from `EyePoint` to that point. Nothing
+opaque may cross it: `aim_z(y)` gives its height, the sights are built on it, the windscreen's top stays
+3 cm under it, and the Mercedes rockers are left off where it passes lower over the heads (Albatros
+C.III). `aimLine.test.ts` casts a 0.15° cone of rays along it in every type whose pilot has a fixed gun,
+passing only the propeller, glass and crew (the B.E.2c's and the twins' front gunners do sit in the
+way, but their pilots have no fixed gun). `RotaryDetail` spins with the propeller, so it is a draw call of its own. Every mesh whose
+name ends in `Detail` is left out of the distant version (`LEFT_OUT` in `distant.ts`, which
+`testing/coverage.ts` shares), so its triangles don't change; `distant.test.ts` checks that. `Glass` is drawn at
+opacity 0.3, so the windscreen doesn't tint the view ahead. New parts must touch what holds them (the
+joints test) and stay inside what the distant version covers from outside, or the openings test fails.
+
+**Wing fabric** (`wingRelief()` in `livery.ts`). On High and Ultra both wing materials get a
+`normalMap`, a plain property of the standard material, so it needs no shader code and no triangles: the
+fabric sags between the ribs (every `RIB_SPACING_M`, 0.3 m, where the painter draws the rib tapes), most
+toward the trailing edge, and each rib tape stands a little proud. It is flat over the plywood leading
+edge. One 1024×256 texture per type, in the wing atlas's layout, shared by its liveries; the colour map
+adds a faint shade mid-bay. It takes the place of the weave's bump on the wings (the weave's roughness
+stays). The tails keep the weave.
+
+Not yet done: scalloped trailing edges in the silhouette (the relief only shades them), ribs on the tail,
+inspection rings, aileron horns and cables, spoked wheels, propeller laminations, inline engines'
+manifolds and radiator cores.
+
+**Smoother where the pilot looks.** The pilot's coaming roll follows its opening after one round of
+corner cutting and has 12 sides (10 before; twins keep 8); the rotary cowling's lip rolls round a quarter
+circle with 40 segments (24 before); the spinner has 20 sides and rings spaced round its curve. The
+instrument board and other unatlased wood use a mahogany-faced plywood (`woodTexture()`): grain along u in
+slow waves, darker figure lines, pores, a change of veneer and lighter worn patches, whose mean colour the
+distant version's `WOOD` follows. `Metal` is worn steel rather than flat black (a little lighter and
+smoother), with filed streaks in its roughness map.
+
+Download: all 33 GLBs were 11.3 MB on main; 18.4 MB after the first round of close-up detail; now 16.9 MB
+with the second round and the normals stored as bytes (`quantize-normals.mjs`, above). Largest: the Gotha, 16,096 triangles.
+Camel 7,832 → 14,140 triangles.
 
 **Matched captures.** In `dev/hangar.html`, use
 `await window.__hangar.show('sopwith_camel', 'Default', {quality: 'high',

@@ -1974,3 +1974,18 @@ twelve-pixel aircraft in full detail, and worked out the place of every river an
 - **The loading screen draws one stand-in of each tree shape,** not every tree, to compile the shaders.
 - **Still scenery is placed once** (`src/render/stillGroup.ts`). Moving something inside one throws an error, because it
   would otherwise be drawn in its old place, a mistake that is hard to see.
+
+## D-148 — Finer aircraft up close, with a clear view ahead
+
+Step 8 of the [visuals plan](docs/visuals.md#8-aircraft-up-close).
+
+- **Close-up parts are meshes of their own** whose names end in `Detail`. The distant version of an aircraft (D-142) leaves out every such mesh. It still grew by a fifth,
+  because the rounder cockpit rim and cowling close openings there too.
+- **A model may have up to 24,000 triangles.** The largest, the Gotha, has 16,096.
+- **Nothing may hide the target.** The pilot aims along the line from the eye to the point where the guns meet, 150 m ahead. `aimLine.test.ts` checks that nothing opaque crosses that line, and
+  that no more than 35% of the 2.5 degrees around it is hidden. British pilots had the Aldis sight's tube on the line itself. There it hid 60%, so ours lies 1.5 degrees below it.
+  Guns take no bullet holes, because a hole is larger than a sight and covered the target.
+- **Surface detail is in material maps,** not in triangles or shader code: wing ribs and sagging fabric in a normal map, name plates and screws in a small texture made at start-up.
+  They add nothing to the download and survive the move to WebGPU.
+- **Normals are stored as bytes,** which three reads without a decoder, and turned back into full numbers as a model loads. All models together are 17 MB, from 11 MB before this step; without it they would be 21.
+- **Instrument names, screws and sights follow general practice of the period,** not research for each type.
