@@ -135,3 +135,11 @@ export const LIGHT_BACK = 2000;
 export function nearShadowFar(camY: number, sunY: number): number {
   return Math.max(4000, LIGHT_BACK + 400 + (Math.max(0, camY) + 400) / Math.max(0.03, sunY));
 }
+
+/**
+ * The near map's far plane to apply, given the one applied now and the one `needed` (nearShadowFar). It changes only
+ * when the two are more than 8% apart, so a slow climb doesn't rebuild the projection every frame.
+ */
+export function keptShadowFar(applied: number, needed: number): number {
+  return Math.abs(applied - needed) > needed * 0.08 ? needed : applied;
+}
