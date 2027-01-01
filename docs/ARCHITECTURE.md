@@ -203,10 +203,35 @@ its own dev server. Limits are in `tools/playtest/perf-limits.json`; exit 0 is w
     ([Q-17](BACKLOG-ARCHIVE.md#q-17--frame-rate-in-real-play)), so judge a large window with
     `--headed`.
 - **`pnpm perf:counts`** (seconds with a GPU, minutes without): the same fight held still from
-  its first frame, counted from five fixed cameras, then every effect set off at once to catch a
-  shader that `prewarm` missed. Repeat runs and software rendering give identical counts, so the
-  limits sit only 5% above them. After an intended
+  its first frame, counted from six fixed cameras, then every effect set off at once to catch a
+  shader that `prewarm` missed. The cameras are in `tools/playtest/perf-page.mjs`. Five follow
+  the player; `woods` stands 60 m up beside Vert Galand aerodrome and its woods, the heaviest view
+  known (8.1 million triangles on High, against about 1.2 in the fight). A view is counted once
+  nothing is left to stream in and the counts have held for a second. Repeat runs and software
+  rendering give identical counts, so the limits sit only 5% above them. After an intended
   increase, rerun with `--update` and give the reason in the commit.
+- **`pnpm perf:layers`** (two or three minutes; needs a GPU and a quiet machine): what each part of
+  the scene costs to draw, from the same cameras (`--views woods,low` picks some). For each view it
+  draws bursts of 24 drawings, waits for the GPU once a burst, and alternates "everything" with
+  "everything but" the ground, trees, towns, clouds, effects, aerodromes, sea with rivers and roads,
+  sky, aircraft, the shadow map or the glow and grade. The table gives median ms a drawing with its
+  spread over seven batches, what leaving each part out saves, draw calls and triangles; the same at
+  a pixel ratio of 0.05, which leaves the cost of objects and triangles without that of pixels; and
+  the main thread's ms for one drawing. A `?` marks a saving inside the noise, and a warning
+  says when the spread of the whole is too wide to rank small savings. A negative saving is real
+  when a part hides costlier ones behind it: the cockpit covers most of the ground. Defaults to a
+  real window, 1512x860 at 1.5; `--slow 6` slows the main thread to stand in for a weak processor,
+  and `--json` keeps the figures. Two easier methods mislead: with the frame rate uncapped, frames
+  overlap, so main-thread time includes waiting for the GPU; and the GPU timer query counts
+  overlapping passes, so its parts add up to more than the whole. How it waits for the GPU and where
+  it reads draw calls are the only parts that depend on the renderer, in `measureLayers`.
+
+Both see shaders through `tools/playtest/graphics-probe.mjs`, which the leak soak also uses. It counts
+WebGL programs linked and WebGPU pipelines created, named by `SHADER_NAME` or `SHADER_TYPE` or by the
+pipeline's label, and the graphics devices made. Both modes print what it saw, and exit 2 if it saw no
+device, or no shader built while the flight loaded: a blind probe would find no late shader whatever
+the game did. `tests/e2e/graphics-probe.spec.ts` shows it catching a leak and a late shader on WebGL 2
+and on WebGPU; where WebGPU has no adapter, as when drawing in software, that half is skipped.
 
 Run `perf:counts` after changing anything drawn, and both after changing the frame loop, the
 effects or what a flight loads. To compare two versions' frame times, alternate several runs of

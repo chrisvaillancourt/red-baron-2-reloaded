@@ -27,6 +27,10 @@
       "low": {
         "drawCalls": 448,
         "triangles": 513171
+      },
+      "woods": {
+        "drawCalls": 539,
+        "triangles": 1974527
       }
     },
     "medium": {
@@ -49,6 +53,10 @@
       "low": {
         "drawCalls": 479,
         "triangles": 912170
+      },
+      "woods": {
+        "drawCalls": 607,
+        "triangles": 3356762
       }
     },
     "high": {
@@ -71,6 +79,10 @@
       "low": {
         "drawCalls": 511,
         "triangles": 1279104
+      },
+      "woods": {
+        "drawCalls": 650,
+        "triangles": 8556550
       }
     },
     "ultra": {
@@ -93,6 +105,10 @@
       "low": {
         "drawCalls": 560,
         "triangles": 2270132
+      },
+      "woods": {
+        "drawCalls": 712,
+        "triangles": 10751432
       }
     }
   }
