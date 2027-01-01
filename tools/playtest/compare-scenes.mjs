@@ -6,6 +6,8 @@
 //   page 'flight'  the real game: the seeded twelve-aircraft fight of perf-check.mjs, held at its
 //                  first frame. `view` is a camera command, or `camera` a function placing the camera.
 //   page 'defense' Airfield Defense with seed 1917, held at its first frame.
+//   page 'hangar'  dev/hangar.html, one aircraft on its own. `act` shows it (window.__hangar) and
+//                  may reach the three.js scene as window.__compareScene.
 //
 // Optional on any scene:
 //   act(arg)       runs in the page once it has loaded, with the clock held and Math.random seeded.
@@ -14,6 +16,9 @@
 //   move(t)        films only: runs in the page before each frame, t in seconds, to move the camera.
 //   filmSeconds    films only: default length.
 //   filmOnly       not part of the default picture set.
+//   subject        what the picture is of, judged closely (--max-subject over 4x4 blocks inside it):
+//                  [x0, y0, x1, y1] in fractions of the picture, or { helper, arg } naming a
+//                  function of PAGE_HELPERS that returns a box in pixels, run after the last step.
 //
 // Functions run inside the page: they may use only their argument and the page's globals.
 
@@ -45,13 +50,39 @@ function ahead(dist) {
   return h.camera.position.clone().addScaledVector(f, dist);
 }
 
-/** Place the flight camera `d` metres to the side of the nearest enemy, looking at it. */
-function besideEnemy(d) {
+/** The enemy the aircraft scenes look at: the first by id. */
+function firstEnemy() {
   const s = window.__rb2.session;
   const w = s.world;
   const all = w.aircraft ?? w.allAircraft();
-  const me = s.player;
-  const enemy = all.filter((a) => a.side !== me.side).sort((a, b) => a.id - b.id)[0];
+  return all.filter((a) => a.side !== s.player.side).sort((a, b) => a.id - b.id)[0];
+}
+
+/** Note the flight camera each frame, for enemySubject. */
+function watchCamera() {
+  window.__rb2render.debugCameraHook = (c) => (window.__compareCamera = c);
+}
+
+/** The box, in pixels, round firstEnemy as the flight camera last drew it: its span, and at least `minPx` each way. */
+function enemySubject(minPx) {
+  const enemy = firstEnemy();
+  const c = window.__compareCamera;
+  const canvas = document.querySelector('canvas');
+  const W = canvas.clientWidth;
+  const H = canvas.clientHeight;
+  const p = enemy.state.position.clone().project(c);
+  const x = ((p.x + 1) / 2) * W;
+  const y = ((1 - p.y) / 2) * H;
+  const dist = enemy.state.position.distanceTo(c.position);
+  const span = enemy.spec?.geometry?.span ?? 10;
+  const r = Math.max(minPx, (span / (2 * dist * Math.tan(((c.fov ?? 60) * Math.PI) / 360))) * (H / 2) * 1.3);
+  return { x0: x - r, y0: y - r, x1: x + r, y1: y + r };
+}
+
+/** Place the flight camera `d` metres to the side of firstEnemy, looking at it. */
+function besideEnemy(d) {
+  const s = window.__rb2.session;
+  const enemy = window.firstEnemy();
   const p = enemy.state.position;
   const V = p.constructor;
   const side = new V(1, 0, 0).applyQuaternion(enemy.state.orientation);
@@ -64,6 +95,7 @@ function besideEnemy(d) {
   const target = p.clone();
   s.command('viewChase');
   window.__rb2render.debugCameraHook = (c) => {
+    window.__compareCamera = c;
     c.position.copy(eye);
     c.up.set(0, 1, 0);
     c.lookAt(target);
@@ -177,8 +209,22 @@ export const SCENES = [
     query: { town: 'Lille', alt: 1150, pitch: 0, date: '1917-10-10', tod: 'afternoon', cover: 1, base: 900, vis: 12000, back: 3000 },
   },
   // Aircraft, in the seeded fight.
-  { name: 'cockpit', tags: ['aircraft', 'flight'], title: 'Cockpit, the seeded fight', page: 'flight', view: 'viewCockpit' },
-  { name: 'chase', tags: ['aircraft', 'flight'], title: 'Chase view, the seeded fight', page: 'flight', view: 'viewChase' },
+  {
+    name: 'cockpit',
+    tags: ['aircraft', 'flight'],
+    title: 'Cockpit, the seeded fight',
+    page: 'flight',
+    view: 'viewCockpit',
+    subject: { helper: 'enemySubject', arg: 12 },
+  },
+  {
+    name: 'chase',
+    tags: ['aircraft', 'flight'],
+    title: 'Chase view, the seeded fight',
+    page: 'flight',
+    view: 'viewChase',
+    subject: { helper: 'enemySubject', arg: 12 },
+  },
   {
     name: 'aircraft-200',
     tags: ['aircraft', 'flight'],
@@ -186,6 +232,7 @@ export const SCENES = [
     page: 'flight',
     camera: besideEnemy,
     cameraArg: 200,
+    subject: { helper: 'enemySubject', arg: 12 },
   },
   {
     name: 'aircraft-600',
@@ -194,6 +241,7 @@ export const SCENES = [
     page: 'flight',
     camera: besideEnemy,
     cameraArg: 600,
+    subject: { helper: 'enemySubject', arg: 12 },
   },
   {
     name: 'aircraft-3km',
@@ -202,6 +250,7 @@ export const SCENES = [
     page: 'flight',
     camera: besideEnemy,
     cameraArg: 3000,
+    subject: { helper: 'enemySubject', arg: 12 },
   },
   // Effects in the world harness, set off after loading with the clock held.
   {
@@ -330,4 +379,4 @@ export const SCENES = [
 ];
 
 /** Installed in every page as globals, so scene functions can call them by name. */
-export const PAGE_HELPERS = { ahead, besideEnemy };
+export const PAGE_HELPERS = { ahead, besideEnemy, enemySubject, firstEnemy, watchCamera };

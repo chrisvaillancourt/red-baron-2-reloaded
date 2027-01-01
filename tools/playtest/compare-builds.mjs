@@ -23,7 +23,7 @@
 // dev hooks (window.__rb2, __rb2render, __rb2Defense) and, where present, their stats() and
 // pendingCount, which it reads with care in case a build lacks them.
 //
-// Exit 0 = compared (and within --max-diff), 1 = a scene over it, 2 = could not compare.
+// Exit 0 = compared (and within the limits), 1 = a scene over a limit, 2 = could not compare.
 import { spawn, execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
@@ -35,6 +35,7 @@ import {
   compareImages,
   decodePng,
   encodePng,
+  isHarmlessConsole,
   parseCompareArgs,
   selectScenes,
   shareAbove,
@@ -44,17 +45,28 @@ import {
   USAGE,
   validateScenes,
   verdict,
+  figures,
 } from './compare-lib.mjs';
 import { DEFENSE_OPTIONS, FIGHT, FIGHT_SEED, PAGE_HELPERS, SCENES } from './compare-scenes.mjs';
 
 const HERE = fileURLToPath(new URL('../../', import.meta.url));
 const SEED = 1917;
 const LOAD_TIMEOUT_MS = 150_000;
+/** A page that has made no graphics context by then has failed, whatever else it is doing. */
+const NO_CONTEXT_MS = 20_000;
+/**
+ * Held time that passes, with a flight frozen, once a scene's camera is in place and everything
+ * has loaded: layers that wait for time to pass before redrawing for new data (the trees of
+ * older builds repack at most every 300 ms) catch up before the picture.
+ */
+const CATCH_UP_MS = 400;
 
 let o;
+let limits;
 try {
   validateScenes(SCENES);
   o = parseCompareArgs(process.argv.slice(2), { cwd: process.cwd(), here: HERE });
+  limits = { maxDiff: o.maxDiff, maxShare: o.maxShare, maxLocal: o.maxLocal, maxSubject: o.maxSubject };
 } catch (error) {
   console.error(`${error.message}\n\n${USAGE}`);
   process.exit(2);
@@ -94,6 +106,14 @@ function holdClock() {
   };
   performance.now = () => t;
   Math.random = random;
+  // Note that the page made a graphics context (WebGL or WebGPU): a page that never does has failed.
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+    const ctx = getContext.call(this, kind, ...rest);
+    if (ctx && /webgl|webgpu/.test(String(kind))) window.__compareContext = String(kind);
+    return ctx;
+  };
+  const loadedAt = Date.now();
   window.requestAnimationFrame = (cb) => {
     const id = nextId++;
     if (manual) frames.set(id, cb);
@@ -132,6 +152,11 @@ function holdClock() {
       return manual;
     },
     wait,
+    /** Throw if `ms` of real time have passed since `since` (default: the page loaded) and the page still has no graphics context. */
+    checkContext(ms, since = loadedAt) {
+      if (!window.__compareContext && Date.now() - since > ms)
+        throw new Error(`The page made no WebGL or WebGPU context in ${Math.round(ms / 1000)} s.`);
+    },
     nextFrame: () => new Promise((r) => nativeRaf(() => r())),
     /**
      * Take the clock: from now on frames and timers wait for step(). The first frame comes 10 s
@@ -180,7 +205,19 @@ function hidePageUi() {
  * With the clock taken, a flight's simulation is frozen meanwhile: the AI would otherwise act in
  * each of these frames, and their number varies from run to run.
  */
-async function settleInPage({ kind, timeoutMs, minFrames }) {
+/** Wait for the page's entry point (`ready`, a global's name) to exist, failing fast without a graphics context. */
+async function readyInPage({ ready, timeoutMs, noContextMs, needsContext }) {
+  const began = Date.now();
+  for (;;) {
+    if (window.__compareError) throw new Error(window.__compareError);
+    if (ready.split('.').reduce((o, k) => o?.[k], window)) return;
+    if (needsContext) window.__compareClock.checkContext(noContextMs, began);
+    if (Date.now() - began > timeoutMs) throw new Error(`The page never offered window.${ready}.`);
+    await window.__compareClock.wait(50);
+  }
+}
+
+async function settleInPage({ kind, timeoutMs, minFrames, noContextMs }) {
   const clock = window.__compareClock;
   const began = Date.now();
   const world = () =>
@@ -188,9 +225,17 @@ async function settleInPage({ kind, timeoutMs, minFrames }) {
       ? window.__harness?.world
       : kind === 'flight'
         ? window.__rb2render
-        : (window.__rb2Defense?.scene?.world ?? window.__rb2render);
+        : kind === 'hangar'
+          ? { stats: () => ({ ...window.__hangar.stats(), drawCalls: window.__hangar.stats().calls }) }
+          : (window.__rb2Defense?.scene?.world ?? window.__rb2render);
   const present = () =>
-    kind === 'world' ? !!window.__harness : kind === 'flight' ? (window.__rb2?.session?.frames ?? 0) > 3 : !!window.__rb2Defense?.scene;
+    kind === 'world'
+      ? !!window.__harness
+      : kind === 'flight'
+        ? (window.__rb2?.session?.frames ?? 0) > 3
+        : kind === 'hangar'
+          ? !!window.__hangar?.ready?.()
+          : !!window.__rb2Defense?.scene;
   let same = 0;
   let last = '';
   let frames = 0;
@@ -200,6 +245,7 @@ async function settleInPage({ kind, timeoutMs, minFrames }) {
   try {
     for (;;) {
       if (window.__compareError) throw new Error(window.__compareError);
+      clock.checkContext(noContextMs, began);
       if (clock.manual) {
         clock.step(0);
         await clock.wait(10);
@@ -257,6 +303,9 @@ function buildInfo(root) {
   return { root, commit: git('rev-parse', '--short', 'HEAD'), branch: git('branch', '--show-current'), dirty: !!dirty };
 }
 
+/** Every dev server started and not yet stopped, so a signal stops them even while one is starting. */
+const running = new Set();
+
 async function startServer(root, name) {
   if (!existsSync(join(root, 'node_modules'))) throw new Error(`${root} has no node_modules: run "sfw pnpm install" there first.`);
   if (!existsSync(join(root, 'dev/world.html'))) throw new Error(`${root} is not a checkout of this game.`);
@@ -272,9 +321,13 @@ async function startServer(root, name) {
   child.stdout.on('data', (d) => (log += d));
   child.stderr.on('data', (d) => (log += d));
   let exited = false;
-  child.on('exit', () => (exited = true));
+  child.on('exit', () => {
+    exited = true;
+    running.delete(stop);
+  });
   const url = `http://127.0.0.1:${port}`;
   const stop = () => {
+    running.delete(stop);
     if (exited) return;
     try {
       process.kill(-child.pid, 'SIGTERM');
@@ -282,6 +335,7 @@ async function startServer(root, name) {
       /* already gone */
     }
   };
+  running.add(stop);
   const until = Date.now() + 60_000;
   for (;;) {
     if (exited) throw new Error(`The dev server in ${root} stopped:\n${log}`);
@@ -303,6 +357,7 @@ async function startServer(root, name) {
 // --- Scenes ------------------------------------------------------------------------------------
 
 function sceneUrl(base, scene) {
+  if (scene.page === 'hangar') return `${base}/dev/hangar.html`;
   if (scene.page !== 'world') return `${base}/`;
   const q = new URLSearchParams({ q: o.graphics });
   for (const [k, v] of Object.entries(scene.query)) q.set(k, String(v));
@@ -320,11 +375,23 @@ async function openScene(browser, server, scene, errors) {
       .map(([k, f]) => `window.${k} = ${f.toString()};`)
       .join('\n'),
   );
+  if (scene.page === 'hangar')
+    // three.js announces each scene it makes to its dev tools: keep the first, the page's own.
+    await context.addInitScript(() => {
+      const devtools = new EventTarget();
+      devtools.addEventListener('observe', (e) => {
+        if (e.detail?.isScene) window.__compareScene ??= e.detail;
+      });
+      window.__THREE_DEVTOOLS__ = devtools;
+    });
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !isHarmlessConsole({ text: m.text(), url: m.location()?.url })) errors.push(`console error: ${m.text()}`);
+  });
   await page.goto(sceneUrl(server.url, scene));
   if (scene.page === 'world') {
-    await page.waitForFunction(() => !!window.__harness, undefined, { timeout: LOAD_TIMEOUT_MS });
+    await page.evaluate(readyInPage, { ready: '__harness', timeoutMs: LOAD_TIMEOUT_MS, noContextMs: NO_CONTEXT_MS, needsContext: true });
     // Keep the harness's world query, so scenes can reach its balloons and aircraft.
     await page.evaluate(() => {
       const w = window.__harness.world;
@@ -334,8 +401,15 @@ async function openScene(browser, server, scene, errors) {
         return update(dt, camera, query, ...rest);
       };
     });
+  } else if (scene.page === 'hangar') {
+    await page.evaluate(readyInPage, { ready: '__hangar', timeoutMs: LOAD_TIMEOUT_MS, noContextMs: NO_CONTEXT_MS, needsContext: true });
   } else {
-    await page.waitForFunction(() => !!window.__rb2?.services, undefined, { timeout: LOAD_TIMEOUT_MS });
+    await page.evaluate(readyInPage, {
+      ready: '__rb2.services',
+      timeoutMs: LOAD_TIMEOUT_MS,
+      noContextMs: NO_CONTEXT_MS,
+      needsContext: false,
+    });
     await page.evaluate(
       ({ kind, fight, seed, graphics, defense }) => {
         const s = window.__rb2.services;
@@ -353,12 +427,33 @@ async function openScene(browser, server, scene, errors) {
       { kind: scene.page, fight: FIGHT, seed: FIGHT_SEED, graphics: o.graphics, defense: DEFENSE_OPTIONS },
     );
   }
-  await page.evaluate(settleInPage, { kind: scene.page, timeoutMs: LOAD_TIMEOUT_MS, minFrames: 10 });
+  await page.evaluate(settleInPage, { kind: scene.page, timeoutMs: LOAD_TIMEOUT_MS, minFrames: 10, noContextMs: NO_CONTEXT_MS });
   await page.evaluate((seed) => window.__compareClock.take(seed), SEED);
+  if (scene.page === 'flight') await page.evaluate(() => window.watchCamera());
   if (scene.view) await page.evaluate((v) => window.__rb2.session.command(v), scene.view);
   if (scene.camera) await page.evaluate(scene.camera, scene.cameraArg);
+  await catchUp(page, scene.page);
+  await page.evaluate((seed) => window.__compareClock.seed(seed), SEED);
   if (scene.act) await page.evaluate(scene.act, scene.actArg);
   return page;
+}
+
+/**
+ * Let the scene load for where the camera now is, then let CATCH_UP_MS of held time pass in
+ * 1/30 s steps with a flight frozen, and let it load again (see CATCH_UP_MS).
+ */
+async function catchUp(page, kind) {
+  await page.evaluate(settleInPage, { kind, timeoutMs: LOAD_TIMEOUT_MS, minFrames: 1, noContextMs: NO_CONTEXT_MS });
+  await page.evaluate((ms) => {
+    const session = window.__rb2?.session;
+    session?.freeze?.(true);
+    try {
+      for (let t = 0; t < ms; t += 1000 / 30) window.__compareClock.step(1000 / 30);
+    } finally {
+      session?.freeze?.(false);
+    }
+  }, CATCH_UP_MS);
+  await page.evaluate(settleInPage, { kind, timeoutMs: LOAD_TIMEOUT_MS, minFrames: 1, noContextMs: NO_CONTEXT_MS });
 }
 
 /**
@@ -377,8 +472,31 @@ async function stepFor(page, seconds, kind, frame = 0) {
       { n, seed: SEED + frame },
     );
   // New work a step started (a camera moved by the scene) finishes with the clock still.
-  await page.evaluate(settleInPage, { kind, timeoutMs: LOAD_TIMEOUT_MS, minFrames: 1 });
+  await page.evaluate(settleInPage, { kind, timeoutMs: LOAD_TIMEOUT_MS, minFrames: 1, noContextMs: NO_CONTEXT_MS });
+  // Those frames drew random numbers (a muzzle flash flickers by Math.random each frame), as many
+  // as there were frames: draw the frame that is shown from a fixed seed.
+  await page.evaluate(
+    (seed) => {
+      window.__compareClock.seed(seed);
+      window.__compareClock.step(0);
+    },
+    SEED + 100_000 + frame,
+  );
   await page.evaluate(() => window.__compareClock.present());
+}
+
+/** A scene's subject as something that can be passed into the page: a fixed box, or a helper's name and argument. */
+function subjectSpec(subject) {
+  return Array.isArray(subject) ? { box: subject } : subject;
+}
+
+/** In the page: a scene's subject box in pixels, from fractions of the picture or a PAGE_HELPERS function. */
+function subjectBox({ subject, width, height }) {
+  if (subject.box) {
+    const [x0, y0, x1, y1] = subject.box;
+    return { x0: x0 * width, y0: y0 * height, x1: x1 * width, y1: y1 * height };
+  }
+  return window[subject.helper](subject.arg);
 }
 
 async function shootScene(browser, server, scene) {
@@ -387,8 +505,11 @@ async function shootScene(browser, server, scene) {
   try {
     await stepFor(page, scene.seconds ?? 0, scene.page);
     const png = await page.screenshot({ type: 'png' });
-    if (errors.length) throw new Error(`The page threw: ${errors[0]}`);
-    return png;
+    const subject = scene.subject
+      ? await page.evaluate(subjectBox, { subject: subjectSpec(scene.subject), width: o.width, height: o.height })
+      : undefined;
+    if (errors.length) throw new Error(`The page ${errors[0].startsWith('console') ? 'logged a' : 'threw:'} ${errors[0]}`);
+    return { png, subject };
   } finally {
     await page.context().close();
   }
@@ -424,27 +545,34 @@ async function pictures(browser, servers, scenes) {
     const t0 = Date.now();
     const r = { name: scene.name, title: scene.title, tags: scene.tags ?? [] };
     try {
-      const [a, b] = await Promise.all([shootScene(browser, servers.before, scene), shootScene(browser, servers.after, scene)]);
+      const [sa, sb] = await Promise.all([shootScene(browser, servers.before, scene), shootScene(browser, servers.after, scene)]);
+      const a = sa.png;
+      const b = sb.png;
       writeFileSync(join(o.out, `${scene.name}.before.png`), a);
       writeFileSync(join(o.out, `${scene.name}.after.png`), b);
-      const c = compareImages(decodePng(a), decodePng(b));
+      // The subject is where the build under test drew it (the builds place it alike).
+      const c = compareImages(decodePng(a), decodePng(b), { subject: sb.subject ?? sa.subject });
       Object.assign(r, {
         status: c.status,
         detail: c.detail,
         mean: c.mean,
         p99: c.p99,
         visibleShare: c.visibleShare,
+        changed: c.changed,
+        local: c.local,
+        subjectLocal: c.subjectLocal,
+        subject: sb.subject,
+        shift: c.shift,
         overShare: c.hist ? Math.round(shareAbove(c.hist, o.maxDiff ?? 0) * 1e5) / 1e5 : undefined,
         spread: c.spread,
       });
       if (c.diff) {
         const diff = encodePng(c.diff);
         writeFileSync(join(o.out, `${scene.name}.diff.png`), diff);
-        const figures =
-          c.status === 'ok' ? `mean ${c.mean.toFixed(2)}, p99 ${c.p99}, visible ${(c.visibleShare * 100).toFixed(2)}%` : c.detail;
+        const text = c.status === 'ok' ? figures({ ...c }) : c.detail;
         const sheet = await compose(composer, {
           title: scene.title,
-          subtitle: `${scene.name} · ${o.graphics} · ${figures}`,
+          subtitle: `${scene.name} · ${o.graphics} · ${text}`,
           panels: [
             { label: sideLabel('before', servers.before), src: dataUrl(a) },
             { label: sideLabel('after', servers.after), src: dataUrl(b) },
@@ -459,7 +587,7 @@ async function pictures(browser, servers, scenes) {
     }
     r.seconds = Math.round((Date.now() - t0) / 100) / 10;
     results.push(r);
-    console.log(`${summaryLine(r, o.maxDiff, o.maxShare)}  ${r.seconds}s`);
+    console.log(`${summaryLine(r, limits)}  ${r.seconds}s`);
   }
   return results;
 }
@@ -475,6 +603,7 @@ async function film(browser, servers, scene) {
   for (const side of sides) mkdirSync(join(dir, side), { recursive: true });
   const errors = { before: [], after: [] };
   const pages = await Promise.all(sides.map((side) => openScene(browser, servers[side], scene, errors[side])));
+  for (const side of sides) if (errors[side].length) throw new Error(`The ${side} page failed: ${errors[side][0]}`);
   try {
     const t0 = Date.now();
     for (let f = 0; f < n; f++) {
@@ -568,7 +697,7 @@ const servers = {};
 let browser;
 let code = 2;
 const stopAll = () => {
-  for (const s of Object.values(servers)) s?.stop();
+  for (const stop of running) stop(); // each removes itself, which a Set allows while iterating
 };
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
   process.on(signal, () => {
@@ -598,16 +727,13 @@ try {
     code = out.mp4 ? 0 : 2;
   } else {
     const results = await pictures(browser, servers, scenes);
-    code = verdict(results, o.maxDiff, o.maxShare);
+    code = verdict(results, limits);
     const seconds = Math.round((Date.now() - started) / 1000);
     writeFileSync(
       join(o.out, 'results.json'),
-      `${JSON.stringify({ builds, graphics: o.graphics, size: [o.width, o.height], maxDiff: o.maxDiff ?? null, maxShare: o.maxShare, exit: code, seconds, scenes: results }, null, 2)}\n`,
+      `${JSON.stringify({ builds, graphics: o.graphics, size: [o.width, o.height], maxDiff: o.maxDiff ?? null, maxShare: o.maxShare, maxLocal: o.maxLocal ?? null, maxSubject: o.maxSubject ?? null, exit: code, seconds, scenes: results }, null, 2)}\n`,
     );
-    writeFileSync(
-      join(o.out, 'index.html'),
-      sheetHtml({ results, builds, graphics: o.graphics, maxDiff: o.maxDiff, maxShare: o.maxShare }),
-    );
+    writeFileSync(join(o.out, 'index.html'), sheetHtml({ results, builds, graphics: o.graphics, limits }));
     console.log(`\n${results.length} scenes in ${seconds} s. Sheet: ${join(o.out, 'index.html')}`);
   }
 } catch (error) {
