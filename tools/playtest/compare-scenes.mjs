@@ -481,7 +481,165 @@ export const SCENES = [
     },
     filmSeconds: 8,
   },
+  ...fireSmokeScenes(),
 ];
 
+/**
+ * Keep the world harness's camera `d` metres beside demo aircraft `i` (0 smoking, 1 burning), a little above,
+ * looking at a point behind it so the trail is in the picture. Runs inside the page, every frame.
+ */
+function besideDemo({ i, d }) {
+  const h = window.__harness;
+  const w = h.world;
+  const update = w.update.bind(w);
+  w.update = (dt, camera, query, ...rest) => {
+    const ac = query.aircraft[i];
+    if (ac) {
+      const p = ac.state.position;
+      const V = p.constructor;
+      const fwd = ac.state.velocity.clone().setY(0);
+      if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1);
+      fwd.normalize();
+      const side = new V(-fwd.z, 0, fwd.x);
+      camera.position
+        .copy(p)
+        .addScaledVector(side, d)
+        .addScaledVector(fwd, d * 0.35)
+        .add(new V(0, 4 + d * 0.12, 0));
+      camera.up.set(0, 1, 0);
+      camera.lookAt(p.clone().addScaledVector(fwd, -Math.min(60, d * 0.35)));
+      camera.updateMatrixWorld();
+    }
+    return update(dt, camera, query, ...rest);
+  };
+}
+
+/** Effects set off `d` metres ahead of the camera, `spread` apart. */
+function effectsAt({ d, kind }) {
+  const h = window.__harness;
+  const fx = h.world.effects;
+  const V = h.camera.position.constructor;
+  const right = new V(1, 0, 0).applyQuaternion(h.camera.quaternion);
+  const at = (k) => ahead(d).addScaledVector(right, k * d * 0.18);
+  if (kind === 'flak') {
+    fx.flak(at(-1), true);
+    fx.flak(at(1), false);
+  } else if (kind === 'explosion') {
+    fx.explosion(at(0), 3, false);
+  } else if (kind === 'hit') {
+    for (let k = 0; k < 3; k++)
+      h.world.handleEvent({ type: 'bullet-hit', targetId: 0, shooterId: 0, zone: k ? 'fuselage' : 'engine', position: at(k - 1) });
+  }
+}
+
+/** The step 7 scenes: demo aircraft trails and set-off effects at 50, 200 and 800 m, midday and dusk. */
+function fireSmokeScenes() {
+  const out = [];
+  const place = { town: 'Bapaume', alt: 300, pitch: 0, date: '1917-05-01', cover: 0.3, back: 2500 };
+  for (const tod of ['midday', 'dusk']) {
+    for (const d of [50, 200, 800]) {
+      out.push({
+        name: `fs-burning-${d}-${tod}`,
+        tags: ['fire-smoke', `fs-${tod}`],
+        title: `A burning aircraft (and the smoking one behind) from ${d} m, ${tod}`,
+        page: 'world',
+        query: { ...place, tod },
+        act: (a) => {
+          window.__harness.spawnDemo();
+          window.besideDemo(a);
+        },
+        actArg: { i: 1, d },
+        seconds: 7,
+      });
+      out.push({
+        name: `fs-smoking-${d}-${tod}`,
+        tags: ['fire-smoke', `fs-${tod}`],
+        title: `A smoking engine from ${d} m, ${tod}`,
+        page: 'world',
+        query: { ...place, tod },
+        act: (a) => {
+          window.__harness.spawnDemo();
+          window.besideDemo(a);
+        },
+        actArg: { i: 0, d },
+        seconds: 7,
+      });
+      for (const [kind, seconds] of [
+        ['flak', 1.5],
+        ['explosion', 1.2],
+        ['hit', 0.15],
+      ])
+        out.push({
+          name: `fs-${kind}-${d}-${tod}`,
+          tags: ['fire-smoke', `fs-${tod}`],
+          title: `${kind === 'flak' ? 'Flak, German left and British right' : kind === 'hit' ? 'Bullet hits' : 'A mid-air explosion'} at ${d} m, ${tod}`,
+          page: 'world',
+          query: { ...place, tod, alt: 600, pitch: -4 },
+          act: (a) => window.effectsAt(a),
+          actArg: { d, kind },
+          seconds,
+        });
+    }
+    out.push({
+      name: `fs-wreck-${tod}`,
+      tags: ['fire-smoke', `fs-${tod}`],
+      title: `A crashed aircraft burning on the ground, 600 m away, after 12 s, ${tod}`,
+      page: 'world',
+      query: { ...place, tod, alt: 120, pitch: -3 },
+      act: async () => {
+        const { terrainHeightAt } = await import('/src/world/terrain.ts');
+        const p = window.ahead(600);
+        p.y = terrainHeightAt(p.x, p.z) + 0.5;
+        window.__harness.world.handleEvent({ type: 'aircraft-destroyed', aircraftId: 0, killerId: null, outcome: 'crashed', position: p });
+      },
+      seconds: 12,
+    });
+    out.push({
+      name: `fs-wreck-far-${tod}`,
+      tags: ['fire-smoke', `fs-${tod}`],
+      title: `A wreck burning on the ground 2.5 km away, after 20 s, ${tod}`,
+      page: 'world',
+      query: { ...place, tod, alt: 400, pitch: -2 },
+      act: async () => {
+        const { terrainHeightAt } = await import('/src/world/terrain.ts');
+        const p = window.ahead(2500);
+        p.y = terrainHeightAt(p.x, p.z) + 0.5;
+        window.__harness.world.handleEvent({ type: 'ground-destroyed', targetId: 0, killerId: null, position: p });
+      },
+      seconds: 20,
+    });
+  }
+  out.push(
+    {
+      name: 'film-fs-burning',
+      tags: ['films', 'fire-smoke-film'],
+      filmOnly: true,
+      title: 'A burning aircraft circling, from 150 m',
+      page: 'world',
+      query: { ...place, tod: 'afternoon' },
+      act: (a) => {
+        window.__harness.spawnDemo();
+        window.besideDemo(a);
+      },
+      actArg: { i: 1, d: 150 },
+      filmSeconds: 8,
+    },
+    {
+      name: 'film-fs-explosion',
+      tags: ['films', 'fire-smoke-film'],
+      filmOnly: true,
+      title: 'A mid-air explosion and flak from 250 m',
+      page: 'world',
+      query: { ...place, tod: 'afternoon', alt: 600, pitch: -4 },
+      act: () => {
+        window.effectsAt({ d: 250, kind: 'explosion' });
+        window.effectsAt({ d: 400, kind: 'flak' });
+      },
+      filmSeconds: 8,
+    },
+  );
+  return out;
+}
+
 /** Installed in every page as globals, so scene functions can call them by name. */
-export const PAGE_HELPERS = { ahead, besideEnemy, enemySubject, firstEnemy, watchCamera };
+export const PAGE_HELPERS = { ahead, besideDemo, besideEnemy, effectsAt, enemySubject, firstEnemy, watchCamera };

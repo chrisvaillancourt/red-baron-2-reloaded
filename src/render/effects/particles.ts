@@ -1,7 +1,7 @@
 /**
  * CPU-simulated, GPU-instanced billboard particles. Two pools share this
- * class: an alpha-blended pool (smoke, flak, dust, debris) and an additive
- * pool (fire, flashes, sparks).
+ * class: an alpha-blended pool (smoke, flak, dust, debris, and fireballs that
+ * cool into smoke) and an additive pool (flames, flashes, sparks).
  */
 import {
   AdditiveBlending,
@@ -12,6 +12,7 @@ import {
   NormalBlending,
   PlaneGeometry,
   Vector3,
+  Vector4,
   type Camera,
 } from 'three';
 import {
@@ -19,23 +20,32 @@ import {
   Fn,
   If,
   attribute,
+  cameraPosition,
+  clamp,
   cos,
+  cross,
   dot,
   exp,
   float,
   length,
+  max,
   mix,
   normalize,
   positionGeometry,
   positionView,
+  positionWorld,
   select,
   sin,
   smoothstep,
+  sqrt,
+  time,
   uniform,
+  uniformArray,
   vec2,
+  vec3,
   vec4,
 } from 'three/tsl';
-import { MeshBasicNodeMaterial } from 'three/webgpu';
+import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
 import { hazeColor, hazeMix } from '../haze';
 import { billboardLocal, cameraRight, cameraUp, n2, withUniforms, type WithUniforms } from '../nodes/shared';
 
@@ -49,6 +59,7 @@ export interface ParticleSpawn {
   life: number;
   size0: number;
   size1: number;
+  /** Linear albedo (smoke) or linear radiance, well above 1 for fire (additive pool). */
   color: Color | [number, number, number];
   alpha0?: number;
   alpha1?: number;
@@ -61,30 +72,96 @@ export interface ParticleSpawn {
   spin?: number;
   /** Shape: 0 = soft puff, 1 = hard spark/flake. */
   shape?: number;
-  /** Stretch along velocity (sparks). */
+  /** Stretch along velocity (sparks, flame tongues). */
   stretch?: number;
+  /** Fire inside a smoke billow: glow at birth, in the fire ramp's units (1 = a dull red core, 6 = white hot). */
+  heat?: number;
+  /** Seconds for the glow to fall by e (default 0.4). */
+  heatTau?: number;
+  /** Edge hardness at birth, 0 soft .. 1 a crisp ball (fresh flak); it softens with age. */
+  hard?: number;
+  /** Optical density, 0 thin steam (lit right through) .. 1 black oily smoke (dark core, bright sunward edge). */
+  dens?: number;
 }
 
 export type ParticleMaterial = WithUniforms<MeshBasicNodeMaterial>;
 
+/** How many fire lights the particle shader reads (fireLights.ts fills them). */
+export const FIRE_LIGHT_SLOTS = 4;
+
 /**
- * The particle material: the WebGL game's particle shader in TSL. One instanced quad per
- * particle with `iPos` (xyz, size), `iCol` (rgb, alpha), `iMisc` (rotation, shape, stretch, seed) and `iVel`.
+ * What lights the smoke, shared by both pools of one effects system: the sun (direction, color × intensity), the
+ * sky above and the ground below (ambient), and the fire lights (position + radius, color × intensity).
+ */
+export interface SmokeLighting {
+  sunDir: Vector3;
+  sunColor: Color;
+  sky: Color;
+  ground: Color;
+  firePos: Vector4[];
+  fireCol: Vector4[];
+}
+
+export function createSmokeLighting(): SmokeLighting {
+  return {
+    sunDir: new Vector3(0, 1, 0),
+    sunColor: new Color(0.8, 0.8, 0.8),
+    sky: new Color(0.4, 0.45, 0.55),
+    ground: new Color(0.15, 0.14, 0.12),
+    firePos: Array.from({ length: FIRE_LIGHT_SLOTS }, () => new Vector4(0, -1e5, 0, 1)),
+    fireCol: Array.from({ length: FIRE_LIGHT_SLOTS }, () => new Vector4()),
+  };
+}
+
+export interface ParticleOptions {
+  /** Low: one noise octave, no relief in the billows and no firelight on smoke. */
+  simple?: boolean;
+  lighting?: SmokeLighting;
+}
+
+type F = Node<'float'>;
+type V3 = Node<'vec3'>;
+
+/** Color of glowing fire at `heat` (1 dull red .. 6 white-yellow), already scaled by it: linear radiance. */
+const fireRamp = (heat: F): V3 => {
+  const k = clamp(heat.mul(0.22), 0, 1);
+  return mix(vec3(0.9, 0.16, 0.02), vec3(1, 0.62, 0.22), k).mul(heat);
+};
+
+/**
+ * The particle material: one instanced quad per particle with `iPos` (xyz, size), `iCol` (rgb, alpha), `iMisc`
+ * (rotation, shape, stretch, seed), `iVel` and `iFx` (glow now, age fraction, hardness, density).
+ *
+ * Smoke is shaded as a lumpy ball: a normal from the quad's sphere, bent by the noise that shapes its edge, lit by
+ * the sun from its real direction (wrapped for thin smoke, steep for dense smoke, so dense billows get bright sunward
+ * edges and dark cores), by forward scattering at thin edges when seen against the sun, by the sky from above and
+ * the ground from below, by the fire lights nearby, and from inside by its own glow (a fireball cooling into smoke).
+ * The noise is advected with age and eats the edges as the billow ages.
  *
  * Colours are linear and the renderer tone-maps at the end. Haze keeps the pool's own amount (`uFogDensity`,
  * set with the fog) and mixes toward the scene's linear haze colour (haze.ts); the additive pool (fire, flashes)
  * dims with haze instead, since adding a haze colour would brighten what it hides.
  */
-function createParticleMaterial(additive: boolean): ParticleMaterial {
+function createParticleMaterial(additive: boolean, opts: ParticleOptions): ParticleMaterial {
+  const simple = opts.simple === true;
+  const L = opts.lighting ?? createSmokeLighting();
   const u = {
     uFogDensity: uniform(0.00005),
     uAdditive: uniform(additive ? 1 : 0),
     uSunTint: uniform(new Color(1, 1, 1)),
+    uSunDir: uniform(L.sunDir),
+    uSunColor: uniform(L.sunColor),
+    uSky: uniform(L.sky),
+    uGround: uniform(L.ground),
   };
+  type V4Array = { element(i: number): Node<'vec4'> };
+  const firePos = uniformArray(L.firePos, 'vec4') as unknown as V4Array;
+  const fireCol = uniformArray(L.fireCol, 'vec4') as unknown as V4Array;
   const pos = attribute<'vec4'>('iPos', 'vec4');
   const col = attribute<'vec4'>('iCol', 'vec4');
   const misc = attribute<'vec4'>('iMisc', 'vec4');
   const vel = attribute<'vec3'>('iVel', 'vec3');
+  const fx = attribute<'vec4'>('iFx', 'vec4');
   const mat = new MeshBasicNodeMaterial({
     name: additive ? 'ParticlesAdditive' : 'Particles',
     transparent: true,
@@ -93,7 +170,7 @@ function createParticleMaterial(additive: boolean): ParticleMaterial {
     fog: false,
   });
 
-  // Vertex stage: rotate the corner, or stretch it along the on-screen velocity (sparks).
+  // Vertex stage: rotate the corner, or stretch it along the on-screen velocity (sparks, flame tongues).
   const corner = Fn(() => {
     const c = cos(misc.x);
     const sn = sin(misc.x);
@@ -116,17 +193,86 @@ function createParticleMaterial(additive: boolean): ParticleMaterial {
     Discard(r.greaterThan(1));
     const a = float(0).toVar();
     const rgb = col.rgb.toVar();
+    const age = fx.y;
     If(misc.y.lessThan(0.5), () => {
-      // Noise-eroded, soft-cored billow: ragged edges instead of a cotton ball.
-      const q = uv.mul(2.5).add(misc.w.mul(13)).toVar();
-      const nz = n2(q)
-        .mul(0.6)
-        .add(n2(q.mul(2.3)).mul(0.4));
-      const edge = r.add(nz.sub(0.5).mul(0.6));
-      a.assign(float(1).sub(smoothstep(0.1, 0.92, edge)));
-      a.assign(a.mul(a).mul(float(3).sub(a.mul(2))));
-      // Self-shadowing: darker toward the bottom of each puff, and tinted by the sun (not for light sources).
-      if (!additive) rgb.mulAssign(u.uSunTint.mul(mix(float(1), uv.y.mul(0.5).add(0.5).mul(0.25).add(0.75), 0.8)));
+      // Billow: noise advected with age, so it churns and rolls instead of sliding as a flat sprite.
+      const q = uv
+        .mul(additive ? 1.8 : 2.2)
+        .add(misc.w.mul(13))
+        .add(vec2(age.mul(0.9), age.mul(additive ? -2.4 : -0.6)))
+        .toVar();
+      const n1 = n2(q).toVar();
+      const nz = (simple ? n1 : n1.mul(0.6).add(n2(q.mul(2.3).add(3.1)).mul(0.4))).toVar();
+      if (additive) {
+        // Flame: ragged tongues with a hot core, flickering in time.
+        const edge = r.add(nz.sub(0.5).mul(0.95));
+        a.assign(float(1).sub(smoothstep(0.05, 0.95, edge)));
+        a.assign(a.mul(a.sqrt()));
+        const core = float(1).sub(smoothstep(0, 0.6, edge));
+        const flicker = n2(vec2(time.mul(11).add(misc.w.mul(40)), misc.w.mul(7)))
+          .mul(0.5)
+          .add(0.75);
+        rgb.assign(
+          col.rgb
+            .mul(core.mul(1.6).add(0.5))
+            .add(vec3(1, 0.8, 0.55).mul(core.mul(core).mul(max(col.r, 0.2)).mul(0.9)))
+            .mul(flicker),
+        );
+      } else {
+        const hard = fx.z.mul(float(1).sub(age).pow(2)).toVar();
+        const dens = fx.w;
+        // Eroded edge: the noise bites deeper as the billow ages; a fresh flak ball has a crisp rim.
+        // A crisp ball gets a finer octave too: cauliflower lumps rather than a smooth disc.
+        const lumpy = simple ? nz : mix(nz, nz.mul(0.7).add(n2(q.mul(4.7).add(7.7)).mul(0.3)), hard);
+        const edge = r.add(lumpy.sub(0.5).mul(mix(0.6, 0.4, hard).add(age.mul(0.35)))).toVar();
+        a.assign(float(1).sub(smoothstep(mix(0.1, 0.48, hard), mix(0.92, 0.56, hard), edge)));
+        a.assign(a.mul(a).mul(float(3).sub(a.mul(2))));
+        a.mulAssign(smoothstep(0, 0.3, nz.add(0.5).sub(age.mul(0.5))));
+        // A normal from the quad's sphere, bent by the noise's slope: lumps catch the light.
+        const sph = sqrt(max(float(0), float(1).sub(r.mul(r))));
+        const g = simple ? vec2(0, 0) : vec2(n2(q.add(vec2(0.35, 0))).sub(n1), n2(q.add(vec2(0, 0.35))).sub(n1)).mul(2.4);
+        const nu = uv.sub(g);
+        const c = cos(misc.x);
+        const sn = sin(misc.x);
+        const ns = vec2(nu.x.mul(c).sub(nu.y.mul(sn)), nu.x.mul(sn).add(nu.y.mul(c)));
+        const back = cross(cameraRight, cameraUp);
+        const N = normalize(
+          cameraRight
+            .mul(ns.x)
+            .add(cameraUp.mul(ns.y))
+            .add(back.mul(sph.add(0.3))),
+        ).toVar();
+        const ndl = dot(N, u.uSunDir);
+        const wrap = clamp(ndl.mul(0.6).add(0.4), 0, 1);
+        // Thin smoke is lit right through; dense smoke only on its sunward side.
+        const sunLit = mix(wrap.mul(0.45).add(0.55), wrap.mul(wrap), dens).toVar();
+        // Forward scattering: thin edges glow when the billow is between the eye and the sun.
+        const vdir = normalize(positionWorld.sub(cameraPosition));
+        const fwd = clamp(dot(vdir, u.uSunDir), 0, 1).pow(6);
+        sunLit.addAssign(fwd.mul(float(1).sub(a.mul(0.8))).mul(float(1.6).sub(dens)));
+        const amb = mix(u.uGround, u.uSky, N.y.mul(0.5).add(0.5));
+        const lit = u.uSunColor.mul(sunLit).add(amb).toVar();
+        if (!simple) {
+          // Fire lights nearby (fireLights.ts): a flicker of orange on the smoke over a fire.
+          for (let i = 0; i < FIRE_LIGHT_SLOTS; i++) {
+            const lp = firePos.element(i);
+            const lc = fireCol.element(i);
+            const d = lp.xyz.sub(positionWorld).toVar();
+            const d2 = dot(d, d);
+            const reach = clamp(float(1).sub(d2.div(lp.w.mul(lp.w))), 0, 1);
+            const face = clamp(dot(N, normalize(d)).mul(0.5).add(0.6), 0, 1);
+            lit.addAssign(lc.rgb.mul(reach.mul(face).div(d2.add(9))));
+          }
+        }
+        rgb.assign(col.rgb.mul(lit));
+        // Glow from inside: hottest in the core and the dense lumps, cooling into smoke.
+        const heat = fx.x;
+        If(heat.greaterThan(0.01), () => {
+          const core = float(1).sub(smoothstep(0, 0.9, edge));
+          // Hot pockets in the lumps; the thin edges cool to smoke first.
+          rgb.addAssign(fireRamp(heat.mul(core.mul(0.8).add(0.2)).mul(smoothstep(0.38, 0.72, nz).mul(1.6).add(0.05))));
+        });
+      }
     }).Else(() => {
       a.assign(float(1).sub(smoothstep(0.5, 1, r)));
     });
@@ -156,16 +302,18 @@ export class ParticlePool {
   private readonly alpha: Float32Array; // a0, a1
   private readonly phys: Float32Array; // drag, lift, windFollow, spin
   private readonly misc: Float32Array; // rot, shape, stretch, seed
+  private readonly fxs: Float32Array; // heat, heatTau, hard, dens
   // GPU attributes
   private readonly aPos: InstancedBufferAttribute;
   private readonly aCol: InstancedBufferAttribute;
   private readonly aMisc: InstancedBufferAttribute;
   private readonly aVel: InstancedBufferAttribute;
+  private readonly aFx: InstancedBufferAttribute;
   private readonly geo: InstancedBufferGeometry;
   readonly material: ParticleMaterial;
   private sortCounter = 0;
 
-  constructor(capacity: number, additive: boolean) {
+  constructor(capacity: number, additive: boolean, opts: ParticleOptions = {}) {
     this.cap = capacity;
     this.pos = new Float32Array(capacity * 3);
     this.vel = new Float32Array(capacity * 3);
@@ -176,6 +324,7 @@ export class ParticlePool {
     this.alpha = new Float32Array(capacity * 2);
     this.phys = new Float32Array(capacity * 4);
     this.misc = new Float32Array(capacity * 4);
+    this.fxs = new Float32Array(capacity * 4);
     const quad = new PlaneGeometry(2, 2);
     this.geo = new InstancedBufferGeometry();
     this.geo.index = quad.index;
@@ -186,12 +335,14 @@ export class ParticlePool {
     this.aCol = mk(4);
     this.aMisc = mk(4);
     this.aVel = mk(3);
+    this.aFx = mk(4);
     this.geo.setAttribute('iPos', this.aPos);
     this.geo.setAttribute('iCol', this.aCol);
     this.geo.setAttribute('iMisc', this.aMisc);
     this.geo.setAttribute('iVel', this.aVel);
+    this.geo.setAttribute('iFx', this.aFx);
     this.geo.instanceCount = 0;
-    this.material = createParticleMaterial(additive);
+    this.material = createParticleMaterial(additive, opts);
     this.mesh = new Mesh(this.geo, this.material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = additive ? 21 : 20;
@@ -199,6 +350,11 @@ export class ParticlePool {
 
   get count(): number {
     return this.n;
+  }
+
+  /** Free slots before spawning starts replacing live particles. */
+  get room(): number {
+    return this.cap - this.n;
   }
 
   spawn(s: ParticleSpawn): void {
@@ -238,6 +394,10 @@ export class ParticlePool {
     this.misc[i * 4 + 1] = s.shape ?? 0;
     this.misc[i * 4 + 2] = s.stretch ?? 0;
     this.misc[i * 4 + 3] = Math.random();
+    this.fxs[i * 4] = s.heat ?? 0;
+    this.fxs[i * 4 + 1] = s.heatTau ?? 0.4;
+    this.fxs[i * 4 + 2] = s.hard ?? 0;
+    this.fxs[i * 4 + 3] = s.dens ?? 0.7;
   }
 
   private kill(i: number): void {
@@ -255,6 +415,7 @@ export class ParticlePool {
     cp(this.alpha, 2);
     cp(this.phys, 4);
     cp(this.misc, 4);
+    cp(this.fxs, 4);
   }
 
   update(dt: number, wind: Vector3, camera: Camera, sort: boolean): void {
@@ -299,6 +460,7 @@ export class ParticlePool {
     const C = this.aCol.array as Float32Array;
     const M = this.aMisc.array as Float32Array;
     const V = this.aVel.array as Float32Array;
+    const X = this.aFx.array as Float32Array;
     for (let o = 0; o < this.n; o++) {
       const i = order ? order[o] : o;
       const t = this.age[i] / this.life[i];
@@ -322,9 +484,14 @@ export class ParticlePool {
       V[o * 3] = this.vel[i * 3];
       V[o * 3 + 1] = this.vel[i * 3 + 1];
       V[o * 3 + 2] = this.vel[i * 3 + 2];
+      const heat0 = this.fxs[i * 4];
+      X[o * 4] = heat0 > 0 ? heat0 * Math.exp(-this.age[i] / this.fxs[i * 4 + 1]) : 0;
+      X[o * 4 + 1] = t;
+      X[o * 4 + 2] = this.fxs[i * 4 + 2];
+      X[o * 4 + 3] = this.fxs[i * 4 + 3];
     }
     this.geo.instanceCount = this.n;
-    for (const a of [this.aPos, this.aCol, this.aMisc, this.aVel]) {
+    for (const a of [this.aPos, this.aCol, this.aMisc, this.aVel, this.aFx]) {
       a.clearUpdateRanges();
       a.addUpdateRange(0, this.n * a.itemSize);
       a.needsUpdate = true;

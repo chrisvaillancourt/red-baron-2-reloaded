@@ -245,7 +245,10 @@ export class WorldRendererImpl implements WorldRenderer {
     this.scene.add(this.aerodromes.group);
     this.clouds = new CloudLayer(this.quality);
     this.scene.add(this.clouds.group);
-    this.effects = new EffectsSystem(this.quality.maxParticles, (x, z) => this.sideOfGround(x, z));
+    this.effects = new EffectsSystem(this.quality.maxParticles, (x, z) => this.sideOfGround(x, z), {
+      fireLights: this.quality.fireLights,
+      simple: this.quality.fireLights === 0,
+    });
     this.scene.add(this.effects.group);
     if (this.quality.shadows) {
       this.sunShadows = new SunShadows(this.sun, this.quality.farShadow);
@@ -253,6 +256,8 @@ export class WorldRendererImpl implements WorldRenderer {
       this.sunShadows.addStill(this.towns.group, 'all');
       this.sunShadows.addStill(this.aerodromes.group, 'flagged');
     } else this.sunShadows = null;
+    // Fire lights sit outside the effects group: hiding the effects must not change the lights every material is built with.
+    this.scene.add(this.effects.fireLights.group);
 
     this.setEnvironment(this.date, 'morning', DEFAULT_WEATHER);
     if (import.meta.env?.DEV) (globalThis as unknown as { __rb2render?: WorldRendererImpl }).__rb2render = this;
@@ -337,6 +342,19 @@ export class WorldRendererImpl implements WorldRenderer {
     this.effects.setDate(date);
     const lightK = Math.min(1, 0.35 + sunlight / 3);
     this.effects.setFog(fog.density, new Color(lightK, lightK * (1 - 0.1 * warm), lightK * (1 - 0.2 * warm)));
+    // Smoke is lit by the sun from its real direction, by the sky above and the ground below (effects/particles.ts).
+    const h = hazeColor.value;
+    const hg = (h.r + h.g + h.b) / 3;
+    const sky = new Color(hg + (h.r - hg) * 0.5, hg + (h.g - hg) * 0.5, hg + (h.b - hg) * 0.5)
+      .multiplyScalar(0.8)
+      .multiplyScalar(this.scene.environmentIntensity);
+    const ground = new Color(h.r * 0.26, h.g * 0.24, h.b * 0.19).multiplyScalar(this.scene.environmentIntensity);
+    this.effects.setLighting(
+      this.sunDirection,
+      this.sun.color.clone().multiplyScalar(sunlight * (0.6 + 0.4 * golden.sun) * 0.34),
+      sky,
+      ground,
+    );
     if (this.post) Object.assign(this.post.grade, gradeFor(sun.elevationDeg, overcast, weather.visibilityM));
   }
 
