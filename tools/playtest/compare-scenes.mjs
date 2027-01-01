@@ -59,6 +59,28 @@ function firstEnemy() {
 }
 
 /** Note the flight camera each frame, for enemySubject. */
+/**
+ * The nearest point to `p` (a world Vector3, changed in place) at its height whose surroundings, `r` metres every way
+ * along the ground, are clear of cloud by the AI's density: a film that starts inside a cloud shows only white.
+ */
+function clearAirNear(p, r) {
+  const clouds = window.__harness.world.clouds;
+  const clear = (x, z) =>
+    [
+      [0, 0],
+      [r, 0],
+      [-r, 0],
+      [0, r],
+      [0, -r],
+    ].every(([dx, dz]) => clouds.densityAt({ x: x + dx, y: p.y, z: z + dz }) === 0);
+  for (let k = 0; k < 400; k++) {
+    const a = k * 2.39996;
+    const d = 60 * Math.sqrt(k);
+    if (clear(p.x + d * Math.cos(a), p.z + d * Math.sin(a))) return p.set(p.x + d * Math.cos(a), p.y, p.z + d * Math.sin(a));
+  }
+  return p;
+}
+
 function watchCamera() {
   window.__rb2render.debugCameraHook = (c) => (window.__compareCamera = c);
 }
@@ -505,12 +527,12 @@ export const SCENES = [
     name: 'film-fast-turn',
     tags: ['films', 'sky'],
     filmOnly: true,
-    title: 'A fast level turn among cumulus at 1,650 m, 120 degrees a second',
+    title: 'A fast level turn in clear air among cumulus at 1,650 m, 120 degrees a second',
     page: 'world',
     query: { town: 'Amiens', alt: 1650, pitch: 2, yaw: 80, date: '1917-07-01', tod: 'midday', cover: 0.55, base: 1400, back: 2000 },
     move: (t) => {
       const h = window.__harness;
-      window.__compareStart ??= h.camera.position.clone();
+      window.__compareStart ??= clearAirNear(h.camera.position.clone(), 350);
       const V = h.camera.position.constructor;
       h.camera.position.copy(window.__compareStart);
       const yaw = (120 * t * Math.PI) / 180;
@@ -532,7 +554,7 @@ export const SCENES = [
     move: (t) => {
       const h = window.__harness;
       const V = h.camera.position.constructor;
-      window.__compareStart ??= h.camera.position.clone();
+      window.__compareStart ??= clearAirNear(h.camera.position.clone(), 350);
       window.__compareFwd ??= h.camera.getWorldDirection(new V()).setY(0).normalize();
       const f = window.__compareFwd;
       h.camera.position.copy(window.__compareStart).addScaledVector(f, 60 * t);
@@ -558,9 +580,10 @@ export const SCENES = [
     move: (t) => {
       const h = window.__harness;
       const V = h.camera.position.constructor;
-      window.__compareStart ??= h.camera.position.clone();
+      window.__compareStart ??= clearAirNear(h.camera.position.clone(), 250);
+      window.__compareCut ??= clearAirNear(window.__compareStart.clone().add(new V(4000, 300, 2500)), 250);
       const cut = t >= 1.5;
-      const p = window.__compareStart.clone().add(cut ? new V(4000, 300, 2500) : new V(0, 0, 0));
+      const p = (cut ? window.__compareCut : window.__compareStart).clone();
       const a = cut ? 2.4 : 0.3;
       p.x += 50 * (t % 1.5) * Math.sin(a);
       p.z -= 50 * (t % 1.5) * Math.cos(a);
@@ -637,4 +660,4 @@ export const SCENES = [
 ];
 
 /** Installed in every page as globals, so scene functions can call them by name. */
-export const PAGE_HELPERS = { ahead, besideEnemy, enemySubject, firstEnemy, watchCamera };
+export const PAGE_HELPERS = { ahead, besideEnemy, clearAirNear, enemySubject, firstEnemy, watchCamera };
