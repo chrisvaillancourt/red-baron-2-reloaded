@@ -1863,9 +1863,11 @@ code on 2026-12-31, and a rule was kept only for what it found or protects.
 - **140 characters a line.** At 120 the code grew by about a third more, mostly from flight maths broken over several lines.
 - **Tables are exempt** (`.oxfmtrc.json`), and so are prose, settings and captured data. Front lines, aerodromes and medals are
   easier to check with one row to a line.
-- **One commit changed 358 files,** and the built game came out identical. `.git-blame-ignore-revs` keeps it out of blame.
-- **To bring an older branch over it:** merge the commit before the formatting, run `pnpm format` and commit, then merge the
-  formatting commit with `-X ours`. Add your own formatting commit to `.git-blame-ignore-revs`.
+- **One commit changed 358 files,** and the built game came out identical. GitHub's blame view skips the commits listed in
+  `.git-blame-ignore-revs`; the command in that file does the same for a clone. They must keep their IDs, so merge them, never
+  squash or rebase.
+- **To bring an older branch over it:** merge the commit before the formatting (`04f88d0` on `main`), run `pnpm format` and
+  commit, then merge the formatting (`87dd739`) with `-X ours`. Add your own formatting commit to `.git-blame-ignore-revs`.
 
 ## D-137 — A function may have at most 40 ways through it
 
