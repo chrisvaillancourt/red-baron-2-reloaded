@@ -79,6 +79,9 @@ it('losing the graphics device in photo mode goes back to the pause card, and ph
   expect(opened[0].disposed).toBe(1);
   expect(s.photo).toBeNull();
   expect(hud.menuOpen).toBe(true);
+  // Chosen again before the graphics are back: the card closes first, and must come back.
+  hud.hidePauseMenu();
   s.openPhoto(); // it would draw with the renderer that is gone
   expect(opened.length).toBe(1);
+  expect(hud.menuOpen).toBe(true);
 });

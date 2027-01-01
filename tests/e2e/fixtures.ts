@@ -1,4 +1,4 @@
-import { expect, test as base, type Browser, type Locator, type Page } from '@playwright/test';
+import { expect, test as base, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { disableGamepads, waitAnimations, waitFrames } from '../../tools/playtest/browser-automation.mjs';
 
 export { expect, type CDPSession, type Page } from '@playwright/test';
@@ -91,18 +91,43 @@ export async function drawing<T>(page: Page, look: () => Promise<T>): Promise<T>
   }
 }
 
-/** Every context of this browser, the specs' own ones too, draws on demand. */
-function drawOnDemand(browser: Browser): void {
+/** Set up every context of this browser, and every page in it: the specs' own ones too, not only the `page` fixture's. */
+function everywhere(browser: Browser, context: (c: BrowserContext) => Promise<void>, page: (p: Page) => void): void {
   const newContext = browser.newContext.bind(browser);
   browser.newContext = async (options) => {
-    const context = await newContext(options);
-    await context.addInitScript(DRAW_ON_DEMAND);
-    context.on('page', (page) => {
+    const c = await newContext(options);
+    await context(c);
+    c.on('page', page);
+    return c;
+  };
+}
+
+function drawOnDemand(browser: Browser): void {
+  everywhere(
+    browser,
+    (c) => c.addInitScript(DRAW_ON_DEMAND).then(() => {}),
+    (page) => {
       const screenshot = page.screenshot.bind(page);
       page.screenshot = (options) => drawing(page, () => screenshot(options));
-    });
-    return context;
-  };
+    },
+  );
+}
+
+/**
+ * E2E_RENDERER=webgpu|webgl forces one of WebGPURenderer's backends (src/render/gpuRenderer.ts), however and in whatever
+ * context a spec opens the game: one that wrote goto('/') itself, or made its own context, once passed for the
+ * fallback without ever running it. The game throws when it can't have the one asked for.
+ */
+function forceRenderer(browser: Browser, renderer: string): void {
+  everywhere(
+    browser,
+    async () => {},
+    (page) => {
+      const goto = page.goto.bind(page);
+      page.goto = (url, options) =>
+        goto(/^\/(\?|$)/.test(url) ? `${url}${url.includes('?') ? '&' : '?'}renderer=${renderer}` : url, options);
+    },
+  );
 }
 
 // Override the context, not just the initial page: new pages and reloads must also
@@ -111,6 +136,7 @@ export const test = base.extend<object, { browser: Browser }>({
   browser: [
     async ({ browser }, use) => {
       if (process.env.E2E_SWIFTSHADER) drawOnDemand(browser);
+      if (process.env.E2E_RENDERER) forceRenderer(browser, process.env.E2E_RENDERER);
       await use(browser);
     },
     { scope: 'worker' },
@@ -118,15 +144,6 @@ export const test = base.extend<object, { browser: Browser }>({
   context: async ({ context }, use) => {
     await disableGamepads(context);
     await use(context);
-  },
-  // E2E_RENDERER=webgpu|webgl forces one of WebGPURenderer's backends (src/render/gpuRenderer.ts), however a spec
-  // opens the game: a spec that wrote goto('/') itself once passed for the fallback without ever running it.
-  page: async ({ page }, use) => {
-    const forced = process.env.E2E_RENDERER;
-    const goto = page.goto.bind(page);
-    if (forced)
-      page.goto = (url, options) => goto(/^\/(\?|$)/.test(url) ? `${url}${url.includes('?') ? '&' : '?'}renderer=${forced}` : url, options);
-    await use(page);
   },
 });
 
