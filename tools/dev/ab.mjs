@@ -19,7 +19,7 @@
  * --env X=1 --env Y=2. Single entries remain unchanged; there is no legacy comma shim.
  * --flag appends f=0/f=1 to each variant's effective AI_TACTICS, retaining other flags.
  * Defence modes overwrite the three defence flags; select --a/--b DEFENCE_AB instead.
- * --base/--head run A/B in frozen scratch worktrees sharing this tree's node_modules.
+ * --base/--head run A/B in frozen scratch worktrees, each with the packages its own lockfile names.
  * Without them each side uses this working tree; do not edit it while a survey runs.
  * --jobs caps child processes (half the cores, at most 6); use --jobs 1 under load.
  * Raw reports, stdout, stderr and run inputs/exits are always retained in --out or a
@@ -28,12 +28,13 @@
  * paired significance test. New survey aggregates are descriptive, without verdicts.
  */
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, symlinkSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { summarizeComparison } from './ab-surveys.mjs';
+import { installGate, isolatedEnv, run as runGroup } from './scratch-worktree.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const SOAKS = ['career', 'quick', 'fairness', 'tailhold', 'defence', 'raid'];
@@ -166,11 +167,16 @@ export function parseOptions(args) {
   };
 }
 
-function frozenTree(ref, trees) {
+async function frozenTree(ref, commit, trees) {
   const dir = mkdtempSync(join(tmpdir(), 'rb2r-ab-'));
-  execFileSync('git', ['-C', ROOT, 'worktree', 'add', '--detach', dir, ref], { stdio: 'pipe' });
-  trees.push(dir); // Track before linking: a setup failure must still remove this scratch tree.
-  symlinkSync(join(ROOT, 'node_modules'), join(dir, 'node_modules'));
+  execFileSync('git', ['-C', ROOT, 'worktree', 'add', '--detach', dir, commit], { stdio: 'pipe' });
+  trees.push(dir); // Track before installing: a setup failure must still remove this scratch tree.
+  // The simulation uses three's math, so an older commit on today's packages is not the older game.
+  process.stderr.write(`ab: installing the packages of ${ref}\n`);
+  const [, command, args] = installGate((line) => process.stderr.write(`ab: ${line}\n`));
+  const install = await runGroup(command, args, { cwd: dir, env: isolatedEnv(ROOT) });
+  if (install.code !== 0)
+    fail(`the packages for ${ref} did not install:\n${(install.error ?? install.output).trimEnd().split('\n').slice(-15).join('\n')}`);
   return dir;
 }
 
@@ -250,8 +256,8 @@ async function main(o) {
     const commitOf = (ref) => execFileSync('git', ['-C', ROOT, 'rev-parse', '--verify', `${ref}^{commit}`], { encoding: 'utf8' }).trim();
     const aCommit = o.base ? commitOf(o.base) : null;
     const bCommit = o.head ? commitOf(o.head) : null;
-    const aCwd = aCommit ? frozenTree(aCommit, trees) : ROOT;
-    const bCwd = bCommit ? frozenTree(bCommit, trees) : ROOT;
+    const aCwd = aCommit ? await frozenTree(o.base, aCommit, trees) : ROOT;
+    const bCwd = bCommit ? await frozenTree(o.head, bCommit, trees) : ROOT;
     const list = o.seeds.flatMap((s) => [soakJob(o, aCwd, 'A', s, outputDir), soakJob(o, bCwd, 'B', s, outputDir)]);
     for (const job of list)
       for (const suffix of ['.txt', '.report.txt', '.stdout.txt', '.stderr.txt']) {
