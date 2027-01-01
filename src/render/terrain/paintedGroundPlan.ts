@@ -160,7 +160,7 @@ export class PaintPlan {
     this.L = Array.from({ length: o.levels }, () => ({ at: null, ready: false, pending: [], stale: new Set<number>() }));
   }
 
-  /** The finest level from which every level is readable; `levels` when none is (read the computed ground). */
+  /** The finest level from which every level is readable; `levels` when none is. */
   get finestReady(): number {
     let k = this.levels;
     while (k > 0 && this.L[k - 1].ready) k--;
