@@ -96,3 +96,134 @@ export function judgeCounts(views, limits) {
   }
   return failures;
 }
+
+/** The value a fraction `q` of the way through `xs`, interpolating between neighbours. */
+export function quantile(xs, q) {
+  if (!xs.length) throw new Error('Nothing to take a quantile of.');
+  const s = [...xs].sort((a, b) => a - b);
+  const i = (s.length - 1) * q;
+  const lo = Math.floor(i);
+  return s[lo] + (s[Math.min(lo + 1, s.length - 1)] - s[lo]) * (i - lo);
+}
+
+/** Median and interquartile range of repeated timings, in ms. */
+export function summarizeTimes(xs) {
+  return { ms: quantile(xs, 0.5), low: quantile(xs, 0.25), high: quantile(xs, 0.75) };
+}
+
+/**
+ * Whether two timings differ by more than their noise: their interquartile ranges don't overlap.
+ * Leaving out a part that costs nothing then reads as "can't tell", not as a saving.
+ */
+export function differs(a, b) {
+  return a.high < b.low || b.high < a.low;
+}
+
+/** A view whose interquartile range is wider than this share of its median can't rank small savings. */
+export const WIDE_SPREAD = 0.05;
+
+/**
+ * One row for each variant of measureLayers (perf-page.mjs), "everything" first: each timing with
+ * what leaving the part out saved, and whether that saving stands out from the noise.
+ */
+export function layerRows(variants) {
+  const base = variants.everything;
+  if (!base) throw new Error('No "everything" to compare with.');
+  const time = (key) => (v) => summarizeTimes(v[key]);
+  const columns = { full: time('full'), tiny: time('tiny'), main: time('mainMs') };
+  const b = Object.fromEntries(Object.entries(columns).map(([k, f]) => [k, f(base)]));
+  return Object.entries(variants).map(([part, v]) => {
+    const row = { part, drawCalls: v.counts.drawCalls, triangles: v.counts.triangles };
+    for (const [k, f] of Object.entries(columns)) {
+      const t = f(v);
+      row[k] = {
+        ms: round2(t.ms),
+        spread: round2(t.high - t.low),
+        ...(part === 'everything' ? {} : { saves: round2(b[k].ms - t.ms), trusted: differs(b[k], t) }),
+      };
+    }
+    return row;
+  });
+}
+const round2 = (v) => Math.round(v * 100) / 100;
+
+/** The table perf:layers prints for one view, as lines. */
+export function formatLayers({ name, graphics, drawn, slow, isolated = true }, rows) {
+  const base = rows[0];
+  const num = (v, w) => String(v).padStart(w);
+  const saves = (c) => (c.saves === undefined ? '-' : `${c.saves.toFixed(2)}${c.trusted ? ' ' : '?'}`);
+  const lines = [
+    `${name}: ${graphics}, ${drawn} pixels${slow > 1 ? `, main thread slowed ${slow}x` : ''}; ${base.full.ms} ms a drawing, ${base.drawCalls} draw calls, ${base.triangles.toLocaleString('en-US')} triangles`,
+    `${'left out'.padEnd(20)}${num('ms', 7)}${num('spread', 8)}${num('saves', 8)}  ${num('tiny', 6)}${num('saves', 8)}  ${num('main', 6)}${num('saves', 8)}${num('draw calls', 12)}${num('triangles', 12)}`,
+  ];
+  for (const r of rows) {
+    lines.push(
+      `${(r.part === 'everything' ? 'nothing' : r.part).padEnd(20)}${num(r.full.ms.toFixed(2), 7)}${num(r.full.spread.toFixed(2), 8)}${num(saves(r.full), 8)}  ${num(r.tiny.ms.toFixed(2), 6)}${num(saves(r.tiny), 8)}  ${num(r.main.ms.toFixed(2), 6)}${num(saves(r.main), 8)}${num(r.drawCalls, 12)}${num(r.triangles, 12)}`,
+    );
+  }
+  lines.push('ms: median ms a drawing in bursts; spread: its interquartile range over the batches; tiny: the same at a');
+  lines.push('tiny pixel ratio, which leaves the cost of objects and triangles; main: main-thread ms of one drawing.');
+  lines.push("?: the saving is inside the noise, so it can't be told from none. Savings don't add up to the whole.");
+  if (!isolated) lines.push("WARNING: the page's clock reads only to 0.1 ms here, so the main-thread times are coarse.");
+  const wide = base.full.spread / base.full.ms;
+  if (wide > WIDE_SPREAD)
+    lines.push(
+      `WARNING: the spread of the whole is ${Math.round(wide * 100)}% of its median, too wide to trust small differences. Measure on a quiet machine.`,
+    );
+  return lines;
+}
+
+const GRAPHICS = ['low', 'medium', 'high', 'ultra'];
+const DEFAULT_VIEW = { flight: ['1280x720', '1'], layers: ['1512x860', '1.5'] };
+
+/**
+ * perf-check.mjs's options, from parseArgs values without defaults, checked against `mode`.
+ * Returns the options with defaults filled in, or `{ error }`.
+ */
+export function parseOptions(mode, o, views) {
+  const error = (e) => ({ error: e });
+  if (!['flight', 'counts', 'layers'].includes(mode)) return error(`unknown mode "${mode ?? ''}"`);
+  const only = (key, modes) => o[key] !== undefined && o[key] !== false && !modes.includes(mode);
+  for (const [key, modes] of [
+    ['seconds', ['flight']],
+    ['runs', ['flight']],
+    ['trace', ['flight']],
+    ['headed', ['flight']],
+    ['update', ['counts']],
+    ['size', ['flight', 'layers']],
+    ['pixel-ratio', ['flight', 'layers']],
+    ['views', ['layers']],
+    ['slow', ['layers']],
+  ]) {
+    if (only(key, modes)) return error(`--${key} is for ${modes.join(' and ')} only`);
+  }
+  const graphics = o.graphics ?? 'high';
+  if (!GRAPHICS.includes(graphics)) return error(`--graphics must be one of ${GRAPHICS.join(', ')}`);
+  const seconds = Number(o.seconds ?? 60);
+  if (!(seconds >= 5)) return error('--seconds must be 5 or more');
+  const runs = Number(o.runs ?? 2);
+  if (!Number.isInteger(runs) || runs < 1) return error('--runs must be a whole number from 1');
+  const [size, ratio] = DEFAULT_VIEW[mode] ?? DEFAULT_VIEW.flight;
+  const view = parseView(o.size ?? size, o['pixel-ratio'] ?? ratio);
+  if (!view) return error('--size must look like 1512x860, and --pixel-ratio be over 0 and at most 4');
+  const picked = o.views === undefined ? views : o.views.split(',').map((v) => v.trim());
+  const unknown = picked.filter((v) => !views.includes(v));
+  if (unknown.length || !picked.length || new Set(picked).size !== picked.length)
+    return error(`--views takes names from ${views.join(',')}, each once`);
+  const slow = Number(o.slow ?? 1);
+  if (!(slow >= 1 && slow <= 20)) return error('--slow must be from 1 to 20');
+  return {
+    mode,
+    graphics,
+    seconds,
+    runs,
+    view,
+    views: picked,
+    slow,
+    json: o.json,
+    shots: o.shots,
+    trace: o.trace,
+    headed: !!o.headed,
+    update: !!o.update,
+  };
+}
