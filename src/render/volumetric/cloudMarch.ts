@@ -252,7 +252,9 @@ export function createMarchMaterial(
             // In the overcast, the cell this sample is in stands, half and half with the slab's mean, for the cloud
             // above it (the cells are tall), so a dense cell's belly is dark and a thin place between cells lighter;
             // the sample alone made the thin edge of every cell a bright seam.
-            const above = max(top.sub(p.y), 0)
+            // In a heap, the crowns round a crease hide part of its sky: the cloud above counts half this column's dome
+            // and half the heap's tallest crown, so the shade between crowns is blue-grey rather than white.
+            const above = max(mix(top, m.y.add(m.w), 0.5).sub(p.y), 0)
               .mul(heap)
               .add(
                 max(u.slab.y.sub(p.y), 0)

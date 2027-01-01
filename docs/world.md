@@ -154,7 +154,7 @@ overcast are ray-marched; Low keeps the sprite puffs and decks, the puffs roundi
   resolution, 96, 128 or 72 steps, fine detail out to 8, 12 or 5 km. The ray ignores the scene's depth: it runs from the camera
   through the cloud band to the clouds' far edge. Each sample is lit by the sun through the cloud toward it (six growing
   steps of the coarse density, which skips the finer shape octave; three octaves of multiple scattering, a silver lining
-  toward the sun, dark cores with bright edges), by the sky from above dimmed by the cloud over it (the heap's top comes from
+  toward the sun, dark cores with bright edges), by the sky from above dimmed by the cloud over it (half the column's own dome and half the heap's tallest crown, so a crease between crowns is in blue-grey shade; the heap's top comes from
   the maps, so this needs no samples of its own), by sunlight diffused down through the cloud above (about
   1 / (1 + 0.11 τ) of it, brighter toward the sun's place; in the overcast the sample's own cell, half and half with the slab's mean, stands for the cloud above,
   so dense cells have dark bellies and thin places glow), and by grey bounce light from the ground, in linear high dynamic
