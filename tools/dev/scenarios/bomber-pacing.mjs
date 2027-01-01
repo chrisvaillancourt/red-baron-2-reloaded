@@ -1,4 +1,5 @@
 // Measurement only: no policy overrides, calibration assertions or new runner.
+// oxlint-disable-next-line eslint/complexity -- one measurement from start to finish, run by hand
 export default async function bomberPacing({ load, input }) {
   const { AIRCRAFT_LIST } = await load('src/data/aircraft.ts');
   const { SimWorld, STANDARD_REALISM } = await load('src/ai/testing/realSimHarness.ts');

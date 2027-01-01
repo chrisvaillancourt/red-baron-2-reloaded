@@ -13,7 +13,7 @@ import type { InputFrame } from './input';
  */
 export type CameraMode = 'cockpit' | 'chase' | 'padlock' | 'flyby' | 'target' | 'orbit' | 'gunner' | 'bombsight';
 
-/** Head easing toward the gun in the gunner view (1/s): he looks where the gun points. */
+/** Head easing in the gunner view (1/s): he looks where the gun points, or freely until it swings. */
 const GUNNER_HEAD_RATE = 30;
 
 export const NECK_YAW_LIMIT = MathUtils.degToRad(165);
@@ -85,6 +85,21 @@ export function isObstructed(ac: AircraftEntity, yaw: number, pitch: number): bo
     return true; // upper wing (centre cut-out stays clear)
   if (ay > NECK_YAW_LIMIT) return true; // directly behind: tail/headrest
   return false;
+}
+
+/** Head angles (rad) to turn to, and the easing toward them (1/s). */
+interface HeadTarget {
+  yaw: number;
+  pitch: number;
+  rate: number;
+}
+
+/** To (-π, π]. */
+const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+
+/** How far the player turned his head this frame, if he did. */
+function lookMoved(input: InputFrame | null): InputFrame['lookDelta'] | null {
+  return input && (input.lookDelta.yaw !== 0 || input.lookDelta.pitch !== 0) ? input.lookDelta : null;
 }
 
 export class CameraRig {
@@ -191,197 +206,200 @@ export class CameraRig {
   }
 
   update(dt: number, player: AircraftEntity, world: WorldQuery, eye: Vector3, input: InputFrame | null): void {
+    this.dropLostTargets(player, world);
     const cam = this.camera;
-    const s = player.state;
-    const q = s.orientation;
-
-    // Validate locks.
-    if (this.padlockId !== null) {
-      const t = world.getEntity(this.padlockId);
-      if (!t || entityPosition(t).distanceTo(s.position) > PADLOCK_DROP_RANGE) this.padlockId = null;
-    }
-    if (this.targetId !== null && !world.getEntity(this.targetId)) this.targetId = null;
-    if (this.mode === 'padlock' && this.padlockId === null) this.mode = 'cockpit';
-    if (this.mode === 'gunner' && !this.station) this.mode = 'cockpit';
-
     switch (this.mode) {
-      case 'gunner': {
-        // The head follows the gun (azimuth + = right is head yaw - ); a snap look turns it away
-        // while held, and a free look (right-drag, or the mouse with mouse aim off) until the gun swings.
-        const st = this.station!;
-        const a = st.aimBody;
-        if (this.gunLook && a.angleTo(this.gunLookAim) > 1e-5) this.gunLook = null;
-        if (input && (input.lookDelta.yaw !== 0 || input.lookDelta.pitch !== 0)) {
-          if (!this.gunLook) {
-            this.gunLook = { yaw: this.headYaw, pitch: this.headPitch };
-            this.gunLookAim.copy(a);
-          }
-          this.gunLook.yaw = Math.atan2(Math.sin(this.gunLook.yaw + input.lookDelta.yaw), Math.cos(this.gunLook.yaw + input.lookDelta.yaw));
-          this.gunLook.pitch = MathUtils.clamp(this.gunLook.pitch + input.lookDelta.pitch, NECK_PITCH_MIN, NECK_PITCH_MAX);
-        }
-        let tYaw = Math.atan2(-a.x, -a.z);
-        let tPitch = Math.atan2(a.y, Math.hypot(a.x, a.z));
-        let rate = GUNNER_HEAD_RATE;
-        if (this.gunLook) {
-          tYaw = this.gunLook.yaw;
-          tPitch = this.gunLook.pitch;
-          rate = 30;
-        }
-        if (input?.snapLook) {
-          tYaw = input.snapLook.yaw;
-          tPitch = input.snapLook.pitch;
-          rate = 10;
-        }
-        // Take the short way round through astern.
-        let dYaw = tYaw - this.headYaw;
-        dYaw = Math.atan2(Math.sin(dYaw), Math.cos(dYaw));
-        const k = 1 - Math.exp(-rate * dt);
-        this.headYaw += dYaw * k;
-        this.headYaw = Math.atan2(Math.sin(this.headYaw), Math.cos(this.headYaw));
-        this.headPitch += (tPitch - this.headPitch) * k;
-        const head = new Quaternion().setFromEuler(new Euler(this.headPitch, this.headYaw, 0, 'YXZ'));
-        cam.quaternion.copy(q).multiply(head);
-        cam.position.copy(st.eye).applyQuaternion(q).add(s.position);
-        this.padlockObstructed = false;
-        this.applyShake(dt, player);
+      case 'gunner':
+        this.lookAlongGun(dt, player, input);
         break;
-      }
-      case 'bombsight': {
-        // Stabilised: wings level whatever the attitude, screen-up along the heading, looking
-        // down the sight line (straight down by default).
-        const fwd = new Vector3(0, 0, -1).applyQuaternion(q);
-        const hdg = Math.atan2(fwd.x, -fwd.z);
-        const dep = MathUtils.clamp(this.bombsightDepression, MathUtils.degToRad(15), Math.PI / 2);
-        cam.quaternion.setFromEuler(new Euler(-dep, -hdg, 0, 'YXZ'));
-        cam.position
-          .copy(this.station?.eye ?? eye)
-          .applyQuaternion(q)
-          .add(s.position);
+      case 'bombsight':
+        this.lookDown(player, eye);
         break;
-      }
       case 'cockpit':
-      case 'padlock': {
-        let tYaw: number;
-        let tPitch: number;
-        let rate = 30;
-        this.padlockObstructed = false;
-        this.aimOffNose = input?.aimDirection ? input.aimDirection.angleTo(new Vector3(0, 0, -1).applyQuaternion(q)) : null;
-        if (input && (input.lookDelta.yaw !== 0 || input.lookDelta.pitch !== 0)) {
-          this.freeYaw = MathUtils.clamp(this.freeYaw + input.lookDelta.yaw, -NECK_YAW_LIMIT, NECK_YAW_LIMIT);
-          this.freePitch = MathUtils.clamp(this.freePitch + input.lookDelta.pitch, NECK_PITCH_MIN, NECK_PITCH_MAX);
-          this.freeLookActive = true;
-        }
-        if (this.mode === 'padlock') {
-          const t = world.getEntity(this.padlockId!)!;
-          const a = headAnglesTo(player, entityPosition(t), eye);
-          this.padlockObstructed = isObstructed(player, a.yaw, a.pitch);
-          tYaw = a.yaw;
-          tPitch = a.pitch;
-          rate = 10;
-        } else if (input?.snapLook) {
-          tYaw = input.snapLook.yaw;
-          tPitch = input.snapLook.pitch;
-          rate = 10;
-        } else if (this.freeLookActive) {
-          tYaw = this.freeYaw;
-          tPitch = this.freePitch;
-        } else if (input?.aimDirection) {
-          const target = input.aimDirection.clone().multiplyScalar(2000).add(s.position);
-          const a = headAnglesTo(player, target, eye);
-          const lead = aimHeadLead(a.yaw, a.pitch);
-          tYaw = lead.yaw;
-          tPitch = lead.pitch;
-          rate = AIM_LEAD_RATE;
-        } else {
-          tYaw = 0;
-          tPitch = 0;
-        }
-        tYaw = MathUtils.clamp(tYaw, -NECK_YAW_LIMIT, NECK_YAW_LIMIT);
-        tPitch = MathUtils.clamp(tPitch, NECK_PITCH_MIN, NECK_PITCH_MAX);
-        const k = 1 - Math.exp(-rate * dt);
-        this.headYaw += (tYaw - this.headYaw) * k;
-        this.headPitch += (tPitch - this.headPitch) * k;
-        const head = new Quaternion().setFromEuler(new Euler(this.headPitch, this.headYaw, 0, 'YXZ'));
-        cam.quaternion.copy(q).multiply(head);
-        cam.position.copy(eye).applyQuaternion(q).add(s.position);
-        this.applyShake(dt, player);
+      case 'padlock':
+        this.lookFromSeat(dt, player, world, eye, input);
         break;
-      }
-      case 'chase': {
-        if (!this.chaseInit) {
-          this.chaseQuat.copy(q);
-          this.chaseInit = true;
-        }
-        this.chaseQuat.slerp(q, 1 - Math.exp(-5 * dt));
-        if (input?.aimDirection) {
-          const back = input.aimDirection.clone().multiplyScalar(-16);
-          cam.position
-            .copy(s.position)
-            .add(back)
-            .add(new Vector3(0, 3.5, 0));
-          cam.up.set(0, 1, 0);
-          cam.lookAt(input.aimDirection.clone().multiplyScalar(200).add(s.position));
-        } else {
-          const off = new Vector3(0, 3.2, 15).applyQuaternion(this.chaseQuat);
-          cam.position.copy(s.position).add(off);
-          cam.up.set(0, 1, 0).applyQuaternion(this.chaseQuat);
-          cam.lookAt(new Vector3(0, 0, -30).applyQuaternion(this.chaseQuat).add(s.position));
-        }
+      case 'chase':
+        this.followBehind(dt, player, input);
         break;
-      }
-      case 'flyby': {
-        const vel = s.velocity.lengthSq() > 1 ? s.velocity.clone().normalize() : new Vector3(0, 0, -1).applyQuaternion(q);
-        if (!this.flybyPos || this.flybyPos.distanceTo(s.position) > 450) {
-          const side = new Vector3().crossVectors(vel, new Vector3(0, 1, 0)).normalize();
-          this.flybyPos = s.position
-            .clone()
-            .addScaledVector(vel, 260)
-            .addScaledVector(side, 25)
-            .add(new Vector3(0, 6, 0));
-          const gh = world.groundHeightAt(this.flybyPos.x, this.flybyPos.z) + 3;
-          if (this.flybyPos.y < gh) this.flybyPos.y = gh;
-        }
-        cam.position.copy(this.flybyPos);
-        cam.up.set(0, 1, 0);
-        cam.lookAt(s.position);
+      case 'flyby':
+        this.watchPass(player, world);
         break;
-      }
-      case 'target': {
-        const t = this.targetId !== null ? world.getEntity(this.targetId) : undefined;
-        if (!t) {
-          this.mode = 'chase';
-          return this.update(dt, player, world, eye, input);
-        }
-        const tp = entityPosition(t);
-        const dir = tp.clone().sub(s.position).normalize();
-        cam.position
-          .copy(s.position)
-          .addScaledVector(dir, -20)
-          .add(new Vector3(0, 4, 0));
-        cam.up.set(0, 1, 0);
-        cam.lookAt(tp);
+      case 'target':
+        this.lookPastPlayer(player, entityPosition(world.getEntity(this.targetId!)!));
         break;
-      }
-      case 'orbit': {
-        if (input) {
-          this.orbitYaw += input.lookDelta.yaw;
-          this.orbitPitch = MathUtils.clamp(this.orbitPitch + input.lookDelta.pitch, -1.2, 1.4);
-        }
-        const off = new Vector3(
-          Math.sin(this.orbitYaw) * Math.cos(this.orbitPitch),
-          Math.sin(this.orbitPitch),
-          Math.cos(this.orbitYaw) * Math.cos(this.orbitPitch),
-        ).multiplyScalar(this.orbitDist);
-        cam.position.copy(s.position).add(off);
-        cam.up.set(0, 1, 0);
-        cam.lookAt(s.position);
+      case 'orbit':
+        this.circle(player, input);
         break;
-      }
     }
     // Never below ground.
     const gh = world.groundHeightAt(cam.position.x, cam.position.z) + 0.8;
     if (cam.position.y < gh && !this.inCockpit) cam.position.y = gh;
     cam.updateMatrixWorld(true);
+  }
+
+  /** Forget a target that is gone or too far, and leave a view that needs what there isn't. */
+  private dropLostTargets(player: AircraftEntity, world: WorldQuery): void {
+    if (this.padlockId !== null) {
+      const t = world.getEntity(this.padlockId);
+      if (!t || entityPosition(t).distanceTo(player.state.position) > PADLOCK_DROP_RANGE) this.padlockId = null;
+    }
+    if (this.targetId !== null && !world.getEntity(this.targetId)) this.targetId = null;
+    if (this.mode === 'padlock' && this.padlockId === null) this.mode = 'cockpit';
+    if (this.mode === 'gunner' && !this.station) this.mode = 'cockpit';
+    if (this.mode === 'target' && this.targetId === null) this.mode = 'chase';
+  }
+
+  /** Put the camera at `eye` (body frame), looking where the head is turned. */
+  private seeFrom(eye: Vector3, dt: number, player: AircraftEntity): void {
+    const { orientation, position } = player.state;
+    const head = new Quaternion().setFromEuler(new Euler(this.headPitch, this.headYaw, 0, 'YXZ'));
+    this.camera.quaternion.copy(orientation).multiply(head);
+    this.camera.position.copy(eye).applyQuaternion(orientation).add(position);
+    this.applyShake(dt, player);
+  }
+
+  /**
+   * The gunner's head follows the gun (azimuth + = right is head yaw - ); a snap look turns it away
+   * while held, and a free look (right-drag, or the mouse with mouse aim off) until the gun swings.
+   */
+  private lookAlongGun(dt: number, player: AircraftEntity, input: InputFrame | null): void {
+    const st = this.station!;
+    const a = st.aimBody;
+    if (this.gunLook && a.angleTo(this.gunLookAim) > 1e-5) this.gunLook = null;
+    const turned = lookMoved(input);
+    if (turned) {
+      if (!this.gunLook) {
+        this.gunLook = { yaw: this.headYaw, pitch: this.headPitch };
+        this.gunLookAim.copy(a);
+      }
+      this.gunLook.yaw = wrapAngle(this.gunLook.yaw + turned.yaw);
+      this.gunLook.pitch = MathUtils.clamp(this.gunLook.pitch + turned.pitch, NECK_PITCH_MIN, NECK_PITCH_MAX);
+    }
+    const to = input?.snapLook ?? this.gunLook ?? { yaw: Math.atan2(-a.x, -a.z), pitch: Math.atan2(a.y, Math.hypot(a.x, a.z)) };
+    const k = 1 - Math.exp(-(input?.snapLook ? 10 : GUNNER_HEAD_RATE) * dt);
+    // Take the short way round through astern.
+    this.headYaw = wrapAngle(this.headYaw + wrapAngle(to.yaw - this.headYaw) * k);
+    this.headPitch += (to.pitch - this.headPitch) * k;
+    this.padlockObstructed = false;
+    this.seeFrom(st.eye, dt, player);
+  }
+
+  /**
+   * Bombsight, stabilised: wings level whatever the attitude, screen-up along the heading,
+   * looking down the sight line (straight down by default).
+   */
+  private lookDown(player: AircraftEntity, eye: Vector3): void {
+    const { orientation, position } = player.state;
+    const fwd = new Vector3(0, 0, -1).applyQuaternion(orientation);
+    const hdg = Math.atan2(fwd.x, -fwd.z);
+    const dep = MathUtils.clamp(this.bombsightDepression, MathUtils.degToRad(15), Math.PI / 2);
+    this.camera.quaternion.setFromEuler(new Euler(-dep, -hdg, 0, 'YXZ'));
+    this.camera.position
+      .copy(this.station?.eye ?? eye)
+      .applyQuaternion(orientation)
+      .add(position);
+  }
+
+  private lookFromSeat(dt: number, player: AircraftEntity, world: WorldQuery, eye: Vector3, input: InputFrame | null): void {
+    const aim = input?.aimDirection;
+    this.aimOffNose = aim ? aim.angleTo(new Vector3(0, 0, -1).applyQuaternion(player.state.orientation)) : null;
+    const turned = lookMoved(input);
+    if (turned) {
+      this.freeYaw = MathUtils.clamp(this.freeYaw + turned.yaw, -NECK_YAW_LIMIT, NECK_YAW_LIMIT);
+      this.freePitch = MathUtils.clamp(this.freePitch + turned.pitch, NECK_PITCH_MIN, NECK_PITCH_MAX);
+      this.freeLookActive = true;
+    }
+    this.padlockObstructed = false;
+    const to = this.headTarget(player, world, eye, input);
+    const k = 1 - Math.exp(-to.rate * dt);
+    this.headYaw += (MathUtils.clamp(to.yaw, -NECK_YAW_LIMIT, NECK_YAW_LIMIT) - this.headYaw) * k;
+    this.headPitch += (MathUtils.clamp(to.pitch, NECK_PITCH_MIN, NECK_PITCH_MAX) - this.headPitch) * k;
+    this.seeFrom(eye, dt, player);
+  }
+
+  /** Where the pilot turns his head, and how fast (1/s): padlock, a snap look, a free look or the mouse aim. */
+  private headTarget(player: AircraftEntity, world: WorldQuery, eye: Vector3, input: InputFrame | null): HeadTarget {
+    if (this.mode === 'padlock') {
+      const a = headAnglesTo(player, entityPosition(world.getEntity(this.padlockId!)!), eye);
+      this.padlockObstructed = isObstructed(player, a.yaw, a.pitch);
+      return { ...a, rate: 10 };
+    }
+    if (input?.snapLook) return { ...input.snapLook, rate: 10 };
+    if (this.freeLookActive) return { yaw: this.freeYaw, pitch: this.freePitch, rate: 30 };
+    if (!input?.aimDirection) return { yaw: 0, pitch: 0, rate: 30 };
+    const far = input.aimDirection.clone().multiplyScalar(2000).add(player.state.position);
+    const a = headAnglesTo(player, far, eye);
+    return { ...aimHeadLead(a.yaw, a.pitch), rate: AIM_LEAD_RATE };
+  }
+
+  private followBehind(dt: number, player: AircraftEntity, input: InputFrame | null): void {
+    const { orientation, position } = player.state;
+    const cam = this.camera;
+    if (!this.chaseInit) {
+      this.chaseQuat.copy(orientation);
+      this.chaseInit = true;
+    }
+    this.chaseQuat.slerp(orientation, 1 - Math.exp(-5 * dt));
+    if (input?.aimDirection) {
+      const back = input.aimDirection.clone().multiplyScalar(-16);
+      cam.position
+        .copy(position)
+        .add(back)
+        .add(new Vector3(0, 3.5, 0));
+      cam.up.set(0, 1, 0);
+      cam.lookAt(input.aimDirection.clone().multiplyScalar(200).add(position));
+    } else {
+      const off = new Vector3(0, 3.2, 15).applyQuaternion(this.chaseQuat);
+      cam.position.copy(position).add(off);
+      cam.up.set(0, 1, 0).applyQuaternion(this.chaseQuat);
+      cam.lookAt(new Vector3(0, 0, -30).applyQuaternion(this.chaseQuat).add(position));
+    }
+  }
+
+  /** Fly-by: from a fixed point ahead and to one side, moved on once he is well past it. */
+  private watchPass(player: AircraftEntity, world: WorldQuery): void {
+    const { orientation, position, velocity } = player.state;
+    if (!this.flybyPos || this.flybyPos.distanceTo(position) > 450) {
+      const vel = velocity.lengthSq() > 1 ? velocity.clone().normalize() : new Vector3(0, 0, -1).applyQuaternion(orientation);
+      const side = new Vector3().crossVectors(vel, new Vector3(0, 1, 0)).normalize();
+      this.flybyPos = position
+        .clone()
+        .addScaledVector(vel, 260)
+        .addScaledVector(side, 25)
+        .add(new Vector3(0, 6, 0));
+      this.flybyPos.y = Math.max(this.flybyPos.y, world.groundHeightAt(this.flybyPos.x, this.flybyPos.z) + 3);
+    }
+    this.camera.position.copy(this.flybyPos);
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(position);
+  }
+
+  private lookPastPlayer(player: AircraftEntity, target: Vector3): void {
+    const { position } = player.state;
+    const dir = target.clone().sub(position).normalize();
+    this.camera.position
+      .copy(position)
+      .addScaledVector(dir, -20)
+      .add(new Vector3(0, 4, 0));
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(target);
+  }
+
+  private circle(player: AircraftEntity, input: InputFrame | null): void {
+    const { position } = player.state;
+    if (input) {
+      this.orbitYaw += input.lookDelta.yaw;
+      this.orbitPitch = MathUtils.clamp(this.orbitPitch + input.lookDelta.pitch, -1.2, 1.4);
+    }
+    const off = new Vector3(
+      Math.sin(this.orbitYaw) * Math.cos(this.orbitPitch),
+      Math.sin(this.orbitPitch),
+      Math.cos(this.orbitYaw) * Math.cos(this.orbitPitch),
+    ).multiplyScalar(this.orbitDist);
+    this.camera.position.copy(position).add(off);
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(position);
   }
 
   private applyShake(dt: number, player: AircraftEntity): void {

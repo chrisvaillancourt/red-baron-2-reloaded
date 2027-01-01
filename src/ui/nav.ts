@@ -85,6 +85,16 @@ export function pickSpatial(from: DOMRect, candidates: { el: HTMLElement; r: DOM
   return best;
 }
 
+interface PadAction {
+  id: string;
+  button: number;
+  /** The left stick does the same, pushed this way. */
+  stick?: (x: number, y: number) => boolean;
+  /** Once a press, however long it is held. */
+  once?: boolean;
+  act: (scope: HTMLElement) => void;
+}
+
 export function createNav(opts: NavOptions): Nav {
   let active = true;
   let raf = 0;
@@ -330,6 +340,34 @@ export function createNav(opts: NavOptions): Nav {
     }
   }
 
+  /** What the pad's buttons and left stick do. Directions and tabs repeat while held. */
+  const padActions: PadAction[] = [
+    { id: 'up', button: 12, stick: (_, y) => y < -0.6, act: () => move('up') },
+    { id: 'down', button: 13, stick: (_, y) => y > 0.6, act: () => move('down') },
+    { id: 'left', button: 14, stick: (x) => x < -0.6, act: () => move('left') },
+    { id: 'right', button: 15, stick: (x) => x > 0.6, act: () => move('right') },
+    { id: 'a', button: 0, once: true, act: clickFocused },
+    { id: 'b', button: 1, once: true, act: () => opts.onBack() },
+    { id: 'lb', button: 4, act: () => opts.onTab(-1) },
+    { id: 'rb', button: 5, act: () => opts.onTab(1) },
+  ];
+
+  function clickFocused(scope: HTMLElement): void {
+    const el = document.activeElement as HTMLElement | null;
+    if (el && scope.contains(el)) el.click();
+    else move('down');
+  }
+
+  function adoptScope(scope: HTMLElement): void {
+    resetGamepads();
+    padScope = scope;
+    if (highlighted && !scope.contains(highlighted)) clearFocus();
+    // An initially unfocused owner consumes the first A to acquire focus.
+    // Do not pre-focus loading Abandon and turn that first press into a click.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && scope.contains(focused)) focusElement(focused, true);
+  }
+
   function pollGamepads(now: number): void {
     raf = requestAnimationFrame(pollGamepads);
     const scope = opts.scope();
@@ -338,72 +376,42 @@ export function createNav(opts: NavOptions): Nav {
       return;
     }
     observeScope(scope);
-    if (scope !== padScope) {
-      resetGamepads();
-      padScope = scope;
-      if (highlighted && !scope.contains(highlighted)) clearFocus();
-      // An initially unfocused owner consumes the first A to acquire focus.
-      // Do not pre-focus loading Abandon and turn that first press into a click.
-      const focused = document.activeElement;
-      if (focused instanceof HTMLElement && scope.contains(focused)) focusElement(focused, true);
-    }
+    if (scope !== padScope) adoptScope(scope);
     const connected = navigator.getGamepads();
     const primary = opts.gamepadAllowed ? null : connectedPad();
+    const navigates = (gp: Gamepad | null | undefined): gp is Gamepad => {
+      if (!gp?.connected) return false;
+      return opts.gamepadAllowed ? opts.gamepadAllowed(gp) : gp.index === primary?.index && gp.id === primary.id;
+    };
     for (const [index, state] of pads) {
       const gp = connected[index];
-      if (
-        !gp?.connected ||
-        gp.id !== state.id ||
-        (opts.gamepadAllowed ? !opts.gamepadAllowed(gp) : gp.index !== primary?.index || gp.id !== primary?.id)
-      )
-        forgetPad(index);
+      if (!navigates(gp) || gp.id !== state.id) forgetPad(index);
     }
-    for (const gp of connected) {
-      if (!gp?.connected || (opts.gamepadAllowed ? !opts.gamepadAllowed(gp) : gp.index !== primary?.index || gp.id !== primary?.id))
-        continue;
-      const b = (i: number) => !!gp.buttons[i]?.pressed;
-      const ax = gp.axes[0] ?? 0;
-      const ay = gp.axes[1] ?? 0;
-      let state = pads.get(gp.index);
-      if (!state) {
-        state = { id: gp.id, armed: false };
-        pads.set(gp.index, state);
-      }
-      // A held activation/direction cannot cross a menu, modal or session handoff.
-      if (!state.armed) {
-        if (!gp.buttons.some((button) => button.pressed || button.value > 0.4) && Math.abs(ax) < 0.6 && Math.abs(ay) < 0.6)
-          state.armed = true;
-        continue;
-      }
-      const k = `${gp.index}:`;
-      const owner = generation;
-      press(k + 'up', now, b(12) || ay < -0.6, () => move('up'));
-      if (ownerChanged(scope, owner)) return;
-      press(k + 'down', now, b(13) || ay > 0.6, () => move('down'));
-      if (ownerChanged(scope, owner)) return;
-      press(k + 'left', now, b(14) || ax < -0.6, () => move('left'));
-      if (ownerChanged(scope, owner)) return;
-      press(k + 'right', now, b(15) || ax > 0.6, () => move('right'));
-      if (ownerChanged(scope, owner)) return;
-      press(
-        k + 'a',
-        now,
-        b(0),
-        () => {
-          const el = document.activeElement as HTMLElement | null;
-          if (el && scope.contains(el)) el.click();
-          else move('down');
-        },
-        false,
-      );
-      if (ownerChanged(scope, owner)) return;
-      press(k + 'b', now, b(1), () => opts.onBack(), false);
-      if (ownerChanged(scope, owner)) return;
-      press(k + 'lb', now, b(4), () => opts.onTab(-1));
-      if (ownerChanged(scope, owner)) return;
-      press(k + 'rb', now, b(5), () => opts.onTab(1));
-      if (ownerChanged(scope, owner)) return;
+    for (const gp of connected) if (navigates(gp) && !pollPad(gp, scope, now)) return;
+  }
+
+  /** Act on one pad's buttons. Returns false once an action has handed the menu to another owner. */
+  function pollPad(gp: Gamepad, scope: HTMLElement, now: number): boolean {
+    const x = gp.axes[0] ?? 0;
+    const y = gp.axes[1] ?? 0;
+    let state = pads.get(gp.index);
+    if (!state) {
+      state = { id: gp.id, armed: false };
+      pads.set(gp.index, state);
     }
+    // A held activation/direction cannot cross a menu, modal or session handoff.
+    if (!state.armed) {
+      const busy = gp.buttons.some((button) => button.pressed || button.value > 0.4);
+      state.armed = !busy && Math.abs(x) < 0.6 && Math.abs(y) < 0.6;
+      return true;
+    }
+    const owner = generation;
+    for (const a of padActions) {
+      const held = gp.buttons[a.button]?.pressed || a.stick?.(x, y) === true;
+      press(`${gp.index}:${a.id}`, now, held, () => a.act(scope), !a.once);
+      if (ownerChanged(scope, owner)) return false;
+    }
+    return true;
   }
 
   window.addEventListener('keydown', onKey);

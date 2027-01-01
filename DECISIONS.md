@@ -1852,9 +1852,7 @@ code on 2026-12-31, and a rule was kept only for what it found or protects.
   - Knip (unused files and packages), jscpd (copied code) and import cycles: nothing unused, 0.16% copied, no cycles. The
     linter keeps the last one; run the others by hand before a cleanup.
   - Git hooks: every worktree shares them, and CI runs the same checks.
-- **Complexity is measured, not limited yet.** Of 1,710 functions outside tests, 96 score over 15, 16 over 40 and 3 over 100:
-  `stepOnce` (flight model), `fly` (autopilot) and `applyResult` (career debrief). A limit of 15 would flag long but plain
-  sequences of physics, and few commits marked as fixes touched the worst 22 (three at most, for `steerMission`).
+- Complexity: D-137.
 - Formatting: D-136.
 
 ## D-136 — Oxfmt lays out the code
@@ -1868,3 +1866,19 @@ code on 2026-12-31, and a rule was kept only for what it found or protects.
 - **One commit changed 358 files,** and the built game came out identical. `.git-blame-ignore-revs` keeps it out of blame.
 - **To bring an older branch over it:** merge the commit before the formatting, run `pnpm format` and commit, then merge the
   formatting commit with `-X ours`. Add your own formatting commit to `.git-blame-ignore-revs`.
+
+## D-137 — A function may have at most 40 ways through it
+
+The owner wanted the code simpler, without rules that get in the way. Of about 4,000 functions in the game, 16 scored over 40 and
+three over 100: the flight model's step, the autopilot and the career debrief.
+
+- **Oxlint enforces 40** (`eslint/complexity`). Common limits are 15 to 20; those would flag 63 to 99 functions, mostly plain
+  lists of steps. A function that reads better whole is exempt by a comment that says why, and lint asks for the comment
+  back once it isn't needed. Two developer scripts have one.
+- **All 16 in the game were split,** at seams the code already had: a comment heading, a case of a switch, a job with state of
+  its own (`Guns`, `TargetAttack` and `BoomZoom` in `src/ai/`).
+- **The game is the same** (D-130's rule). The exact probes report `equal` for 39 missions, the AI and gunnery scenarios, and two
+  new ones: every aircraft at all three flight model levels (`flightmodel-equivalence`), and 312 careers
+  (`debrief-equivalence`). One-off comparisons covered tactics that are off by default, cameras, input
+  (a flight stick too), menus, sounds and the aircraft drawings. Simulation is as fast as before.
+- **A near miss can heal a wounded pilot.** Found on the way and kept as it was: H-46 in [DEFERRED-TODOS](docs/DEFERRED-TODOS.md).

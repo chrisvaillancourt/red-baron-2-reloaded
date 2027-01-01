@@ -78,6 +78,21 @@ interface Axes {
 }
 const CENTRED: Readonly<Axes> = { pitch: 0, roll: 0, yaw: 0 };
 
+/** The mouse's movement (pixels) and buttons over one frame. */
+interface Mouse {
+  dx: number;
+  dy: number;
+  left: boolean;
+  right: boolean;
+}
+
+/** What the mouse asks of the aircraft. */
+interface MouseFlying {
+  stick: Readonly<Axes>;
+  fires: boolean;
+  aimDirection: Vector3 | null;
+}
+
 export class InputManager {
   private held = new Set<string>();
   private pressedQueue: string[] = [];
@@ -320,91 +335,48 @@ export class InputManager {
     const keysPushed = this.moveKeys(actions, dt);
     const stick: Readonly<Axes> = pad ?? CENTRED;
     const touch = this.touchActive ? this.touchAxes(cs) : CENTRED;
-    const lookDelta = { yaw: 0, pitch: 0 };
-    if (pad) {
-      lookDelta.yaw += pad.lookYaw;
-      lookDelta.pitch += pad.lookPitch;
-    }
-    if (this.touchActive) {
-      lookDelta.yaw -= applyDeadzone(clamp(this.touch.lookX, -1, 1), cs.gamepadDeadzone) * TOUCH_LOOK_YAW_RATE * dt;
-      lookDelta.pitch -= applyDeadzone(clamp(this.touch.lookY, -1, 1), cs.gamepadDeadzone) * TOUCH_LOOK_PITCH_RATE * dt;
-    }
-
-    // --- mouse
-    const dx = this.touchActive ? 0 : this.mouseDX;
-    const dy = this.touchActive ? 0 : this.mouseDY;
-    this.mouseDX = this.mouseDY = 0;
-    const leftDown = !this.touchActive && (this.mouseButtons & 1) !== 0;
-    const rightDown = !this.touchActive && (this.mouseButtons & 2) !== 0;
+    const lookDelta = this.turnHead(pad, cs, dt);
+    const mouse = this.takeMouse();
     const look = (radPerPx: number) => {
-      lookDelta.yaw -= dx * radPerPx * cs.mouseSensitivity;
-      lookDelta.pitch -= dy * radPerPx * cs.mouseSensitivity;
+      lookDelta.yaw -= mouse.dx * radPerPx * cs.mouseSensitivity;
+      lookDelta.pitch -= mouse.dy * radPerPx * cs.mouseSensitivity;
     };
-    this.shareWithStick(pad, leftDown);
-    const mouseMode = this.stickFlies && !this.stationMode ? 'off' : cs.mouseMode;
-    let mouse: Readonly<Axes> = CENTRED;
-    let mouseFires = leftDown;
-    let aimDirection: Vector3 | null = null;
+    this.shareWithStick(pad, mouse.left);
+    const inv = cs.invertPitch ? -1 : 1;
     let stationAim: InputFrame['stationAim'];
+    let flown: MouseFlying;
     if (this.stationMode) {
-      // Gunner: every mouse mode aims the gun (right button drags the view instead).
-      const aims = !rightDown && cs.mouseMode !== 'off';
-      if (!aims && (cs.mouseMode !== 'off' || leftDown || rightDown)) look(LOOK_RAD_PER_PX);
-      const inv = cs.invertPitch ? -1 : 1;
-      stationAim = stationAimDelta(
+      const pushed = {
+        keyAz: keysPushed.roll,
+        keyEl: keysPushed.pitch,
+        padAz: stick.roll + touch.roll,
         // readGamepad has applied invert pitch to the pad already; stationAimDelta applies it once.
-        {
-          mouseDX: aims ? dx : 0,
-          mouseDY: aims ? dy : 0,
-          keyAz: keysPushed.roll,
-          keyEl: keysPushed.pitch,
-          padAz: stick.roll + touch.roll,
-          padEl: stick.pitch * inv - touch.pitch,
-        },
-        cs,
-        dt,
-      );
-      mouseFires &&= cs.mouseMode !== 'off';
-    } else if (!this.touchActive && mouseMode === 'mouse-aim' && player) {
-      if (!this.aim) this.resetAim(player);
-      if (mouseSteers && !rightDown) this.swingAim(this.aim!, dx, dy, cs);
-      else look(LOOK_RAD_PER_PX);
-      aimDirection = this.aim!.clone();
-      mouse = this.instructor(player, this.aim!, dt);
-    } else if (!this.touchActive && mouseMode === 'direct-stick') {
-      if (rightDown || !mouseSteers) look(LOOK_RAD_PER_PX);
-      else {
-        this.stickX = clamp(this.stickX + dx * DIRECT_STICK_PER_PX * cs.mouseSensitivity, -1, 1);
-        this.stickY = clamp(this.stickY + dy * DIRECT_STICK_PER_PX * cs.mouseSensitivity * (cs.invertPitch ? -1 : 1), -1, 1);
-      }
-      mouse = { pitch: this.stickY, roll: this.stickX, yaw: 0 }; // mouse pulled back (down, +dy) = stick back = nose up
-    } else {
-      // Mouse off: drag to look around.
-      if (leftDown || rightDown) look(DRAG_LOOK_RAD_PER_PX);
-      mouseFires = false;
-    }
+        padEl: stick.pitch * inv - touch.pitch,
+      };
+      stationAim = this.swingGun(mouse, pushed, cs, dt, look);
+      flown = { stick: CENTRED, fires: mouse.left && cs.mouseMode !== 'off', aimDirection: null };
+    } else flown = this.flyByMouse(mouse, cs, dt, player, mouseSteers, look);
 
     // At a gun the keys and stick aim it; they don't fly (and don't reset the mouse-aim point).
-    const manualOverride = !this.stationMode && (this.touchActive || deflected(this.keys) || deflected(stick) || this.stickFlies);
-    if (mouseMode === 'mouse-aim' && manualOverride) {
-      mouse = CENTRED;
+    const { keys } = this;
+    const manualOverride = !this.stationMode && (this.touchActive || deflected(keys) || deflected(stick) || this.stickFlies);
+    if (cs.mouseMode === 'mouse-aim' && !this.stickFlies && manualOverride) {
+      flown.stick = CENTRED;
       if (player && !this.touchActive) this.resetAim(player); // re-sync aim with the nose after desktop manual flying
     }
-    const { keys } = this;
-    const inv = cs.invertPitch ? -1 : 1;
     const axes: Readonly<Axes> = this.stationMode
       ? CENTRED
       : {
-          pitch: clamp(keys.pitch * inv + stick.pitch + mouse.pitch + touch.pitch * inv, -1, 1),
-          roll: clamp(keys.roll + stick.roll + mouse.roll + touch.roll, -1, 1),
-          yaw: clamp(keys.yaw + stick.yaw + mouse.yaw + touch.yaw, -1, 1),
+          pitch: clamp(keys.pitch * inv + stick.pitch + flown.stick.pitch + touch.pitch * inv, -1, 1),
+          roll: clamp(keys.roll + stick.roll + flown.stick.roll + touch.roll, -1, 1),
+          yaw: clamp(keys.yaw + stick.yaw + flown.stick.yaw + touch.yaw, -1, 1),
         };
     return {
       controls: {
         ...axes,
         throttle: this.throttle,
         blip: actions.has('blip') || (this.touchActive && this.touch.blip) || !!pad?.blip,
-        fireGuns: actions.has('fire') || (this.touchActive && this.touch.fire) || !!pad?.fire || mouseFires,
+        fireGuns: actions.has('fire') || (this.touchActive && this.touch.fire) || !!pad?.fire || flown.fires,
         clearJam: clearJam || !!pad?.clearJam,
         // Held, not an edge (lead decision): the sim drops one bomb per rising edge.
         releaseBomb: actions.has('releaseBomb') || !!pad?.releaseBomb,
@@ -412,10 +384,73 @@ export class InputManager {
       commands,
       snapLook: snapLookFrom(actions) ?? pad?.snapLook ?? null,
       lookDelta,
-      aimDirection,
+      aimDirection: flown.aimDirection,
       manualOverride,
       stationAim,
     };
+  }
+
+  /** How far the pad and the touch screen turn the head this frame. */
+  private turnHead(pad: PadFrame | null, cs: ControlSettings, dt: number): InputFrame['lookDelta'] {
+    const by = { yaw: pad?.lookYaw ?? 0, pitch: pad?.lookPitch ?? 0 };
+    if (this.touchActive) {
+      by.yaw -= applyDeadzone(clamp(this.touch.lookX, -1, 1), cs.gamepadDeadzone) * TOUCH_LOOK_YAW_RATE * dt;
+      by.pitch -= applyDeadzone(clamp(this.touch.lookY, -1, 1), cs.gamepadDeadzone) * TOUCH_LOOK_PITCH_RATE * dt;
+    }
+    return by;
+  }
+
+  /** What the mouse did since the last frame. It rests while the screen is touched. */
+  private takeMouse(): Mouse {
+    const { mouseDX: dx, mouseDY: dy, mouseButtons } = this;
+    this.mouseDX = this.mouseDY = 0;
+    if (this.touchActive) return { dx: 0, dy: 0, left: false, right: false };
+    return { dx, dy, left: (mouseButtons & 1) !== 0, right: (mouseButtons & 2) !== 0 };
+  }
+
+  /** At a gunner's station every mouse mode aims the gun (the right button drags the view instead). */
+  private swingGun(
+    { dx, dy, left, right }: Mouse,
+    pushed: { keyAz: number; keyEl: number; padAz: number; padEl: number },
+    cs: ControlSettings,
+    dt: number,
+    look: (radPerPx: number) => void,
+  ): InputFrame['stationAim'] {
+    const aims = !right && cs.mouseMode !== 'off';
+    if (!aims && (cs.mouseMode !== 'off' || left || right)) look(LOOK_RAD_PER_PX);
+    return stationAimDelta({ mouseDX: aims ? dx : 0, mouseDY: aims ? dy : 0, ...pushed }, cs, dt);
+  }
+
+  /** The mouse in the pilot's seat: it swings the aim point, moves the stick or looks around. */
+  private flyByMouse(
+    mouse: Mouse,
+    cs: ControlSettings,
+    dt: number,
+    player: AircraftEntity | null,
+    mouseSteers: boolean,
+    look: (radPerPx: number) => void,
+  ): MouseFlying {
+    const { dx, dy, left, right } = mouse;
+    const mode = this.touchActive || this.stickFlies ? 'off' : cs.mouseMode;
+    if (mode === 'mouse-aim' && player) {
+      if (!this.aim) this.resetAim(player);
+      if (mouseSteers && !right) this.swingAim(this.aim!, dx, dy, cs);
+      else look(LOOK_RAD_PER_PX);
+      const aimDirection = this.aim!.clone();
+      return { stick: this.instructor(player, this.aim!, dt), fires: left, aimDirection };
+    }
+    if (mode === 'direct-stick') {
+      if (right || !mouseSteers) look(LOOK_RAD_PER_PX);
+      else {
+        this.stickX = clamp(this.stickX + dx * DIRECT_STICK_PER_PX * cs.mouseSensitivity, -1, 1);
+        this.stickY = clamp(this.stickY + dy * DIRECT_STICK_PER_PX * cs.mouseSensitivity * (cs.invertPitch ? -1 : 1), -1, 1);
+      }
+      // Mouse pulled back (down, +dy) = stick back = nose up.
+      return { stick: { pitch: this.stickY, roll: this.stickX, yaw: 0 }, fires: left, aimDirection: null };
+    }
+    // Mouse off: drag to look around.
+    if (left || right) look(DRAG_LOOK_RAD_PER_PX);
+    return { stick: CENTRED, fires: false, aimDirection: null };
   }
 
   /**

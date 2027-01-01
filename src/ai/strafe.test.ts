@@ -52,7 +52,7 @@ describe('strafing target choice', () => {
     const chosen = new Set<number>();
     runScenario(world, new Map([[ac.id, ctl]]), 150, {
       onStep: () => {
-        const id = (ctl as unknown as { attackObjId: number | null }).attackObjId;
+        const id = (ctl as unknown as { attack: { targetId: number | null } }).attack.targetId;
         if (id != null) chosen.add(id);
       },
     });
