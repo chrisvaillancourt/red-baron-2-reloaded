@@ -5,8 +5,9 @@
  *
  * Cloud shadows are not here: they dim the sun's own light for every material (cloudShadowNodes.ts).
  *
- * `ground: 'textures'` swaps the pattern for the five-read stand-in of the performance study, to price a ground
- * painted once (visuals plan step 3) without painting it.
+ * `ground: 'painted'` reads the pattern from textures painted once around the camera (paintedGround.ts, visuals plan
+ * step 3); the caller then runs `painted.update` before each frame. `ground: 'textures'` swaps the pattern for the
+ * five-read stand-in of the performance study.
  */
 import { MathUtils, Vector4, type Camera, type PerspectiveCamera, type Texture } from 'three';
 import { MeshStandardNodeMaterial, type Node } from 'three/webgpu';
@@ -23,6 +24,7 @@ import {
   dot,
   float,
   fwidth,
+  log2,
   length,
   max,
   mix,
@@ -39,6 +41,7 @@ import {
   vec4,
 } from 'three/tsl';
 import { createGroundUniforms, groundGrain, groundPattern, type GroundUniforms } from './groundPattern';
+import { createPaintedGround, type PaintedGround } from './paintedGround';
 import type { TerrainPalette } from './terrainMaterial';
 
 export interface TerrainNodeOptions {
@@ -47,7 +50,11 @@ export interface TerrainNodeOptions {
   maskRect: Vector4;
   /** detailTexture.ts */
   grain: Texture;
-  ground?: 'computed' | 'textures';
+  ground?: 'computed' | 'painted' | 'textures';
+  /** The painted levels (ground: 'painted'): texels a side and how many. */
+  painted?: { size: number; levels: number; texel?: number; budget?: number };
+  /** Draw which level each pixel reads instead of the ground (ground: 'painted'): see paintedGround.ts. */
+  debugLevels?: boolean;
   /** 0 = low quality (no micro-detail). */
   detail?: number;
 }
@@ -55,6 +62,8 @@ export interface TerrainNodeOptions {
 export interface TerrainNodeMaterial {
   material: MeshStandardNodeMaterial;
   uniforms: GroundUniforms;
+  /** The painted ground, with ground: 'painted'. */
+  painted: PaintedGround | null;
   setPalette(p: TerrainPalette): void;
   /** Per frame: mission time (ripples) and the camera, for the pixel-angle floor of the footprint. */
   update(time: number, camera: Camera, heightPx: number): void;
@@ -73,6 +82,11 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
   const tWater = property('float', 'tWater');
 
   const p = positionWorld.xz;
+  const painted =
+    o.ground === 'painted'
+      ? createPaintedGround({ uniforms: u, mask: o.mask, maskRect: o.maskRect, ...(o.painted ?? { size: 2048, levels: 8 }) })
+      : null;
+  const debugOut = property('vec3', 'tDebug');
   const land = attribute('aLand', 'vec4');
   const front = attribute('aFront', 'vec2');
 
@@ -83,7 +97,25 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
     const m = mask.sample(p.sub(maskRect.xy).mul(maskRect.zw));
     const d1 = grain.sample(p.div(2.6));
     const d2 = grain.sample(p.div(21).add(0.31));
-    const g = groundGrain(u, groundPattern(u, { p, land, front, px, mask: m }), d1, d2);
+    const pattern = () => groundPattern(u, { p, land, front, px, mask: m });
+    let base = painted ? null : pattern();
+    if (painted) {
+      const r = painted.read(p, px, pattern);
+      base = r;
+      // Red: held coarser than the footprint by the levels' reach; green: coarser than wanted because the finer
+      // level isn't painted yet; blue: the computed pattern.
+      debugOut.assign(
+        vec3(
+          r.wanted
+            .sub(max(log2(px.div(painted.texel)), 0))
+            .greaterThan(0.01)
+            .select(float(1), float(0)),
+          r.level.sub(r.wanted).greaterThan(0.01).select(float(1), float(0)),
+          r.level.greaterThan(painted.levels - 1).select(float(1), float(0)),
+        ),
+      );
+    }
+    const g = groundGrain(u, base!, d1, d2);
     tBump.assign(g.bump);
     tWater.assign(g.water);
     return g.color;
@@ -108,6 +140,14 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
   const material = new MeshStandardNodeMaterial({ roughness: 0.96, metalness: 0 });
   material.name = 'terrain-nodes';
   material.colorNode = vec4((o.ground === 'textures' ? stand : computed)(), 1);
+  if (painted && o.debugLevels) {
+    material.colorNode = vec4(0, 0, 0, 1);
+    material.emissiveNode = Fn(() => {
+      computed();
+      return debugOut.mul(8);
+    })();
+    material.fog = false;
+  }
   material.roughnessNode = mix(float(0.96), float(0.07), tWater);
   material.normalNode = Fn(() => {
     const normal = normalView.toVar();
@@ -144,7 +184,11 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
   return {
     material,
     uniforms: u,
-    setPalette: (pal) => u.setPalette(pal),
+    painted,
+    setPalette: (pal) => {
+      u.setPalette(pal);
+      painted?.invalidateAll();
+    },
     update: (t, camera, heightPx) => {
       time.value = t;
       const cam = camera as PerspectiveCamera;
