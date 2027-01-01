@@ -85,13 +85,18 @@ export function withHighCloud(u: CirrusUniforms, dir: V3, base: V3): V3 {
       // Streaks: stretched along the high wind, combed by a slow warp.
       const along = dot(w, u.streak);
       const across = dot(w, vec2(u.streak.y.negate(), u.streak.x));
-      const q = vec2(along.div(9000), across.div(1400)).toVar();
+      const q = vec2(along.div(12000), across.div(2600)).toVar();
       const warp = fbm5(q.mul(0.5).add(7.7));
       const f = fbm5(q.add(vec2(warp.mul(1.6), warp.mul(0.4))));
-      const fine = n2(q.mul(vec2(3, 11)).add(warp.mul(3)));
-      const cov = smoothstep(float(0.78).sub(u.cirrusCover.mul(0.3)), 0.95, f.add(fine.mul(0.18)));
-      const fade = smoothstep(0.02, 0.25, dir.y);
-      const a = cov.mul(fade).mul(u.cirrusCover).mul(0.65);
+      // Fibres only where they are wider than a pixel or so: far off (and so near the horizon) they would alias
+      // into dotted lines fanning out from the vanishing point.
+      const fibres = float(1).sub(smoothstep(6000, 22000, t));
+      const fine = n2(q.mul(vec2(3, 7)).add(warp.mul(3)))
+        .sub(0.5)
+        .mul(fibres);
+      const cov = smoothstep(float(0.74).sub(u.cirrusCover.mul(0.26)), 1.02, f.add(fine.mul(0.14)));
+      const fade = smoothstep(0.04, 0.35, dir.y);
+      const a = cov.mul(fade).mul(u.cirrusCover).mul(0.42);
       out.assign(mix(out, lit.mul(1.08), a));
     });
   });
