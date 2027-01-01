@@ -1855,5 +1855,16 @@ code on 2026-12-31, and a rule was kept only for what it found or protects.
 - **Complexity is measured, not limited yet.** Of 1,710 functions outside tests, 96 score over 15, 16 over 40 and 3 over 100:
   `stepOnce` (flight model), `fly` (autopilot) and `applyResult` (career debrief). A limit of 15 would flag long but plain
   sequences of physics, and few commits marked as fixes touched the worst 22 (three at most, for `steerMission`).
-- **Formatting waits for a quiet moment.** Oxfmt would rewrite about 350 files. In a trial the built game came out identical,
-  so the only cost is conflicts with open branches. Do it in one commit when no pull request is open.
+- Formatting: D-136.
+
+## D-136 — Oxfmt lays out the code
+
+- **Why a formatter:** layout varied between files and agents, so a small change could carry unrelated line breaks.
+- **Oxfmt rather than Prettier:** same team and speed as Oxlint. The two gave the same output for all but 5 of 525 files, so
+  Prettier is an easy way out if Oxfmt, which is not yet at 1.0, causes trouble. The version is pinned exactly.
+- **140 characters a line.** At 120 the code grew by about a third more, mostly from flight maths broken over several lines.
+- **Tables are exempt** (`.oxfmtrc.json`), and so are prose, settings and captured data. Front lines, aerodromes and medals are
+  easier to check with one row to a line.
+- **One commit changed 358 files,** and the built game came out identical. `.git-blame-ignore-revs` keeps it out of blame.
+- **To bring an older branch over it:** merge the commit before the formatting, run `pnpm format` and commit, then merge the
+  formatting commit with `-X ours`.
