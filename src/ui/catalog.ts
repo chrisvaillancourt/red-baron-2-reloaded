@@ -170,7 +170,7 @@ export const NATION_INFO: Record<Nation, { service: string; adjective: string; s
     service: 'Royal Flying Corps',
     adjective: 'British',
     short: 'Britain',
-    blurb: 'The RFC (and from April 1918 the Royal Air Force) carries the war to the enemy: offensive patrols deep over German lines, into the prevailing westerly wind. Heavy losses, dogged spirit.',
+    blurb: 'The RFC (and from April 1918 the Royal Air Force) carries the war to the enemy: offensive patrols deep over German lines, into the prevailing westerly wind. Losses are heavy.',
     motto: 'Per ardua ad astra',
   },
   france: {
@@ -184,7 +184,7 @@ export const NATION_INFO: Record<Nation, { service: string; adjective: string; s
     service: 'U.S. Air Service',
     adjective: 'American',
     short: 'United States',
-    blurb: 'Latecomers with something to prove. The Aero Squadrons of the AEF arrive at the front in 1918, green but eager, flying French-built Nieuports and SPADs and British Camels.',
+    blurb: 'The Aero Squadrons of the AEF arrive at the front in 1918 with little experience, flying French-built Nieuports and SPADs and British Camels.',
     motto: 'Hat in the Ring',
   },
 };
@@ -214,7 +214,7 @@ export const WAR_PERIODS: { from: string; title: string; text: string }[] = [
   { from: '1917-06-01', title: 'Messines and the Flying Circus', text: 'Messines Ridge is blown on 7 June. The S.E.5a and Camel reach the front, and Richthofen\'s new Jagdgeschwader I - the Flying Circus - hunts over Flanders.' },
   { from: '1917-07-31', title: 'Third Ypres', text: 'The Flanders offensive grinds towards Passchendaele through rain and mud. Low-flying scouts support the infantry; the sky is contested daily.' },
   { from: '1917-11-20', title: 'Cambrai', text: 'Tanks break the Hindenburg Line; low-flying scouts strafe trenches in fog and rain. The first Fokker Dr.I triplanes join the Flying Circus.' },
-  { from: '1918-03-21', title: 'The Kaiserschlacht', text: 'Germany\'s great spring offensive drives west towards Amiens. Aerodromes are overrun; the Red Baron falls on 21 April.' },
+  { from: '1918-03-21', title: 'The Kaiserschlacht', text: 'Germany\'s great spring offensive drives west towards Amiens. Aerodromes are overrun; Richthofen is killed on 21 April.' },
   { from: '1918-08-08', title: 'The Hundred Days', text: 'The Allied counter-offensive begins at Amiens. The Fokker D.VII is formidable, but fuel and pilots are running out.' },
 ];
 

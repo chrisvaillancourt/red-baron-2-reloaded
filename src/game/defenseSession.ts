@@ -17,7 +17,7 @@ import { getErrorOverlay } from './errorOverlay';
 const STEP = 1 / 60;
 const WEAPONS: readonly DefenseWeaponId[] = ['mg', 'cannon', 'flak'];
 const NO_PADS: readonly (Gamepad | null)[] = [];
-const RAID_NAMES = ['First contact', 'Low-level attack', 'Bomber formation', 'Heavy raid', 'Hold the line'];
+const RAID_NAMES = ['First contact', 'Low-level attack', 'Bomber formation', 'Heavy raid', 'Airship attack'];
 const setText = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text; };
 
 export interface DefenseDebug {

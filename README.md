@@ -4,14 +4,14 @@
 just a desktop browser with WebGL2 and a real GPU.
 
 A modern rebuild, playable in the browser, of Dynamix's 1997 First World War flight sim
-*Red Baron II*. You fly for the Kaiser, the King, the French Republic or the United States
-over a real-scale Western Front, from the Fokker Scourge of 1915 to the Armistice.
+*Red Baron II*. You fly as a German, British, French or American pilot over a 1:1-scale
+Western Front, from July 1915 to November 1918.
 
 ![Title screen](docs/screenshots/menu-title.png)
 
-> **Fan project.** This is a non-commercial fan rebuild made out of admiration for the
-> original. It uses no Dynamix or Sierra code, art or sound. "Red Baron" appears in the
-> title only as a tribute. See [DECISIONS.md](DECISIONS.md) D-008.
+> **Fan project.** This is a non-commercial fan rebuild, not affiliated with Dynamix or
+> Sierra. It uses none of their code, art or sound. "Red Baron" is in the title only to
+> refer to the original game. See [DECISIONS.md](DECISIONS.md) D-008.
 
 ## Play it
 
@@ -49,7 +49,7 @@ open it again from the **Flying Manual** on the main menu.
    abandoning a career flight over enemy lines means capture, and the game asks first.
 
 Then try a **Career**: enlist, read your orders at squadron HQ, and fly the sorties the
-squadron gives you. Hold on to your pilot: death and capture end a career.
+squadron gives you. Death or capture ends a career.
 
 ## What's in it
 
@@ -62,8 +62,8 @@ squadron gives you. Hold on to your pilot: death and capture end a career.
     and the Victoria Cross.
   - A career also brings newspaper headlines, and you can be wounded, taken prisoner or
     killed.
-  - 43 historical aces fly and die on their real schedules, and some of them turn up in
-    your sky.
+  - 43 historical aces follow their real service dates, and some of them appear in your
+    missions.
 - **Missions:**
   - offensive and defensive patrols
   - escorts
@@ -234,6 +234,5 @@ Captured in real missions (HUD hidden) at the Ultra preset.
 
 [MIT](LICENSE) for this project's own code, rendered art, models, synthesized sound and
 documentation, all made for this project (D-122). The license grants no rights in the
-*Red Baron* name or in Dynamix or Sierra's games; the title is a tribute (D-008).
-
-*To the airmen of all nations, 1914–1918.*
+*Red Baron* name or in Dynamix or Sierra's games; the title only refers to the original
+game (D-008).
