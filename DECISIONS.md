@@ -2065,6 +2065,40 @@ Step 8 of the [visuals plan](docs/visuals.md#8-aircraft-up-close).
 - **Normals are stored as bytes,** which three reads without a decoder, and turned back into full numbers as a model loads. All models together are 17 MB, from 11 MB before this step; without it they would be 21.
 - **Instrument names, screws and sights follow general practice of the period,** not research for each type.
 
+## D-149 — Flames are drawn over the scene from a temperature ramp
+
+Part of step 7 of the [visuals plan](docs/visuals.md#7-fire-and-smoke). Added flame strokes overlapped on the scene pass's stored curve
+(`src/render/post/sceneEncoding.ts`) and summed every channel to its ceiling: a white streak.
+
+- **A flame is a shape of the alpha particle pool** (`FLAME_SHAPE`), sorted with the smoke and drawn over what is behind it. Added blending
+  remains only for flashes and embers. This needs no new material or pipeline, and a flame can't turn white however many puffs overlap.
+- **Its color comes from a temperature** through `flameRamp`, written in stored values, which are close to display values, and decoded to
+  light so the pass stores it unchanged: yellow-white at the heart, orange body, dark red tips. It looks the same at noon and at dusk. The
+  glow is the bloom's.
+- **The pool is sorted every frame.** It used to be sorted every third frame, and drawn unsorted whenever its count had changed, which is
+  most frames while something burns, so flame and smoke swapped places and popped. Each key packs the distance and the index into one
+  number, so the typed array's own sort does it: about 0.07 ms a frame more with 4,000 particles.
+- **Smoke takes over inside the flame's tail.** A trail's smoke fades in over 20 m of flight (`fadeIn`), not a twelfth of its life,
+  so no see-through gap lies between flame and smoke.
+- **A burning aircraft's flame grows with distance,** up to 1.7 times as wide and a third longer at 400 m, so a burning target reads as
+  burning at 200 to 400 m.
+- **Flames hide what is behind them,** so the smoke-cover check (`smokeCover.test.ts`) leaves them out: the old flames sat in the same
+  place, added. The trail's smoke is a little thinner than before, to pay for the smoke that now starts right behind the flame, so the
+  check measures 3% more than before step 7, within its 15%.
+- **A burning aircraft's fire light sits 7 m behind it and a little low, at power 50.** At 5 m back and 0.8 m up, at power 100, its
+  1/d² falloff bleached the upper wing white from 15 m.
+
+## D-150 — Towns cast flagged meshes; hedges and garden trees cast simple shapes
+
+Part of step 5 of the [visuals plan](docs/visuals.md#5-shadows-and-shading).
+
+- **The town layer is registered with the sun shadows as `'flagged'`.** Buildings set `castShadow`, so houses, barns, churches and ruins
+  cast in both maps. Lanes and garden plots cast nothing.
+- **Garden hedges and fruit trees cast a second mesh** on `SHADOW_ONLY_LAYER` that shares their instances.
+- **Hedgerows are an `'all'` layer** with `BatchKind.shadow` shapes: a hedge stretch casts 14 triangles instead of 96, and pollards and
+  oaks cast simple tree shapes.
+- **The winter shadow mask is part of `treeMaterial()`,** so every layer that draws trees gets it, and it rebuilds the shader only when
+  the season changes.
 ## D-151 — Trees have leafy crowns of cut-out leaf cards
 
 Step 6 of the [visuals plan](docs/visuals.md#6-ground). Scattered trees looked like lollipops, and woods from above like a bed of green balls.

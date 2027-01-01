@@ -83,3 +83,40 @@ describe('a burning aircraft’s flames', () => {
     expect(sideways.length).toBeLessThan(flames.length / 2);
   });
 });
+
+describe('a burning aircraft’s fire light', () => {
+  it('warms the upper wing without bleaching it: far less light there than the 5 m, power 100 light gave', () => {
+    const ac = createAircraftEntity({
+      id: 1,
+      spec: getAircraft('sopwith_camel'),
+      env: flatEnv(),
+      start: { x: 0, z: 0, altitude: 1000, heading: 0, airspeed: SPEED },
+    });
+    ac.damage.onFire = true;
+    ac.state.velocity.set(0, 0, -SPEED);
+    const fx = new EffectsSystem(8000, () => 'allied', { fireLights: 4 });
+    const cam = new PerspectiveCamera();
+    cam.position.set(15, 1002, 0);
+    cam.updateMatrixWorld();
+    const world = { aircraft: [ac], groundHeightAt: () => 0 } as unknown as WorldQuery;
+    for (let t = 0; t < 0.5; t += 1 / 60) {
+      ac.state.position.z -= SPEED / 60;
+      fx.update(1 / 60, cam, world, []);
+    }
+    const p = ac.state.position;
+    const light = fx.fireLights.lights.find((l) => l.intensity > 0);
+    expect(light).toBeDefined();
+    // The brightest point of a Camel's wings (the upper about 1.6 m up, the lower 0.4 m down, chord ±0.7 m, span ±4 m), as power / d².
+    const onWing = (l: { intensity: number; position: Vector3 }) => {
+      let most = 0;
+      for (const y of [1.6, -0.4])
+        for (const x of [-4, -2, 0, 2, 4])
+          for (const z of [-0.7, 0, 0.7])
+            most = Math.max(most, l.intensity / l.position.distanceToSquared(new Vector3(p.x + x, p.y + y, p.z + z)));
+      return most;
+    };
+    // What the old light (5 m back, 0.8 m up, power 100 at full flicker) put there.
+    const old = onWing({ intensity: 100, position: new Vector3(p.x, p.y + 0.8, p.z + 5) });
+    expect(onWing(light!)).toBeLessThan(old * 0.5);
+  });
+});

@@ -82,6 +82,12 @@ export interface ParticleSpawn {
   heat?: number;
   /** Seconds for the glow to fall by e (default 0.4). */
   heatTau?: number;
+  /**
+   * Seconds from birth to full opacity, rising smoothly from none. Left out, a particle fades in over the first
+   * twelfth of its life, which for long-lived smoke is a second or more: too slow for smoke that must take over
+   * from a flame within a few meters (a burning aircraft's trail).
+   */
+  fadeIn?: number;
   /** Edge hardness at birth, 0 soft .. 1 a crisp ball (fresh flak); it softens with age. */
   hard?: number;
   /** Optical density, 0 thin steam (lit right through) .. 1 black oily smoke (dark core, bright sunward edge). */
@@ -352,8 +358,9 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
           .mul(nz.mul(0.5).add(0.75))
           .mul(flicker)
           .toVar();
-        // The coolest, outermost wisps thin away into the smoke.
-        a.mulAssign(smoothstep(0.03, 0.16, t));
+        // The coolest, outermost wisps thin away into the smoke, and nothing reaches the quad's rim, which cut
+        // a hard edge where the torn edge ran past it (a balloon's flames).
+        a.mulAssign(smoothstep(0.03, 0.16, t).mul(float(1).sub(smoothstep(0.72, 0.98, r))));
         rgb.assign(sceneDecode(flameRamp(t)));
       });
     a.mulAssign(col.w);
@@ -367,6 +374,11 @@ function createParticleMaterial(additive: boolean, opts: ParticleOptions): Parti
   mat.opacityNode = out.a;
   return withUniforms(mat, u);
 }
+
+/** Particles a pool may hold: the sort packs an index below this into each key. */
+const KEY_SLOTS = 2 ** 20;
+/** The farthest distance the sort tells apart, in centimeters (10,000 km): keys stay exact doubles. */
+const KEY_MAX_CM = 1e9;
 
 export class ParticlePool {
   readonly mesh: Mesh;
@@ -383,6 +395,9 @@ export class ParticlePool {
   private readonly phys: Float32Array; // drag, lift, windFollow, spin
   private readonly misc: Float32Array; // rot, shape, stretch, seed
   private readonly fxs: Float32Array; // heat, heatTau, hard, dens
+  private readonly fade: Float32Array; // fadeIn seconds, 0 = a twelfth of the life
+  /** Sort keys: distance to the camera in centimeters, times KEY_SLOTS, plus the particle's index. */
+  private readonly keys: Float64Array;
   // GPU attributes
   private readonly aPos: InstancedBufferAttribute;
   private readonly aCol: InstancedBufferAttribute;
@@ -391,7 +406,6 @@ export class ParticlePool {
   private readonly aFx: InstancedBufferAttribute;
   private readonly geo: InstancedBufferGeometry;
   readonly material: ParticleMaterial;
-  private sortCounter = 0;
 
   constructor(capacity: number, additive: boolean, opts: ParticleOptions = {}) {
     this.cap = capacity;
@@ -405,6 +419,9 @@ export class ParticlePool {
     this.phys = new Float32Array(capacity * 4);
     this.misc = new Float32Array(capacity * 4);
     this.fxs = new Float32Array(capacity * 4);
+    this.fade = new Float32Array(capacity);
+    this.keys = new Float64Array(capacity);
+    if (capacity > KEY_SLOTS) throw new Error(`A particle pool holds at most ${KEY_SLOTS}.`);
     const quad = new PlaneGeometry(2, 2);
     this.geo = new InstancedBufferGeometry();
     this.geo.index = quad.index;
@@ -484,6 +501,7 @@ export class ParticlePool {
     this.fxs[i * 4 + 1] = s.heatTau ?? 0.4;
     this.fxs[i * 4 + 2] = s.hard ?? 0;
     this.fxs[i * 4 + 3] = s.dens ?? 0.7;
+    this.fade[i] = s.fadeIn ?? 0;
   }
 
   private kill(i: number): void {
@@ -502,6 +520,7 @@ export class ParticlePool {
     cp(this.phys, 4);
     cp(this.misc, 4);
     cp(this.fxs, 4);
+    this.fade[i] = this.fade[j];
   }
 
   update(dt: number, wind: Vector3, camera: Camera, sort: boolean): void {
@@ -526,35 +545,39 @@ export class ParticlePool {
       }
       this.misc[i * 4] += this.phys[i * 4 + 3] * dt;
     }
-    // Back-to-front order for alpha pools (every few frames).
-    let order: number[] | null = null;
-    if (sort && this.n > 1 && this.sortCounter++ % 3 === 0) {
+    // Back-to-front order for alpha pools, every frame: a flame and the smoke round it swap places as the camera
+    // moves and as puffs are born and die, and an order kept from an earlier frame (the old rule sorted every third
+    // frame, and reused that order only while the count held) pops. Each key is the distance in centimeters above
+    // the particle's index, so the typed array's own numeric sort (no comparator, no garbage) orders them, nearest
+    // first; the loop below reads them from the far end.
+    const keys = sort && this.n > 1 ? this.keys.subarray(0, this.n) : null;
+    if (keys) {
       const cx = camera.position.x,
         cy = camera.position.y,
         cz = camera.position.z;
-      const d = new Float32Array(this.n);
       for (let i = 0; i < this.n; i++) {
         const dx = this.pos[i * 3] - cx,
           dy = this.pos[i * 3 + 1] - cy,
           dz = this.pos[i * 3 + 2] - cz;
-        d[i] = dx * dx + dy * dy + dz * dz;
+        keys[i] = Math.min(KEY_MAX_CM, Math.floor(Math.sqrt(dx * dx + dy * dy + dz * dz) * 100)) * KEY_SLOTS + i;
       }
-      order = Array.from({ length: this.n }, (_, i) => i).sort((a, b) => d[b] - d[a]);
-      this.lastOrder = order;
-    } else if (sort && this.lastOrder && this.lastOrder.length === this.n) order = this.lastOrder;
+      keys.sort();
+    }
     const P = this.aPos.array as Float32Array;
     const C = this.aCol.array as Float32Array;
     const M = this.aMisc.array as Float32Array;
     const V = this.aVel.array as Float32Array;
     const X = this.aFx.array as Float32Array;
     for (let o = 0; o < this.n; o++) {
-      const i = order ? order[o] : o;
+      const i = keys ? keys[this.n - 1 - o] % KEY_SLOTS : o;
       const t = this.age[i] / this.life[i];
       const s = this.size[i * 2] + (this.size[i * 2 + 1] - this.size[i * 2]) * Math.sqrt(t);
       const a0 = this.alpha[i * 2],
         a1 = this.alpha[i * 2 + 1];
-      // Fade in quickly, then toward a1.
-      const a = Math.min(1, t * 12) * (a0 + (a1 - a0) * t);
+      // Fade in quickly (over fadeIn seconds, smoothly, or a twelfth of the life), then toward a1.
+      const fi = this.fade[i];
+      const u = fi > 0 ? Math.min(1, this.age[i] / fi) : 0;
+      const a = (fi > 0 ? u * u * (3 - 2 * u) : Math.min(1, t * 12)) * (a0 + (a1 - a0) * t);
       P[o * 4] = this.pos[i * 3];
       P[o * 4 + 1] = this.pos[i * 3 + 1];
       P[o * 4 + 2] = this.pos[i * 3 + 2];
@@ -583,8 +606,6 @@ export class ParticlePool {
       a.needsUpdate = true;
     }
   }
-
-  private lastOrder: number[] | null = null;
 
   dispose(): void {
     this.geo.dispose();

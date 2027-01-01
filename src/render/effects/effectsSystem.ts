@@ -38,7 +38,9 @@ interface Debris {
   t: number;
   life: number;
   size: number;
+  /** Meters flown since its last puff of smoke, and of flame. */
   acc: number;
+  flameAcc: number;
 }
 
 type RGB = [number, number, number];
@@ -65,6 +67,13 @@ export const TRAIL_SPACING = { fire: 2.4, smoke: 2.25 };
 export const FLAME_GAP = 1;
 /** Meters of a burning aircraft's flight a flame puff lives for: about how long the flame is (flameSheet). */
 const FLAME_LENGTH = 17;
+/**
+ * Meters of a burning aircraft's flight over which its smoke thickens from none to full (smoothly): it starts in
+ * the flame's tail, some 8 to 15 m back, and is black and thick a few meters past it.
+ */
+const SMOKE_TAKEOVER = 20;
+/** How much wider a burning aircraft's flame is drawn at 400 m and beyond than up close (flameSheet). */
+const FLAME_FAR_GROWTH = 1.7;
 
 /**
  * Where engine `e` exhausts, body frame (forward −Z): at a twin's nacelle, behind the crew
@@ -405,6 +414,7 @@ export class EffectsSystem {
         life: 1.2 + Math.random() * 1.8,
         size: 0.5 + size * 0.12,
         acc: 0,
+        flameAcc: 0,
       });
     }
     if (this.debris.length > 96) this.debris.splice(0, this.debris.length - 96);
@@ -677,30 +687,37 @@ export class EffectsSystem {
   /** Per-frame fire and smoke on a falling, burning balloon wreck (intensity 1 → 0). */
   balloonFire(p: Vector3, intensity: number, dt: number): void {
     if (intensity <= 0) return;
-    this.fireLights.add(p.x, p.y, p.z, 4000 * intensity, 150, FIRE_LIGHT, 3.7);
+    // Strong enough to light the ground and the rigging; at 4000 it lit its own black smoke tan.
+    this.fireLights.add(p.x, p.y, p.z, 2500 * intensity, 150, FIRE_LIGHT, 3.7);
+    // Rolling fire: round puffs of uneven size (no stretch, so no streaks), spun and thrown outward as they rise,
+    // so the fire boils up the envelope; the hottest at the heart, the outer ones cooler, all cooling to dark red
+    // tips. Glowing billows of black smoke roll off the top (below).
     const n = Math.random() < dt * 40 * intensity ? 2 : 0;
-    for (let i = 0; i < n; i++)
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const out = Math.random();
+      const l = 0.7 + Math.random() * 0.6;
       this.puff({
-        x: p.x + rnd(4),
+        x: p.x + Math.cos(a) * out * 4,
         y: p.y + rnd(3),
-        z: p.z + rnd(4),
-        vx: rnd(1.5),
-        vy: 6,
-        vz: rnd(1.5),
-        life: 0.8,
-        size0: 2.5 + 2 * intensity,
-        size1: 5.5 + 3 * intensity,
+        z: p.z + Math.sin(a) * out * 4,
+        vx: Math.cos(a) * (0.8 + out * 2),
+        vy: 3.5 + Math.random() * 3,
+        vz: Math.sin(a) * (0.8 + out * 2),
+        life: l,
+        size0: (2 + 2 * intensity) * (0.7 + Math.random() * 0.5),
+        size1: (5 + 3.5 * intensity) * (0.8 + Math.random() * 0.5),
         color: FLAME,
         alpha0: 0.95,
-        alpha1: 0.6,
-        drag: 1.5,
+        alpha1: 0.55,
+        drag: 1.2,
         lift: 3,
-        spin: rnd(0.5),
-        stretch: 0.5 + Math.random() * 0.5,
+        spin: rnd(1.6),
         shape: FLAME_SHAPE,
-        heat: FLAME_HOT * (0.95 + 0.2 * intensity),
-        heatTau: 0.45,
+        heat: FLAME_HOT * (1 + 0.25 * intensity) * (1.15 - out * 0.3),
+        heatTau: l * 0.8,
       });
+    }
     if (Math.random() < dt * 20 * intensity)
       this.puff({
         x: p.x + rnd(4),
@@ -896,7 +913,10 @@ export class EffectsSystem {
     const p = ac.state.position;
     const v = ac.state.velocity;
     const speed = v.length();
-    const life = Math.min(0.9, Math.max(0.36, FLAME_LENGTH / Math.max(1, speed)));
+    // Seen from afar the flame grows, up to FLAME_FAR_GROWTH times as wide and about a third longer by 400 m, so
+    // a burning target still reads as burning at 200 to 400 m, where the true flame is a few pixels.
+    const far = 1 + (FLAME_FAR_GROWTH - 1) * Math.min(1, Math.max(0, (p.distanceTo(this.camPos) - 60) / 340));
+    const life = Math.min(0.9, Math.max(0.36, FLAME_LENGTH / Math.max(1, speed))) * (0.5 + 0.5 * far);
     let acc = (this.flameAcc.get(ac.id) ?? 0) + moved;
     let gap = this.flameGap.get(ac.id) ?? FLAME_GAP;
     let guard = 0;
@@ -923,8 +943,8 @@ export class EffectsSystem {
           vy: v.y * 0.3 + rise + 1.2 + Math.random() * 1.8,
           vz: v.z * 0.3 + sz * out,
           life: l,
-          size0: 0.5 + Math.random() * 0.3,
-          size1: 1.3 + Math.random() * 0.6,
+          size0: (0.5 + Math.random() * 0.3) * Math.sqrt(far),
+          size1: (1.3 + Math.random() * 0.6) * Math.sqrt(far),
           color: FLAME,
           alpha0: 0.9,
           alpha1: 0.6,
@@ -945,8 +965,8 @@ export class EffectsSystem {
         vy: v.y * 0.33 + rise + Math.random() * 0.8,
         vz: v.z * 0.33 + sz * rnd(0.9),
         life: life * (0.6 + Math.random() * 0.4),
-        size0: 0.9 + Math.random() * 0.35,
-        size1: 2.1 + Math.random() * 0.8,
+        size0: (0.9 + Math.random() * 0.35) * far,
+        size1: (2.1 + Math.random() * 0.8) * far,
         color: FLAME,
         alpha0: 0.95,
         alpha1: 0.7,
@@ -978,8 +998,10 @@ export class EffectsSystem {
     if (d.onFire) {
       // The light sits in the flame, a few metres behind the engine, and lights the fuselage and wings near it.
       const v = ac.state.velocity;
-      const k = 5 / Math.max(5, v.length());
-      this.fireLights.add(p.x - v.x * k, p.y + 0.8 - v.y * k, p.z - v.z * k, 100, 45, FIRE_LIGHT, ac.id);
+      // Far enough back and low enough that no part of the aircraft is within about 5 m of it: closer, its
+      // 1/d² falloff bleached the upper wing white (power 190, then a hot spot at 100 and 5 m back).
+      const k = 7 / Math.max(7, v.length());
+      this.fireLights.add(p.x - v.x * k, p.y - 0.3 - v.y * k, p.z - v.z * k, 50, 45, FIRE_LIGHT, ac.id);
       this.flameSheet(ac, Math.max(moved, onGround ? dt * 6 : 0), dt);
     }
     const spacing = d.onFire ? TRAIL_SPACING.fire : TRAIL_SPACING.smoke;
@@ -1003,7 +1025,10 @@ export class EffectsSystem {
       const oy = (this.side.y * Math.cos(phase) + this.upv.y * Math.sin(phase)) * tw;
       const oz = (this.side.z * Math.cos(phase) + this.upv.z * Math.sin(phase)) * tw;
       if (d.onFire) {
-        // Smoke, glowing where it leaves the fire. (The flames have their own, finer spacing: flameSheet.)
+        // Smoke, born inside the flame and glowing dull red there. It thickens over SMOKE_TAKEOVER meters of the
+        // flight, so it is thin and red-brown in the flame's tail and black a few meters past it, with no gap
+        // between (the default fade-in, a twelfth of its life, left some 40 m of see-through brown). (The
+        // flames have their own, finer spacing: flameSheet.)
         this.puff({
           x: x + ox + rnd(0.5),
           y: y + oy + rnd(0.5),
@@ -1012,17 +1037,18 @@ export class EffectsSystem {
           vy: 0.8,
           vz: rnd(2),
           life: 9 + Math.random() * 7,
-          size0: 1.6,
+          size0: 1.2,
           size1: 11 + Math.random() * 10,
           color: SMOKE.oil,
-          alpha0: 0.55 + Math.random() * 0.2,
+          alpha0: 0.5 + Math.random() * 0.18,
           alpha1: 0,
           drag: 0.6,
           windFollow: 1,
           lift: 0.7,
           spin: rnd(0.4),
-          heat: 2.4,
-          heatTau: 0.11,
+          fadeIn: Math.min(1, SMOKE_TAKEOVER / speed),
+          heat: 1,
+          heatTau: 0.15,
           dens: 0.95,
         });
         if (Math.random() < 0.18)
@@ -1115,29 +1141,41 @@ export class EffectsSystem {
         this.debris.pop();
         continue;
       }
-      b.acc += Math.hypot(b.vx, b.vy, b.vz) * dt;
+      const step = Math.hypot(b.vx, b.vy, b.vz) * dt;
+      b.acc += step;
+      b.flameAcc += step;
       const burn = 1 - b.t / b.life;
-      while (b.acc > 1.2) {
-        b.acc -= 1.2;
+      while (b.flameAcc > 0.5) {
+        b.flameAcc -= 0.5;
+        // A small ragged flame: puffs of uneven size and stretch, thrown a little sideways and licking up, so no
+        // two are alike (equal puffs along the path read as orange capsules). Each cools to dark red as it falls
+        // behind the scrap, and a short trail of black smoke follows.
+        const l = 0.14 + Math.random() * 0.16;
+        const k = b.size * (0.5 + 0.5 * burn) * (0.45 + Math.random() * 0.55);
         this.puff({
-          x: b.x,
-          y: b.y,
-          z: b.z,
-          vx: b.vx * 0.2,
-          vy: b.vy * 0.2 + 1,
-          vz: b.vz * 0.2,
-          life: 0.3,
-          size0: b.size * (0.5 + 0.6 * burn),
-          size1: b.size * (0.9 + burn),
+          x: b.x + rnd(0.15),
+          y: b.y + rnd(0.15),
+          z: b.z + rnd(0.15),
+          vx: b.vx * 0.15 + rnd(1.4),
+          vy: b.vy * 0.15 + 1.2 + Math.random() * 1.5,
+          vz: b.vz * 0.15 + rnd(1.4),
+          life: l,
+          size0: k * 0.8,
+          size1: k * 1.5,
           color: FLAME,
           alpha0: 0.95,
-          alpha1: 0.5,
-          drag: 2,
-          stretch: 1,
+          alpha1: 0.55,
+          drag: 2.5,
+          lift: 3,
+          spin: rnd(2),
+          stretch: 0.15 + Math.random() * 0.9,
           shape: FLAME_SHAPE,
-          heat: FLAME_HOT * (0.5 + 0.55 * burn),
-          heatTau: 0.18,
+          heat: FLAME_HOT * (0.75 + 0.4 * burn) * (0.85 + Math.random() * 0.3),
+          heatTau: l * 0.5,
         });
+      }
+      while (b.acc > 1.2) {
+        b.acc -= 1.2;
         this.puff({
           x: b.x,
           y: b.y,
@@ -1145,18 +1183,19 @@ export class EffectsSystem {
           vx: rnd(0.5),
           vy: 0.5,
           vz: rnd(0.5),
-          life: 3 + Math.random() * 3,
-          size0: b.size,
-          size1: b.size * 6,
+          life: 0.6 + Math.random() * 0.5,
+          size0: b.size * 0.5,
+          size1: b.size * 3,
           color: SMOKE.oil,
-          alpha0: 0.45 * burn + 0.1,
+          alpha0: 0.45 * burn + 0.2,
           alpha1: 0,
           drag: 1,
           windFollow: 1,
           lift: 0.4,
-          heat: 2,
-          heatTau: 0.15,
-          dens: 0.9,
+          fadeIn: 0.08,
+          heat: 1.2,
+          heatTau: 0.12,
+          dens: 0.95,
         });
       }
     }

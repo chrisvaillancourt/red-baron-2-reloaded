@@ -720,6 +720,20 @@ function fireSmokeScenes() {
       filmSeconds: 8,
     },
     {
+      name: 'film-fs-burning-close',
+      tags: ['films', 'fire-smoke-film'],
+      filmOnly: true,
+      title: 'A burning aircraft’s flame and smoke from 30 m, frame by frame',
+      page: 'world',
+      query: { ...place, tod: 'midday' },
+      act: (a) => {
+        window.__harness.spawnDemo();
+        window.besideDemo(a);
+      },
+      actArg: { i: 1, d: 30 },
+      filmSeconds: 3,
+    },
+    {
       name: 'film-fs-explosion',
       tags: ['films', 'fire-smoke-film'],
       filmOnly: true,
