@@ -3,8 +3,9 @@
  *
  * The scene is drawn in linear high dynamic range and tone-mapped at the end. Today's WebGL game mixed
  * haze after tone mapping, in display values; a plain linear mix before tone mapping makes distant
- * things look too hazy. So haze mixes in a perceptual space, `pow(mix(pow(c, g), pow(fog, g), k), 1/g)`,
- * which comes close to the old look and keeps bright things brighter than white.
+ * things look too hazy. So haze mixes on display values exactly, `displayToLinear(mix(T(c), T(fog), k))` with T the
+ * renderer's tone map and sRGB encoding; what is brighter than `HAZE_KNEE` carries its excess through the haze
+ * linearly, so the sun's glint on a distant cloud still glows.
  *
  * - Three's own materials get it through `scene.fogNode = hazeFogNode()`.
  * - Custom node materials call `applyHaze(rgb, viewDistance)` on their linear color and set `fog: false`
@@ -28,6 +29,7 @@ import {
   exp,
   float,
   max,
+  min,
   mix,
   normalize,
   output,
@@ -42,14 +44,13 @@ import {
   vec4,
 } from 'three/tsl';
 import type { Node } from 'three/webgpu';
-import { displayToLinearCpu } from './nodes/shared';
+import { displayToLinear as displayToLinearNode, displayToLinearCpu, linearToDisplayNode } from './nodes/shared';
 
 /**
- * Exponent of the space haze mixes in, chosen by the smallest error against today's mix after tone mapping over
- * typical ground, cloud and sky colors (haze.test.ts): 1/7 gives 0.012 mean display error, 1/2.2 gives 0.023, a
- * linear mix 0.053. The error is flat from about 0.1 to 0.2.
+ * Linear brightness (brightest channel) above which a colour's excess is not tone-mapped for the mix but fades
+ * linearly with the haze. 2.5 tone-maps to about 0.96, inside what `displayToLinear` can invert.
  */
-export const HAZE_GAMMA = 1 / 7;
+export const HAZE_KNEE = 2.5;
 
 /** Linear fog color: `displayToLinear` of the display color today's game mixed toward. */
 export const hazeColor = uniform(new Color(0.7, 0.75, 0.8));
@@ -114,11 +115,16 @@ export function hazeColorToward(dir: Node<'vec3'>): Node<'vec3'> {
   return hazeColor.rgb.mul(shade).add(glow.mul(lit));
 }
 
-/** Mix `rgb` (linear) toward `fog` (linear) by `amount` in the perceptual space. */
+/** The part of `c` (linear, non-negative) at or below HAZE_KNEE in its brightest channel, same hue. */
+const belowKnee = (c: Node<'vec3'>): Node<'vec3'> => c.mul(min(float(1), float(HAZE_KNEE).div(max(max(c.x, max(c.y, c.z)), 1e-6))));
+
+/** Mix `rgb` (linear) toward `fog` (linear) by `amount` on display values (CPU twin: `hazeMixCpu`). */
 export function hazeMix(rgb: Node<'vec3'>, fog: Node<'vec3'>, amount: Node<'float'>): Node<'vec3'> {
-  const a = pow(max(rgb, vec3(0)), vec3(HAZE_GAMMA));
-  const b = pow(max(fog, vec3(0)), vec3(HAZE_GAMMA));
-  return pow(mix(a, b, amount), vec3(1 / HAZE_GAMMA));
+  const c = max(rgb, vec3(0)).toVar();
+  const lo = belowKnee(c).toVar();
+  const k = amount.clamp(0, 1).toVar();
+  const mixed = displayToLinearNode(mix(linearToDisplayNode(lo), linearToDisplayNode(belowKnee(max(fog, vec3(0)))), k));
+  return mixed.add(c.sub(lo).mul(float(1).sub(k)));
 }
 
 /** Haze a linear color seen from `distance` meters away, at the camera's height. For custom node materials. */
@@ -135,10 +141,19 @@ export const hazeFogNode = (): Node<'vec4'> => {
   return vec4(hazeMix(output.rgb, hazeColorToward(normalize(positionWorld.sub(cameraPosition))), amount), output.a);
 };
 
-/** CPU twin of `hazeMix`, per channel (tests and CPU estimates). */
-export function hazeMixCpu(rgb: readonly number[], fog: readonly number[], amount: number, g = HAZE_GAMMA): [number, number, number] {
-  const f = (c: number, h: number) => Math.pow((1 - amount) * Math.pow(Math.max(0, c), g) + amount * Math.pow(Math.max(0, h), g), 1 / g);
-  return [f(rgb[0], fog[0]), f(rgb[1], fog[1]), f(rgb[2], fog[2])];
+/** CPU twin of `hazeMix` (tests and CPU estimates). */
+export function hazeMixCpu(rgb: readonly number[], fog: readonly number[], amount: number): [number, number, number] {
+  const split = (v: readonly number[]) => {
+    const c = [Math.max(0, v[0]), Math.max(0, v[1]), Math.max(0, v[2])];
+    const s = Math.min(1, HAZE_KNEE / Math.max(c[0], c[1], c[2], 1e-6));
+    return { c, lo: [c[0] * s, c[1] * s, c[2] * s] as [number, number, number] };
+  };
+  const a = split(rgb);
+  const k = Math.min(1, Math.max(0, amount));
+  const da = linearToDisplay(a.lo, 1);
+  const db = linearToDisplay(split(fog).lo, 1);
+  const m = displayToLinearCpu([da[0] + (db[0] - da[0]) * k, da[1] + (db[1] - da[1]) * k, da[2] + (db[2] - da[2]) * k]);
+  return [m[0] + (a.c[0] - a.lo[0]) * (1 - k), m[1] + (a.c[1] - a.lo[1]) * (1 - k), m[2] + (a.c[2] - a.lo[2]) * (1 - k)];
 }
 
 /**
