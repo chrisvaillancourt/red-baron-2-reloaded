@@ -471,7 +471,7 @@ export const SCENES = [
     ],
     [
       'g-frost',
-      'Frost on a clear December dawn near Doullens, 200 m',
+      'Frost on a clear December morning near Doullens, 200 m',
       { town: 'Doullens', alt: 200, pitch: -14, yaw: 270, date: '1916-12-20', tod: 'morning', cover: 0.1, back: 1500 },
     ],
     [
