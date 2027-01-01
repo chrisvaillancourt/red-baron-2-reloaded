@@ -1883,7 +1883,7 @@ three over 100: the flight model's step, the autopilot and the career debrief.
   new ones: every aircraft at all three flight model levels (`flightmodel-equivalence`), and 312 careers
   (`debrief-equivalence`). One-off comparisons covered tactics that are off by default, cameras, input
   (a flight stick too), menus, sounds and the aircraft drawings. Simulation is as fast as before.
-- **A near miss can heal a wounded pilot.** Found on the way and kept as it was: H-46 in [DEFERRED-TODOS](docs/DEFERRED-TODOS.md).
+- **A near miss can heal a wounded pilot.** Found on the way and kept as it was (H-46, fixed since).
 
 ## D-138 — Checks run side by side
 
