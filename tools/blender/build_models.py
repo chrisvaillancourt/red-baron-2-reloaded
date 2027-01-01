@@ -1,7 +1,7 @@
 """
 Build every aircraft GLB (and optional EEVEE previews).
 
-  node --experimental-strip-types tools/export-aircraft-json.ts
+  pnpm exec node --experimental-strip-types tools/export-aircraft-json.ts
   blender --background --factory-startup --python-exit-code 1 \
       --python tools/blender/build_models.py -- [--only id1,id2] [--preview] [--no-export] [--stats]
 
