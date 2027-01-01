@@ -7,7 +7,7 @@
  * only the sun (cloudShadowNodes.ts), so these light the ground under a cloud too.
  *
  * The first `FIRE_LIGHT_SLOTS` chosen are also handed to the smoke shader (particles.ts), which lights the smoke
- * near a fire with the same falloff: `colour × power / (d² + 9)`, cut off at the light's radius.
+ * near a fire with the same falloff: `color × power / (d² + 9)`, cut off at the light's radius.
  */
 import { Group, PointLight, Vector3 } from 'three';
 import { FIRE_LIGHT_SLOTS, type SmokeLighting } from './particles';

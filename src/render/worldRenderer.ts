@@ -240,6 +240,8 @@ export class WorldRendererImpl implements WorldRenderer {
       simple: this.quality.fireLights === 0,
     });
     this.scene.add(this.effects.group);
+    // Fire lights sit outside the effects group: hiding the effects must not change the lights every material is built with.
+    this.scene.add(this.effects.fireLights.group);
 
     this.setEnvironment(this.date, 'morning', DEFAULT_WEATHER);
     if (import.meta.env?.DEV) (globalThis as unknown as { __rb2render?: WorldRendererImpl }).__rb2render = this;

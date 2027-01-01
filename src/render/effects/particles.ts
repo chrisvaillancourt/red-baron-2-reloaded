@@ -91,8 +91,8 @@ export type ParticleMaterial = WithUniforms<MeshBasicNodeMaterial>;
 export const FIRE_LIGHT_SLOTS = 4;
 
 /**
- * What lights the smoke, shared by both pools of one effects system: the sun (direction, colour × intensity), the
- * sky above and the ground below (ambient), and the fire lights (position + radius, colour × intensity).
+ * What lights the smoke, shared by both pools of one effects system: the sun (direction, color × intensity), the
+ * sky above and the ground below (ambient), and the fire lights (position + radius, color × intensity).
  */
 export interface SmokeLighting {
   sunDir: Vector3;
@@ -123,7 +123,7 @@ export interface ParticleOptions {
 type F = Node<'float'>;
 type V3 = Node<'vec3'>;
 
-/** Colour of glowing fire at `heat` (1 dull red .. 6 white-yellow), already scaled by it: linear radiance. */
+/** Color of glowing fire at `heat` (1 dull red .. 6 white-yellow), already scaled by it: linear radiance. */
 const fireRamp = (heat: F): V3 => {
   const k = clamp(heat.mul(0.22), 0, 1);
   return mix(vec3(0.9, 0.16, 0.02), vec3(1, 0.62, 0.22), k).mul(heat);

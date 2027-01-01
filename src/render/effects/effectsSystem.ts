@@ -5,8 +5,8 @@
  * ground impacts and crash fires, and bombs: falling bombs, bursts sized by the charge and
  * the craters they leave (bombEffects.ts). Fires light what is around them (fireLights.ts).
  *
- * Colours: smoke colours are linear albedos, lit in the shader by the sun, the sky and the fires (particles.ts);
- * flame colours are linear radiance, well above 1 at the core, so that the glow on High and Ultra catches them.
+ * Colors: smoke colors are linear albedos, lit in the shader by the sun, the sky and the fires (particles.ts);
+ * flame colors are linear radiance, well above 1 at the core, so that the glow on High and Ultra catches them.
  */
 import { Color, Group, Vector3, type Camera } from 'three';
 import type { BombView, BulletView, WorldQuery } from '../../core/interfaces';
@@ -61,7 +61,7 @@ const FLAME_CORE: RGB = [4.2, 2.2, 0.75];
 const FLAME: RGB = [2.6, 0.95, 0.2];
 const FLAME_LICK: RGB = [1.5, 0.42, 0.07];
 const FIRE_LIGHT: RGB = [1, 0.55, 0.22];
-/** Metres flown between the puffs of a damage trail: close enough for the smoke to read as one rope from 800 m. */
+/** Meters flown between the puffs of a damage trail: close enough for the smoke to read as one rope from 800 m. */
 export const TRAIL_SPACING = { fire: 2.4, smoke: 2.25 };
 
 /**
@@ -123,7 +123,7 @@ export class EffectsSystem {
     this.smoke = new ParticlePool(Math.round(maxParticles * 0.7), false, po);
     this.glow = new ParticlePool(Math.round(maxParticles * 0.3), true, po);
     this.fireLights = new FireLights(opts.fireLights ?? 0, this.lighting);
-    this.group.add(this.smoke.mesh, this.glow.mesh, this.tracers.mesh, this.bombs.group, this.fireLights.group);
+    this.group.add(this.smoke.mesh, this.glow.mesh, this.tracers.mesh, this.bombs.group);
     this.bombs.onBurst = (e, gy, water) => this.bombBurst(e.position.x, gy, e.position.z, e.explosiveKg, water);
     this.bombs.isWater = (x, z) => {
       const lu = landUseAt(x, z, this.date);
