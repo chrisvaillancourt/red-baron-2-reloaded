@@ -148,7 +148,6 @@ export class PostFx {
   private built: {
     renderer: WebGPURenderer;
     scene: Scene;
-    camera: Camera;
     overlay: PostOverlay | null;
     passes: ReturnType<typeof pass>[];
   } | null = null;
@@ -196,8 +195,12 @@ export class PostFx {
 
   private pipelineFor(renderer: WebGPURenderer, scene: Scene, camera: Camera): RenderPipeline {
     const b = this.built;
-    if (this.pipeline && b && b.renderer === renderer && b.scene === scene && b.camera === camera && b.overlay === this.overlay)
+    if (this.pipeline && b && b.renderer === renderer && b.scene === scene && b.overlay === this.overlay) {
+      // Another camera on the same scene (a replay's views, photo mode): the pass looks through it. A new pass would
+      // build every shader in view again, in a frame of the flight.
+      b.passes[0].camera = camera;
       return this.pipeline;
+    }
     this.pipeline?.dispose();
     const encoded = (s: Scene, c: Camera) => Object.assign(pass(s, c), { contextNode: encodedOutput() });
     const passes = [encoded(scene, camera)];
@@ -224,7 +227,7 @@ export class PostFx {
     const pipeline = new RenderPipeline(renderer, vec4(this.options.effects ? gradeNode(shown, this.u) : shown, 1));
     pipeline.outputColorTransform = false;
     this.pipeline = pipeline;
-    this.built = { renderer, scene, camera, overlay: this.overlay, passes };
+    this.built = { renderer, scene, overlay: this.overlay, passes };
     return pipeline;
   }
 
