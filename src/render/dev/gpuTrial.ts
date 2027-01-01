@@ -263,7 +263,7 @@ const frameMs: number[] = [];
 const renderMs: number[] = [];
 let started = false;
 /** Texels painted, all levels, and GPU-inclusive ms of the painting in the last update (when timed). */
-let paintLast = { texels: 0, tiles: 0, ms: 0 };
+let paintLast = { texels: 0, tiles: 0, ms: 0, cpuMs: 0 };
 function update(budget?: number): void {
   const cam = camera.position;
   terrain.update(camera);
@@ -271,8 +271,9 @@ function update(budget?: number): void {
     camera.updateMatrixWorld();
     const t0 = performance.now();
     painted.update(renderer, camera, terrain.group, budget);
+    const cpuMs = performance.now() - t0;
     const st = painted.stats();
-    paintLast = { texels: st.texels, tiles: st.tiles, ms: performance.now() - t0 };
+    paintLast = { texels: st.texels, tiles: st.tiles, ms: cpuMs, cpuMs };
   }
   terrainMaterial.update(clock.time, camera, renderer.domElement.height);
   sun.position.copy(cam).addScaledVector(sunDirection, 2000);
@@ -407,7 +408,7 @@ const trial = {
     clock.time += 1 / 60;
     draw(true);
     await gpuDone();
-    return { paintMs: +paintMs.toFixed(2), ...(painted ? painted.stats() : {}) };
+    return { paintMs: +paintMs.toFixed(2), cpuMs: +paintLast.cpuMs.toFixed(3), ...(painted ? painted.stats() : {}) };
   },
   /**
    * A still for comparing pictures: rendering paused, the camera placed, everything loaded and painted, and the
