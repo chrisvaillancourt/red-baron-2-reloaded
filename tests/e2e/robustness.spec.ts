@@ -224,6 +224,7 @@ test('Airfield Defense losing its device while it loads ends the battery, not a 
       r.compileAsync = (...a) => {
         r.compileAsync = compile;
         const p = compile(...a);
+        (window as { __lostInLoad?: boolean }).__lostInLoad = true;
         const ext = r.backend.gl?.getExtension('WEBGL_lose_context');
         if (ext) ext.loseContext();
         else {
@@ -236,6 +237,8 @@ test('Airfield Defense losing its device while it loads ends the battery, not a 
   });
   await page.getByRole('button', { name: /Airfield Defense/ }).click();
   await page.locator('[data-screen="defense-briefing"]:not(.leaving)').getByRole('button', { name: 'Man the guns', exact: true }).click();
+  await page.waitForFunction(() => (window as { __lostInLoad?: boolean }).__lostInLoad === true, undefined, { timeout: 60_000 });
+  // The battery goes away, with its canvas; at the reviewed commit it stayed, 'ready' over a black picture.
   await page.waitForFunction(() => !document.querySelector('.rb-defense, .defense-canvas'), undefined, { timeout: 60_000 });
   await expect(page.getByText('Battery ready. Man the guns.')).toHaveCount(0);
 });
