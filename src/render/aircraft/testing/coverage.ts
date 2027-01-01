@@ -10,7 +10,7 @@ import type { DistantShape } from '../distant';
  * Left out of the distant version on purpose: too thin or small to see at its size. This is a copy of `LEFT_OUT` in
  * distant.ts and must stay one: shared, a part left out there by mistake would be missing here too, and no check would see it.
  */
-const SMALL_PARTS = /^(Gauge_|Wires|Guns|Gun_|Muzzle_|Pilot|Gunner|PropBlades|Bomb|Fixed_|\w*Detail)/;
+const SMALL_PARTS = /^(Gauge_|Wires|Guns|Gun_|Muzzle_|Pilot|Gunner|PropBlades|Bomb|Fixed_|\w*Detail(_\d+)?$)/;
 /** What the detailed model draws on both sides (aircraftVisual.ts: these liveries, and the shared leather). */
 const DETAILED_BOTH_SIDES = new Set(['Livery_Fuselage', 'Livery_Tail', 'Livery_Cowling', 'Leather']);
 

@@ -161,6 +161,8 @@ function sharedMaterials(finish: SurfaceFinish): Record<string, Material> {
         metalness: 0.3,
         transparent: true,
         opacity: 0.3,
+        // Most see-through things are drawn after the windscreen (by render order), and must still show behind it.
+        depthWrite: false,
         name: 'Glass',
       }),
       Bomb: new MeshStandardMaterial({ color: 0x55583f, metalness: 0.35, roughness: 0.55, name: 'Bomb' }),
@@ -620,7 +622,7 @@ class AircraftVisualImpl implements AircraftVisual {
         return sm[n] ?? m;
       };
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
-      mesh.castShadow = true;
+      mesh.castShadow = (mesh.material as Material).name !== 'Glass';
       mesh.receiveShadow = true;
       const zm = this.zoneMeshes.get(zone) ?? [];
       if (takesHoles(mesh)) zm.push(mesh);
