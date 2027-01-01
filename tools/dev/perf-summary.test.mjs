@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { judgeCounts, judgeFlight, parseView, summarizeFlight } from '../playtest/perf-summary.mjs';
+import { VIEWS } from '../playtest/perf-page.mjs';
+import {
+  differs,
+  formatLayers,
+  judgeCounts,
+  judgeFlight,
+  layerRows,
+  parseOptions,
+  parseView,
+  quantile,
+  summarizeFlight,
+  summarizeTimes,
+} from '../playtest/perf-summary.mjs';
 
 const MB = 1024 * 1024;
 /** 60 Hz frames of 2 ms work, allocating 0.5 MB each. */
@@ -101,4 +113,105 @@ test('counts fail over their limit, and a missing view or limit is an error', ()
   assert.match(judgeCounts({ cockpit: { drawCalls: 0, triangles: 900 } }, limits).join(), /only 0 drawCalls/);
   assert.throws(() => judgeCounts({}, limits), /cockpit/);
   assert.throws(() => judgeCounts({ cockpit: { drawCalls: 1, triangles: 1 }, chase: { drawCalls: 1, triangles: 1 } }, limits), /chase/);
+});
+
+test('takes medians and quartiles between samples, in any order', () => {
+  assert.equal(quantile([3, 1, 2], 0.5), 2);
+  assert.equal(quantile([4, 1, 3, 2], 0.5), 2.5);
+  assert.deepEqual(summarizeTimes([5, 1, 2, 3, 4]), { ms: 3, low: 2, high: 4 });
+  assert.throws(() => quantile([], 0.5), /Nothing/);
+});
+
+test('trusts a difference only when the two spreads do not overlap', () => {
+  const t = (ms, half) => ({ ms, low: ms - half, high: ms + half });
+  assert.equal(differs(t(4.4, 0.02), t(4.3, 0.02)), true);
+  assert.equal(differs(t(4.3, 0.02), t(4.4, 0.02)), true);
+  assert.equal(differs(t(4.4, 0.06), t(4.35, 0.02)), false);
+});
+
+/** Timings spread evenly ±0.02 around `ms`, as batches would give. */
+const around = (ms) => [ms - 0.02, ms - 0.01, ms, ms + 0.01, ms + 0.02];
+const variant = (full, tiny, main, drawCalls = 600, triangles = 1e6) => ({
+  full: around(full),
+  tiny: around(tiny),
+  mainMs: around(main),
+  counts: { drawCalls, triangles },
+});
+
+test('says what leaving each part out saves, and which savings are noise', () => {
+  const rows = layerRows({
+    everything: variant(4.4, 1.5, 1.8),
+    ground: variant(1.7, 1.1, 1.5, 500, 8e5),
+    effects: variant(4.39, 1.5, 1.8),
+    aircraft: variant(4.9, 1.4, 1.1, 220),
+  });
+  assert.deepEqual(
+    rows.map((r) => r.part),
+    ['everything', 'ground', 'effects', 'aircraft'],
+  );
+  assert.deepEqual(rows[0].full, { ms: 4.4, spread: 0.02 });
+  assert.deepEqual(rows[1].full, { ms: 1.7, spread: 0.02, saves: 2.7, trusted: true });
+  assert.equal(rows[1].drawCalls, 500);
+  assert.equal(rows[2].full.trusted, false); // 0.01 inside the noise
+  // A part that hides others (the cockpit hides the ground) can cost less than what it covers.
+  assert.deepEqual(rows[3].full, { ms: 4.9, spread: 0.02, saves: -0.5, trusted: true });
+  assert.deepEqual(rows[3].main, { ms: 1.1, spread: 0.02, saves: 0.7, trusted: true });
+  assert.throws(() => layerRows({ ground: variant(1, 1, 1) }), /everything/);
+});
+
+test('prints a row for each part, marks untrusted savings and warns of a wide spread', () => {
+  const quiet = layerRows({ everything: variant(4.4, 1.5, 1.8), effects: variant(4.39, 1.5, 1.8) });
+  const lines = formatLayers({ name: 'woods', graphics: 'high', drawn: '2268x1290', slow: 1 }, quiet);
+  assert.match(lines[0], /^woods: high, 2268x1290 pixels; 4.4 ms a drawing, 600 draw calls, 1,000,000 triangles$/);
+  assert.match(
+    lines.find((l) => l.startsWith('effects')),
+    /0\.01\?/,
+  );
+  assert.ok(!lines.some((l) => /WARNING/.test(l)));
+  const noisy = layerRows({
+    everything: { ...variant(4, 1.5, 1.8), full: [3.5, 3.7, 4, 4.3, 4.5] },
+    effects: variant(4, 1.5, 1.8),
+  });
+  const warned = formatLayers({ name: 'fight', graphics: 'low', drawn: '1512x860', slow: 6, isolated: false }, noisy);
+  assert.match(warned[0], /main thread slowed 6x/);
+  assert.match(warned.join('\n'), /spread of the whole is 15% of its median/);
+  assert.match(warned.join('\n'), /clock reads only to 0.1 ms/);
+});
+
+test('fills in each mode defaults and refuses options for another mode', () => {
+  const flight = parseOptions('flight', {}, VIEWS);
+  assert.deepEqual(flight.view, { width: 1280, height: 720, pixelRatio: 1 });
+  assert.equal(flight.seconds, 60);
+  assert.equal(flight.runs, 2);
+  assert.equal(flight.graphics, 'high');
+  const layers = parseOptions('layers', {}, VIEWS);
+  assert.deepEqual(layers.view, { width: 1512, height: 860, pixelRatio: 1.5 });
+  assert.deepEqual(layers.views, VIEWS);
+  assert.equal(layers.slow, 1);
+  assert.ok(VIEWS.includes('woods'));
+  const picked = parseOptions('layers', { views: 'woods, low', slow: '6', graphics: 'low', 'pixel-ratio': '2' }, VIEWS);
+  assert.deepEqual(picked.views, ['woods', 'low']);
+  assert.equal(picked.slow, 6);
+  assert.deepEqual(picked.view, { width: 1512, height: 860, pixelRatio: 2 });
+  assert.deepEqual(parseOptions('counts', { update: true }, VIEWS).view, { width: 1280, height: 720, pixelRatio: 1 });
+  for (const [mode, o, why] of [
+    ['cruise', {}, /unknown mode/],
+    [undefined, {}, /unknown mode/],
+    ['counts', { size: '1512x860' }, /--size is for flight and layers/],
+    ['layers', { update: true }, /--update is for counts/],
+    ['counts', { views: 'low' }, /--views is for layers/],
+    ['flight', { slow: '6' }, /--slow is for layers/],
+    ['layers', { trace: 'x' }, /--trace is for flight/],
+    ['layers', { views: 'woods,woods' }, /each once/],
+    ['layers', { views: 'forest' }, /--views takes/],
+    ['layers', { views: '' }, /--views takes/],
+    ['layers', { slow: '0.5' }, /--slow/],
+    ['layers', { graphics: 'epic' }, /--graphics/],
+    ['flight', { seconds: '2' }, /--seconds/],
+    ['flight', { runs: '1.5' }, /--runs/],
+    ['layers', { size: '1512' }, /--size/],
+  ]) {
+    assert.match(parseOptions(mode, o, VIEWS).error ?? '', why, `${mode} ${JSON.stringify(o)}`);
+  }
+  assert.equal(parseOptions('flight', { headed: false }, VIEWS).error, undefined);
 });

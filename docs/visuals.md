@@ -123,9 +123,8 @@ and Ultra first. Low keeps today's look, so the sprite clouds and today's ground
 On today's renderer and on `main`. Only how the scene is arranged changes, not its shaders, so the work should carry over to the new renderer. Nothing should
 look different.
 
-1. **`pnpm perf:layers`:** turn the measurement above into a tool, so that each later step shows what it costs. Add a low view
-   beside woods to `perf:counts`, whose five cameras all miss the heavy case. How it waits for the graphics card is specific to WebGL and
-   gets a second version in step 2.
+1. **Done: `pnpm perf:layers`** turns the measurement above into a tool, so that each later step shows what it costs. `perf:counts` has a
+   sixth camera, low beside woods, because the other five miss the heavy case ([how to use them](ARCHITECTURE.md#performance-checks)).
 2. **Scenery batches:** one shared way to draw anything placed in large numbers. A layer hands over each cell of trees once, and it is uploaded
    once. Each view, whether the camera or a shadow map, then draws only the cells it can see, and distant cells use simpler shapes.
    Trees first, because they are the costly ones. Towns already work nearly this way and join when their shadows need it. The same batches
@@ -141,8 +140,8 @@ Done when `perf:layers` shows the gains, and the fixed-camera pictures match.
 
 Nothing here should look different. It is the riskiest step.
 
-1. **Make the checks able to fail.** The leak test's graphics probe and the stutter check's shader probe watch only WebGL, and the
-   new renderer counts draw calls in a different field. Fix these before relying on them, on `main`.
+1. **Done: make the checks able to fail.** The leak test and the stutter check watched only WebGL. Both now see WebGPU too, and fail if they
+   saw no graphics at all.
 2. **Trial, before any large rewrite.** Build a small scene on the new renderer with what could sink the port: real trees and towns, a
    piece of terrain, shadows, a see-through batch, high dynamic range with tone mapping at the end, and depth from the cockpit to
    the horizon. Run it on WebGPU, on the fallback, and on the owner's iPhone. Draw the terrain both ways, calculated for every pixel and read

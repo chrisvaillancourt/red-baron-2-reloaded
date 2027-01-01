@@ -16,8 +16,14 @@
 //     of machine speed, so it also works in a cloud session. After an intended increase, --update rewrites
 //     that preset's limits to 5% over what it measured; say why in the commit.
 //
-// Both: [--graphics low|medium|high|ultra] [--json <file>] [--shots <dir>]
-// Exit 0 = within tools/playtest/perf-limits.json, 1 = over a limit, 2 = could not measure.
+//   pnpm perf:layers [--views woods,low] [--slow 6]
+//     Hold the same fight still and say what each part of the scene costs to draw, from the same
+//     cameras. Draws in bursts, waiting for the GPU once a burst, and alternates "everything" with
+//     "everything but one part". Default size 1512x860 at 1.5, a real window. Needs a real GPU and
+//     a quiet machine. --slow slows the main thread that many times, to stand in for a weak processor.
+//
+// All: [--graphics low|medium|high|ultra] [--json <file>] [--shots <dir>]
+// Exit 0 = within tools/playtest/perf-limits.json (layers has no limits), 1 = over a limit, 2 = could not measure.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,12 +32,16 @@ import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 import { automationLaunchOptions, disableGamepads, waitForFlightReady } from './browser-automation.mjs';
 import { busyThreads, readTrace, START_MARK, startTrace } from './chrome-trace.mjs';
-import { judgeCounts, judgeFlight, parseView, PAUSE_MS, summarizeFlight } from './perf-summary.mjs';
+import { graphicsProbe } from './graphics-probe.mjs';
+import { measureLayers as drawLayers, settleView, VIEWS, WOODS } from './perf-page.mjs';
+import { formatLayers, judgeCounts, judgeFlight, layerRows, parseOptions, PAUSE_MS, summarizeFlight } from './perf-summary.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const LIMITS_FILE = new URL('./perf-limits.json', import.meta.url);
 const LIMITS = JSON.parse(readFileSync(LIMITS_FILE, 'utf8'));
 const SEED = 1917;
+// Trees and towns stream in a few a frame, so a view takes minutes to settle at 1 fps.
+const SETTLE_MS = 300_000;
 const FIGHT = {
   playerAircraft: 'sopwith_camel',
   enemyAircraft: 'fokker_dvii',
@@ -48,11 +58,11 @@ const FIGHT = {
 };
 
 /**
- * Runs in the page before the app: times every animation frame and names every shader linked.
+ * Runs in the page before the app, after `graphicsProbe`: times every animation frame and names the shaders built in it.
  * With `hold`, the flight is frozen before its first frame, so a slow machine sees the same scene.
  */
 function probe({ hold, startMark }) {
-  const p = (window.__perf = { on: false, start: 0, last: 0, frames: [], linked: [] });
+  const p = (window.__perf = { on: false, start: 0, last: 0, frames: [] });
   let current = null;
   if (hold) {
     let rb2;
@@ -63,7 +73,7 @@ function probe({ hold, startMark }) {
         rb2 = v;
         if (!v?.session) return;
         v.session.freeze(true);
-        p.linked.length = 0; // the loading screen's own
+        window.__graphics.take(); // the loading screen's own
         p.on = true;
       },
     });
@@ -72,7 +82,7 @@ function probe({ hold, startMark }) {
   window.requestAnimationFrame = (callback) =>
     raf((ts) => {
       if (!p.on) {
-        p.linked.length = 0;
+        window.__graphics.take();
         return callback(ts);
       }
       if (current?.ts !== ts) {
@@ -90,22 +100,28 @@ function probe({ hold, startMark }) {
       } finally {
         current.work += performance.now() - t0;
         current.heap = performance.memory.usedJSHeapSize; // Chrome only; throws elsewhere rather than reading 0
-        current.shaders.push(...p.linked.splice(0));
+        current.shaders.push(...window.__graphics.take());
       }
     });
-  const proto = WebGL2RenderingContext.prototype;
-  const link = proto.linkProgram;
-  proto.linkProgram = function (program) {
-    const source = (this.getAttachedShaders(program) ?? []).map((s) => this.getShaderSource(s) ?? '').join('\n');
-    const define = (key) => new RegExp(`#define ${key} (\\S+)`).exec(source)?.[1];
-    p.linked.push(define('SHADER_NAME') ?? define('SHADER_TYPE') ?? 'unnamed');
-    return link.call(this, program);
-  };
+}
+
+/**
+ * A probe that saw no graphics device, or no shader built while loading, would report no shader
+ * compiles whatever the game did: that is "could not measure", never a pass.
+ */
+function assertProbeSaw({ devices, shadersBuilt }, shaders) {
+  const loading = shadersBuilt - shaders.length;
+  console.log(`graphics probe: ${devices.ever} devices made, ${loading} shaders built while loading`);
+  if (!devices.ever || !loading)
+    throw new Error(
+      `the graphics probe is blind (${devices.ever} devices, ${loading} shaders while loading): the game draws through something it does not wrap`,
+    );
 }
 
 async function startFight(browser, url, { graphics, view: { width, height, pixelRatio } }, hold = false) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: pixelRatio });
   await disableGamepads(context);
+  await context.addInitScript(graphicsProbe);
   await context.addInitScript(probe, { hold, startMark: START_MARK });
   const page = await context.newPage();
   const errors = [];
@@ -157,14 +173,19 @@ async function measureFlight(browser, url, { seconds, graphics, view, shoot, tra
       await page.waitForTimeout(Math.min(2500, Math.max(0, end - Date.now())));
       if (i % 2) await page.evaluate((v) => window.__rb2.session?.command(v), views[(i >> 1) % views.length]);
     }
-    const { frames, began, drawn } = await page.evaluate(() => {
+    const { frames, began, drawn, seen } = await page.evaluate(() => {
       const p = window.__perf;
       p.on = false;
       const canvas = window.__rb2render?.renderer.domElement;
-      return { frames: p.frames, began: performance.timeOrigin + p.start, drawn: canvas && `${canvas.width}x${canvas.height}` };
+      const drawn = canvas && `${canvas.width}x${canvas.height}`;
+      return { frames: p.frames, began: performance.timeOrigin + p.start, drawn, seen: window.__graphics.snapshot() };
     });
     const recording = await trace?.stop();
     await assertStillFlying(page, errors);
+    assertProbeSaw(
+      seen,
+      frames.flatMap((f) => f.shaders),
+    );
     await shoot?.(page, 'end');
     return { summary: { drawn, ...summarizeFlight(frames) }, began, recording };
   } finally {
@@ -175,53 +196,19 @@ async function measureFlight(browser, url, { seconds, graphics, view, shoot, tra
 async function measureCounts(browser, url, { graphics, view, shoot }) {
   const { context, page, errors } = await startFight(browser, url, { graphics, view }, true);
   try {
-    if (shoot) await page.exposeFunction('__shoot', (name) => shoot(page, name));
-    const views = await page.evaluate(async () => {
+    const views = {};
+    for (const name of VIEWS) {
+      views[name] = await page.evaluate(settleView, { name, woods: WOODS, timeoutMs: SETTLE_MS });
+      await shoot?.(page, name);
+    }
+    await page.evaluate(async () => {
       const session = window.__rb2.session;
       const world = window.__rb2render;
       const V = session.player.state.position.constructor;
       const Q = session.player.state.orientation;
       const at = session.player.state.position.clone();
       const from = (x, y, z) => new V(x, y, z).applyQuaternion(Q).add(at);
-      const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
-      const cameras = {
-        cockpit: null,
-        chase: [from(0, 6, 28), from(0, 0, -60)],
-        fight: [from(60, 40, 160), from(0, 0, -900)],
-        down: [from(0, -10, -40), from(0, 0, -700).setY(0)], // clear of the player's own aircraft
-        low: [
-          from(0, 0, 0).setY(session.world.groundHeightAt(at.x, at.z) + 60),
-          from(0, 0, -900).setY(session.world.groundHeightAt(at.x, at.z) + 20),
-        ],
-      };
-      const out = {};
-      for (const [name, cam] of Object.entries(cameras)) {
-        session.command(cam ? 'viewChase' : 'viewCockpit');
-        world.debugCameraHook =
-          cam &&
-          ((c) => {
-            c.position.copy(cam[0]);
-            c.up.set(0, 1, 0);
-            c.lookAt(cam[1]);
-          });
-        // Settled: nothing left to stream in, and the same counts three frames running.
-        let same = 0;
-        let last = '';
-        const t0 = performance.now();
-        while (same < 3) {
-          // Trees and towns stream in a few a frame, so this takes minutes at 1 fps.
-          if (performance.now() - t0 > 300_000) throw new Error(`View "${name}" never settled.`);
-          await frame();
-          const s = world.stats();
-          const now = `${s.drawCalls}/${s.triangles}`;
-          const idle = s.terrainPending === 0 && world.trees.pendingCount === 0 && world.towns.pendingCount === 0;
-          same = idle && now === last ? same + 1 : 0;
-          last = now;
-          out[name] = { drawCalls: s.drawCalls, triangles: s.triangles };
-        }
-        await window.__shoot?.(name);
-      }
-      // Every effect a fight can start, in view of the last camera.
+      // Every effect a fight can start, in view of the player.
       world.debugCameraHook = null;
       session.command('viewChase');
       session.freeze(false);
@@ -234,7 +221,6 @@ async function measureCounts(browser, url, { graphics, view, shoot }) {
       world.effects.flak(p, true);
       world.effects.explosion(p, 3, false);
       world.effects.bombBurst(ground.x, ground.y, ground.z, 50, false);
-      return out;
     });
     const drawMore = async (n) => {
       const drawn = await page.evaluate(() => window.__perf.frames.length);
@@ -247,9 +233,38 @@ async function measureCounts(browser, url, { graphics, view, shoot }) {
     await page.evaluate(() => window.__rb2.session.command('viewCockpit'));
     await drawMore(6);
     await assertStillFlying(page, errors);
-    const shaders = await page.evaluate(() => window.__perf.frames.flatMap((f) => f.shaders));
+    const { shaders, seen } = await page.evaluate(() => ({
+      shaders: window.__perf.frames.flatMap((f) => f.shaders),
+      seen: window.__graphics.snapshot(),
+    }));
+    assertProbeSaw(seen, shaders);
     await shoot?.(page, 'effects');
     return { views, shaders };
+  } finally {
+    await context.close();
+  }
+}
+
+async function measureLayers(browser, url, { graphics, view, views, slow, shoot }) {
+  const { context, page, errors } = await startFight(browser, url, { graphics, view }, true);
+  try {
+    const cdp = slow > 1 ? await context.newCDPSession(page) : null;
+    const out = {};
+    for (const name of views) {
+      const counted = await page.evaluate(settleView, { name, woods: WOODS, timeoutMs: SETTLE_MS });
+      await shoot?.(page, name);
+      await cdp?.send('Emulation.setCPUThrottlingRate', { rate: slow });
+      try {
+        const m = await page.evaluate(drawLayers, { batches: 7, perBatch: 24, singles: 10, tinyRatio: 0.05 });
+        out[name] = { drawn: m.drawn, isolated: m.isolated, counted, rows: layerRows(m.variants) };
+      } finally {
+        await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+      }
+      await assertStillFlying(page, errors);
+      console.log(formatLayers({ name, graphics, slow, ...out[name] }, out[name].rows).join('\n'));
+      console.log('');
+    }
+    return out;
   } finally {
     await context.close();
   }
@@ -286,43 +301,36 @@ function explainGaps(s, began, recording) {
   }
 }
 
-const {
-  values: o,
-  positionals: [mode],
-} = parseArgs({
-  allowPositionals: true,
-  options: {
-    seconds: { type: 'string', default: '60' },
-    runs: { type: 'string', default: '2' },
-    graphics: { type: 'string', default: 'high' },
-    json: { type: 'string' },
-    shots: { type: 'string' },
-    trace: { type: 'string' },
-    headed: { type: 'boolean', default: false },
-    size: { type: 'string', default: '1280x720' },
-    'pixel-ratio': { type: 'string', default: '1' },
-    update: { type: 'boolean', default: false },
-  },
-});
-const seconds = Number(o.seconds);
-const runs = Number(o.runs);
-const view = parseView(o.size, o['pixel-ratio']);
-const sized = o.size !== '1280x720' || o['pixel-ratio'] !== '1';
-if (
-  !view ||
-  (sized && mode !== 'flight') ||
-  !['flight', 'counts'].includes(mode) ||
-  (o.update && mode !== 'counts') ||
-  ((o.trace || o.headed) && mode !== 'flight') ||
-  !(seconds >= 5) ||
-  !(runs >= 1) ||
-  !['low', 'medium', 'high', 'ultra'].includes(o.graphics)
-) {
-  console.error(
-    'Usage: perf-check.mjs flight|counts [--seconds 60] [--runs 2] [--graphics low|medium|high|ultra] [--json <file>] [--shots <dir>] [--trace <dir>] [--headed] [--size 1512x860] [--pixel-ratio 1.5] [--update]',
-  );
+const USAGE =
+  'Usage: perf-check.mjs flight|counts|layers [--seconds 60] [--runs 2] [--graphics low|medium|high|ultra] [--json <file>] [--shots <dir>] [--trace <dir>] [--headed] [--size 1512x860] [--pixel-ratio 1.5] [--update] [--views woods,low] [--slow 6]';
+let o;
+try {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      seconds: { type: 'string' },
+      runs: { type: 'string' },
+      graphics: { type: 'string' },
+      json: { type: 'string' },
+      shots: { type: 'string' },
+      trace: { type: 'string' },
+      headed: { type: 'boolean' },
+      size: { type: 'string' },
+      'pixel-ratio': { type: 'string' },
+      update: { type: 'boolean' },
+      views: { type: 'string' },
+      slow: { type: 'string' },
+    },
+  });
+  o = positionals.length > 1 ? { error: 'one mode only' } : parseOptions(positionals[0], values, VIEWS);
+} catch (e) {
+  o = { error: e.message };
+}
+if (o.error) {
+  console.error(`${o.error}\n${USAGE}`);
   process.exit(2);
 }
+const { mode, seconds, runs, view } = o;
 
 const shoot = o.shots && ((page, name) => page.screenshot({ path: resolve(o.shots, `${mode}-${name}.png`) }));
 
@@ -333,7 +341,13 @@ let browser;
 let code = 2;
 try {
   // Port 0: any free port, so this never meets another checkout's server.
-  server = await createServer({ root: ROOT, logLevel: 'error', server: { port: 0, strictPort: false, host: '127.0.0.1', hmr: false } });
+  // Layers times single drawings: an isolated page's clock reads in microseconds, not tenths of a millisecond.
+  const headers = mode === 'layers' ? { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' } : {};
+  server = await createServer({
+    root: ROOT,
+    logLevel: 'error',
+    server: { port: 0, strictPort: false, host: '127.0.0.1', hmr: false, headers },
+  });
   await server.listen();
   const url = `http://127.0.0.1:${server.httpServer.address().port}/`;
   // Playwright mutes only a headless browser.
@@ -356,6 +370,9 @@ try {
       if (!failures.length) break;
       console.log(`  over: ${failures.join('; ')}`);
     }
+  } else if (mode === 'layers') {
+    report.views = await measureLayers(browser, url, { graphics: o.graphics, view, views: o.views, slow: o.slow, shoot });
+    report.slow = o.slow;
   } else {
     const c = await measureCounts(browser, url, { graphics: o.graphics, view, shoot });
     report.runs.push(c);

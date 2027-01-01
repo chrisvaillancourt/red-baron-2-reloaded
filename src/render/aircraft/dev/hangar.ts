@@ -29,6 +29,7 @@ import type { AircraftEntity, AircraftId, CrewStationId, DamageZone, GraphicsQua
 import { AIRCRAFT_LIST, getAircraft } from '../../../data/aircraft';
 import { composeLivery } from '../../../data/liveries';
 import { createAircraftVisual, type AircraftVisualExt } from '../aircraftVisual';
+import { drawCalls } from '../../drawCalls';
 import { defaultLivery } from '../livery';
 import { SAMPLE_LIVERIES } from './liveries';
 
@@ -409,7 +410,7 @@ window.__hangar = {
   stats: () => ({
     quality: visual?.object.userData.graphicsQuality ?? state.quality,
     animationTime: state.animationTime,
-    calls: renderer.info.render.calls,
+    calls: drawCalls(renderer),
     triangles: renderer.info.render.triangles,
     eyes: visual ? Object.fromEntries([...visual.stationEyes].map(([k, v]) => [k, v.toArray().map((x) => +x.toFixed(2))])) : {},
     camera: camera.position.toArray().map((x) => +x.toFixed(2)),

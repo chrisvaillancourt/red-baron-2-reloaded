@@ -1,10 +1,12 @@
+import { graphicsProbe, type GraphicsProbe } from '../../tools/playtest/graphics-probe.mjs';
 import { expect, FLIGHT_READY_TIMEOUT_MS, test, waitFlightTime, waitForFlightReady, type CDPSession, type Page } from './fixtures';
 
 /**
  * Long-session soak (gated: E2E_SOAK=1). Flies N consecutive flights in one
  * page, alternating quick and career missions, and checks that everything a
- * flight allocates is released when it ends: live WebGL contexts, workers,
- * rAF loops, DOM nodes, event listeners, JS heap and audio loops.
+ * flight allocates is released when it ends: live graphics devices (WebGL or
+ * WebGPU) and WebGPU memory, workers, rAF loops, DOM nodes, event listeners,
+ * JS heap and audio loops.
  *
  *   E2E_SOAK=1 E2E_PORT=5323 pnpm e2e tests/e2e/soak.spec.ts
  *   E2E_SOAK_FLIGHTS=20 (default 20)
@@ -16,26 +18,13 @@ test.setTimeout(60_000 + FLIGHTS * (FLIGHT_READY_TIMEOUT_MS + 45_000));
 
 type Win = Window & {
   __result?: unknown;
-  __probe: { liveContexts: number; totalContexts: number; rafPerSec(): Promise<number>; liveAudioSources: number };
+  __probe: { rafPerSec(): Promise<number>; liveAudioSources: number };
+  __graphics: GraphicsProbe;
 };
 
-/** Instrument the page before any app code runs. */
+/** Instrument the page before any app code runs (graphics: `graphicsProbe`, installed first). */
 const PROBE = () => {
   const w = window as unknown as Win;
-  const live = new Set<WeakRef<WebGLRenderingContext | WebGL2RenderingContext>>();
-  let total = 0;
-  const origGet = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, id: string, o?: unknown) => RenderingContext | null;
-  HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, id: string, o?: unknown) {
-    const ctx = origGet.call(this, id, o);
-    const tagged = this as unknown as { __probed?: boolean };
-    if (ctx && (id === 'webgl2' || id === 'webgl') && !tagged.__probed) {
-      // Weak: the probe must not keep contexts (or their canvases) alive itself.
-      tagged.__probed = true;
-      live.add(new WeakRef(ctx as WebGL2RenderingContext));
-      total++;
-    }
-    return ctx;
-  } as typeof HTMLCanvasElement.prototype.getContext;
   // Live audio sources: started and not yet ended. A loop that is never stopped stays live forever.
   let liveSources = 0;
   const src = window.AudioScheduledSourceNode?.prototype;
@@ -58,19 +47,6 @@ const PROBE = () => {
     return origRaf(cb);
   };
   w.__probe = {
-    get liveContexts() {
-      // Contexts still reachable (not garbage-collected) and not lost.
-      let n = 0;
-      for (const r of live) {
-        const c = r.deref();
-        if (c && !c.isContextLost()) n++;
-        else live.delete(r);
-      }
-      return n;
-    },
-    get totalContexts() {
-      return total;
-    },
     get liveAudioSources() {
       return liveSources;
     },
@@ -88,7 +64,12 @@ interface Sample {
   nodes: number;
   listeners: number;
   workers: number;
-  liveContexts: number;
+  /** Graphics devices (WebGL contexts or WebGPU devices) still live, and made since the page opened. */
+  liveDevices: number;
+  devicesEver: number;
+  shadersBuilt: number;
+  /** Held in WebGPU buffers and textures; always 0 on WebGL. */
+  gpuMB: number;
   rafPerSec: number;
   liveAudioSources: number;
 }
@@ -104,7 +85,7 @@ async function sample(page: Page, cdp: CDPSession, flight: number): Promise<Samp
     window.__rb2!.services!.audio.playMusic('none');
     await new Promise((r) => setTimeout(r, 3000)); // let crossfades and note tails end
     const raf = await p.rafPerSec();
-    return { liveContexts: p.liveContexts, raf, liveAudio: p.liveAudioSources };
+    return { graphics: (window as unknown as Win).__graphics.snapshot(), raf, liveAudio: p.liveAudioSources };
   });
   return {
     flight,
@@ -112,7 +93,10 @@ async function sample(page: Page, cdp: CDPSession, flight: number): Promise<Samp
     nodes: m('Nodes'),
     listeners: m('JSEventListeners'),
     workers: page.workers().length,
-    liveContexts: probe.liveContexts,
+    liveDevices: probe.graphics.devices.live,
+    devicesEver: probe.graphics.devices.ever,
+    shadersBuilt: probe.graphics.shadersBuilt,
+    gpuMB: Math.round((probe.graphics.gpuBytes / 1048576) * 10) / 10,
     rafPerSec: probe.raf,
     liveAudioSources: probe.liveAudio,
   };
@@ -184,6 +168,7 @@ test(`soak: ${FLIGHTS} consecutive flights release their resources`, async ({ pa
   page.on('console', (m) => {
     if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(m.text());
   });
+  await page.addInitScript(graphicsProbe);
   await page.addInitScript(PROBE);
   await page.goto('/');
   await page.waitForFunction(() => !!window.__rb2?.services, undefined, { timeout: 30_000 });
@@ -193,6 +178,10 @@ test(`soak: ${FLIGHTS} consecutive flights release their resources`, async ({ pa
   // Warm-up flight: module-level caches (aircraft templates, livery textures, shaders) fill once.
   await flyOnce(page, 0);
   const base = await sample(page, cdp, 0);
+  // A probe that saw no graphics would report no leaks whatever the game did.
+  const blind = 'the graphics probe is blind: the game draws through something it does not wrap';
+  expect(base.devicesEver, `no graphics device was made in the first flight; ${blind}`).toBeGreaterThan(0);
+  expect(base.shadersBuilt, `no shader was built in the first flight; ${blind}`).toBeGreaterThan(0);
   const samples: Sample[] = [base];
   for (let i = 1; i < FLIGHTS; i++) {
     await flyOnce(page, i);
@@ -202,9 +191,11 @@ test(`soak: ${FLIGHTS} consecutive flights release their resources`, async ({ pa
   const last = samples[samples.length - 1];
   const lastFive = samples.slice(-5);
 
-  // No flight leaves a live GL context, a worker or a rAF loop behind.
-  for (const s of samples) {
-    expect(s.liveContexts, `live WebGL contexts after flight ${s.flight}`).toBe(0);
+  // No flight leaves a live graphics device, WebGPU memory, a worker or a rAF loop behind.
+  for (const [i, s] of samples.entries()) {
+    if (i) expect(s.devicesEver, `no graphics device was made in flight ${s.flight}; ${blind}`).toBeGreaterThan(samples[i - 1].devicesEver);
+    expect(s.liveDevices, `live graphics devices after flight ${s.flight}`).toBe(0);
+    expect(s.gpuMB, `MB held in WebGPU buffers and textures after flight ${s.flight}`).toBeLessThanOrEqual(base.gpuMB + 16);
     expect(s.workers, `workers after flight ${s.flight}`).toBe(0);
     expect(s.rafPerSec, `rAF callbacks/s in menus after flight ${s.flight}`).toBeLessThanOrEqual(base.rafPerSec + 2);
     expect(s.liveAudioSources, `live audio sources (music off) after flight ${s.flight}`).toBeLessThanOrEqual(base.liveAudioSources + 2);
