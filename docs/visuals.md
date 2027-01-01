@@ -195,6 +195,13 @@ clouds hide an aircraft where `CloudField.transmittance` says they do, and the d
 
 ### 5. Shadows and shading
 
+**Done: sun shadows on High out to some 3.9 km from the far map's center across the sun's rays** (4.9 km on Ultra): the far map is 8 km
+square (10 km on Ultra) and fades out before its edge. A near map is drawn every frame and the far one, of still scenery, again only
+when needed. Woods, hedgerows, houses, garden hedges and fruit trees cast, near trees and hedges through simpler shapes, and bare winter
+crowns cast a thin, dappled shadow (D-150, [how it works](world.md)).
+
+Still to do: soft contact shading.
+
 Trees, houses and aircraft cast shadows out to several kilometers, with soft contact shading. Cloud shadows fall on aircraft
 (H-33) and dim only sunlight, so that firelight in step 7 still works. Which trees and houses are drawn, and how far, is decided
 together with step 6, in the scenery batches.
@@ -212,6 +219,13 @@ not texture assets: D-029 stands.
 Still to do: real tree shapes; snow on trees, and a muddy rim round the water in shell holes (H-75).
 
 ### 7. Fire and smoke
+
+**Done: smoke lit by the sun, fire lights, and flames drawn from a temperature ramp** (D-149). Flames are yellow-white at the root, orange
+in the body and dark red at the tips, and black smoke takes over inside the flame's tail. Burning debris trails small ragged flames and a
+short dark trail; a burning balloon's fire rolls up the envelope. Fire lights warm aircraft, smoke and ground near a fire.
+
+Still to do: a wreck's fire is small from 600 m, the fire light still puts a bright patch on the lower wing at midday, and a burning
+balloon's smoke is lit tan, not black (H-54).
 
 Thick smoke lit by the sun, fire that lights aircraft and ground, and larger, longer explosions.
 

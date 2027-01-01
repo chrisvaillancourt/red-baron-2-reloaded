@@ -2103,3 +2103,51 @@ Step 6 of the [visuals plan](docs/visuals.md#6-ground).
   rather than its height, so no line of dots marks where one level gives way to the next.
 - **Rejected:** snow as a live overlay every frame (it costs every pixel every frame, while painted costs only the new
   strips), and a rain field in the core Weather contract (a contract change; inferred from cloud instead).
+
+## D-149 — Flames are drawn over the scene from a temperature ramp
+
+Part of step 7 of the [visuals plan](docs/visuals.md#7-fire-and-smoke). Added flame strokes overlapped on the scene pass's stored curve
+(`src/render/post/sceneEncoding.ts`) and summed every channel to its ceiling: a white streak.
+
+- **A flame is a shape of the alpha particle pool** (`FLAME_SHAPE`), sorted with the smoke and drawn over what is behind it. Added blending
+  remains for flashes, embers and the flame tongues of an explosion (0.5 to 1 s). This needs no new material or pipeline, and a flame can't turn white however many puffs overlap.
+- **Its color comes from a temperature** through `flameRamp`, written in stored values, which are close to display values, and decoded to
+  light so the pass stores it nearly unchanged (its top, 1, comes back as 0.95): yellow-white at the heart, orange body, dark red tips. It looks the same at noon and at dusk. The
+  glow is the bloom's.
+- **The pool is sorted every frame.** It used to be sorted every third frame, and drawn unsorted whenever its count had changed, which is
+  most frames while something burns, so flame and smoke swapped places and popped. Each key packs the depth along the view and the
+  index into one number, so the typed array's own sort does it: about 0.07 ms a frame more with 4,000 particles. Depth, not distance:
+  a billboard lies parallel to the picture, so the deeper of two that overlap is behind, though it may be nearer the eye.
+- **Smoke takes over inside the flame's tail.** A trail's smoke fades in over 20 m of flight (`fadeIn`), not a twelfth of its life,
+  so no see-through gap lies between flame and smoke.
+- **A burning aircraft's flame grows with distance,** up to 1.7 times as wide and a third longer at 400 m, so a burning target reads as
+  burning at 200 to 400 m.
+- **Flames hide what is behind them,** where the old ones only brightened it, so a burning aircraft's flame trails behind its head (a
+  negative `stretch`): each puff starts at the fire and reaches back, not forward over the airframe. Stretched both ways, as first
+  built, the flames hid much of the aircraft from a pursuer behind and above it (at 60 m above and 150 m back, 54% of the paint's
+  contrast survived against 81% with the old flames, and 5% against 54% through the fuselage). Trailing, they hide less than the old
+  ones did. Fires can be blown out, so a pursuer must keep seeing the target: `burningTarget.dom.test.ts` renders the picture and
+  holds the contrast kept to within 10 points of the old flames', and the fuselage's to at least half of theirs. The AI and the sim
+  don't read flames or smoke. The smoke-cover check (`smokeCover.test.ts`) measures smoke alone, as a sum of opacities; the trail's smoke
+  is a little thinner than before, to pay for the smoke that now starts right behind the flame, so it measures 4% more than before step
+  7, within its 15%.
+- **In flight a flame leaves along the flight path and rises only as it ages.** From below, a pursuer's usual place, the flame
+  trailing back between him and the airframe lies over it, and more so the higher it rises: born rising (0.6 m/s, tongues 1.2 to
+  3 m/s), the flames kept 4 to 30% of the contrast 12 to 21 m below, against 18 to 46% with the old flames. Born nearly level (0 to 0.8 m/s of rise,
+  tongues 0.5 to 1.2 m/s more) and a puff every 1.3 m rather than 1 m (fewer deep along a pursuer's line of sight), they keep 15 to
+  47%: nowhere from 21 m below to 90 m above more than 4 points less than the old, and up to 10 points more from above. `burningTarget.dom.test.ts` checks 12 and 15 m below
+  too. A wreck's flames still stand up.
+- **A burning aircraft's fire light sits 7 m behind it and a little low, at power 50.** At 5 m back and 0.8 m up, at power 100, its
+  1/d² falloff bleached the upper wing white from 15 m.
+
+## D-150 — Towns cast flagged meshes; hedges and garden trees cast simple shapes
+
+Part of step 5 of the [visuals plan](docs/visuals.md#5-shadows-and-shading).
+
+- **The town layer is registered with the sun shadows as `'flagged'`.** Buildings set `castShadow`, so houses, barns, churches and ruins
+  cast in both maps. Lanes and garden plots cast nothing.
+- **Garden hedges and fruit trees cast a second mesh** on `SHADOW_ONLY_LAYER` that shares their instances.
+- **Hedgerows are an `'all'` layer** with `BatchKind.shadow` shapes: a hedge stretch casts 14 triangles instead of 96, and pollards and
+  oaks cast simple tree shapes.
+- **The winter shadow mask is part of `treeMaterial()`,** so every layer that draws trees gets it, and it rebuilds the shader only when
+  the season changes.

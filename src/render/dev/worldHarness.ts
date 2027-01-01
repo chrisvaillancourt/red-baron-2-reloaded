@@ -60,7 +60,15 @@ const weather: Weather = {
   visibilityM: Number(params.get('vis') ?? 30000),
   turbulence: 0.2,
 };
+/** A wrong name in the address must not draw a picture of something else. */
+function refuse(what: string, known: readonly string[]): never {
+  const message = `${what} isn't known to this page. It knows: ${known.join(', ')}`;
+  document.body.textContent = message;
+  throw new Error(message);
+}
+const TIMES: readonly TimeOfDay[] = ['dawn', 'morning', 'midday', 'afternoon', 'dusk'];
 let tod = (params.get('tod') ?? 'morning') as TimeOfDay;
+if (!TIMES.includes(tod)) refuse(`The time of day "${tod}"`, TIMES);
 $<HTMLSelectElement>('tod').value = tod;
 $<HTMLInputElement>('cover').value = String(weather.cloudCover);
 $<HTMLInputElement>('base').value = String(weather.cloudBaseM);
@@ -93,9 +101,7 @@ for (const [id, key] of [
 // --- teleport ------------------------------------------------------------------
 const tp = $<HTMLSelectElement>('tp');
 const places: { name: string; x: number; z: number }[] = [
-  ...TOWNS_WORLD.filter(
-    (t) => t.size !== 'village' || ['Passchendaele', 'Thiepval', 'Vimy', 'Pozières', 'Bullecourt'].includes(t.name),
-  ).map((t) => ({ name: t.name, x: t.x, z: t.z })),
+  ...TOWNS_WORLD.map((t) => ({ name: t.name, x: t.x, z: t.z })),
   ...AERODROMES.map((a) => ({ name: `✈ ${a.name}`, x: a.x, z: a.z })),
 ];
 for (const p of places) {
@@ -115,6 +121,11 @@ tp.addEventListener('change', () => {
 });
 const startTown = params.get('town') ?? 'Arras';
 const sp = places.find((p) => p.name === startTown || p.name === `✈ ${startTown}`);
+if (!sp && !(params.has('x') && params.has('z')))
+  refuse(
+    `The place "${startTown}"`,
+    places.map((p) => p.name),
+  );
 const sx = params.has('x') ? Number(params.get('x')) : (sp?.x ?? 0);
 const sz = params.has('z') ? Number(params.get('z')) : (sp?.z ?? 0) + Number(params.get('back') ?? 3000);
 teleport(sx, sz, Number(params.get('alt') ?? 800), Number(params.get('yaw') ?? 0), Number(params.get('pitch') ?? -12));

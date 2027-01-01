@@ -6,11 +6,11 @@
  * Seasons come through the instance colours, as for trees. The draw distance is the preset's
  * `hedgeRadius`; with 0 (Low) the layer builds nothing.
  */
-import { Vector3, type Material } from 'three';
+import { Vector3, type BufferGeometry, type Material } from 'three';
 import { terrainHeightAt } from '../world/terrain';
 import { buildHedgeCell, HEDGE_CELL, HEDGE_KINDS, type HedgeCellData, type HedgeCellRequest } from './hedgeCells';
-import { farHedgeGeometry, hedgeGeometry } from './hedgeShapes';
-import { broadleafGeometry, farTreeGeometry, pollardGeometry, treeMaterial } from './treeShapes';
+import { farHedgeGeometry, hedgeGeometry, hedgeShadowGeometry } from './hedgeShapes';
+import { broadleafGeometry, farTreeGeometry, pollardGeometry, treeMaterial, treeShadowGeometry } from './treeShapes';
 import type { QualityPreset } from './quality';
 import { settle } from './nodes/settled';
 import { SceneryBatches } from './sceneryBatches';
@@ -80,15 +80,26 @@ export class HedgeLayer {
         }),
     });
     const tree = this.trees.material;
+    // Near hedges and their trees cast a simpler shape in the sun's shadow maps (sunShadows.ts), as woods do.
+    const cast = (geometry: BufferGeometry, material?: Material) => (q.shadows ? { geometry, receiveShadow: false, material } : null);
     this.batches = new SceneryBatches(this.material, {
       nearDistance: NEAR_DIST,
       farBlock: 4 * HEDGE_CELL,
       kinds: [
-        { near: { geometry: hedgeGeometry(), receiveShadow: true }, far: { geometry: farHedgeGeometry(), receiveShadow: false } },
-        { near: { geometry: pollardGeometry(), receiveShadow: true, material: tree }, far: null },
+        {
+          near: { geometry: hedgeGeometry(), receiveShadow: true },
+          far: { geometry: farHedgeGeometry(), receiveShadow: false },
+          shadow: cast(hedgeShadowGeometry()),
+        },
+        {
+          near: { geometry: pollardGeometry(), receiveShadow: true, material: tree },
+          far: null,
+          shadow: cast(treeShadowGeometry('pollard'), tree),
+        },
         {
           near: { geometry: broadleafGeometry(true), receiveShadow: true, material: tree },
           far: { geometry: farTreeGeometry(), receiveShadow: false, material: tree },
+          shadow: cast(treeShadowGeometry('broadleaf'), tree),
         },
       ],
     });

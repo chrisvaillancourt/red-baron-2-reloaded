@@ -43,7 +43,7 @@ it.each([
     sync();
     expect(chutes()).toBe(1);
     player.seek(0.5);
-    await view.rewind();
+    await view.afterJump(true);
     sync();
     expect(player.balloons[0].observerBailed).toBe(false);
     expect(chutes()).toBe(0);

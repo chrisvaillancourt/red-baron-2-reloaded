@@ -51,6 +51,13 @@ export interface BatchShape {
 
 export interface BatchKind {
   near: BatchShape;
+  /**
+   * Cast in the sun's shadow maps in place of the near shape, or null to cast the near shape itself. A simpler
+   * shape fits inside the near one, so a surface never sits in its own shadow. It is a second mesh on
+   * `SHADOW_ONLY_LAYER`, sharing the near mesh's instance buffers, and the near mesh is marked `castsThroughProxy`
+   * so that the shadow maps leave it out (sunShadows.ts).
+   */
+  shadow?: BatchShape | null;
   /** Drawn beyond the near distance; null to keep the near shape at every distance. */
   far: BatchShape | null;
 }
@@ -79,6 +86,8 @@ export interface BatchView {
 
 interface Batch {
   mesh: InstancedMesh;
+  /** Its stand-in in the shadow maps, if its kind has one. */
+  shadow: InstancedMesh | null;
   kind: BatchKind;
   set: PlacedSet;
 }
@@ -104,6 +113,9 @@ interface Block {
   cells: number;
 }
 
+/** The layer of meshes drawn only into shadow maps: the sun's shadow cameras see it, no other camera does. */
+export const SHADOW_ONLY_LAYER = 5;
+
 const HIDDEN = 0;
 const NEAR = 1;
 const FAR = 2;
@@ -127,10 +139,14 @@ export class SceneryBatches {
     warmsWithStandIns(this.group, this.standIns);
     const seen = new Set<string>();
     for (const k of opts.kinds)
-      for (const s of [k.near, k.far]) {
+      for (const s of [k.near, k.far, k.shadow ?? null]) {
         if (!s || seen.has(shapeKey(s))) continue;
         seen.add(shapeKey(s));
-        for (const m of instancedStandIns(s.geometry, s.material ?? material, { receiveShadow: s.receiveShadow, colors: true })) {
+        for (const m of instancedStandIns(s.geometry, s.material ?? (s === k.shadow ? k.near.material : undefined) ?? material, {
+          receiveShadow: s.receiveShadow,
+          colors: true,
+        })) {
+          if (s === k.shadow) m.layers.set(SHADOW_ONLY_LAYER);
           this.standIns.push(m);
           this.group.add(m);
         }
@@ -165,10 +181,22 @@ export class SceneryBatches {
       mesh.receiveShadow = kind.near.receiveShadow;
       mesh.visible = false;
       mesh.name = `${cell.key}:${k}`;
-      c.batches.push({ mesh, kind, set });
+      let shadow: InstancedMesh | null = null;
+      if (kind.shadow) {
+        shadow = new InstancedMesh(kind.shadow.geometry, kind.shadow.material ?? kind.near.material ?? this.material, 0);
+        shadow.instanceMatrix = mesh.instanceMatrix;
+        shadow.instanceColor = mesh.instanceColor;
+        shadow.count = set.n;
+        shadow.boundingSphere = mesh.boundingSphere;
+        shadow.layers.set(SHADOW_ONLY_LAYER);
+        shadow.visible = false;
+        shadow.name = `${cell.key}:${k}:shadow`;
+        mesh.userData.castsThroughProxy = true;
+      }
+      c.batches.push({ mesh, shadow, kind, set });
     });
     this.cells.set(cell.key, c);
-    if (c.batches.length) this.group.add(...c.batches.map((x) => x.mesh));
+    if (c.batches.length) this.group.add(...c.batches.flatMap((x) => (x.shadow ? [x.mesh, x.shadow] : [x.mesh])));
     this.place(c);
     this.rebuild();
   }
@@ -190,6 +218,10 @@ export class SceneryBatches {
     for (const b of c.batches) {
       this.group.remove(b.mesh);
       b.mesh.dispose();
+      if (b.shadow) {
+        this.group.remove(b.shadow);
+        b.shadow.dispose();
+      }
     }
   }
 
@@ -229,7 +261,10 @@ export class SceneryBatches {
         this.changed.push(c.block);
       }
     }
-    for (const b of c.batches) b.mesh.visible = state === NEAR;
+    for (const b of c.batches) {
+      b.mesh.visible = state === NEAR;
+      if (b.shadow) b.shadow.visible = state === NEAR;
+    }
     c.state = state;
   }
 

@@ -20,13 +20,14 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FacadeMaterial, RoofTileMaterial } from './facades';
 import { seasonOf } from './environment';
-import { hedgeGeometry } from './hedgeShapes';
+import { hedgeGeometry, hedgeShadowGeometry } from './hedgeShapes';
 import { settle } from './nodes/settled';
 import { lieOnGround } from './nodes/shared';
 import type { QualityPreset } from './quality';
 import { SnowTopMaterial } from './snowTop';
 import { StillGroup } from './stillGroup';
-import { orchardTreeGeometry, treeMaterial } from './treeShapes';
+import { orchardTreeGeometry, treeMaterial, treeShadowGeometry } from './treeShapes';
+import { SHADOW_ONLY_LAYER } from './sceneryBatches';
 import { buildTownTile, TILE, type InstanceSet, type TownTileData, type TownTileRequest } from './townTiles';
 import { instancedStandIns, warmsWithStandIns } from './prewarm';
 import { WorkerPool } from './workerPool';
@@ -172,6 +173,9 @@ export class TownLayer {
   private readonly ruinMat = new MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   private readonly hedgeGeo = hedgeGeometry();
   private readonly fruitGeo = orchardTreeGeometry();
+  /** What garden hedges and fruit trees cast in the sun's shadow maps in their place: a few triangles, not ~100–200. */
+  private readonly hedgeShadowGeo = hedgeShadowGeometry();
+  private readonly fruitShadowGeo = treeShadowGeometry('orchard');
   /** Fruit trees are the tree layer's trees, in its material, bare in winter. */
   private readonly fruitLook = treeMaterial();
   private readonly laneGeo = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2).deleteAttribute('uv');
@@ -209,19 +213,27 @@ export class TownLayer {
     // Hidden, empty stand-ins for each way addTile draws (geometry, material, shadows, colours): warming up the
     // shaders (prewarm.ts) draws these instead of every tile, whose hidden gardens and lanes would be millions of
     // triangles, and finds every program before any tile has come.
+    // Stand-ins cast as their kind does, and the shadow-only shapes sit on their layer, so that the shadow maps'
+    // pipelines are warmed too.
     const standIns: InstancedMesh[] = [];
-    for (const [geo, mat, shadows, colors] of [
-      [this.wallGeo, this.wallMat, true, true],
-      [this.roofGeo, this.roofMat, true, true],
-      [this.ruinGeo, this.ruinMat, true, true],
-      [this.churchGeo, this.churchMat, false, false],
-      [this.ruinGeo, this.ruinMat, false, true],
-      [this.wallGeo, this.ruinMat, true, true],
-      [this.hedgeGeo, this.greenMat, true, true],
-      [this.fruitGeo, this.fruitLook.material, true, true],
-      [this.laneGeo, this.laneMat, true, true],
+    for (const [geo, mat, shadows, colors, casts] of [
+      [this.wallGeo, this.wallMat, true, true, true],
+      [this.roofGeo, this.roofMat, true, true, true],
+      [this.ruinGeo, this.ruinMat, true, true, true],
+      [this.churchGeo, this.churchMat, false, false, true],
+      [this.ruinGeo, this.ruinMat, false, true, true],
+      [this.wallGeo, this.ruinMat, true, true, true],
+      [this.hedgeGeo, this.greenMat, true, true, false],
+      [this.fruitGeo, this.fruitLook.material, true, true, false],
+      [this.laneGeo, this.laneMat, true, true, false],
+      [this.hedgeShadowGeo, this.greenMat, false, true, 'proxy'],
+      [this.fruitShadowGeo, this.fruitLook.material, false, true, 'proxy'],
     ] as const) {
-      standIns.push(...instancedStandIns(geo, mat, { receiveShadow: shadows, colors }));
+      for (const m of instancedStandIns(geo, mat, { receiveShadow: shadows, colors })) {
+        m.castShadow = casts !== false;
+        if (casts === 'proxy') m.layers.set(SHADOW_ONLY_LAYER);
+        standIns.push(m);
+      }
     }
     this.group.add(...standIns);
     warmsWithStandIns(this.group, standIns);
@@ -308,7 +320,10 @@ export class TownLayer {
       const d = Math.max(0, Math.hypot(t.cx - cam.x, t.cz - cam.z) - TILE * 0.71);
       t.group.visible = t.built && d < R;
       // Lanes and gardens: near the tile (by preset) and below 2,500 m.
-      t.detail.visible = d < this.q.townDetailDistance && agl < 2500;
+      const near = d < this.q.townDetailDistance && agl < 2500;
+      if (near === t.detail.visible) continue;
+      t.detail.visible = near;
+      if (t.built) this.group.changed(); // garden trees and hedges cast into the far shadow map
     }
   }
 
@@ -324,14 +339,34 @@ export class TownLayer {
 
   private addTile(t: Tile, d: TownTileData): void {
     t.built = true;
-    const add = (geo: BufferGeometry, mat: Material, s: InstanceSet, shadows: boolean, into = t.group) => {
+    // Houses, barns, churches and ruins cast in both sun shadow maps (sunShadows.ts, `'flagged'`); garden hedges
+    // and fruit trees cast a simpler shape on the shadow-only layer, sharing their instances; lanes and plots
+    // lie flat and cast nothing.
+    const add = (
+      geo: BufferGeometry,
+      mat: Material,
+      s: InstanceSet,
+      shadows: boolean,
+      into = t.group,
+      caster: BufferGeometry | boolean = true,
+    ) => {
       if (!s.n) return;
       const im = new InstancedMesh(geo, mat, s.n);
       im.instanceMatrix.array.set(s.m);
       if (s.c) im.instanceColor = new InstancedBufferAttribute(s.c, 3);
       im.computeBoundingSphere();
       im.receiveShadow = shadows;
+      im.castShadow = caster === true;
       into.add(im);
+      if (typeof caster === 'boolean') return;
+      const sh = new InstancedMesh(caster, mat, s.n);
+      sh.instanceMatrix = im.instanceMatrix;
+      sh.instanceColor = im.instanceColor;
+      sh.boundingSphere = im.boundingSphere;
+      sh.layers.set(SHADOW_ONLY_LAYER);
+      sh.castShadow = true;
+      sh.name = 'shadow';
+      into.add(sh);
     };
     add(this.wallGeo, this.wallMat, d.walls, true);
     add(this.roofGeo, this.roofMat, d.roofs, true);
@@ -340,10 +375,10 @@ export class TownLayer {
     add(this.ruinGeo, this.ruinMat, d.ruinedChurches, false);
     // Barns and sheds have plain walls, like the ruins.
     add(this.wallGeo, this.ruinMat, d.barns, true);
-    add(this.hedgeGeo, this.greenMat, d.hedges, true, t.detail);
-    add(this.fruitGeo, this.fruitLook.material, d.gardenTrees, true, t.detail);
-    add(this.laneGeo, this.laneMat, d.plots, true, t.detail);
-    add(this.laneGeo, this.laneMat, d.lanes, true, t.detail);
+    add(this.hedgeGeo, this.greenMat, d.hedges, true, t.detail, this.hedgeShadowGeo);
+    add(this.fruitGeo, this.fruitLook.material, d.gardenTrees, true, t.detail, this.fruitShadowGeo);
+    add(this.laneGeo, this.laneMat, d.plots, true, t.detail, false);
+    add(this.laneGeo, this.laneMat, d.lanes, true, t.detail, false);
     t.detail.visible = false;
     t.group.add(t.detail);
     this.group.add(t.group);

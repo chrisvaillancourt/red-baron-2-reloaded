@@ -154,6 +154,17 @@ export async function measureLayers({ batches, perBatch, singles, tinyRatio }) {
       };
     };
   }
+  // The far shadow map of still scenery (visuals plan step 5) is kept between drawings: this draws it in every
+  // frame instead, so its saving (negative) is what one drawing of it costs.
+  const far = world.sunShadows?.farShadow ?? null;
+  if (far) {
+    variants['far shadow drawn each frame'] = () => {
+      far.autoUpdate = true;
+      return () => {
+        far.autoUpdate = false;
+      };
+    };
+  }
   if (world.post) {
     variants['glow and grade'] = () => {
       const on = world.post.enabled;
