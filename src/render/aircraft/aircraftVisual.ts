@@ -329,10 +329,13 @@ class SkipsMatricesWhenHidden extends Object3D {
 }
 
 let farMaterial: MeshStandardMaterial | null = null;
-/** One material for every distant aircraft: a color at each corner, lit like the others. */
+/**
+ * One material for every distant aircraft: a color at each corner, lit like the others. Single-sided, although the
+ * detailed fuselage isn't: seen from afar, the back of a wing's pale underside would fight its top for the same pixels.
+ */
 function distantMaterial(): MeshStandardMaterial {
   if (farMaterial) return farMaterial;
-  farMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0, side: DoubleSide, name: 'Distant' });
+  farMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0, name: 'Distant' });
   patchGroundBounce(farMaterial);
   return farMaterial;
 }
