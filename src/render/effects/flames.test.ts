@@ -1,7 +1,8 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { WorldQuery } from '../../core/interfaces';
-import { getAircraft } from '../../data/aircraft';
+import { AIRCRAFT_LIST, getAircraft } from '../../data/aircraft';
+import { getCoefficients } from '../../sim/coefficients';
 import { createAircraftEntity } from '../../sim/entity';
 import { flatEnv } from '../../sim/testUtil';
 import { EffectsSystem } from './effectsSystem';
@@ -163,7 +164,9 @@ describe('a burning aircraft that jumps', () => {
     }
     expect(spawned / 30).toBeGreaterThan(perFrame * 0.6);
     expect(spawned / 30).toBeLessThan(perFrame * 1.6);
-    // Under 8x time compression the aircraft covers eight frames' flight in each of the effects' frames: still flight.
+    // Under 8x time compression the aircraft covers eight frames' flight in each of the effects' frames: still flight,
+    // once the flight says so.
+    fx.setTimeScale(8);
     spawned = 0;
     for (let i = 0; i < 30; i++) {
       ac.state.position.z -= 8 * SPEED * dt;
@@ -171,5 +174,45 @@ describe('a burning aircraft that jumps', () => {
     }
     expect(spawned).toBeGreaterThan(30 * perFrame);
     vi.restoreAllMocks();
+  });
+
+  it('takes an 8x dive for flight up to the never-exceed speed of the fastest aircraft, at 30 and 60 fps', () => {
+    // A SPAD XIII's never-exceed speed is 112 m/s; a guard of 800 m/s of the effects' time (some 90 m/s at 8x) took
+    // its dive for a jump in 8 frames of 60, and no smoke came for 117 m.
+    const vne = Math.max(...AIRCRAFT_LIST.map((s) => getCoefficients(s).vne));
+    for (const fps of [30, 60]) {
+      const ac = createAircraftEntity({
+        id: 1,
+        spec: getAircraft('spad_xiii'),
+        env: flatEnv(),
+        start: { x: 0, z: 0, altitude: 3000, heading: 0, airspeed: vne },
+      });
+      ac.damage.smoking = true;
+      ac.state.velocity.set(0, -vne * 0.6, -vne * 0.8);
+      const fx = new EffectsSystem(8000, () => 'allied');
+      fx.setTimeScale(8);
+      let spawned = 0;
+      vi.spyOn(fx as unknown as { puff(s: ParticleSpawn): void }, 'puff').mockImplementation(() => {
+        spawned++;
+      });
+      const cam = new PerspectiveCamera();
+      const world = { aircraft: [ac], groundHeightAt: () => 0 } as unknown as WorldQuery;
+      const dt = 1 / fps;
+      let silent = 0;
+      for (let i = 0; i < fps; i++) {
+        const before = spawned;
+        ac.state.position.addScaledVector(ac.state.velocity, 8 * dt);
+        fx.update(dt, cam, world, []);
+        if (i > 0 && spawned === before) silent++;
+      }
+      expect(silent, `${fps} fps`).toBe(0);
+      // And without compression, a step of the same length is a jump.
+      fx.setTimeScale(1);
+      spawned = 0;
+      ac.state.position.addScaledVector(ac.state.velocity, 8 * dt);
+      fx.update(dt, cam, world, []);
+      expect(spawned, `${fps} fps at 1x`).toBe(0);
+      vi.restoreAllMocks();
+    }
   });
 });

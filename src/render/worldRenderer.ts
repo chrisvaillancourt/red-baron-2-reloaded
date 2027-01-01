@@ -485,6 +485,10 @@ export class WorldRendererImpl implements WorldRenderer {
     this.effects.clear(keepCraters);
   }
 
+  setTimeScale(scale: number): void {
+    this.effects.setTimeScale(scale);
+  }
+
   /** Dev/QA: called with the game camera just before rendering (screenshot rigs). */
   private readonly craterGrids = new CraterGridLoader();
   /** The camera of the last update(), for painting the ground behind the loading screen. */

@@ -11,6 +11,8 @@
 import { Color, Group, Vector3, type Camera } from 'three';
 import type { BombView, BulletView, WorldQuery } from '../../core/interfaces';
 import type { AircraftEntity, GameEvent, Side } from '../../core/types';
+import { AIRCRAFT_LIST } from '../../data/aircraft';
+import { getCoefficients } from '../../sim/coefficients';
 import { landUseAt } from '../../world/landuse';
 import { BombEffects } from './bombEffects';
 import { FireLights } from './fireLights';
@@ -75,12 +77,16 @@ const SMOKE_TAKEOVER = 20;
 /** How much wider a burning aircraft's flame is drawn at 400 m and beyond than up close (flameSheet). */
 const FLAME_FAR_GROWTH = 1.7;
 /**
- * Meters an aircraft covers in a second of the effects' time at most: a dive at some 90 m/s under the flight's top time
- * compression (8x, game/timeCompression.ts), which moves aircraft faster than the effects' own dt. A step longer than
- * this in a frame (plus a meter) is a jump,
- * not flight (EffectsSystem.update).
+ * Meters a second of flight an aircraft covers at most: the highest never-exceed speed of any aircraft (112 m/s, the
+ * S.E.5a, SPAD XIII and D.H.4) with half again to spare, for a wreck falling past it and true airspeed at height. A step
+ * longer than this times the time compression in force (setTimeScale) and the frame's dt, plus a meter, is a jump,
+ * not flight (EffectsSystem.update). Computed when first needed.
  */
-const JUMP_SPEED = 800;
+let fastest = 0;
+function fastestFlight(): number {
+  if (fastest === 0) fastest = 1.5 * Math.max(...AIRCRAFT_LIST.map((s) => getCoefficients(s).vne));
+  return fastest;
+}
 
 /**
  * Where engine `e` exhausts, body frame (forward −Z): at a twin's nacelle, behind the crew
@@ -128,6 +134,7 @@ export class EffectsSystem {
   private readonly exhaustAcc = new Map<number, number>();
   private readonly camPos = new Vector3();
   private readonly tmp = new Vector3();
+  private timeScale = 1;
   private readonly side = new Vector3();
   private readonly upv = new Vector3();
   private date = '1917-06-01';
@@ -1107,6 +1114,11 @@ export class EffectsSystem {
     this.emitAcc.set(ac.id, acc);
   }
 
+  /** Seconds of flight in each second of `update`'s dt: the flight's time compression (flightSession.ts), else 1. */
+  setTimeScale(scale: number): void {
+    this.timeScale = Math.max(1, scale);
+  }
+
   update(
     dt: number,
     camera: Camera,
@@ -1129,7 +1141,7 @@ export class EffectsSystem {
       }
       const moved = last.distanceTo(p);
       last.copy(p);
-      if (moved > JUMP_SPEED * dt + 1) {
+      if (moved > fastestFlight() * this.timeScale * dt + 1) {
         // Farther than it can fly in the frame (a replay's jump, a respawn): not flight, so nothing is laid over
         // the distance, and the emitters start again from here.
         this.emitAcc.delete(ac.id);

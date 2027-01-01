@@ -878,6 +878,7 @@ export class FlightSession {
 
     if (player && player.outcome === null) this.awareness.update(player, world);
     this.compression.update(this.combat.bullets);
+    this.renderer.setTimeScale?.(this.compression.scale);
 
     if (!held) {
       const h = 1 / SIM_HZ;
