@@ -33,6 +33,7 @@ import {
   min,
   mix,
   mod,
+  renderGroup,
   select,
   sign,
   sin,
@@ -95,13 +96,13 @@ export function createGroundUniforms(detail = 1): GroundUniforms {
   const colors = {} as GroundUniforms['colors'];
   for (const k of PALETTE_KEYS) {
     const v = new Vector3();
-    colors[k] = { value: v, node: uniform(v) };
+    colors[k] = { value: v, node: uniform(v).setGroup(renderGroup) }; // renderGroup: read by a settled material
   }
-  const trenches = uniform(1);
-  const det = uniform(detail);
+  const trenches = uniform(1).setGroup(renderGroup);
+  const det = uniform(detail).setGroup(renderGroup);
   const u: GroundUniforms = {
     fields,
-    fieldsNode: uniformArray(fields, 'vec3') as unknown as GroundUniforms['fieldsNode'],
+    fieldsNode: uniformArray(fields, 'vec3').setGroup(renderGroup) as unknown as GroundUniforms['fieldsNode'],
     colors,
     trenches: {
       get value() {

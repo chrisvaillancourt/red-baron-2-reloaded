@@ -11,10 +11,11 @@
  *   (or leave `fog: true` and let `scene.fogNode` do it, when their output is an ordinary lit color).
  *
  * The uniforms are module-level: one world renderer draws at a time, and each sets them in
- * `setEnvironment` and `update`. They hold no GPU resource.
+ * `setEnvironment` and `update`. They hold no GPU resource. They are in renderGroup, uploaded once a drawing for
+ * every object: in the default objectGroup, an object three doesn't refresh (one that hasn't moved) keeps old values.
  */
 import { Color } from 'three';
-import { exp, float, max, mix, output, positionView, pow, uniform, vec3, vec4 } from 'three/tsl';
+import { exp, float, max, mix, output, positionView, pow, renderGroup, uniform, vec3, vec4 } from 'three/tsl';
 import type { Node } from 'three/webgpu';
 import { displayToLinearCpu } from './nodes/shared';
 
@@ -26,9 +27,9 @@ import { displayToLinearCpu } from './nodes/shared';
 export const HAZE_GAMMA = 1 / 7;
 
 /** Linear fog color: `displayToLinear` of the display color today's game mixed toward. */
-export const hazeColor = uniform(new Color(0.7, 0.75, 0.8));
+export const hazeColor = uniform(new Color(0.7, 0.75, 0.8)).setGroup(renderGroup);
 /** FogExp2 density (1/m): amount = 1 - exp(-(density × distance)²). */
-export const hazeDensity = uniform(0.00005);
+export const hazeDensity = uniform(0.00005).setGroup(renderGroup);
 
 /** How much haze at `distance` meters, 0..1, as three's FogExp2. */
 export const hazeAmount = (distance: Node<'float'>): Node<'float'> => float(1).sub(exp(hazeDensity.mul(distance).pow(2).negate()));

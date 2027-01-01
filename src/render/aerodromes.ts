@@ -25,6 +25,7 @@ import { aerodromesActiveOn, type AerodromeWorld } from '../data/aerodromes';
 import { terrainHeightAt } from '../world/terrain';
 import { bakeStatic } from './objects/bakeStatic';
 import { logDepthOffset } from './nodes/shared';
+import { settle } from './nodes/settled';
 import { MeshStandardNodeMaterial, type Node } from 'three/webgpu';
 import {
   Fn,
@@ -328,6 +329,7 @@ export class AerodromeLayer {
     const worn = wornGrass(materialColor.rgb, uv());
     m.colorNode = vec4(worn.color, 1);
     m.opacityNode = materialOpacity.mul(worn.alpha);
+    settle(m); // still ground; three watches the color and opacity it reads
   }
 
   /** Tint the mown grass to the season palette. */
