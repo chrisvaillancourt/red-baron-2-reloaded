@@ -56,6 +56,8 @@ interface Shot {
   fov?: number;
   /** Where the tree stands (its bend comes from its place); the eye and the view move with it. */
   place?: Vector3;
+  /** Many trees in place of one: their instance matrices. */
+  trees?: Matrix4[];
 }
 
 /** Linear RGB of every pixel (rows from the bottom), drawn over black. */
@@ -63,10 +65,13 @@ async function shoot(s: Shot): Promise<Float32Array> {
   const scene = new Scene();
   scene.background = new Color(0, 0, 0);
   const look = treeMaterial(s.leafy);
-  const mesh = new InstancedMesh(s.geometry, look.material, 1);
+  const mats = s.trees ?? [new Matrix4()];
+  const mesh = new InstancedMesh(s.geometry, look.material, mats.length);
   const place = s.place ?? new Vector3();
-  mesh.instanceMatrix = new InstancedBufferAttribute(new Float32Array(new Matrix4().makeTranslation(place).toArray()), 16);
-  mesh.instanceColor = new InstancedBufferAttribute(new Float32Array([LEAF.r, LEAF.g, LEAF.b]), 3);
+  const at = new Matrix4().makeTranslation(place);
+  mesh.instanceMatrix = new InstancedBufferAttribute(new Float32Array(mats.flatMap((m) => at.clone().multiply(m).toArray())), 16);
+  mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(mats.flatMap(() => [LEAF.r, LEAF.g, LEAF.b])), 3);
+  mesh.frustumCulled = false;
   const el = (s.sun.el * Math.PI) / 180;
   const yaw = ((s.sunYaw ?? 0) * Math.PI) / 180;
   const toward = new Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), -Math.cos(yaw) * Math.cos(el));
@@ -134,13 +139,28 @@ describe('a leafy crown in the sun', () => {
   it.each([
     ['broadleaf', farTreeGeometry],
     ['poplar', farPoplarGeometry],
-  ] as const)('a %s at the switch to its far shape, 1.3 km off, keeps its brightness', async (kind, farShape) => {
-    const view = { sun: NOON, sunYaw: 120, eye: far(1300, 5), fov: 1.2, leafy: true };
+  ] as const)('a wood of %s at the switch to its far shape, 1.3 km off, keeps its light and its cover', async (kind, farShape) => {
+    // As the game sees it there: 1.3 m a pixel (70 degrees across 1,080 rows is 1.3 mm a metre). A wood of 144 trees,
+    // each bent its own way, 9 m apart, so that its pixels are many and the jump a player sees is the wood's.
+    const trees: Matrix4[] = [];
+    for (let i = 0; i < 12; i++)
+      for (let j = 0; j < 12; j++)
+        trees.push(new Matrix4().makeTranslation(-50 + i * 9 + ((j * 3.7) % 4), 0, -50 + j * 9 + ((i * 2.3) % 4)));
+    const view = {
+      sun: NOON,
+      sunYaw: 120,
+      eye: far(1300, 5),
+      fov: (2 * Math.atan((1.3e-3 * SIZE) / 2) * 180) / Math.PI,
+      leafy: true,
+      trees,
+    };
     const near = measure(await shoot({ ...view, geometry: leafyTreeGeometry(kind) }));
     const farOne = measure(await shoot({ ...view, geometry: farShape(true) }));
-    const said = `far ${farOne.mean.toFixed(4)} against near ${near.mean.toFixed(4)}`;
-    expect(farOne.mean / near.mean, said).toBeGreaterThan(0.88);
-    expect(farOne.mean / near.mean, said).toBeLessThan(1.12);
+    const said = `far against near: light ${(farOne.sum / near.sum).toFixed(3)}, pixels ${farOne.n} against ${near.n}`;
+    expect(farOne.sum / near.sum, said).toBeGreaterThan(0.9);
+    expect(farOne.sum / near.sum, said).toBeLessThan(1.1);
+    expect(farOne.n / near.n, said).toBeGreaterThan(0.9);
+    expect(farOne.n / near.n, said).toBeLessThan(1.1);
   });
 
   it('seen against a low sun, no leaf turns near-white: they stay a saturated green', async () => {

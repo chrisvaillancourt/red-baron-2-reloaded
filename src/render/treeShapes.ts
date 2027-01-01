@@ -190,8 +190,8 @@ export function stumpGeometry(): BufferGeometry {
   return mergeGeometries([ni(t), ni(b)]);
 }
 
-/** How much lighter the far shapes of High and Ultra are than Low's, to match the leafy crowns they stand for as drawn. */
-export const FAR_LEAFY_SHADE = { broadleaf: 1.2, poplar: 1.22 };
+/** How much lighter the far shapes of High and Ultra are than Low's, to match a wood of the leafy crowns they stand for where they switch, 1.3 km off (treeShapes.dom.test.ts). */
+export const FAR_LEAFY_SHADE = { broadleaf: 1.2, poplar: 1.5 };
 
 function lighten(g: BufferGeometry, k: number): BufferGeometry {
   const c = g.getAttribute('color');
