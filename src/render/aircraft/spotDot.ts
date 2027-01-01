@@ -11,9 +11,22 @@
  * WebGL game drew a point sprite; WebGPU draws points one pixel wide whatever
  * their size, which would make aircraft harder to spot.
  */
-import { CanvasTexture, Color, Mesh, PerspectiveCamera, PlaneGeometry, Vector3, type Camera, type Texture } from 'three';
-import { Discard, float, materialOpacity, modelPosition, modelViewPosition, positionGeometry, texture, uniform, uv, vec3 } from 'three/tsl';
-import { MeshBasicNodeMaterial } from 'three/webgpu';
+import { Color, Mesh, PerspectiveCamera, PlaneGeometry, Vector3, type Camera } from 'three';
+import {
+  Discard,
+  clamp,
+  float,
+  length,
+  materialOpacity,
+  mix,
+  modelPosition,
+  modelViewPosition,
+  positionGeometry,
+  select,
+  uniform,
+  vec3,
+} from 'three/tsl';
+import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
 import { hazeColor } from '../haze';
 import { billboardLocal, seeThrough } from '../nodes/shared';
 
@@ -47,20 +60,13 @@ export function cssPxPerRad(canvasHeight: number, pixelRatio: number, fovDeg: nu
   return h / 2 / Math.tan((fovDeg * Math.PI) / 180 / 2);
 }
 
-let dotTex: Texture | null = null;
-function dotTexture(): Texture {
-  if (dotTex) return dotTex;
-  const c = document.createElement('canvas');
-  c.width = c.height = 16;
-  const ctx = c.getContext('2d')!;
-  const g = ctx.createRadialGradient(8, 8, 0, 8, 8, 8);
-  g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.55, 'rgba(255,255,255,0.9)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 16, 16);
-  dotTex = new CanvasTexture(c);
-  return dotTex;
+/**
+ * Alpha of the dot at `r` (0 centre, 1 rim): the radial gradient the point sprite's texture held (1, 0.9 at 0.55, 0
+ * at the rim), evaluated exactly. A 16-texel texture on a quad under 3 px is read from its smallest mipmaps, which
+ * averaged the dot to a faint grey.
+ */
+function dotAlpha(r: Node<'float'>): Node<'float'> {
+  return select(r.lessThan(0.55), mix(float(1), float(0.9), r.div(0.55)), mix(float(0.9), float(0), clamp(r.sub(0.55).div(0.45), 0, 1)));
 }
 
 export type SpotDotMaterial = MeshBasicNodeMaterial & { uniforms: { metresPerPx: { value: number } } };
@@ -69,7 +75,7 @@ export type SpotDotMaterial = MeshBasicNodeMaterial & { uniforms: { metresPerPx:
  * The dot's material: a quad DOT_PX across at the object's origin, facing the camera. `metresPerPx` is the size
  * of one CSS pixel one metre from the eye (1 / `cssPxPerRad`), set before each draw; `opacity` is the spotting rule.
  */
-function createSpotDotMaterial(map: Texture, sizePx: number): SpotDotMaterial {
+function createSpotDotMaterial(sizePx: number): SpotDotMaterial {
   const metresPerPx = uniform(0.001);
   const mat = new MeshBasicNodeMaterial({ name: 'SpotDot', transparent: true, depthWrite: false, fog: false, opacity: 0 });
   // The quad is local (±0.5, ±0.5, 0); it is drawn around the object's origin.
@@ -79,14 +85,14 @@ function createSpotDotMaterial(map: Texture, sizePx: number): SpotDotMaterial {
   const dark = new Color(DOT_COLOR);
   const rgb = vec3(dark.r, dark.g, dark.b);
   mat.colorNode = rgb;
-  const a = texture(map, uv()).a.mul(materialOpacity).toVar();
+  const a = dotAlpha(length(positionGeometry.xy).mul(2)).mul(materialOpacity).toVar();
   Discard(a.lessThan(0.002));
   mat.opacityNode = seeThrough(a, rgb, hazeColor.rgb);
   return Object.assign(mat, { uniforms: { metresPerPx } });
 }
 
 export function createSpotDot(span: number): { points: Mesh; material: SpotDotMaterial } {
-  const material = createSpotDotMaterial(dotTexture(), DOT_PX);
+  const material = createSpotDotMaterial(DOT_PX);
   // `points` keeps the name callers know from the point-sprite version.
   const points = new Mesh(new PlaneGeometry(1, 1), material);
   points.name = 'SpotDot';
