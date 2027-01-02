@@ -62,18 +62,21 @@ function firstEnemy() {
 /** Note the flight camera each frame, for enemySubject. */
 /**
  * The nearest point to `p` (a world Vector3, changed in place) at its height whose surroundings, `r` metres every way
- * along the ground, are clear of cloud by the AI's density: a film that starts inside a cloud shows only white.
+ * along the ground, are clear of cloud by the AI's density: a film that starts inside a cloud shows only white. The disc is
+ * read every 50 m out to `r` in 24 directions (a dome is more than 100 m across), not only at its middle and four edge points.
  */
 function clearAirNear(p, r) {
   const clouds = window.__harness.world.clouds;
-  const clear = (x, z) =>
-    [
-      [0, 0],
-      [r, 0],
-      [-r, 0],
-      [0, r],
-      [0, -r],
-    ].every(([dx, dz]) => clouds.densityAt({ x: x + dx, y: p.y, z: z + dz }) === 0);
+  const clear = (x, z) => {
+    if (clouds.densityAt({ x, y: p.y, z }) !== 0) return false;
+    for (let s = 50; s < r + 50; s += 50)
+      for (let k = 0; k < 24; k++) {
+        const a = (k * Math.PI) / 12;
+        const d = Math.min(s, r);
+        if (clouds.densityAt({ x: x + d * Math.cos(a), y: p.y, z: z + d * Math.sin(a) }) !== 0) return false;
+      }
+    return true;
+  };
   for (let k = 0; k < 400; k++) {
     const a = k * 2.39996;
     const d = 60 * Math.sqrt(k);
@@ -442,7 +445,9 @@ export const SCENES = [
   {
     name: 'sky-aircraft-cloud',
     tags: ['sky', 'clouds', 'aircraft'],
-    title: 'Two circling aircraft, wires and struts against cloud, 1,350 m',
+    // The world harness's demo aircraft are four boxes each (dev/worldHarness.ts): no wires, struts or spotting dot, so these
+    // scenes can't show a broken one. A real aircraft and its dot are in the flight scenes (aircraft-200, -600 and -3km).
+    title: 'Two circling placeholder aircraft (boxes) against cloud, 1,350 m',
     page: 'world',
     query: { town: 'Bapaume', alt: 1350, pitch: 2, date: '1917-05-01', tod: 'afternoon', cover: 0.6, base: 1400, back: 2500 },
     act: () => window.__harness.spawnDemo(),
@@ -451,7 +456,7 @@ export const SCENES = [
   {
     name: 'sky-fire-cloud',
     tags: ['sky', 'clouds', 'effects'],
-    title: 'A burning aircraft, its smoke and tracers against cumulus, from 120 m, 1,350 m',
+    title: 'A burning placeholder aircraft (boxes), its smoke and tracers against cumulus, from 120 m, 1,350 m',
     page: 'world',
     query: { town: 'Bapaume', alt: 1350, pitch: 2, date: '1917-05-01', tod: 'afternoon', cover: 0.6, base: 1400, back: 2500 },
     act: (a) => {
@@ -465,7 +470,7 @@ export const SCENES = [
   {
     name: 'sky-far-dot-cloud',
     tags: ['sky', 'clouds', 'aircraft'],
-    title: 'Aircraft 1.8 km away, among cumulus at 1,350 m: distant dots in front of and behind cloud',
+    title: 'Placeholder aircraft (boxes, no spotting dot) 1.8 km away, among cumulus at 1,350 m, in front of and behind cloud',
     page: 'world',
     query: { town: 'Bapaume', alt: 1350, pitch: 2, date: '1917-05-01', tod: 'afternoon', cover: 0.6, base: 1400, back: 2500 },
     act: (a) => {
