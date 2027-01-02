@@ -190,7 +190,7 @@ no shader a renderer builds reads anything of them, and its sky and haze are a42
   and read as clear past the opaque cloud beyond, whole distant clouds missing whose shadows lay on the ground (of 2,700
   level rays in the band at cover 0.55 on High, 19 % did without a tail). Over 2,400 sight lines of 1 to 8 km at each cover
   (CPU twin of the march as it ships, targets at every kilometre, generated weather), the share of targets behind opaque
-  cloud (by the render's own density in 5 m steps) shown at over half their contrast is 0, 0.19, 0.28, 0.37 and 0.25 % at
+  cloud (by the render's own density in 5 m steps) shown at over half their contrast is 0, 0.19, 0.28, 0.37 and 0.29 % at
   covers 0.35, 0.55, 0.65, 0.75 and 0.9 (0.17, 0.41, 1.2, 1.1 and 0.9 % with 24 samples), and no target in
   clear air loses a tenth (0.01–0.02 % did). 48 samples missed at most 0.02 % but cost 0.4 ms more in the overcast; 32 cost
   0.06 ms. Crowding the samples more or less changed nothing that more samples didn't. Not counting empty steps, up to
@@ -241,9 +241,9 @@ no shader a renderer builds reads anything of them, and its sky and haze are a42
   through the real shaders (`cloudDepth.dom.test.ts`, 38 lines, all three depth modes): in clear air in front of a cloud
   every target shows whole, behind an opaque one none shows more than 0.1, and part-way in a target shows within 0.11 on
   average of the render's own cloud, 0.18 of the AI's, whose shape differs. Over the CPU twin's sight lines above,
-  |contrast - the render's own transmittance| is 0 in front of the cloud; part-way in, 0.10–0.15 on average, 0.43–0.56 at the
-  95th percentile and 0.68–0.93 at the 99th (0.11–0.16, 0.44–0.61 and 0.66–0.97 before); behind opaque cloud at most 0.011,
-  0.04 and 0.33 (0.031, 0.33 and 0.67). Three equal sheets bound nothing part-way in: a target just inside a dense face is
+  |contrast - the render's own transmittance| is 0 in front of the cloud; part-way in, 0.10–0.15 on average, 0.43–0.58 at the
+  95th percentile and 0.70–0.93 at the 99th (0.11–0.16, 0.44–0.61 and 0.66–0.97 before); behind opaque cloud at most 0.011,
+  0.04 and 0.23 (0.031, 0.33 and 0.67). Three equal sheets bound nothing part-way in: a target just inside a dense face is
   shown whole until the first sheet, which stands a quarter of the mean depth in. A fourth sheet (a fourth full-screen
   pass) was not measured. The
   clear air in front fades the cloud once for the sight line, at its mean distance, in the measure the owner approved

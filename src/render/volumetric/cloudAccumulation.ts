@@ -112,9 +112,9 @@ function cloudRange(mom: Node<'vec4'>, a: F): { near: F; depth: F; end: F } {
  * of the opacity, between a thin cloud's (uniform: 1/3, 1, 5/3) and an opaque face's (exponential: 0.18, 0.69, 1.79).
  * Each sheet takes an equal share of the opacity, and none stands past where the cloud ends. Over 2,400 sight lines of 1
  * to 8 km at each of covers 0.35 to 0.9 (CPU twin, targets at every kilometre), |contrast - the render's own
- * transmittance| is 0 in front of the cloud; part-way in, 0.10 to 0.15 on average, 0.43 to 0.56 at the 95th percentile
- * and 0.68 to 0.93 at the 99th (three sheets can't follow a cloud's inside more closely); behind opaque cloud at most
- * 0.011, 0.04 and 0.33 (0.031, 0.33 and 0.67 with the last sheet free to stand past the cloud's end and 24 tail
+ * transmittance| is 0 in front of the cloud; part-way in, 0.10 to 0.15 on average, 0.43 to 0.58 at the 95th percentile
+ * and 0.70 to 0.93 at the 99th (three sheets can't follow a cloud's inside more closely); behind opaque cloud at most
+ * 0.011, 0.04 and 0.23 (0.031, 0.33 and 0.67 with the last sheet free to stand past the cloud's end and 24 tail
  * samples). D-155.
  */
 const SHEET_AT = [0.25, 0.8, 1.7] as const;

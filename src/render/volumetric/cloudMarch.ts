@@ -75,7 +75,7 @@ const EMPTY_BOUND = 1;
  * Coarse samples over what is left of a ray that ran out of budget. Over 2,400 sight lines of 1 to 8 km at each cover
  * (CPU twin, targets at every kilometre), the share of targets behind opaque cloud shown at over half their contrast:
  * with 24, 0.17, 0.41, 1.2, 1.0 and 0.9 % at covers 0.35, 0.55, 0.65, 0.75 and 0.9; with 32, 0, 0.19, 0.28, 0.37 and
- * 0.25 %; with 48, at most 0.02 %, but 0.4 ms more in the overcast (32: 0.06 ms). No clear-air target lost a tenth with
+ * 0.29 %; with 48, at most 0.02 %, but 0.4 ms more in the overcast (32: 0.06 ms). No clear-air target lost a tenth with
  * 32. Crowding them more or less did no better. The cloud a tail sample finds begins a quarter of its length in front of
  * it (half put cloud over aircraft in clear air); halving back to where it begins did as well, for 0.4 ms in the overcast.
  */

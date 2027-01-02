@@ -2334,8 +2334,8 @@ top, where it jumped 0.08 before.
   overcast); even tail samples (stepped over the cloud just beyond, 0.5 ms). The three sheets stand from where the ray
   first met cloud, each with an equal share of what is shown, none past where the cloud ends (the moments' second channel,
   once the unread spread); the air fades the cloud once per sight line in the approved measure (`shownOpacity`). They bound
-  no error part-way into a cloud: |contrast - the render's own transmittance| there is 0.10–0.15 on average, 0.43–0.56 at the
-  95th percentile and 0.68–0.93 at the 99th; behind opaque cloud at most 0.33 at the 99th (0.67 before the cloud's end was
+  no error part-way into a cloud: |contrast - the render's own transmittance| there is 0.10–0.15 on average, 0.43–0.58 at the
+  95th percentile and 0.70–0.93 at the 99th; behind opaque cloud at most 0.23 at the 99th (0.67 before the cloud's end was
   kept). The earlier "within a third" was wrong: equal shares of opacity don't place the sheets at the right distances.
   Measured in docs/world.md.
 - Rejected: half the canvas's resolution on High (5.0, 4.8 and 7.5 ms among cumulus, over broken cloud and in the overcast); Ultra
