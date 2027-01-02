@@ -124,6 +124,27 @@ describe('cloud field', () => {
     expect(worst.sight).toBeLessThan(0.02);
   });
 
+  it('reads every crown it builds, in the thinnest layers the weather makes', () => {
+    // The seasonal weather (campaign/weather.ts) makes layers from 90 m thick. A dome is drawn to its crown on every preset, so
+    // the AI must see cloud up there too: once the heaps of a 90 m layer reached 70 m above where its density stopped.
+    for (const cloudCover of [0.1, 0.2, 0.3])
+      for (const thick of [90, 150, 250]) {
+        const w: Weather = { cloudCover, cloudBaseM: 1500, cloudTopM: 1500 + thick, wind: [0, 0, 0], visibilityM: 30_000, turbulence: 0 };
+        const f = new CloudField(w);
+        let domes = 0;
+        for (let ix = -6; ix < 6; ix++)
+          for (let iz = -6; iz < 6; iz++)
+            for (const b of f.bodiesInCell(ix, iz)) {
+              expect(b.crown).toBeLessThanOrEqual(f.band().hi);
+              for (const d of b.domes) {
+                domes++;
+                expect(f.densityAt(d.x, b.floor + 0.9 * d.h, d.z, 0), ` m layer`).toBeGreaterThan(0);
+              }
+            }
+        expect(domes).toBeGreaterThan(20);
+      }
+  });
+
   it('cell size matches the renderer grid', () => {
     expect(CLOUD_CELL).toBe(3000);
   });
