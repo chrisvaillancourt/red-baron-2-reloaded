@@ -34,6 +34,7 @@ import {
   modelWorldMatrixInverse,
   normalize,
   positionGeometry,
+  positionView,
   select,
   vec3,
   vec4,
@@ -42,6 +43,7 @@ import { MeshBasicNodeMaterial } from 'three/webgpu';
 
 /** Display values of the tracer's color to what the scene pass stores (see the end of `createTracerMaterial`). */
 const STORED = vec3(0.88, 0.78, 0.3);
+import { cloudVeil } from '../volumetric/cloudAccumulation';
 
 /**
  * The tracer material: the WebGL game's tracer shader in TSL. Instanced quads with
@@ -102,8 +104,10 @@ function createTracerMaterial(): MeshBasicNodeMaterial {
   // The WebGL shader laid `1.7 · a` of the color over `1 − a` of the picture, in display values, and the screen cut off what
   // passed white. The pass stores nearly display values (post/sceneEncoding.ts), so this does the same on them. STORED was
   // fitted to the old colors over sky and ground, one to six tracers deep: 0.05 off (rms), where linear light was 0.12.
-  mat.colorNode = col.mul(1.7).mul(a).mul(STORED);
-  mat.opacityNode = a;
+  // Behind or inside a volumetric cloud, the cloud between dims the streak (cloudAccumulation.ts).
+  const veil = cloudVeil(positionView.length());
+  mat.colorNode = col.mul(1.7).mul(a).mul(STORED).mul(veil);
+  mat.opacityNode = a.mul(veil);
   mat.userData.writesStored = true;
   return mat;
 }

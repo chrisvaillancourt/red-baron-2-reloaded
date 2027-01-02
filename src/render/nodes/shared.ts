@@ -155,6 +155,22 @@ export const displayToLinear = Fn(([d]: [V3]) => {
     .div(a.mul(2));
   return max(mulMat3(ACES_IN_INV, pre).mul(0.6), vec3(0));
 }).setLayout({ name: 'fxDisplayToLinear', type: 'vec3', inputs: [{ name: 'd', type: 'vec3' }] });
+/** The renderer's tone map (ACES filmic, exposure 1) and sRGB encoding, as a node: `displayToLinear`'s inverse. */
+export const linearToDisplayNode = Fn(([c]: [V3]) => {
+  const x = mulMat3(ACES_IN, max(c, vec3(0)).div(0.6)).toVar();
+  const fit = x
+    .mul(x.add(0.0245786))
+    .sub(0.000090537)
+    .div(x.mul(x.mul(0.983729).add(0.432951)).add(0.238081));
+  const v = clamp(mulMat3(ACES_OUT, fit), vec3(0), vec3(1)).toVar();
+  return mix(
+    v.mul(12.92),
+    pow(v, vec3(1 / 2.4))
+      .mul(1.055)
+      .sub(0.055),
+    step(vec3(0.0031308), v),
+  );
+}).setLayout({ name: 'fxLinearToDisplay', type: 'vec3', inputs: [{ name: 'c', type: 'vec3' }] });
 
 /**
  * For a flat thing that lies on the ground at a height from `ON_GROUND` (groundLayers.ts): raise it a little more the

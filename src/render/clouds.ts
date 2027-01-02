@@ -5,6 +5,9 @@
  * through a cloud becomes a fog white-out (see densityAt) rather than an
  * overdraw storm. Cloud placement and density come from src/world/clouds.ts,
  * which the AI also reads, so both see the same clouds at the same mission time.
+ *
+ * On presets with `volumetricClouds` (High and Ultra on a computer, quality.ts `presetFor`) the sprites and decks stay hidden and the same bodies are
+ * ray-marched instead (src/render/volumetric/); this class keeps its interface for both.
  */
 import {
   Color,
@@ -41,7 +44,10 @@ import {
   varying,
   vec4,
 } from 'three/tsl';
-import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
+import { MeshBasicNodeMaterial, type Node, type WebGPURenderer } from 'three/webgpu';
+import type { CloudShadows } from './cloudShadows';
+import type { SkyParams } from './sky';
+import { VolumetricClouds } from './volumetric/volumetricClouds';
 import { hazeColor, hazeMix } from './haze';
 import { billboardLocal, fbm5, n2, withUniforms, type WithUniforms } from './nodes/shared';
 
@@ -49,7 +55,7 @@ import type { QualityPreset } from './quality';
 
 type F = Node<'float'>;
 
-interface Puff {
+export interface Puff {
   x: number;
   y: number;
   z: number;
@@ -60,6 +66,68 @@ interface Puff {
 
 interface Cloud extends CloudBody {
   puffs: Puff[];
+}
+
+/**
+ * Where the billboard puffs of one cumulus body stand (drifting frame). What the AI can't see through must look like
+ * cloud, and the clear air round it must not (`clouds.test.ts` checks both along sight lines). Each dome is covered
+ * across its side view where the AI's sight is blocked: where its e = 1 - ρ²/r² - s⁴/h⁴ exceeds `PUFF_FIT.edge` (on a dome
+ * of 300 m radius, about where a level line through it is just hidden), as wide as the dome is there and up to
+ * its crown. A tall turret gets its puffs stacked, a wide low dome a ring round a middle puff, and the lowest row is the
+ * flat, darker base. A puff hides an aircraft (opacity 0.7) only within about half its radius, inside its soft rim, so
+ * it is sized to cover its share of the side view within `PUFF_FIT.hide` of its radius, the lowest of several rows
+ * `PUFF_FIT.base` times as large, since a cloud hides most near its base. As many puffs as the old heap
+ * had, shared among the domes by the size of their side view, at most four a dome (five for a lone dome).
+ * No puff hides what is above its dome's crown or below the base beyond its soft rim: within `PUFF_FIT.rim` of its
+ * radius it stays between the two, so on a low dome it is smaller than the dome's width would make it. Sized by the
+ * width alone, the puffs of a thin layer hid an aircraft flying above every cloud (D-154).
+ */
+export const PUFF_FIT = { edge: 0.3, cover: 0.8, hide: 0.47, ring: 0.25, ringWide: 0.65, base: 1.15, most: 4, rim: 0.5 } as const;
+
+export function puffsOf(body: CloudBody): Puff[] {
+  const { ix, iz, c, size, floor, crown, domes } = body;
+  const puffs: Puff[] = [];
+  // The old heap's puffs on its domes and under its five largest.
+  const count = Math.round(8 + 22 * Math.min(1, size / 1600)) + Math.min(5, domes.length);
+  const heapH = Math.max(1, crown - floor);
+  let side = 0;
+  for (const d of domes) side += d.r * d.h;
+  const most = domes.length === 1 ? PUFF_FIT.most + 1 : PUFF_FIT.most;
+  domes.forEach((d, k) => {
+    const n = Math.max(1, Math.min(most, Math.round((count * d.r * d.h) / side)));
+    // The side view where the AI's sight is blocked: as wide as the dome at e = edge, and as tall.
+    const wide = 2 * d.r * Math.sqrt(1 - PUFF_FIT.edge);
+    const tall = d.h * Math.sqrt(Math.sqrt(1 - PUFF_FIT.edge));
+    const rows = Math.max(1, Math.min(n, Math.round(Math.sqrt((n * tall) / wide))));
+    // The largest puff whose hiding part fits between the base and the crown.
+    const rMax = d.h / (2 * PUFF_FIT.rim);
+    let p = 0;
+    for (let row = 0; row < rows; row++) {
+      const cols = Math.floor(n / rows) + (row < n % rows ? 1 : 0);
+      const cellH = tall / rows;
+      const fit = PUFF_FIT.cover * (row === 0 && rows > 1 ? PUFF_FIT.base : 1);
+      const r0 = (0.5 * Math.hypot(wide / cols, cellH) * fit) / PUFF_FIT.hide;
+      for (let q = 0; q < cols; q++, p++) {
+        const h = (j: number) => hash(ix * 31 + c, iz * 17 + k * 5 + p, j);
+        const r = Math.min(rMax, r0 * (0.92 + 0.16 * h(83)));
+        // Round the dome's axis: a ring of three or more round a middle puff on a wide dome.
+        const middle = cols >= 4 && q === 0;
+        const rr = cols === 1 || middle ? 0 : (cols >= 4 ? PUFF_FIT.ringWide : PUFF_FIT.ring) * d.r;
+        const a = h(81) * Math.PI * 2 + (q * Math.PI * 2) / cols;
+        const hy = Math.min(Math.max(cellH * (row + 0.5), r * PUFF_FIT.rim), d.h - r * PUFF_FIT.rim);
+        puffs.push({
+          x: d.x + Math.cos(a) * rr,
+          y: floor + hy,
+          z: d.z + Math.sin(a) * rr,
+          r,
+          // The lowest row is the flat, darker base.
+          shade: Math.max(0, Math.min(1, (hy + (row === 0 ? -0.5 : 0.5) * r) / heapH)),
+          seed: hash(p, c * 31 + k, 84),
+        });
+      }
+    }
+  });
+  return puffs;
 }
 
 /**
@@ -89,17 +157,18 @@ function createPuffMaterial(windOffset: Vector3, far: number): CloudMaterial {
   const shade = attribute<'vec2'>('iShade', 'vec2');
   const mat = new MeshBasicNodeMaterial({ name: 'CloudPuffs', transparent: true, depthWrite: false, blending: NormalBlending, fog: false });
 
-  // Vertex stage: the quad faces the camera, 1.25 radii across; fade and distance are per puff.
+  // Vertex stage: the quad faces the camera, two radii across (nothing shows beyond one radius); fade and distance are
+  // per puff.
   const center = puff.xyz.add(u.uWindOffset);
   const r = puff.w;
-  mat.positionNode = billboardLocal(center, positionGeometry.xy.mul(r).mul(1.25));
+  mat.positionNode = billboardLocal(center, positionGeometry.xy.mul(r));
   const dist = varying(length(center.sub(cameraPosition)), 'vPuffDist');
   // Fade when the camera gets close or inside.
   const fade = varying(smoothstep(r.mul(0.6), r.mul(2.2), length(center.sub(cameraPosition))), 'vPuffFade');
   const worldCenter = varying(center, 'vPuffCenter');
 
   const out = Fn(() => {
-    const uv = positionGeometry.xy.mul(1.25).toVar();
+    const uv = positionGeometry.xy.toVar();
     const r2 = dot(uv, uv).toVar();
     Discard(r2.greaterThan(1));
     // A dense core with a soft, irregular rim reads as water vapour rather than a Gaussian smoke sprite. The
@@ -170,6 +239,22 @@ function createDeckMaterial(windOffset: Vector3, top: boolean): CloudMaterial {
 /** The overcast sheets are drawn before the puffs (10), the far one of the two first. */
 const DECK_ORDER = 9;
 
+/**
+ * The white-out inside a cloud: extra haze density (1/m) and the share of the fog colour that is the cloud's inside
+ * colour, from the AI's cloud density at the camera (`densityAt`). The billboard clouds draw nothing round a camera
+ * inside them, so the haze does it. The volumetric clouds' march draws the cloud round the camera itself; a white-out
+ * there painted everything behind the cloud a pale colour the cloud didn't have, which showed as hard-edged pale
+ * patches wherever the march's cloud was thinner than the AI's. Asked every frame, it writes one object, made once: read
+ * it before the next call.
+ */
+export function inCloudWhiteOut(inside: number, volumetric: boolean): Readonly<{ density: number; colorShare: number }> {
+  const on = !volumetric && inside > 0;
+  WHITE_OUT.density = on ? inside * 0.012 : 0;
+  WHITE_OUT.colorShare = on ? Math.min(1, inside * 1.5) : 0;
+  return WHITE_OUT;
+}
+const WHITE_OUT = { density: 0, colorShare: 0 };
+
 export class CloudLayer {
   readonly group = new Group();
   readonly insideColor = new Color(0.8, 0.82, 0.85);
@@ -189,9 +274,28 @@ export class CloudLayer {
   private lastBuild = new Vector3(1e9, 0, 0);
   private sortTimer = 0;
   private visible: Puff[] = [];
+  /** The ray-marched clouds, or null on presets that keep the sprites. */
+  readonly volumetric: VolumetricClouds | null;
+  /** 1 until the clouds can be drawn as they will look (tools that wait for streaming read it). */
+  pendingCount = 1;
+  /** Resolves when the clouds can be drawn as they will look (the volumetric noise is built). */
+  readonly ready: Promise<void>;
 
-  constructor(private readonly q: QualityPreset) {
+  constructor(
+    private readonly q: QualityPreset,
+    hazeFor?: (rgb: Node<'vec3'>, distance: Node<'float'>, dir: Node<'vec3'>) => Node<'vec3'>,
+    /** The ground cloud shadow (cloudShadowNodes.ts), for shafts of sunlight. */
+    shadow?: (xz: Node<'vec2'>) => Node<'float'>,
+    /** Ground cloud shadows to draw from the volumetric clouds (CloudShadows.useGpu), if any. */
+    shadows?: CloudShadows,
+  ) {
     this.group.name = 'clouds';
+    this.volumetric = q.volumetricClouds
+      ? new VolumetricClouds(q, q.volumetricClouds, this.weather, hazeFor ?? ((rgb) => rgb), shadow ?? null, shadows ?? null)
+      : null;
+    this.ready = this.volumetric?.ready ?? Promise.resolve();
+    void this.ready.then(() => (this.pendingCount = 0));
+    if (this.volumetric) this.group.add(this.volumetric.group);
     const quad = new PlaneGeometry(2, 2);
     this.geo = new InstancedBufferGeometry();
     this.geo.index = quad.index;
@@ -223,7 +327,12 @@ export class CloudLayer {
     this.deckTop = mkDeck(true);
   }
 
-  setWeather(w: Weather, sunDir: Vector3, overcast: number): void {
+  /**
+   * `light` (the sun's linear colour times its intensity, the sky's parameters and the ground's colour) lights the
+   * volumetric clouds; the sprites don't need it.
+   */
+  setWeather(w: Weather, sunDir: Vector3, overcast: number, light?: { sun: Vector3; sky: SkyParams; ground: Vector3 }): void {
+    if (this.volumetric && light) this.volumetric.setWeather(w, sunDir, light.sun, light.sky, light.ground);
     const changed =
       w.cloudCover !== this.weather.cloudCover || w.cloudBaseM !== this.weather.cloudBaseM || w.cloudTopM !== this.weather.cloudTopM;
     this.weather = w;
@@ -250,7 +359,7 @@ export class CloudLayer {
       du.uCover.value = Math.min(1, (w.cloudCover - 0.55) * 2.2);
       du.uFogDensity.value = u.uFogDensity.value;
       du.uCol.value.copy(top ? lit : u.uShadow.value.clone().multiplyScalar(1.15));
-      deck.visible = w.cloudCover > 0.6;
+      deck.visible = w.cloudCover > 0.6 && !this.volumetric;
     }
     if (changed) {
       this.cells.clear();
@@ -263,42 +372,7 @@ export class CloudLayer {
     let list = this.cells.get(key);
     if (list) return list;
     list = [];
-    for (const body of this.field.bodiesInCell(ix, iz)) {
-      const { c, cx, cz, size, rx, rz, base, top } = body;
-      const puffs: Puff[] = [];
-      const count = Math.round(8 + 22 * Math.min(1, size / 1600));
-      for (let p = 0; p < count; p++) {
-        const a = hash(ix * 31 + c, iz * 17 + p, 80) * Math.PI * 2;
-        const rr = Math.sqrt(hash(ix * 31 + c, iz * 17 + p, 81));
-        const hx = Math.cos(a) * rr * rx * 0.8;
-        const hz = Math.sin(a) * rr * rz * 0.8;
-        // Dome: taller in the middle.
-        const domeH = (top - base) * (1 - rr * rr * 0.75);
-        const hy = hash(ix * 31 + c, iz * 17 + p, 82) * domeH;
-        const r = (0.22 + 0.2 * hash(ix * 31 + c, iz * 17 + p, 83)) * Math.min(rx, rz) * (1 - 0.35 * (hy / Math.max(1, top - base)));
-        puffs.push({
-          x: cx + hx,
-          y: base + Math.max(r * 0.45, hy),
-          z: cz + hz,
-          r,
-          shade: hy / Math.max(1, top - base),
-          seed: hash(p, c, 84),
-        });
-      }
-      // Flat, darker base layer.
-      for (let p = 0; p < 5; p++) {
-        const a = (p / 5) * Math.PI * 2;
-        puffs.push({
-          x: cx + Math.cos(a) * rx * 0.35,
-          y: base + size * 0.12,
-          z: cz + Math.sin(a) * rz * 0.35,
-          r: size * 0.42,
-          shade: 0,
-          seed: hash(p, c, 85),
-        });
-      }
-      list.push({ ...body, puffs });
-    }
+    for (const body of this.field.bodiesInCell(ix, iz)) list.push({ ...body, puffs: puffsOf(body) });
     this.cells.set(key, list);
     return list;
   }
@@ -322,7 +396,7 @@ export class CloudLayer {
     const above = cam.y > (this.deckBase.position.y + this.deckTop.position.y) / 2;
     this.deckBase.renderOrder = above ? DECK_ORDER : DECK_ORDER + 0.5;
     this.deckTop.renderOrder = above ? DECK_ORDER + 0.5 : DECK_ORDER;
-    if (w.cloudCover <= 0.02) {
+    if (w.cloudCover <= 0.02 || this.volumetric) {
       this.geo.instanceCount = 0;
       return;
     }
@@ -395,6 +469,17 @@ export class CloudLayer {
     }
   }
 
+  /** Draw what the volumetric clouds keep from frame to frame again in the next one (VolumetricClouds). */
+  drawAfresh(): void {
+    this.volumetric?.drawAfresh();
+  }
+
+  /** Volumetric clouds: march and accumulate for this frame's camera, before the scene is drawn. */
+  prepare(renderer: WebGPURenderer, camera: Camera): void {
+    // Hidden (perf:layers leaves the clouds out): no march either.
+    if (this.group.visible) this.volumetric?.render(renderer, camera, this.time);
+  }
+
   /** 0..1 cloud density at a world position (for in-cloud fog). */
   densityAt(p: Vector3): number {
     return this.field.densityAt(p.x, p.y, p.z, this.time);
@@ -403,5 +488,6 @@ export class CloudLayer {
   dispose(): void {
     this.geo.dispose();
     this.mat.dispose();
+    this.volumetric?.dispose();
   }
 }

@@ -147,6 +147,35 @@ it('prewarm draws the far shadow map whole, though it is drawn only when it is d
   expect(drawing.at(-1)).toEqual(['far casters', 'canvas']); // the frame the flight starts with
 });
 
+it('prewarm draws whole what the clouds keep from frame to frame: their shadows on the ground and their history', async () => {
+  const slow = slowCompile();
+  const rig = warmupRig(slow.compile);
+  const shadows = rig.mesh('cloud shadows');
+  const march = rig.mesh('march');
+  let dirty = true;
+  let kept: string[] = []; // what the history holds
+  rig.inside.clouds = {
+    ready: Promise.resolve(),
+    drawAfresh: () => void ((dirty = true), (kept = [])),
+    // As VolumetricClouds.render: the shadows only when they are due, the cloud added to what was kept.
+    prepare: () => {
+      const before = rig.draws.length;
+      if (dirty) rig.draw(shadows);
+      dirty = false;
+      rig.draw(march);
+      kept.push(rig.draws.slice(before).join('+') || 'nothing');
+    },
+  };
+  const load = rig.world.prewarm(rig.camera);
+  await vi.advanceTimersByTimeAsync(10);
+  slow.finish();
+  await vi.advanceTimersByTimeAsync(1);
+  await load;
+  expect(rig.asked.filter((p) => p.startsWith('blocking'))).toEqual([]);
+  expect(kept[0]).toBe('cloud shadows+march'); // nothing of a drawing that left something out
+  expect(kept).not.toContain('nothing');
+});
+
 describe('on a phone', () => {
   // In parallel, the owner's iPhone failed to finish loading twice in five tries, and hardly loaded faster (D-156).
   const phone = (pointer: 'coarse' | 'fine') => {
@@ -218,7 +247,7 @@ describe('the environment map', () => {
         uniforms: { hazeColor: { value: new Color() }, sunDisc: { value: 1 } },
       }),
     });
-    inside.sun = { intensity: 1 };
+    inside.sun = { color: new Color(), intensity: 1 };
     inside.pmrem = {
       fromScene: () => (rig.draw(sky), drawn.push(sky.position.clone()), { texture: {}, dispose: () => {} }),
       dispose: () => {},

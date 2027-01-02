@@ -60,6 +60,31 @@ function firstEnemy() {
 }
 
 /** Note the flight camera each frame, for enemySubject. */
+/**
+ * The nearest point to `p` (a world Vector3, changed in place) at its height whose surroundings, `r` metres every way
+ * along the ground, are clear of cloud by the AI's density: a film that starts inside a cloud shows only white. The disc is
+ * read every 50 m out to `r` in 24 directions (a dome is more than 100 m across), not only at its middle and four edge points.
+ */
+function clearAirNear(p, r) {
+  const clouds = window.__harness.world.clouds;
+  const clear = (x, z) => {
+    if (clouds.densityAt({ x, y: p.y, z }) !== 0) return false;
+    for (let s = 50; s < r + 50; s += 50)
+      for (let k = 0; k < 24; k++) {
+        const a = (k * Math.PI) / 12;
+        const d = Math.min(s, r);
+        if (clouds.densityAt({ x: x + d * Math.cos(a), y: p.y, z: z + d * Math.sin(a) }) !== 0) return false;
+      }
+    return true;
+  };
+  for (let k = 0; k < 400; k++) {
+    const a = k * 2.39996;
+    const d = 60 * Math.sqrt(k);
+    if (clear(p.x + d * Math.cos(a), p.z + d * Math.sin(a))) return p.set(p.x + d * Math.cos(a), p.y, p.z + d * Math.sin(a));
+  }
+  return p;
+}
+
 function watchCamera() {
   window.__rb2render.debugCameraHook = (c) => (window.__compareCamera = c);
 }
@@ -320,6 +345,141 @@ export const SCENES = [
     },
     seconds: 2,
   },
+  // Sky and air (docs/visuals.md step 4).
+  {
+    name: 'sky-among',
+    tags: ['sky', 'clouds'],
+    title: 'Among cumulus at 1,900 m, midday',
+    page: 'world',
+    query: { town: 'Amiens', alt: 1900, pitch: 0, yaw: 80, date: '1917-07-01', tod: 'midday', cover: 0.45, base: 1400, back: 2000 },
+  },
+  {
+    name: 'sky-cumulus-top',
+    tags: ['sky', 'clouds'],
+    title: 'Sunlit cumulus tops from about 600 m above, midday',
+    page: 'world',
+    query: { town: 'Amiens', alt: 2800, pitch: -24, yaw: 80, date: '1917-07-01', tod: 'midday', cover: 0.45, base: 1400, back: 2000 },
+  },
+  {
+    name: 'sky-dawn-wall',
+    tags: ['sky', 'clouds'],
+    title: 'A wall of cumulus at dawn, sun behind, 700 m',
+    page: 'world',
+    query: { town: 'Amiens', alt: 700, pitch: 5, yaw: 80, date: '1917-07-01', tod: 'dawn', cover: 0.65, base: 1000, back: 0 },
+  },
+  {
+    name: 'sky-evening-shafts',
+    tags: ['sky', 'clouds'],
+    title: 'Low sun through broken cloud over the ground, 450 m',
+    page: 'world',
+    query: { town: 'Arras', alt: 450, pitch: -4, yaw: 250, date: '1917-07-01', tod: 'dusk', cover: 0.5, base: 1100, vis: 20000, back: 0 },
+  },
+  {
+    name: 'sky-evening-wide',
+    tags: ['sky', 'clouds'],
+    title: 'An evening sky of cumulus out to the horizon, toward the low sun, 1,200 m',
+    page: 'world',
+    query: { town: 'Arras', alt: 1200, pitch: 3, yaw: 250, date: '1917-07-01', tod: 'dusk', cover: 0.45, base: 1400, back: 0 },
+  },
+  {
+    name: 'sky-ground-shadows',
+    tags: ['sky', 'clouds'],
+    title: 'Cloud shadows on the ground from 2,600 m, afternoon',
+    page: 'world',
+    query: { town: 'Cambrai', alt: 2600, pitch: -35, yaw: 200, date: '1917-08-01', tod: 'afternoon', cover: 0.45, base: 1500, back: 0 },
+  },
+  {
+    name: 'sky-smoke',
+    tags: ['sky', 'clouds', 'effects'],
+    title: 'Flak smoke in front of, inside and behind a cumulus',
+    page: 'world',
+    query: { town: 'Amiens', alt: 1500, pitch: 0, yaw: 80, date: '1917-07-01', tod: 'afternoon', cover: 0.5, base: 1300, back: 2000 },
+    act: () => {
+      const h = window.__harness;
+      const V = h.camera.position.constructor;
+      const field = h.world.clouds.field;
+      const cam = h.camera.position;
+      let best = null;
+      let bestD = 1e9;
+      for (let i = -3; i <= 3; i++)
+        for (let j = -3; j <= 3; j++)
+          for (const b of field.bodiesInCell(Math.floor(cam.x / 3000) + i, Math.floor(cam.z / 3000) + j)) {
+            const d = Math.hypot(b.cx - cam.x, b.cz - cam.z);
+            if (b.top - b.base > 300 && b.rx > 700 && d > 2000 && d < bestD) {
+              bestD = d;
+              best = b;
+            }
+          }
+      const c = new V(best.cx, (best.base + best.top) / 2, best.cz);
+      // From the west, or the first other side whose eye is in clear air (inside another cloud it would see only white).
+      const clearAir = (p) => h.world.clouds.densityAt(p) === 0;
+      const eye =
+        [new V(-2200, 0, 0), new V(0, 0, -2200), new V(2200, 0, 0), new V(0, 0, 2200)].map((o) => c.clone().add(o)).find(clearAir) ??
+        c.clone().add(new V(-2200, 0, 0));
+      h.camera.position.copy(eye);
+      h.camera.lookAt(c);
+      const fwd = c.clone().sub(eye).normalize();
+      const side = new V(-fwd.z, 0, fwd.x);
+      const fx = h.world.effects;
+      for (let i = 0; i < 4; i++)
+        fx.flak(
+          eye
+            .clone()
+            .addScaledVector(fwd, 500 + i * 90)
+            .addScaledVector(side, (i - 1.5) * 70),
+          true,
+        );
+      for (let i = 0; i < 3; i++) fx.flak(c.clone().addScaledVector(side, (i - 1) * 160), false);
+      for (let i = 0; i < 4; i++)
+        fx.flak(
+          c
+            .clone()
+            .addScaledVector(fwd, best.rx * 0.75 + 500)
+            .addScaledVector(side, (i - 1.5) * 250)
+            .add(new V(0, 60, 0)),
+          true,
+        );
+    },
+    seconds: 1.5,
+  },
+  {
+    name: 'sky-aircraft-cloud',
+    tags: ['sky', 'clouds', 'aircraft'],
+    // The world harness's demo aircraft are four boxes each (dev/worldHarness.ts): no wires, struts or spotting dot, so these
+    // scenes can't show a broken one. A real aircraft and its dot are in the flight scenes (aircraft-200, -600 and -3km).
+    title: 'Two circling placeholder aircraft (boxes) against cloud, 1,350 m',
+    page: 'world',
+    query: { town: 'Bapaume', alt: 1350, pitch: 2, date: '1917-05-01', tod: 'afternoon', cover: 0.6, base: 1400, back: 2500 },
+    act: () => window.__harness.spawnDemo(),
+    seconds: 1.5,
+  },
+  {
+    name: 'sky-fire-cloud',
+    tags: ['sky', 'clouds', 'effects'],
+    title: 'A burning placeholder aircraft (boxes), its smoke and tracers against cumulus, from 120 m, 1,350 m',
+    page: 'world',
+    query: { town: 'Bapaume', alt: 1350, pitch: 2, date: '1917-05-01', tod: 'afternoon', cover: 0.6, base: 1400, back: 2500 },
+    act: (a) => {
+      window.__harness.spawnDemo();
+      window.besideDemo(a);
+      window.__harness.world.effects.muzzleFlash(ahead(60));
+    },
+    actArg: { i: 1, d: 120 },
+    seconds: 7,
+  },
+  {
+    name: 'sky-far-dot-cloud',
+    tags: ['sky', 'clouds', 'aircraft'],
+    title: 'Placeholder aircraft (boxes, no spotting dot) 1.8 km away, among cumulus at 1,350 m, in front of and behind cloud',
+    page: 'world',
+    query: { town: 'Bapaume', alt: 1350, pitch: 2, date: '1917-05-01', tod: 'afternoon', cover: 0.6, base: 1400, back: 2500 },
+    act: (a) => {
+      window.__harness.spawnDemo();
+      window.besideDemo(a);
+    },
+    actArg: { i: 1, d: 1800, clear: true },
+    seconds: 4,
+  },
   // Airfield Defense.
   { name: 'defense', tags: ['airfield'], title: 'Airfield Defense, seed 1917, first frame', page: 'defense' },
   // Places added after the first review.
@@ -576,6 +736,140 @@ export const SCENES = [
   ...fireSmokeScenes(),
   ...ownShadowScenes(),
   ...treeScenes(),
+  {
+    name: 'film-fast-turn',
+    tags: ['films', 'sky'],
+    filmOnly: true,
+    title: 'A fast level turn in clear air among cumulus at 1,650 m, 120 degrees a second',
+    page: 'world',
+    query: { town: 'Amiens', alt: 1650, pitch: 2, yaw: 80, date: '1917-07-01', tod: 'midday', cover: 0.55, base: 1400, back: 2000 },
+    move: (t) => {
+      const h = window.__harness;
+      window.__compareStart ??= clearAirNear(h.camera.position.clone(), 350);
+      const V = h.camera.position.constructor;
+      h.camera.position.copy(window.__compareStart);
+      const yaw = (120 * t * Math.PI) / 180;
+      h.camera.position.x += 60 * t * Math.sin(yaw);
+      h.camera.position.z -= 60 * t * Math.cos(yaw);
+      const look = h.camera.position.clone().add(new V(Math.sin(yaw), 0.03, -Math.cos(yaw)));
+      h.camera.up.set(Math.sin(yaw) * 0.6, 1, -Math.cos(yaw) * 0.6).normalize();
+      h.camera.lookAt(look);
+    },
+    filmSeconds: 4,
+  },
+  {
+    name: 'film-roll',
+    tags: ['films', 'skyfilms'],
+    filmOnly: true,
+    title: 'A full roll in two seconds among cumulus at 1,650 m, 60 m/s',
+    page: 'world',
+    query: { town: 'Amiens', alt: 1650, pitch: 2, yaw: 80, date: '1917-07-01', tod: 'midday', cover: 0.55, base: 1400, back: 2000 },
+    move: (t) => {
+      const h = window.__harness;
+      const V = h.camera.position.constructor;
+      window.__compareStart ??= clearAirNear(h.camera.position.clone(), 350);
+      window.__compareFwd ??= h.camera.getWorldDirection(new V()).setY(0).normalize();
+      const f = window.__compareFwd;
+      h.camera.position.copy(window.__compareStart).addScaledVector(f, 60 * t);
+      const roll = Math.max(0, Math.min(1, (t - 0.5) / 2)) * Math.PI * 2;
+      const side = new V(-f.z, 0, f.x);
+      h.camera.up.set(0, Math.cos(roll), 0).addScaledVector(side, Math.sin(roll)).normalize();
+      h.camera.lookAt(
+        h.camera.position
+          .clone()
+          .add(f)
+          .add(new V(0, 0.03, 0)),
+      );
+    },
+    filmSeconds: 3,
+  },
+  {
+    name: 'film-cut',
+    tags: ['films', 'skyfilms'],
+    filmOnly: true,
+    title: 'A camera cut between two views of broken cloud, 1,500 m',
+    page: 'world',
+    query: { town: 'Amiens', alt: 1500, pitch: 1, yaw: 80, date: '1917-07-01', tod: 'afternoon', cover: 0.55, base: 1300, back: 2000 },
+    move: (t) => {
+      const h = window.__harness;
+      const V = h.camera.position.constructor;
+      window.__compareStart ??= clearAirNear(h.camera.position.clone(), 250);
+      window.__compareCut ??= clearAirNear(window.__compareStart.clone().add(new V(4000, 300, 2500)), 250);
+      const cut = t >= 1.5;
+      const p = (cut ? window.__compareCut : window.__compareStart).clone();
+      const a = cut ? 2.4 : 0.3;
+      p.x += 50 * (t % 1.5) * Math.sin(a);
+      p.z -= 50 * (t % 1.5) * Math.cos(a);
+      h.camera.position.copy(p);
+      h.camera.up.set(0, 1, 0);
+      h.camera.lookAt(p.clone().add(new V(Math.sin(a), 0.02, -Math.cos(a))));
+    },
+    filmSeconds: 3,
+  },
+  {
+    name: 'film-cloud-pass',
+    tags: ['films', 'skyfilms'],
+    filmOnly: true,
+    title: 'Passing a cumulus 100 m from its edge at 70 m/s, midday',
+    page: 'world',
+    query: { town: 'Amiens', alt: 1500, pitch: 0, yaw: 80, date: '1917-07-01', tod: 'midday', cover: 0.5, base: 1300, back: 2000 },
+    move: (t) => {
+      const h = window.__harness;
+      const V = h.camera.position.constructor;
+      if (!window.__compareBody) {
+        const field = h.world.clouds.field;
+        const cam = h.camera.position;
+        let best = null;
+        for (let i = -2; i <= 2; i++)
+          for (let j = -2; j <= 2; j++)
+            for (const b of field.bodiesInCell(Math.floor(cam.x / 3000) + i, Math.floor(cam.z / 3000) + j))
+              if (b.top - b.base > 350 && b.rz > 600 && (!best || b.size > best.size)) best = b;
+        window.__compareBody = best;
+      }
+      const b = window.__compareBody;
+      const off = h.world.clouds.field.weather.wind;
+      const time = h.world.clouds.time ?? 0;
+      const x = b.cx + off[0] * time - 1200 + 70 * t;
+      const z = b.cz + off[2] * time - b.rz * 0.75 - 100;
+      const y = b.base + (b.top - b.base) * 0.45;
+      h.camera.position.set(x, y, z);
+      h.camera.up.set(0, 1, 0);
+      h.camera.lookAt(new V(x + 1, y + 0.02, z + 0.35));
+    },
+    filmSeconds: 5,
+  },
+  {
+    name: 'film-climb-through',
+    tags: ['films', 'skyfilms'],
+    filmOnly: true,
+    title: 'Climbing through a cumulus and out of its top, 100 m/s, midday',
+    page: 'world',
+    query: { town: 'Amiens', alt: 1200, pitch: 20, yaw: 80, date: '1917-07-01', tod: 'midday', cover: 0.5, base: 1300, back: 2000 },
+    move: (t) => {
+      const h = window.__harness;
+      const V = h.camera.position.constructor;
+      if (!window.__compareBody) {
+        const field = h.world.clouds.field;
+        const cam = h.camera.position;
+        let best = null;
+        for (let i = -2; i <= 2; i++)
+          for (let j = -2; j <= 2; j++)
+            for (const b of field.bodiesInCell(Math.floor(cam.x / 3000) + i, Math.floor(cam.z / 3000) + j))
+              if (b.top - b.base > 400 && (!best || b.top - b.base > best.top - best.base)) best = b;
+        window.__compareBody = best;
+      }
+      const b = window.__compareBody;
+      const off = h.world.clouds.field.weather.wind;
+      const time = h.world.clouds.time ?? 0;
+      // Up a 40-degree climb that passes through the body's middle halfway through the film.
+      const y = b.base - 250 + ((b.top - b.base + 500) * t) / 6;
+      const x = b.cx + off[0] * time + (y - (b.base + b.top) / 2) / Math.tan((40 * Math.PI) / 180);
+      h.camera.position.set(x, y, b.cz + off[2] * time);
+      h.camera.up.set(0, 1, 0);
+      h.camera.lookAt(new V(x + 1, y + 0.84, b.cz + off[2] * time));
+    },
+    filmSeconds: 6,
+  },
 ];
 
 /**
@@ -625,9 +919,10 @@ function ownShadowScenes() {
 
 /**
  * Keep the world harness's camera `d` metres beside demo aircraft `i` (0 smoking, 1 burning), a little above,
- * looking at a point behind it so the trail is in the picture. Runs inside the page, every frame.
+ * looking at a point behind it so the trail is in the picture. Runs inside the page, every frame. `clear`: moved to the
+ * nearest air clear of cloud for 400 m round (clearAirNear), so the camera is never in or against a cloud.
  */
-function besideDemo({ i, d }) {
+function besideDemo({ i, d, clear = false }) {
   const h = window.__harness;
   const w = h.world;
   const update = w.update.bind(w);
@@ -645,6 +940,7 @@ function besideDemo({ i, d }) {
         .addScaledVector(side, d)
         .addScaledVector(fwd, d * 0.35)
         .add(new V(0, 4 + d * 0.12, 0));
+      if (clear) window.clearAirNear(camera.position, 400);
       camera.up.set(0, 1, 0);
       camera.lookAt(p.clone().addScaledVector(fwd, -Math.min(60, d * 0.35)));
       camera.updateMatrixWorld();
@@ -947,4 +1243,4 @@ function treeScenes() {
 }
 
 /** Installed in every page as globals, so scene functions can call them by name. */
-export const PAGE_HELPERS = { ahead, behindDemo, besideDemo, besideEnemy, effectsAt, enemySubject, firstEnemy, watchCamera };
+export const PAGE_HELPERS = { ahead, behindDemo, besideDemo, besideEnemy, clearAirNear, effectsAt, enemySubject, firstEnemy, watchCamera };

@@ -33,12 +33,15 @@ import {
   modelPosition,
   modelViewPosition,
   positionGeometry,
+  positionView,
   select,
   uniform,
   vec3,
 } from 'three/tsl';
 import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
 import { billboardLocal } from '../nodes/shared';
+import { cloudVeil, cloudVeilState } from '../volumetric/cloudAccumulation';
+import { volumetricShadersOf } from '../volumetricShaders';
 
 /** Screen size (px) of the dot and the span below which it takes over from the mesh. */
 export const DOT_PX = 2.6;
@@ -143,7 +146,8 @@ function createSpotDotMaterial(): SpotDotMaterial {
       const o = vec2(TAPS[i] * DOT_FOOTPRINT_PX, TAPS[j] * DOT_FOOTPRINT_PX);
       cover = cover.add(dotAlpha(length(at.add(o)).div(radius)).mul((TAP_WEIGHTS[i] * TAP_WEIGHTS[j]) / 4));
     }
-  const a = cover.mul(materialOpacity).toVar();
+  // Through volumetric cloud the dot fades as the aircraft does: by the cloud between it and the eye (1 on Low).
+  const a = cover.mul(materialOpacity).mul(cloudVeil(positionView.length())).toVar();
   Discard(a.lessThan(0.002));
   mat.opacityNode = a;
   return Object.assign(mat, { uniforms: { metresPerPx, pixelRatio } });
@@ -156,7 +160,13 @@ export function createSpotDot(span: number): { points: Mesh; material: SpotDotMa
   // `points` keeps the name callers know from the point-sprite version.
   const points = new Mesh(new PlaneGeometry(1, 1), material);
   points.name = 'SpotDot';
-  points.renderOrder = 3;
+  // After the volumetric clouds' slices (renderOrder 10-12), so a cloud behind the dot leaves it alone; before the
+  // sprite clouds on Low, which cover it as they always did. Set here as well as before each draw: three sorts what it
+  // draws before any onBeforeRender, so a dot made in flight would otherwise spend its first frame behind the cloud.
+  // Before each draw, by the drawing renderer's own mark too: a Low renderer alive beside a High one keeps its dots
+  // under its sprites.
+  const order = (renderer?: object) => (cloudVeilState.active && (!renderer || volumetricShadersOf(renderer)) ? 19 : 3);
+  points.renderOrder = order();
   points.frustumCulled = false;
   points.onBeforeRender = (renderer: { domElement: HTMLCanvasElement; getPixelRatio(): number }, _scene, camera: Camera) => {
     drawnHeight = renderer.domElement.height;
@@ -164,6 +174,8 @@ export function createSpotDot(span: number): { points: Mesh; material: SpotDotMa
     const pxPerRad = cssPxPerRad(renderer.domElement.height, renderer.getPixelRatio(), fov);
     const dist = camera.position.distanceTo(points.getWorldPosition(_wp));
     material.opacity = spotDotDrawnOpacity(spotDotOpacity(span, dist, pxPerRad));
+    // For the next frame: whether the volumetric clouds draw can change with the weather.
+    points.renderOrder = order(renderer);
     material.uniforms.metresPerPx.value = 1 / pxPerRad;
     material.uniforms.pixelRatio.value = renderer.getPixelRatio();
   };

@@ -24,12 +24,16 @@ import { PMREMGenerator, type CubeRenderTarget, type Node, type WebGPURenderer }
 import type { BombView, BulletView, WorldQuery, WorldRenderer } from '../core/interfaces';
 import type { BalloonEntity, RendererInfo, GameEvent, GraphicsQuality, GroundTargetType, Side, TimeOfDay, Weather } from '../core/types';
 import { AerodromeLayer } from './aerodromes';
-import { CloudLayer } from './clouds';
+import { cirrusFor } from './cirrus';
+import { CloudLayer, inCloudWhiteOut } from './clouds';
 import { CloudShadows } from './cloudShadows';
-import { shadeSunlight } from './cloudShadowNodes';
+import { SHADOW_N } from './volumetric/cloudShadowPass';
+import { forgetVolumetricShaders, markVolumetricShaders } from './volumetricShaders';
+import { cloudShadowNode, shadeSunlight } from './cloudShadowNodes';
 import { drawCalls } from './drawCalls';
 import { EffectsSystem } from './effects/effectsSystem';
-import { hourForTimeOfDay, seasonOf, sunPosition, turbidityFor } from './environment';
+import { atmosphereFor } from './atmosphere';
+import { seasonOf } from './environment';
 import { groundStateFor } from './groundState';
 import { roofSnow } from './facades';
 import { balloonBurnState, createBalloonVisual, syncBalloonVisual } from './objects/balloon';
@@ -44,7 +48,19 @@ import {
   type DepthMode,
   type RendererBackend,
 } from './gpuRenderer';
-import { displayToLinear, hazeColor, hazeDensity, hazeFogNode } from './haze';
+import {
+  applyHazeAlong,
+  displayToLinear,
+  hazeColor,
+  hazeDensity,
+  hazeAirMie,
+  hazeAirRayleigh,
+  hazeFogNode,
+  hazeLocalDensity,
+  hazeShaftDepth,
+  hazeSunDir,
+  hazeSunGlow,
+} from './haze';
 import { releaseGpuResources } from './releaseGpu';
 import { PostFx, type PostOverlay } from './post/postFx';
 import { canDrawWarming, drawWarming, pipelinesBuilt, pipelinesPending } from './pipelineWarmup';
@@ -54,7 +70,7 @@ import { isPhone, paintedGroundFor, presetFor, QUALITY, requestedGround, type Qu
 import { RiverRibbons } from './rivers';
 import { RoadRibbons } from './roadRibbons';
 import { Sea } from './sea';
-import { linearToDisplay, skyRadiance, SkyDome, type SkyParams } from './sky';
+import { skyRadiance, SkyDome, type SkyParams } from './sky';
 import { buildFeatureMask, type FeatureMask } from './terrain/featureMask';
 import { PALETTES } from './terrain/terrainMaterial';
 import { createTerrainNodeMaterial, type TerrainNodeMaterial } from './terrain/terrainNodeMaterial';
@@ -102,6 +118,9 @@ const DEFAULT_WEATHER: Weather = {
  * shadow camera's range, which grows with altitude. It must stay well below the gap between two wings.
  */
 const SHADOW_BIAS_M = 0.1;
+
+/** No in-cloud whiteout (made once: the frame loop reads it every frame). */
+const NO_WHITE_OUT = { density: 0, colorShare: 0 } as const;
 
 export class WorldRendererImpl implements WorldRenderer {
   readonly scene = new Scene();
@@ -194,6 +213,8 @@ export class WorldRendererImpl implements WorldRenderer {
   /** Use createWorldRenderer(): the renderer must have finished `init()`. */
   constructor(renderer: WebGPURenderer, opts: WorldRendererOptions) {
     this.quality = presetFor(QUALITY[opts.quality]);
+    // Before anything is built: this renderer's shaders read the volumetric clouds only where it draws them.
+    markVolumetricShaders(renderer, this.quality.volumetricClouds !== null);
     this.far = this.quality.farPlane;
     this.date = opts.date;
     this.renderer = renderer;
@@ -258,7 +279,9 @@ export class WorldRendererImpl implements WorldRenderer {
       rich: this.quality.richGround,
       ...(painted ? { painted } : {}),
     });
-    // Cloud shadows dim only the sun's own light, on every lit material (cloudShadowNodes.ts).
+    // Cloud shadows dim only the sun's own light, on every lit material (cloudShadowNodes.ts). With volumetric
+    // clouds they are drawn from the clouds' own density.
+    if (this.quality.volumetricClouds) this.cloudShadows.useGpu(SHADOW_N);
     shadeSunlight(this.sun, this.cloudShadows.uniforms);
     this.terrain = new TerrainSystem(this.terrainMaterial.material, this.date, {
       maxLevel: this.quality.terrainMaxLevel,
@@ -282,7 +305,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.scene.add(this.hedges.group);
     this.aerodromes = new AerodromeLayer(this.date);
     this.scene.add(this.aerodromes.group);
-    this.clouds = new CloudLayer(this.quality);
+    this.clouds = new CloudLayer(this.quality, applyHazeAlong, cloudShadowNode(this.cloudShadows.uniforms), this.cloudShadows);
     this.scene.add(this.clouds.group);
     this.effects = new EffectsSystem(this.quality.maxParticles, (x, z) => this.sideOfGround(x, z), {
       fireLights: this.quality.fireLights,
@@ -309,55 +332,47 @@ export class WorldRendererImpl implements WorldRenderer {
     const dateChanged = date !== this.date;
     this.date = date;
     this.weather = weather;
-    const hour = hourForTimeOfDay(date, timeOfDay);
-    const sun = sunPosition(date, hour);
-    this.sunDirection.set(...sun.direction);
+    const atm = atmosphereFor(date, timeOfDay, weather, this.renderer.toneMappingExposure, this.quality.volumetricClouds !== null);
+    const { overcast, warm } = atm;
+    this.sunDirection.copy(atm.sunDirection);
     this.sunShadows?.setSun(this.sunDirection);
-    this.sunShadows?.setOvercast(Math.max(0, (weather.cloudCover - 0.55) / 0.45));
-    const overcast = Math.max(0, (weather.cloudCover - 0.55) / 0.45);
+    this.sunShadows?.setOvercast(overcast);
     const p = this.skyParams;
-    p.sunDirection.copy(this.sunDirection);
-    p.turbidity = turbidityFor(weather);
-    p.rayleigh = 1.2 + 0.8 * Math.max(0, 1 - sun.elevationDeg / 25);
-    p.mieCoefficient = 0.004 + 0.003 * (1 - Math.min(1, weather.visibilityM / 40_000));
-    p.mieDirectionalG = 0.8;
-    p.overcast = overcast * 0.9;
+    Object.assign(p, atm.sky, { sunDirection: p.sunDirection.copy(atm.sunDirection) });
     this.sky.setParams(p);
 
     // Fog colour: the sky just above the horizon, averaged around the compass, display space.
-    const acc = [0, 0, 0];
-    const dir = new Vector3();
-    const tmp: [number, number, number] = [0, 0, 0];
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      dir.set(Math.cos(a), 0.035, Math.sin(a)).normalize();
-      skyRadiance(dir, p, tmp);
-      acc[0] += tmp[0] / 16;
-      acc[1] += tmp[1] / 16;
-      acc[2] += tmp[2] / 16;
-    }
-    const disp = linearToDisplay(acc as [number, number, number], this.renderer.toneMappingExposure);
-    // Haze is a little greyer/brighter than the clear-sky horizon.
-    const grey = (disp[0] + disp[1] + disp[2]) / 3;
-    const hz = 0.12 + 0.24 * Math.min(1, 25_000 / weather.visibilityM);
-    this.fogDisplay.setRGB(disp[0] + (grey - disp[0]) * hz, disp[1] + (grey - disp[1]) * hz, disp[2] + (grey - disp[2]) * hz);
+    this.fogDisplay.setRGB(...atm.fogDisplay);
     const fog = this.scene.fog as FogExp2;
     // three encodes fog.color (linear) to the output space before mixing; our display-space value must be decoded.
     fog.color.setRGB(this.fogDisplay.r, this.fogDisplay.g, this.fogDisplay.b, SRGBColorSpace);
     fog.density = 2.0 / Math.max(2000, weather.visibilityM);
-    this.syncHaze();
-    this.sky.material.uniforms.hazeBand.value = 0.03 + 0.1 * Math.min(1, 20_000 / weather.visibilityM);
+    this.sky.material.uniforms.hazeBand.value = atm.hazeBand;
 
     // Sun light: warm and weak near the horizon, dimmed by overcast.
-    const el = Math.max(0, sun.elevationDeg);
-    const warm = Math.max(0, 1 - el / 35);
-    this.sun.color.setRGB(1, 1 - 0.28 * warm, 1 - 0.55 * warm);
-    const lowSun = Math.min(1, el / 6);
-    const sunlight = (0.3 + 2.3 * lowSun) * (1 - 0.75 * overcast);
+    const el = Math.max(0, atm.elevationDeg);
+    this.sun.color.setRGB(...atm.sunColor);
+    // The sun's own light before the low-sun boost of the shadowed presets (goldenLight), which only the ground needs.
+    const sunlight = atm.sunIntensity;
     const golden = this.sunShadows ? goldenLight(el) : { sun: 1, sky: 1 };
     this.sun.intensity = sunlight * golden.sun;
-    // Leaves lit from behind glow in the sun's light (treeShapes.ts): a uniform of the settled tree materials.
-    setTreeSun(this.sunDirection, this.sun.color, this.sun.intensity);
+
+    const own = this.sharedOwn;
+    // The clear air in front of a distant cloud (the volumetric clouds fade into the sky behind by it).
+    own.airRayleigh = atm.airRayleigh;
+    own.airMie = atm.airMie;
+    // Haze toward the sun: forward scattering, weaker under cloud; shafts deeper at low sun (volumetric presets).
+    own.sunGlow.setRGB(...atm.sunGlow);
+    own.shaftDepth = this.quality.volumetricClouds ? (0.09 + 0.2 * warm) * (1 - overcast) : 0;
+    this.syncHaze(); // the picture of the sky below (renderEnvironment) reads it
+
+    // High thin cloud, lit like the sky around it.
+    {
+      const zen: [number, number, number] = [0, 0, 0];
+      skyRadiance(new Vector3(0, 1, 0), p, zen);
+      const sunLit = new Color(this.sun.color.r, this.sun.color.g, this.sun.color.b).multiplyScalar(sunlight / (1 - 0.75 * overcast));
+      this.sky.setHighCloud(cirrusFor(date, weather), this.sunDirection, sunLit, new Color(zen[0], zen[1], zen[2]).multiplyScalar(1.3));
+    }
 
     // Image-based ambient from the sky.
     this.renderEnvironment(sunlight);
@@ -367,8 +382,8 @@ export class WorldRendererImpl implements WorldRenderer {
     this.terrainMaterial.setPalette(PALETTES[seasonOf(date).name]);
     const ground = groundStateFor(date, timeOfDay, weather);
     this.terrainMaterial.setGround(ground, this.sunDirection);
-    this.roofSnowK = this.quality.richGround ? Math.min(1, ground.snow * 1.2) * (1 - 0.6 * ground.thaw) : 0;
-    roofSnow.value = this.roofSnowK;
+    own.roofSnow = this.quality.richGround ? Math.min(1, ground.snow * 1.2) * (1 - 0.6 * ground.thaw) : 0;
+    this.applySharedUniforms();
     this.aerodromes.setSnow(this.quality.richGround ? Math.min(1, ground.snow * 1.4) * (1 - 0.7 * ground.thaw) : 0);
     this.aerodromes.setGrassColor(PALETTES[seasonOf(date).name].pasture);
 
@@ -385,14 +400,19 @@ export class WorldRendererImpl implements WorldRenderer {
     }
     this.trees.setSeason(seasonOf(date).name);
     this.hedges.setSeason(seasonOf(date).name);
-    this.clouds.setWeather(weather, this.sunDirection, overcast);
+    this.clouds.setWeather(weather, this.sunDirection, overcast, {
+      // Sunlight above the clouds: the overcast's dimming of the ground's sun is the clouds' own doing there.
+      sun: new Vector3(this.sun.color.r, this.sun.color.g, this.sun.color.b).multiplyScalar(sunlight / (1 - 0.75 * overcast)),
+      sky: p,
+      ground: (({ r, g, b }) => new Vector3(r, g, b).multiplyScalar(0.6))(new Color(PALETTES[seasonOf(date).name].pasture)),
+    });
     this.cloudShadows.setWeather(weather, this.sunDirection, overcast);
     this.effects.setWind(weather.wind);
     this.effects.setDate(date);
     const lightK = Math.min(1, 0.35 + sunlight / 3);
     this.effects.setFog(fog.density, new Color(lightK, lightK * (1 - 0.1 * warm), lightK * (1 - 0.2 * warm)));
     // Smoke is lit by the sun from its real direction, by the sky above and the ground below (effects/particles.ts).
-    const h = this.hazeLinear;
+    const h = own.haze;
     const hg = (h.r + h.g + h.b) / 3;
     const sky = new Color(hg + (h.r - hg) * 0.5, hg + (h.g - hg) * 0.5, hg + (h.b - hg) * 0.5)
       .multiplyScalar(0.8)
@@ -404,7 +424,7 @@ export class WorldRendererImpl implements WorldRenderer {
       sky,
       fromBelow,
     );
-    if (this.post) Object.assign(this.post.grade, gradeFor(sun.elevationDeg, overcast, weather.visibilityM));
+    if (this.post) Object.assign(this.post.grade, gradeFor(atm.elevationDeg, overcast, weather.visibilityM));
   }
 
   /** The environment map, lit by `sunlight` (before the low-sun boost of the shadowed presets, goldenLight). */
@@ -450,6 +470,7 @@ export class WorldRendererImpl implements WorldRenderer {
   }
 
   private drawEnvironment(): void {
+    this.applySharedUniforms(); // the sky reads them, and another renderer may have written its own meanwhile
     const envScene = new Scene();
     const u = this.sky.material.uniforms;
     const prevHaze = (u.hazeColor.value as Color).clone();
@@ -483,6 +504,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.sideOfGround = (x, z) => world.sideOfFrontAt(x, z);
     const cam = camera.getWorldPosition(new Vector3());
     this.sky.position.copy(cam);
+    this.sky.setTime(world.time);
     const T = (k: string, f: () => void) => {
       const t0 = performance.now();
       f();
@@ -524,44 +546,67 @@ export class WorldRendererImpl implements WorldRenderer {
     });
     T('effects', () => this.effects.update(dt, camera, world, bullets, bombs, cameraMoved));
     this.syncBalloons(world, dt);
-    // In-cloud whiteout: thicken fog when the camera is inside a cloud.
-    const inside = this.clouds.densityAt(cam);
+    // In-cloud whiteout: thicken fog when the camera is inside a cloud (the billboard clouds; the march draws its own,
+    // and asks the density itself). Out of cloud, nothing to ask or make.
+    const inside = this.quality.volumetricClouds !== null ? 0 : this.clouds.densityAt(cam);
+    const white = inside > 0 ? inCloudWhiteOut(inside, false) : NO_WHITE_OUT;
     const fog = this.scene.fog as FogExp2;
     const base = 2.0 / Math.max(2000, this.weather.visibilityM);
-    fog.density = base + inside * 0.012;
-    this.tmpColor.copy(this.fogDisplay).lerp(this.clouds.insideColor, Math.min(1, inside * 1.5));
+    fog.density = base + white.density;
+    this.sharedOwn.whiteOut = white.density;
+    this.tmpColor.copy(this.fogDisplay).lerp(this.clouds.insideColor, white.colorShare);
     fog.color.setRGB(this.tmpColor.r, this.tmpColor.g, this.tmpColor.b, SRGBColorSpace);
     this.syncHaze(this.tmpColor);
   }
 
   private readonly hazeDisplay = new Color(-1, -1, -1);
   /** This renderer's values of the module-level uniforms every world renderer shares (applySharedUniforms). */
-  private roofSnowK = 0;
-  private readonly hazeLinear = new Color();
-  private hazeDensityK = 0;
+  private readonly sharedOwn = {
+    roofSnow: 0,
+    density: 0,
+    /** The haze's linear color. */
+    haze: new Color(),
+    whiteOut: 0,
+    sunGlow: new Color(0, 0, 0),
+    shaftDepth: 0,
+    airRayleigh: 0,
+    airMie: 0,
+  };
   /**
    * Set haze.ts's uniforms: scene.fog's density, and the linear color that tone-maps to `display` (today's fog
    * color was a display value, mixed in after tone mapping). scene.fog keeps the display color sRGB-decoded.
    */
   private syncHaze(display: Color = this.fogDisplay): void {
-    this.hazeDensityK = (this.scene.fog as FogExp2).density;
+    // scene.fog's density, the white-out inside a billboard cloud included, as a425434 had it: its flat haze reads only
+    // this (haze.ts `hazeFogNode`). The volumetric presets have no white-out, and their haze, which thins with height,
+    // would read it as hazeLocalDensity, which doesn't.
+    this.sharedOwn.density = (this.scene.fog as FogExp2).density;
     if (!display.equals(this.hazeDisplay)) {
       this.hazeDisplay.copy(display);
       const lin = displayToLinear([display.r, display.g, display.b], this.renderer.toneMappingExposure);
-      this.hazeLinear.setRGB(lin[0], lin[1], lin[2]);
+      this.sharedOwn.haze.setRGB(lin[0], lin[1], lin[2]);
     }
     this.applySharedUniforms();
   }
 
   /**
-   * Write this renderer's snow and haze into the module-level uniforms (facades.ts, haze.ts), before each drawing:
+   * Write this renderer's snow, haze and sun into the module-level uniforms (facades.ts, haze.ts, treeShapes.ts), before each drawing:
    * another renderer may have written its own since, such as one a recovery started too late and threw away
    * (rendererRecovery.ts), and a value written once would stay in this one's picture.
    */
   private applySharedUniforms(): void {
-    roofSnow.value = this.roofSnowK;
-    hazeDensity.value = this.hazeDensityK;
-    hazeColor.value.copy(this.hazeLinear);
+    const own = this.sharedOwn;
+    roofSnow.value = own.roofSnow;
+    hazeDensity.value = own.density;
+    hazeColor.value.copy(own.haze);
+    hazeLocalDensity.value = own.whiteOut;
+    hazeSunDir.value.copy(this.sunDirection);
+    hazeSunGlow.value.copy(own.sunGlow);
+    hazeShaftDepth.value = own.shaftDepth;
+    hazeAirRayleigh.value = own.airRayleigh;
+    hazeAirMie.value = own.airMie;
+    // Leaves lit from behind glow in the sun's light.
+    setTreeSun(this.sunDirection, this.sun.color, this.sun.intensity);
   }
 
   private syncBalloons(world: WorldQuery, dt: number): void {
@@ -619,7 +664,10 @@ export class WorldRendererImpl implements WorldRenderer {
       this.timings.paint = (this.timings.paint ?? 0) * 0.9 + this.lastCpu.paint * 0.1;
     }
     this.output.overlay = this.overlay;
-    const draw = () => this.output.render(this.renderer, this.scene, camera, dt);
+    const draw = () => {
+      this.clouds.prepare(this.renderer, camera);
+      this.output.render(this.renderer, this.scene, camera, dt);
+    };
     if (this.warming) void this.drawWarming(draw);
     else draw();
     this.lastCpu.render = performance.now() - t0;
@@ -661,6 +709,7 @@ export class WorldRendererImpl implements WorldRenderer {
   private async streamedIn(): Promise<void> {
     await this.terrain.whenReady();
     await this.craterGrids.whenReady();
+    await this.clouds.ready;
     await new Promise<void>((resolve) => {
       const t0 = performance.now();
       const check = () => {
@@ -736,6 +785,8 @@ export class WorldRendererImpl implements WorldRenderer {
         this.terrain.update(camera);
         // And the far shadow map, which a drawing with pipelines missing leaves incomplete and doesn't draw again.
         this.sunShadows?.drawFarNow();
+        // The same goes for the clouds' shadows on the ground and for the cloud they keep from frame to frame.
+        this.clouds.drawAfresh();
         this.warming = true;
         try {
           this.render(camera);
@@ -799,6 +850,7 @@ export class WorldRendererImpl implements WorldRenderer {
   dispose(): void {
     this.disposed = true; // before anything is released: what waits must not draw again
     this.end();
+    forgetVolumetricShaders(this.renderer);
     // Dev QA hook: don't let it pin a finished flight's renderer (and its GL context).
     const g = globalThis as unknown as { __rb2render?: WorldRendererImpl };
     if (g.__rb2render === this) g.__rb2render = undefined;

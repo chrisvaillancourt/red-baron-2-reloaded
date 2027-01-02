@@ -101,7 +101,7 @@ const PAD_LOST = 'The controller disconnected. Reconnect it, or carry on with th
 /** How long a new renderer may take to start after the graphics device is lost. */
 const CONTEXT_RESTORE_TIMEOUT_MS = 8000;
 /** How long the terrain around the aircraft may take to stream into a new renderer. */
-const RECOVER_TERRAIN_MS = 6000;
+export const RECOVER_TERRAIN_MS = 6000;
 /** New renderers one flight may start after losing its graphics device; another loss then ends the flight. */
 const MAX_RENDERER_STARTS = 4;
 

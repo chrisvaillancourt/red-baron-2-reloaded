@@ -6,7 +6,7 @@
  * A drawing of a mesh does what three's does with its pipeline: ask for it (Renderer.js `_renderObjectDirect`), and
  * draw only once it is ready and did not fail (`Pipelines.isReady`, WebGPUBackend.js `draw`).
  */
-import { BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, type Camera } from 'three';
+import { BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3, type Camera } from 'three';
 
 /** A mesh the rig draws: its material's name names its pipeline. */
 type Drawn = Mesh<BufferGeometry, MeshBasicMaterial>;
@@ -133,9 +133,18 @@ export function warmupRig(compile: Compile = () => Promise.resolve({})) {
     envError: null,
     paintWarm: null,
     // Its own values of the uniforms every world shares (applySharedUniforms).
-    roofSnowK: 0,
-    hazeLinear: new Color(),
-    hazeDensityK: 0,
+    sharedOwn: {
+      roofSnow: 0,
+      density: 0,
+      haze: new Color(),
+      whiteOut: 0,
+      sunGlow: new Color(),
+      shaftDepth: 0,
+      airRayleigh: 0,
+      airMie: 0,
+    },
+    sunDirection: new Vector3(0, 1, 0),
+    sun: { color: new Color(), intensity: 1 },
     warming: false,
     lastFrame: 0,
     frameTimes: [],
@@ -154,7 +163,7 @@ export function warmupRig(compile: Compile = () => Promise.resolve({})) {
     mask: { texture: disposable },
     grainTexture: disposable,
     effects: disposable,
-    clouds: disposable,
+    clouds: { ready: Promise.resolve(), prepare: none, drawAfresh: none, ...disposable },
     cloudShadows: disposable,
   }) as unknown as WorldRendererImpl;
   const camera: Camera = new PerspectiveCamera(60, 1, 0.2, 130_000);

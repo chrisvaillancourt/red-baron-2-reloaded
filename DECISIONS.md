@@ -2231,6 +2231,140 @@ Step 6 of the [visuals plan](docs/visuals.md#6-ground). Scattered trees looked l
   and cards a tenth smaller to +0.38 (single runs differ by up to 0.3 ms). `perf:counts` on High is within its limits and compiles no shader after loading; the leafy material has no
   new shader variant since the first version, whose Low, Medium and Ultra counts passed. The shapes take about 10 ms to make at start-up.
 
+## D-154 — Cumulus are heaps of domes, ray-marched from the AI's own shape
+
+Step 4 of the [visuals plan](docs/visuals.md#4-sky-and-air). The AI's cloud was a squashed ellipsoid a few hundred metres thick, curved
+underneath; no shading could make it cumulus, and the sprites drawn over it did not hide what it hid.
+
+- **The AI's cloud** (`src/world/clouds.ts`): each cumulus body is a wide, low core dome under up to 23 crowns, each a turret about as
+  tall as it is wide, all standing on one flat base near the condensation level. Sky cover, slant sight lines blocked and the size of
+  the hiding places stay within a few percent of the ellipsoids'; `densityAt` costs about 1.3 times as much. `nearestCloud` points at
+  the core dome, because a pilot circling among the crowns was seen between them. In the A/B the owner saw, a wounded pilot hiding in
+  cloud took 42 hits instead of 67, with no other difference.
+- **Drawn from the same domes on every preset.** On High and Ultra the render marches the domes (`src/render/volumetric/`, D-155),
+  displaced in metres by centred rounded-cellular bulges sized to keep sight-line agreement with the AI high: on the game's own
+  maps with generated weather the two agree on whether an aircraft is hidden on 93–95 % of hard sight lines at cover 0.35–0.55, 91 % at
+  0.65, 97 % at 0.7 and 98 % from 0.8 up (`cloudShape.test.ts`; docs/world.md "Parity with the AI"), the AI the more often blinded. The live game's
+  sprites and AI agreed on 64 %. The billboards cover the same domes (`puffsOf`, `clouds.test.ts`): along sight lines between
+  clear points they agree with the AI on whether an aircraft is hidden 82 % of the time, and 10 % of the lines the AI finds opaque
+  show the aircraft at more than half its contrast. The live game before this (a425434) managed 64 % and 24 % against its own AI's
+  ellipsoids, with 1.7 times the puffs and 1.8 times the quad area. The rest is at the rims of small, flat clouds, which round soft
+  puffs can't follow without more overdraw. No puff hides what is above its dome's crown or below the base beyond its soft rim:
+  sized by a dome's width alone, the puffs of a thin layer hid an aircraft flying above every cloud (the second review: a 103 m
+  layer at cover 0.3, contrast 0.005). Of level lines in clear air for the AI just above the layer or just below a base, they hide
+  2.8 % (22 % before) and 0.6 % over the campaign's thin layers of 90–400 m (34 %). The trade: over those thin layers the puffs
+  agree with the AI on 81 % of the grazing lines (82 % before) and show 10 % of the opaque ones (0.4 %, when they hid everything
+  near the layer). Smaller puffs (their hiding part 0.55 of the radius, not 0.5) hid 0.5 % of those lines but agreed on 81.5 % of
+  the Quick Mission layers' lines and showed 11.6 % of the opaque ones, past round one's limits (81.5 % and 11 %).
+  Keeping the puffs under the crowns also thinned them at the bases of thick layers (the last review): of level lines 5–39 m above the
+  base that the AI can't see through, 28.5 % show the aircraft at over half its contrast at covers 0.35–0.55 and 15.9 % at 0.65–0.9,
+  where 20.3 and 10.1 % did. Kept, because the live game fails there the other way round and worse: of such lines with cloud in the
+  way for either, only the player was blind on 88 and 83 %; now nobody but the enemy is, on 49 and 32 %, and the two agree on the
+  rest (three Quick Mission seeds, 4,000 lines a cover; H-89).
+- **Under an overcast the AI sees the heaps too.** From cover 0.6 up, `densityAt` returned the slab's density in its band instead of the
+  heaps', so a pilot deep in a cumulus at cover 0.65 was hidden by 15 % of full cloud, an old fault that the sight survey showed only
+  once it ran just above 0.6. The denser of the two counts now. It changes missions from cover 0.65 up; the generator makes those in
+  steps of a tenth, Quick Missions of a twentieth.
+  Whole careers don't show it (`ab.mjs` career, 7d70ff7 without the new clouds against 745dce6 with all of them): killed or captured
+  24.8 % (19.6–30.9) against 22.8 % (17.9–28.5), collisions 3.6 (1.8–7.1) against 7.2 (4.5–11.5) a hundred missions, both within noise.
+- **The deck's own light** (`deckLightCpu`) grows with the slab: with all of `DECK_LIGHT` from the start, the first cells glowed white
+  against a dawn sun.
+- **Light:** sun through the cloud toward it with three octaves of multiple scattering; sunlight diffused through a heap seen facing
+  the sun, 0.22/(1 + 0.11τ) weighted by (c⁺)⁴, so noon shading is untouched; a face turned from the sun takes the anti-sun sky.
+  The view keeps the AI's extinction, so none of the light changes what is hidden.
+- **Inside a cloud** the light comes from all sides: the samples near a camera that stands in cloud take at least the
+  sun's and sky's light at the cloud's top diffused down through the cloud above, over a floor of light scattered back up
+  (`insideLightCpu`); before, a camera in cloud saw only the heaps' interior light, a dark grey (0.097 against the live
+  game's 0.499 in `in-cloud`). Seen from outside nothing changes, so the accepted looks stay.
+- **Distant clouds fade into the sky by the clear air:** the slices' opacity is multiplied by the sky dome's own Preetham Rayleigh
+  and Mie transmittance (scale heights 8.4 and 1.25 km, ×`AIR_GAIN` 2.4, by eye). Rejected: thicker weather haze aloft (it would
+  change the ground and horizon that match the live game); the sky computed in the slice shader (more arithmetic, no better).
+- **Overcast** is the AI's stratus slab shaped into a stratocumulus deck: a gentle roll (220 and 380 m per unit of the centred
+  roll noise, about 29 and 51 m a spread of it), dense cells hanging
+  up to 110 m lower, a torn base, and a band that holds the whole deck, which removed the draped folds and polished sheets.
+- **What it changes in play**, measured after the base fix (cad0000 against a425434, `ab.mjs`): the Quick Mission survey
+  (24 reps) killed or captured the player 36.4 % (31.6–41.5) against 35.3 % (30.5–40.3), collisions 6.4 against 6.9 a hundred
+  missions; fairness (48 reps) put the player down 22.9 % (13.3–36.5) against 18.8 % (10.2–31.9); both within noise. The
+  wounded pilot hiding in cloud (`cloudEscape.realsim.test.ts`) still took 42 hits, none in cloud and none unseen. **Where Quick
+  Missions start** moves with the shape, since the generator keeps a head-on start and a bombing run in clear sight
+  (`quickMission.ts`): over 96 seeds, 6 default dogfights and 16 DH.4 bombing runs at cover 0.5 start elsewhere than at a425434
+  (seed 8930's fight from (973, -9369) to (369, -11256); seed 5524's target from (10080, -6202) to (8733, -9067)), the same each
+  time for a seed. The briefing is written from the built mission, so it matches; campaign missions don't use cloud sight when
+  generated. **Replays recorded before this** play the recorded flight among the new cloud shapes: a pilot who hid in a cloud may
+  be drawn beside one.
+
+Consequences: the AI and the player see the same clouds on every preset; the veil and the shafts read the stored opacity; `AIR_GAIN`
+and the deck's light (`DECK_LIGHT` 2.2) is tuned against the live game. The `overcast` scene's mean luminance was 0.156 (0.12
+before `DECK_LIGHT`; the live game 0.266, the billboards of 812eae4 0.262) because over half the map under an overcast lies in a
+heap's footprint, and there every sample was lit as a lone cumulus, without `DECK_LIGHT`: more deck light reached under half the
+deck. A heap now takes the deck's light by the deck's density (`heapLightShareCpu`; nothing changes below cover 0.6): 0.207, the
+deck's half of the picture 0.375 against 0.272 (billboards 0.476), the land's half unchanged at 0.040 (billboards 0.047). Removing the 28 % haze shade would add 0.03
+and the ground's sun doubled 0.01 (both measured, neither kept). Inside the deck (`in-cloud`, 1,150 m) the view is 0.423
+(0.149 before, the billboards 0.479), 0.37 at 880 m and 0.64 at 1,890 m, and it changes by at most 0.04 a 10 m step through the
+top, where it jumped 0.08 before.
+
+## D-155 — Volumetric clouds on High and Ultra on a computer; billboards elsewhere
+
+- **Who gets them** (`presetFor` in `src/render/quality.ts`): High and Ultra on a computer. Low, Medium and phones keep the billboard
+  clouds, which round the same domes, so what hides a pilot is what the player sees on every preset (`clouds.test.ts`). A phone pays for
+  every line of a shader, run or not (D-145), and the march is one long shader; Medium's march was never brought under a limit.
+  `?clouds=volumetric` draws them anywhere (to measure them on a phone; a preset without its own march gets Medium's old one, 0.4 of
+  the canvas and 72 steps), `?clouds=billboard` never.
+- **The white-out inside a cloud** (the fog thickened by the AI's density at the camera) applies only with the billboards
+  (`inCloudWhiteOut`): the march draws the cloud round the camera, and the fog painted what the cloud hides a pale colour
+  it did not have, in hard-edged patches where the march's cloud was thinner than the AI's (`sky-far-dot-cloud`).
+- **Without them no shader reads anything of them, and the sky and haze are a425434's.** The veil over effects and the spotting dot
+  (`cloudVeil`), the haze's shafts, thinning with height and glow toward the sun, its mix on display values (the tone map twice
+  and its inverse once in every hazed shader, where a425434 had three pows) and the high thin cloud (three fbm in the sky) are left
+  out when the shader is built, not skipped at run time. The choice belongs to the renderer that builds the material
+  (`volumetricShaders.ts`: the world marks its renderer before it builds anything and forgets it when disposed, and `byClouds`
+  takes its branch at build time), so a High renderer that a recovery starts late can't put the reads into a Low renderer's new
+  materials, nor the reverse. The haze's values are a425434's too: its density is `scene.fog`'s, the white-out inside a billboard
+  cloud included. `volumetricShaders.dom.test.ts` checks the built shaders and `worldRendererShared.dom.test.ts` the values;
+  on Medium, `pnpm compare:builds` against a425434 draws the `clear` scene to the same pixel (0 changed), and in eight scenes with
+  cloud in view only the clouds and their shadows on the ground differ. Low, Medium and phones so change only in the clouds' shapes. The deck's shade on the haze
+  under an overcast applies only with them (`atmosphereFor` `deckShade`), so the billboard presets keep the live game's haze.
+- **Cost** (headless Chrome, M3 Max, 2268×1290, median ms a drawing of nine bursts of 24, builds alternated in one job, two rounds):
+  High, two runs each. "Half" is the merged march (0.5 of the canvas, 96 steps); "now" is 0.35 and 72 steps.
+
+  | Scene | Live game | 812eae4 (billboards) | Half | Now |
+  |---|---|---|---|---|
+  | Among cumulus, 1,900 m | 4.11 / 4.09 | 2.90 / 2.91 | 5.02 / 5.00 | 3.93 / 3.94 |
+  | Broken cloud, 1,200 m | 4.43 / 4.40 | 3.60 / 3.64 | 4.79 / 4.77 | 3.98 / 4.02 |
+  | Above broken cloud, 3,300 m | 4.34 / 4.38 | 2.63 / 2.63 | 3.98 / 3.95 | 3.25 / 3.26 |
+  | Overcast, 500 m | 6.20 / 6.23 | 5.93 / 5.98 | 7.45 / 7.40 | 5.55 / 5.60 |
+  | Inside the overcast, 1,000 m | 6.60 / 6.91 | 6.53 / 6.56 | 6.65 / 6.63 | 4.96 / 4.83 |
+
+  Ultra with the merged march (0.5, 128 steps) took 5.6, 5.7, 4.3, 10.7 and 7.7 ms, and 812eae4's billboards on Ultra 3.5, 4.3,
+  2.9, 7.3 and 7.9; Ultra at 0.4 and 96 steps took 4.75, 4.98, 3.70, 7.63 and 6.34 (one run), where the live game takes 4.58, 5.00, 4.82, 7.19
+  and 7.60; its overcast was 0.3 ms over the billboards' 7.37, so Ultra now takes 72 steps, as High does. Measured again after the light inside a cloud (two jobs, builds alternated, two runs each): High 3.93/3.92, 4.02/4.10, 3.27/3.20, 5.59/5.59 and 4.95/4.97 ms, against 3e7ede5's 3.94/3.91, 3.95/4.05, 3.25/3.32, 5.56/5.57 and 4.97/5.00 in the same job (the march's own density read at the camera once a pixel had cost 0.1 ms in the overcast, so the AI's density, once a frame, gives the camera's place in cloud); Ultra with 72 steps 4.66/4.68, 4.77/4.78, 3.54/3.55, 6.93/6.88 and 6.51/6.47, where 96 steps took 4.77/4.77, 5.21/5.00, 3.72/3.78, 8.15/7.70 and 6.77/6.53 and the billboards on Ultra 3.54/3.56, 4.29/4.31, 2.94/2.93, 7.42/7.47 and 8.02/7.99: the overcast is now under the billboards' cost. A one-pixel march (a broken knob) cost 2.8, 3.0, 2.5, 3.7 and 3.5: the
+  rest of the scene. On the WebGL 2 fallback (High, the same machine and size, two rounds), without the new clouds and
+  with them: among cumulus 3.5 and 4.7 ms, broken cloud 4.0 and 4.8, above broken cloud 3.4 and 4.3, overcast 5.9 and 6.1, inside
+  the overcast 6.1 and 5.7.
+- **The limit** set for this step: no cloud scene over 4.3 ms on High (the live game's fight view) and 6.5 on Ultra. The cumulus
+  scenes meet it on High. The two overcast scenes can't with any clouds: the live game itself takes 6.2 and 6.6–6.9 ms there and
+  812eae4's billboards 5.9 and 6.5, so they are held to no more than the billboards they replace on the same preset (5.6 and 5.0 now; on Ultra 6.9 against the billboards' 7.4).
+- **Seen to the end, and stood where it begins** (the first two reviews' points 1 and 2). A ray with band and light left
+  after its 72 steps crosses the rest in 32 coarse samples crowded toward where they ended, the cloud each finds
+  beginning a quarter of its length in front of it: level rays through broken cloud had spent their steps in empty air inside the
+  footprints and read as clear past opaque cloud (19 % of level rays in the band at cover 0.55). With 24 samples the
+  tail still stepped over opaque clouds, and a cloud's beginning put half a long sample in front of it stood over aircraft
+  in clear air (the second review's four lines). Over 2,400 sight lines of 1 to 8 km per cover (CPU twin), targets
+  behind opaque cloud shown at over half their contrast: 0–0.37 % at covers 0.35–0.9 (0.17–1.2 % before); none in clear air
+  loses a tenth. 48 samples missed at most 0.02 %, but cost 0.4 ms more in the overcast, 32 cost 0.06 ms; crowding the
+  samples more or less did no better; halving back to where the cloud begins placed it as well as the quarter, for 0.46 ms
+  more in the overcast. Rejected: not counting empty steps, up to twice the budget (2.8 ms more in the
+  overcast); even tail samples (stepped over the cloud just beyond, 0.5 ms). The three sheets stand from where the ray
+  first met cloud, each with an equal share of what is shown, none past where the cloud ends (the moments' second channel,
+  once the unread spread); the air fades the cloud once per sight line in the approved measure (`shownOpacity`). They bound
+  no error part-way into a cloud: |contrast - the render's own transmittance| there is 0.10–0.15 on average, 0.43–0.58 at the
+  95th percentile and 0.70–0.93 at the 99th; behind opaque cloud at most 0.33 at the 99th, at cover 0.65, and 0.22 elsewhere (0.67 before the cloud's end was
+  kept). The earlier "within a third" was wrong: equal shares of opacity don't place the sheets at the right distances.
+  Measured in docs/world.md.
+- Rejected: half the canvas's resolution on High (5.0, 4.8 and 7.5 ms among cumulus, over broken cloud and in the overcast); Ultra
+  only (it would leave High players the billboards for a look judged superb, where a lower march resolution keeps it, see the
+  pictures); reading the deck's tears only near its base as the saving (exact, kept, but no measurable gain).
+
 ## D-156 — Pipelines are built in parallel behind the loading screen
 
 The first flight after a release, when no graphics driver cache knows the shaders, took 12.3 s to load on an M3 Max with WebGPU (#74), against 7.0 s for the WebGL game.

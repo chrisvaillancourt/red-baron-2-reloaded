@@ -86,7 +86,8 @@ before him in the list and the last tick's of those after.
    sun climbs from 2° to 6° and gone when cloud hides it, looked for up to 8 km above
    the observer however low the sun stands) the spotting range
    falls to 12% (novice) – 30% (ace), and cloud on the line of sight
-   (`WorldQuery.cloudTransmittance`, the clouds the renderer draws) scales it by
+   (`WorldQuery.cloudTransmittance`, the clouds the renderer draws: since D-154 each cumulus is a heap of domes on one
+   flat base, `world/clouds.ts`, drawn from the same domes on every preset) scales it by
    the light that gets through; below 0.3 (~100 m of core) nothing is seen at
    any range (D-081). A regular sees a D.V diving straight out of the
    sun at ~600 m instead of ~3.4 km (`perception.realsim.test.ts`). Contacts keep
@@ -109,7 +110,8 @@ before him in the list and the last tick's of those after.
    the target 1.5–3 km out, closes level at his height, then comes down the sun
    line so the glare hides him. A pursuer who loses a target more than 350 m away
    flies to where it was heading. A pilot going home hurt with a scout near makes
-   for the nearest cloud and circles its core for 25–40 s. Veterans and aces turn up
+   for the nearest cloud and circles its core for 25–40 s (`nearestCloud` points at the heap's core dome, since a pilot
+   circling among the crowns was seen between them). Veterans and aces turn up
    into a bounce from above (Dicta Boelcke). Boom-and-zoom by matchup was built and
    measured worse, so it is off (`TACTICS_FLAGS`; DECISIONS "Boom-and-zoom…").
    Defence: break, climbing turn, spiral,

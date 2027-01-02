@@ -2,7 +2,17 @@ import { Color } from 'three';
 import { describe, expect, it } from 'vitest';
 import { displayToLinear, linearToDisplay } from '../haze';
 import { sceneDecodeCpu, sceneEncodeCpu } from '../post/sceneEncoding';
-import { DOT_PX, cssPxPerRad, dotAlphaCpu, spotDotCoverage, spotDotDrawnOpacity, spotDotOpacity, spotDotReachPx } from './spotDot';
+import { CloudAccumulation, cloudVeilState } from '../volumetric/cloudAccumulation';
+import {
+  DOT_PX,
+  createSpotDot,
+  cssPxPerRad,
+  dotAlphaCpu,
+  spotDotCoverage,
+  spotDotDrawnOpacity,
+  spotDotOpacity,
+  spotDotReachPx,
+} from './spotDot';
 
 // 720 px tall viewport at 70° vertical FOV.
 const PX_PER_RAD = 360 / Math.tan((35 * Math.PI) / 180);
@@ -136,6 +146,45 @@ describe('spotting dot, as it appears', () => {
       const off = opacity >= 0.2 ? 0.1 : 0.15;
       expect(ratio, `pixel ratio, background, strength, ratio: ${r}`).toBeGreaterThan(1 - off);
       expect(ratio, `pixel ratio, background, strength, ratio: ${r}`).toBeLessThan(1 + off);
+    }
+  });
+});
+
+describe('spotting dot draw order', () => {
+  // three sorts what it draws before any object's onBeforeRender: a dot made while the volumetric clouds draw (an
+  // aircraft rebuilt in flight) must be ordered after their slices from its first frame, or a cloud behind it covers it.
+  it('is after the volumetric clouds from the frame it is made, and before the sprite clouds', () => {
+    const was = cloudVeilState.active;
+    try {
+      cloudVeilState.active = true;
+      const over = createSpotDot(9);
+      expect(over.points.renderOrder).toBe(19);
+      cloudVeilState.active = false;
+      const under = createSpotDot(9);
+      expect(under.points.renderOrder).toBe(3);
+      for (const d of [over, under]) {
+        d.points.geometry.dispose();
+        d.material.dispose();
+      }
+    } finally {
+      cloudVeilState.active = was;
+    }
+  });
+
+  it("is after the volumetric clouds when another world's clouds have gone (a recovery that started late)", () => {
+    const was = { ...cloudVeilState };
+    const drawing = {};
+    try {
+      // This world's clouds draw; another world, which never drew, is disposed.
+      cloudVeilState.active = true;
+      cloudVeilState.owner = drawing;
+      new CloudAccumulation(0.35, (rgb) => rgb).dispose();
+      const dot = createSpotDot(9);
+      expect(dot.points.renderOrder).toBe(19);
+      dot.points.geometry.dispose();
+      dot.material.dispose();
+    } finally {
+      Object.assign(cloudVeilState, was);
     }
   });
 });
