@@ -183,13 +183,12 @@ describe('under an overcast', () => {
 describe('how far the camera is in cloud', () => {
   it('rises smoothly from clear air to the inside of a cloud', () => {
     expect(insideWeightCpu(0)).toBe(0);
-    expect(insideWeightCpu(0.3)).toBe(1);
     expect(insideWeightCpu(1)).toBe(1);
     let last = 0;
-    for (let d = 0; d <= 0.3; d += 0.01) {
+    for (let d = 0; d <= 1; d += 0.01) {
       const w = insideWeightCpu(d);
       expect(w).toBeGreaterThanOrEqual(last);
-      expect(w - last).toBeLessThan(0.1);
+      expect(w - last).toBeLessThan(0.02);
       last = w;
     }
   });

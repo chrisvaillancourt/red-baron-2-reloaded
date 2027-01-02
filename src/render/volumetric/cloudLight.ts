@@ -159,11 +159,12 @@ export function insideLightCpu(above: number, sunDir: Vector3, sun: readonly num
 export const heapLightShareCpu = (inHeap: boolean, slabDensity: number): number => (inHeap ? 1 - Math.min(1, Math.max(0, slabDensity)) : 0);
 
 /**
- * How far the camera is in cloud, 0 in clear air to 1 inside, from the AI's density where it stands (the march's
+ * How far the camera is in cloud, 0 in clear air to 1 inside, from the AI's density where it stands, which rises over
+ * about 30 m at a cloud's edge (a narrower ramp made the step through the base of the overcast a jump) (the march's
  * `inCloud`, set each frame): the samples near a camera in cloud take the light inside a cloud by this. From the AI's
  * density rather than the march's own, which cost a density read a pixel (0.1 ms in the overcast on High).
  */
 export function insideWeightCpu(density: number): number {
-  const t = Math.min(1, Math.max(0, (density - 0.02) / 0.28));
+  const t = Math.min(1, Math.max(0, density));
   return t * t * (3 - 2 * t);
 }
