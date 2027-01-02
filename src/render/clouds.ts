@@ -78,8 +78,11 @@ interface Cloud extends CloudBody {
  * it is sized to cover its share of the side view within `PUFF_FIT.hide` of its radius, the lowest of several rows
  * `PUFF_FIT.base` times as large, since a cloud hides most near its base. As many puffs as the old heap
  * had, shared among the domes by the size of their side view, at most four a dome (five for a lone dome).
+ * No puff hides what is above its dome's crown or below the base beyond its soft rim: within `PUFF_FIT.rim` of its
+ * radius it stays between the two, so on a low dome it is smaller than the dome's width would make it. Sized by the
+ * width alone, the puffs of a thin layer hid an aircraft flying above every cloud (D-154).
  */
-export const PUFF_FIT = { edge: 0.3, cover: 0.8, hide: 0.47, ring: 0.25, ringWide: 0.65, base: 1.15, most: 4 } as const;
+export const PUFF_FIT = { edge: 0.3, cover: 0.8, hide: 0.47, ring: 0.25, ringWide: 0.65, base: 1.15, most: 4, rim: 0.5 } as const;
 
 export function puffsOf(body: CloudBody): Puff[] {
   const { ix, iz, c, size, floor, crown, domes } = body;
@@ -96,6 +99,8 @@ export function puffsOf(body: CloudBody): Puff[] {
     const wide = 2 * d.r * Math.sqrt(1 - PUFF_FIT.edge);
     const tall = d.h * Math.sqrt(Math.sqrt(1 - PUFF_FIT.edge));
     const rows = Math.max(1, Math.min(n, Math.round(Math.sqrt((n * tall) / wide))));
+    // The largest puff whose hiding part fits between the base and the crown.
+    const rMax = d.h / (2 * PUFF_FIT.rim);
     let p = 0;
     for (let row = 0; row < rows; row++) {
       const cols = Math.floor(n / rows) + (row < n % rows ? 1 : 0);
@@ -104,12 +109,12 @@ export function puffsOf(body: CloudBody): Puff[] {
       const r0 = (0.5 * Math.hypot(wide / cols, cellH) * fit) / PUFF_FIT.hide;
       for (let q = 0; q < cols; q++, p++) {
         const h = (j: number) => hash(ix * 31 + c, iz * 17 + k * 5 + p, j);
-        const r = r0 * (0.92 + 0.16 * h(83));
+        const r = Math.min(rMax, r0 * (0.92 + 0.16 * h(83)));
         // Round the dome's axis: a ring of three or more round a middle puff on a wide dome.
         const middle = cols >= 4 && q === 0;
         const rr = cols === 1 || middle ? 0 : (cols >= 4 ? PUFF_FIT.ringWide : PUFF_FIT.ring) * d.r;
         const a = h(81) * Math.PI * 2 + (q * Math.PI * 2) / cols;
-        const hy = Math.max(cellH * (row + 0.5), r * 0.3);
+        const hy = Math.min(Math.max(cellH * (row + 0.5), r * PUFF_FIT.rim), d.h - r * PUFF_FIT.rim);
         puffs.push({
           x: d.x + Math.cos(a) * rr,
           y: floor + hy,
