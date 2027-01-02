@@ -143,7 +143,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     postFx: true,
     bloom: true,
     farShadow: { size: 4096, reach: 5000 },
-    volumetricClouds: { scale: 0.4, steps: 96, detailM: 12000 },
+    volumetricClouds: { scale: 0.4, steps: 72, detailM: 12000 },
     paintedSize: 2048,
   },
 };
