@@ -156,7 +156,9 @@ describe('a leafy crown in the sun', () => {
     ['poplar', farPoplarGeometry],
   ] as const)('a wood of %s at the switch to its far shape, 1.3 km off, keeps its light and its cover', async (kind, farShape) => {
     // As the game sees it there: 1.7 m a pixel (70 degrees across 1,080 rows is 1.3 mm a metre). A wood of 144 trees,
-    // each bent its own way, 9 m apart, so that its pixels are many and the jump a player sees is the wood's.
+    // each bent its own way, 9 m apart, so that its pixels are many and the jump a player sees is the wood's. Three
+    // such woods, since one alone differs by up to 5% from the next. CI draws in software, where the near poplars
+    // cover about 6% more than on a graphics card.
     const trees: Matrix4[] = [];
     for (let i = 0; i < 12; i++)
       for (let j = 0; j < 12; j++)
@@ -169,8 +171,16 @@ describe('a leafy crown in the sun', () => {
       leafy: true,
       trees,
     };
-    const near = measure(await shoot({ ...view, geometry: leafyTreeGeometry(kind) }));
-    const farOne = measure(await shoot({ ...view, geometry: farShape(true) }));
+    const near = { sum: 0, n: 0 };
+    const farOne = { sum: 0, n: 0 };
+    for (let k = 0; k < 3; k++) {
+      const place = new Vector3(k * 37, 0, k * 13);
+      for (const [total, geometry] of [[near, leafyTreeGeometry(kind)] as const, [farOne, farShape(true)] as const]) {
+        const m = measure(await shoot({ ...view, place, geometry }));
+        total.sum += m.sum;
+        total.n += m.n;
+      }
+    }
     const said = `far against near: light ${(farOne.sum / near.sum).toFixed(3)}, pixels ${farOne.n} against ${near.n}`;
     expect(farOne.sum / near.sum, said).toBeGreaterThan(0.9);
     expect(farOne.sum / near.sum, said).toBeLessThan(1.1);

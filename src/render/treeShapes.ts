@@ -208,11 +208,12 @@ export function farTreeGeometry(leafy = false): BufferGeometry {
 
 /**
  * A far Lombardy poplar (High and Ultra): a tall, narrow eight-sided crown, so a row along a road doesn't swell into
- * round trees at the switch, as light as the near poplar's column.
+ * round trees at the switch, as light as the near poplar's column. A little wider than that column: its flat outline
+ * covers fewer pixels than ragged leaves of the same width do.
  */
 export function farPoplarGeometry(): BufferGeometry {
   return withBendBounds(
-    lighten(ni(paintCrown(new OctahedronGeometry(1, 0).scale(1.5, 6.9, 1.5).translate(0, 8.7, 0))), FAR_LEAFY_SHADE.poplar),
+    lighten(ni(paintCrown(new OctahedronGeometry(1, 0).scale(1.8, 6.9, 1.8).translate(0, 8.7, 0))), FAR_LEAFY_SHADE.poplar),
   );
 }
 
