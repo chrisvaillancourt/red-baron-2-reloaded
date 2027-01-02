@@ -71,27 +71,52 @@ function volume(data: Uint8Array, n: number): Data3DTexture {
   return t;
 }
 
-/** Start building the noise in a worker; resolves on the main thread's build where workers aren't available. */
-function loadNoise(): Promise<CloudNoise> {
-  if (typeof Worker === 'undefined') return Promise.resolve(buildCloudNoise());
-  return new Promise((resolve) => {
-    let worker: Worker;
+/** How long the noise worker may take (ms) before the main thread builds the noise itself (about 0.7 s). */
+export const NOISE_DEADLINE_MS = 8000;
+
+/**
+ * Start building the noise in a worker; the main thread builds it where workers aren't available, when the worker
+ * fails, and when it hasn't answered within NOISE_DEADLINE_MS (a mission waits for the clouds: Airfield Defense's
+ * loading). Resolves null, building nothing, once `cancel` is called (the world has gone); cancel stops the worker.
+ */
+function loadNoise(): { noise: Promise<CloudNoise | null>; cancel: () => void } {
+  if (typeof Worker === 'undefined') return { noise: Promise.resolve(buildCloudNoise()), cancel: () => {} };
+  let cancel = () => {};
+  const noise = new Promise<CloudNoise | null>((resolve) => {
+    let worker: Worker | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settle = (n: (() => CloudNoise) | null) => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      worker?.terminate();
+      worker = null;
+      resolve(n ? n() : null);
+    };
+    cancel = () => settle(null);
     try {
       worker = new Worker(new URL('./cloudNoise.worker.ts', import.meta.url), { type: 'module' });
     } catch {
-      resolve(buildCloudNoise());
+      settle(buildCloudNoise);
       return;
     }
     worker.onmessage = (e: MessageEvent<CloudNoise>) => {
-      resolve(e.data);
-      worker.terminate();
+      if (worker) settle(() => e.data);
     };
-    worker.onerror = () => {
-      worker.terminate();
-      resolve(buildCloudNoise());
+    worker.onerror = worker.onmessageerror = (e: Event) => {
+      // Dealt with here: keep it from the window, which would show the fatal-error card (as workerPool.ts).
+      e.preventDefault();
+      if (!worker) return;
+      console.error('cloud noise worker error', e);
+      settle(buildCloudNoise);
     };
+    timer = setTimeout(() => {
+      if (!worker) return;
+      console.error('cloud noise worker did not answer');
+      settle(buildCloudNoise);
+    }, NOISE_DEADLINE_MS);
     worker.postMessage(0);
   });
+  return { noise, cancel };
 }
 
 /** How far the camera goes from the map's centre (m) before a new map is built over the next frames. */
@@ -120,6 +145,7 @@ export class VolumetricClouds {
   private readonly prevQuat = new Matrix4();
   private readonly tmp = new Vector3();
   private disposed = false;
+  private readonly cancelNoise: () => void;
   private readonly shadowPass: CloudShadowPass | null;
   /** ms of the last map rebuild (diagnostics). */
   get mapMs(): number {
@@ -162,8 +188,10 @@ export class VolumetricClouds {
           )
         : null;
     for (const s of this.acc.slices) this.group.add(s);
-    this.ready = loadNoise().then((n) => {
-      if (this.disposed) return;
+    const load = loadNoise();
+    this.cancelNoise = load.cancel;
+    this.ready = load.noise.then((n) => {
+      if (this.disposed || !n) return;
       (this.shape.image as { data: Uint8Array }).data = n.shape;
       (this.detail.image as { data: Uint8Array }).data = n.detail;
       this.shape.needsUpdate = true;
@@ -258,6 +286,7 @@ export class VolumetricClouds {
 
   dispose(): void {
     this.disposed = true;
+    this.cancelNoise();
     this.map.dispose();
     this.shape.dispose();
     this.detail.dispose();
