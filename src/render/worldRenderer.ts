@@ -664,14 +664,20 @@ export class WorldRendererImpl implements WorldRenderer {
       this.timings.paint = (this.timings.paint ?? 0) * 0.9 + this.lastCpu.paint * 0.1;
     }
     this.output.overlay = this.overlay;
-    const draw = () => {
-      this.clouds.prepare(this.renderer, camera);
-      this.output.render(this.renderer, this.scene, camera, dt);
-    };
-    if (this.warming) void this.drawWarming(draw);
-    else draw();
+    if (this.warming) this.drawFrameWarming(camera, dt);
+    else this.drawFrame(camera, dt);
     this.lastCpu.render = performance.now() - t0;
     this.timings.render = (this.timings.render ?? 0) * 0.9 + this.lastCpu.render * 0.1;
+  }
+
+  private drawFrame(camera: Camera, dt: number): void {
+    this.clouds.prepare(this.renderer, camera);
+    this.output.render(this.renderer, this.scene, camera, dt);
+  }
+
+  /** On its own, so that render() holds no closure and a flight's frames allocate nothing for one. */
+  private drawFrameWarming(camera: Camera, dt: number): void {
+    void this.drawWarming(() => this.drawFrame(camera, dt));
   }
 
   resize(width: number, height: number): void {
