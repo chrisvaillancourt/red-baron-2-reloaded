@@ -213,7 +213,8 @@ the painted ground (visuals plan step 3; the game's `?ground=`).
   its first frame, counted from six fixed cameras, then every effect set off at once to catch a
   shader that `prewarm` missed. It also lists the pipelines made while the flight loaded, and on WebGPU
   fails when more than `loadingBlocking` (`perf-limits.json`) were made the blocking way, which on a
-  first load the graphics process compiles one after another ([world.md](world.md#warm-up)).
+  first load the graphics process compiles one after another ([world.md](world.md#warm-up)). It fails
+  too on any pipeline made after loading, in parallel or not: what needs one is left out of the frames until it is built.
   The cameras are in `tools/playtest/perf-page.mjs`. Five follow
   the player; `woods` stands 60 m up beside Vert Galand aerodrome and its woods, the heaviest view
   known (8.1 million triangles on High, against about 1.2 in the fight). A view is counted once
