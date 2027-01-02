@@ -60,17 +60,34 @@ import {
   SKY_REACH,
   SUN_GAIN,
 } from './cloudLight';
-import { NEAR_BULGES_M, SLAB_ROLL, SLAB_SLOPE, auxAt, cloudDensity, mapAt, slabSpan, type ShapeUniforms } from './cloudShape';
+import { NEAR_BULGES_M, NOISE_STATS, SLAB_ROLL, SLAB_SLOPE, auxAt, cloudDensity, mapAt, slabSpan, type ShapeUniforms } from './cloudShape';
 
 type F = Node<'float'>;
 const MarchOut = struct({ col: 'vec4', mom: 'vec4' });
 type V3 = Node<'vec3'>;
+
+/**
+ * With more than 1, samples in empty air are not counted against the budget, up to this many times the budget in all. At 2
+ * a level ray through broken cloud reached the cloud beyond, but the overcast cost 2.8 ms more (D-155): the tail does it.
+ */
+const EMPTY_BOUND = 1;
+/** Coarse samples over what is left of a ray that ran out of budget. */
+const TAIL_STEPS = 32;
+/** The tail runs only on rays that still let through at least this much light (below it the AI's sight is blocked). */
+const TAIL_MIN = 0.3;
+/** Whether the tail's samples take their own light toward the sun (else the last sample's). */
+const TAIL_LIGHT = true;
 
 export interface MarchOptions {
   /** Most samples along one ray. */
   steps: number;
   /** Detail noise out to this distance, metres. */
   detailM: number;
+  /** For measuring variants in the dev build (`devTuned`): EMPTY_BOUND, TAIL_STEPS, TAIL_MIN and whether the tail lights. */
+  emptyBound?: number;
+  tailSteps?: number;
+  tailMin?: number;
+  tailLight?: boolean;
 }
 
 /** Everything the march reads, set by VolumetricClouds each frame. */
@@ -224,6 +241,8 @@ export function createMarchMaterial(
     const wSum = float(0).toVar();
     const dSum = float(0).toVar();
     const d2Sum = float(0).toVar();
+    /** Where the ray first met cloud (m): nothing of the cloud is in front of it. */
+    const first = float(u.far).toVar();
     // Clip the ray to the cloud band.
     const t0 = float(0).toVar();
     const t1 = float(u.far).toVar();
@@ -258,8 +277,130 @@ export function createMarchMaterial(
         .mul(min(max(u.sunDir.y, 0).div(0.3), 1).mul(INSIDE_SUN))
         .add(u.skyTop)
         .toVar();
-      Loop(o.steps, () => {
-        If(t.greaterThanEqual(t1).or(T.lessThan(0.01)), () => {
+      /**
+       * One sample with cloud at p (density d, the bulges' push `crease`), lit and added to the ray: `far` for the
+       * coarse samples past the budget, lit as beyond the fine detail.
+       */
+      const addSample = (p: V3, m: Node<'vec4'>, d: F, crease: F, t: F, ds: F, far: boolean): void => {
+        const st = d.mul(sigma).toVar();
+        // The light toward the sun: six steps in a heap near by, four beyond the fine detail and in the overcast deck (no
+        // bulge flank to see there); behind nearly opaque cloud (less than a fifth of the light still reaching the eye)
+        // the last sample's, a metre or so away in the same cloud.
+        If(T.greaterThan(0.2), () => {
+          if (far) {
+            if (o.tailLight ?? TAIL_LIGHT) tauS.assign(sunDepthFar(p, fract(jit.add(0.5))));
+          } else
+            If(t.lessThan(o.detailM).and(m.x.greaterThan(0)), () => {
+              tauS.assign(sunDepth(p, fract(jit.add(0.5))));
+            }).Else(() => {
+              tauS.assign(sunDepthFar(p, fract(jit.add(0.5))));
+            });
+        });
+        // Multiple scattering: three octaves, each with half the extinction of the last (Wrenninge's a = 0.5; softer
+        // octaves lit the far side of a bulge nearly as well as its sunlit side).
+        const ms = ph0
+          .mul(exp(tauS.negate()))
+          .add(ph1.mul(0.5).mul(exp(tauS.mul(-0.5))))
+          .add(ph2.mul(0.25).mul(exp(tauS.mul(-0.25))))
+          .toVar();
+        // Dark, dense cores, bright edges; only for light that hasn't bounced much.
+        const powder = mix(
+          float(1)
+            .sub(exp(st.mul(-160)))
+            .mul(0.65)
+            .add(0.35),
+          float(1),
+          fwd,
+        );
+        // Sunlight diffused through the heap toward the eye: about 1 / (1 + 0.11 τ) of it gets through a thick cloud
+        // of forward-scattering droplets, leaving evenly; seen against a low sun this is the grey, luminous body.
+        const diffused = float(DIFFUSE_GAIN)
+          .div(tauS.mul(0.11 / LIGHT_EXTINCTION).add(1))
+          .mul(fwd);
+        // Height in the heap (0 base, 1 top) or in the overcast slab, and the cloud above: the heap's top is
+        // in the map, so the sky light needs no march of its own.
+        // The heap's top here is its dome's (the map holds the dome's q, the flat base, the dome's height and the
+        // tallest crown's); the height in the heap is over the flat base, up to the tallest crown.
+        // Under an overcast a heap takes the deck's light, by the deck's density (cloudLight.ts heapLightShareCpu).
+        const heap = m.x
+          .greaterThan(0)
+          .toFloat()
+          .mul(float(1).sub(u.slab.z.clamp(0, 1)));
+        const top = m.y.add(m.z.mul(max(m.x, 0).sqrt().sqrt()));
+        const hbH = p.y.sub(m.y).div(max(m.w, 40)).clamp(0, 1);
+        const hbS = p.y
+          .sub(u.slab.x)
+          .div(max(u.slab.y.sub(u.slab.x), 40))
+          .clamp(0, 1);
+        const height = mix(hbS, hbH, heap).toVar();
+        // In the overcast, the cell this sample is in stands, half and half with the slab's mean, for the cloud
+        // above it (the cells are tall), so a dense cell's belly is dark and a thin place between cells lighter;
+        // the sample alone made the thin edge of every cell a bright seam.
+        // In a heap, the crowns round a crease hide part of its sky: the cloud above counts half this column's dome
+        // and half the heap's tallest crown, so the shade between crowns is blue-grey rather than white.
+        const above = max(mix(top, m.y.add(m.w), 0.5).sub(p.y), 0)
+          .mul(heap)
+          .add(
+            max(u.slab.y.sub(p.y), 0)
+              .mul(mix(u.slab.z, d, 0.5))
+              .mul(float(1).sub(heap)),
+          )
+          .toVar();
+        // Sky light from above reaches deep into a cloud by many bounces: a soft, long falloff.
+        const skyVis = exp(above.mul(-SKY_REACH * sigma));
+        const amb = mix(mix(u.skyLow, u.skyAnti, fwd), u.skyTop, height.mul(0.6).add(0.4))
+          .mul(skyVis.mul(0.8).add(0.2))
+          .add(u.ground.mul(float(1).sub(height).mul(0.7).add(0.3)))
+          .toVar();
+        // Sunlight that has filtered down through the cloud above, many times scattered: what lights the
+        // underside of a deck (a thick cloud of strongly forward-scattering droplets lets through about
+        // 1 / (1 + 0.75 (1 - g) τ) of it, g ≈ 0.85), brighter toward the sun's place behind it. Less of it
+        // reaches a cumulus base: light leaves a heap through its sides.
+        const filtered = float(1)
+          .div(above.mul(0.11 * sigma).add(1))
+          .mul(max(u.sunDir.y, 0))
+          .mul(pow(max(c, 0), 3).mul(1.2).add(0.6))
+          .mul(mix(float(0.55), float(0.2), heap))
+          // In a heap, only where there is cloud above: a sunlit top or side has the sun itself, and this light
+          // there flattened every shaded side to nearly the lit one.
+          .mul(mix(float(1), float(1).sub(exp(above.mul(-0.5 * sigma))), heap));
+        amb.addAssign(u.sun.mul(filtered));
+        // In a crease between bulges (the surface pushed in) the bulges round it hide much of the sky and of the
+        // light scattered out of the cloud around: soft grey-blue creases between bright rounded bulges.
+        const open = mix(
+          float(1),
+          smoothstep(-CREASE_M, CREASE_M * 0.3, crease)
+            .mul(1 - CREASE_SHADE)
+            .add(CREASE_SHADE),
+          heap,
+        );
+        amb.mulAssign(open);
+        // Sunlight scattered toward the eye: the phase integrates to 1 over the sphere, and a thick cloud
+        // returns about as much as a white wall would (three's lights are irradiance), hence π rather than 4π.
+        const S = u.sun
+          .mul(ms.mul(SUN_GAIN).mul(powder).add(diffused))
+          .add(amb.mul(AMBIENT))
+          .mul(mix(u.deckLight, float(1), heap));
+        const inLight = insideTop.mul(
+          float(1 - INSIDE_FLOOR)
+            .div(above.mul(0.11 * sigma).add(1))
+            .add(INSIDE_FLOOR),
+        );
+        const lit = mix(S, max(S, inLight), inCam.mul(float(1).sub(smoothstep(120, 400, t))));
+        const tr = exp(st.mul(ds).negate());
+        const w = T.mul(float(1).sub(tr)).toVar();
+        col.addAssign(lit.mul(w));
+        wSum.addAssign(w);
+        dSum.addAssign(w.mul(t));
+        d2Sum.addAssign(w.mul(t).mul(t));
+        T.mulAssign(tr);
+        first.assign(min(first, t.sub(ds.mul(0.5))));
+      };
+      // A level ray through broken cloud has kilometres of empty air inside the heaps' footprints, above and between the
+      // domes, and spends the budget there: the tail below crosses what is left (EMPTY_BOUND).
+      const counted = float(0).toVar();
+      Loop(o.steps * (o.emptyBound ?? EMPTY_BOUND), () => {
+        If(t.greaterThanEqual(t1).or(T.lessThan(0.01)).or(counted.greaterThanEqual(o.steps)), () => {
           Break();
         });
         const p = u.cam.add(dir.mul(t)).toVar();
@@ -300,118 +441,41 @@ export function createMarchMaterial(
           });
           const d = dc.x;
           If(d.greaterThan(0.003), () => {
-            const st = d.mul(sigma).toVar();
-            // The light toward the sun: six steps in a heap near by, four beyond the fine detail and in the overcast deck (no
-            // bulge flank to see there); behind nearly opaque cloud (less than a fifth of the light still reaching the eye)
-            // the last sample's, a metre or so away in the same cloud.
-            If(T.greaterThan(0.2), () => {
-              If(t.lessThan(o.detailM).and(m.x.greaterThan(0)), () => {
-                tauS.assign(sunDepth(p, fract(jit.add(0.5))));
-              }).Else(() => {
-                tauS.assign(sunDepthFar(p, fract(jit.add(0.5))));
-              });
-            });
-            // Multiple scattering: three octaves, each with half the extinction of the last (Wrenninge's a = 0.5; softer
-            // octaves lit the far side of a bulge nearly as well as its sunlit side).
-            const ms = ph0
-              .mul(exp(tauS.negate()))
-              .add(ph1.mul(0.5).mul(exp(tauS.mul(-0.5))))
-              .add(ph2.mul(0.25).mul(exp(tauS.mul(-0.25))))
-              .toVar();
-            // Dark, dense cores, bright edges; only for light that hasn't bounced much.
-            const powder = mix(
-              float(1)
-                .sub(exp(st.mul(-160)))
-                .mul(0.65)
-                .add(0.35),
-              float(1),
-              fwd,
-            );
-            // Sunlight diffused through the heap toward the eye: about 1 / (1 + 0.11 τ) of it gets through a thick cloud
-            // of forward-scattering droplets, leaving evenly; seen against a low sun this is the grey, luminous body.
-            const diffused = float(DIFFUSE_GAIN)
-              .div(tauS.mul(0.11 / LIGHT_EXTINCTION).add(1))
-              .mul(fwd);
-            // Height in the heap (0 base, 1 top) or in the overcast slab, and the cloud above: the heap's top is
-            // in the map, so the sky light needs no march of its own.
-            // The heap's top here is its dome's (the map holds the dome's q, the flat base, the dome's height and the
-            // tallest crown's); the height in the heap is over the flat base, up to the tallest crown.
-            // Under an overcast a heap takes the deck's light, by the deck's density (cloudLight.ts heapLightShareCpu).
-            const heap = m.x
-              .greaterThan(0)
-              .toFloat()
-              .mul(float(1).sub(u.slab.z.clamp(0, 1)));
-            const top = m.y.add(m.z.mul(max(m.x, 0).sqrt().sqrt()));
-            const hbH = p.y.sub(m.y).div(max(m.w, 40)).clamp(0, 1);
-            const hbS = p.y
-              .sub(u.slab.x)
-              .div(max(u.slab.y.sub(u.slab.x), 40))
-              .clamp(0, 1);
-            const height = mix(hbS, hbH, heap).toVar();
-            // In the overcast, the cell this sample is in stands, half and half with the slab's mean, for the cloud
-            // above it (the cells are tall), so a dense cell's belly is dark and a thin place between cells lighter;
-            // the sample alone made the thin edge of every cell a bright seam.
-            // In a heap, the crowns round a crease hide part of its sky: the cloud above counts half this column's dome
-            // and half the heap's tallest crown, so the shade between crowns is blue-grey rather than white.
-            const above = max(mix(top, m.y.add(m.w), 0.5).sub(p.y), 0)
-              .mul(heap)
-              .add(
-                max(u.slab.y.sub(p.y), 0)
-                  .mul(mix(u.slab.z, d, 0.5))
-                  .mul(float(1).sub(heap)),
-              )
-              .toVar();
-            // Sky light from above reaches deep into a cloud by many bounces: a soft, long falloff.
-            const skyVis = exp(above.mul(-SKY_REACH * sigma));
-            const amb = mix(mix(u.skyLow, u.skyAnti, fwd), u.skyTop, height.mul(0.6).add(0.4))
-              .mul(skyVis.mul(0.8).add(0.2))
-              .add(u.ground.mul(float(1).sub(height).mul(0.7).add(0.3)))
-              .toVar();
-            // Sunlight that has filtered down through the cloud above, many times scattered: what lights the
-            // underside of a deck (a thick cloud of strongly forward-scattering droplets lets through about
-            // 1 / (1 + 0.75 (1 - g) τ) of it, g ≈ 0.85), brighter toward the sun's place behind it. Less of it
-            // reaches a cumulus base: light leaves a heap through its sides.
-            const filtered = float(1)
-              .div(above.mul(0.11 * sigma).add(1))
-              .mul(max(u.sunDir.y, 0))
-              .mul(pow(max(c, 0), 3).mul(1.2).add(0.6))
-              .mul(mix(float(0.55), float(0.2), heap))
-              // In a heap, only where there is cloud above: a sunlit top or side has the sun itself, and this light
-              // there flattened every shaded side to nearly the lit one.
-              .mul(mix(float(1), float(1).sub(exp(above.mul(-0.5 * sigma))), heap));
-            amb.addAssign(u.sun.mul(filtered));
-            // In a crease between bulges (the surface pushed in) the bulges round it hide much of the sky and of the
-            // light scattered out of the cloud around: soft grey-blue creases between bright rounded bulges.
-            const open = mix(
-              float(1),
-              smoothstep(-CREASE_M, CREASE_M * 0.3, dc.y)
-                .mul(1 - CREASE_SHADE)
-                .add(CREASE_SHADE),
-              heap,
-            );
-            amb.mulAssign(open);
-            // Sunlight scattered toward the eye: the phase integrates to 1 over the sphere, and a thick cloud
-            // returns about as much as a white wall would (three's lights are irradiance), hence π rather than 4π.
-            const S = u.sun
-              .mul(ms.mul(SUN_GAIN).mul(powder).add(diffused))
-              .add(amb.mul(AMBIENT))
-              .mul(mix(u.deckLight, float(1), heap));
-            const inLight = insideTop.mul(
-              float(1 - INSIDE_FLOOR)
-                .div(above.mul(0.11 * sigma).add(1))
-                .add(INSIDE_FLOOR),
-            );
-            const lit = mix(S, max(S, inLight), inCam.mul(float(1).sub(smoothstep(120, 400, t))));
-            const tr = exp(st.mul(ds).negate());
-            const w = T.mul(float(1).sub(tr)).toVar();
-            col.addAssign(lit.mul(w));
-            wSum.addAssign(w);
-            dSum.addAssign(w.mul(t));
-            d2Sum.addAssign(w.mul(t).mul(t));
-            T.mulAssign(tr);
+            addSample(p, m, d, dc.y, t, ds, false);
+            counted.addAssign(1);
           });
           // Longer steps in empty air, and behind nearly opaque cloud, where a sample changes the pixel by little.
           t.addAssign(ds.mul(select01(d.greaterThan(0.003), 1, 1.6)).mul(select01(T.greaterThan(0.2), 1, 1.5)));
+        });
+      });
+      // A ray that ran out of samples before the end of the band has not seen all the cloud on it, and must not read as
+      // clear: the rest is crossed in TAIL_STEPS long coarse samples, lit as distant cloud. Of 2,700 level rays in the band
+      // at cover 0.55 on High, 19 % read clear before a cloud they crossed without it, 0.7 % with it (CPU twin).
+      If(t.lessThan(t1).and(T.greaterThanEqual(o.tailMin ?? TAIL_MIN)), () => {
+        const len = t1
+          .sub(t)
+          .div(o.tailSteps ?? TAIL_STEPS)
+          .toVar();
+        const t2 = t.add(len.mul(jit)).toVar();
+        Loop(o.tailSteps ?? TAIL_STEPS, () => {
+          If(T.lessThan(0.01), () => {
+            Break();
+          });
+          const p = u.cam.add(dir.mul(t2)).toVar();
+          const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
+          const m = mapAt(su, q.xz).toVar();
+          const a = auxAt(su, q.xz);
+          // Empty air beyond every footprint, unless it is where an overcast deck can be (it has no footprint; slabExtent).
+          const inDeck = inSlabBand
+            .and(p.y.greaterThan(u.slab.x.add((SLAB_ROLL.min - NOISE_STATS.shape.mean) * SLAB_ROLL.lo - SLAB_ROLL.reach)))
+            .and(p.y.lessThan(u.slab.y.add((SLAB_ROLL.max - NOISE_STATS.shape.mean) * SLAB_ROLL.hi)));
+          If(a.x.lessThanEqual(0).or(inDeck), () => {
+            const dc = densFar(p, m, a);
+            If(dc.x.greaterThan(0.003), () => {
+              addSample(p, m, dc.x, dc.y, t2, len, true);
+            });
+          });
+          t2.addAssign(len);
         });
       });
     });
@@ -432,7 +496,7 @@ export function createMarchMaterial(
       });
       lit = shaftLight(u, shadow, dir, max(end, 1), fract(ign(screenCoordinate.xy.add(17)).add(u.frame.mul(0.754877))));
     }
-    return MarchOut(vec4(col, A), vec4(mean, spread, 0, lit));
+    return MarchOut(vec4(col, A), vec4(mean, spread, min(first, mean), lit));
   });
 
   const mat = new NodeMaterial();

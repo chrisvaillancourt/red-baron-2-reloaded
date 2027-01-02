@@ -25,17 +25,15 @@ import type { QualityPreset } from '../quality';
 import type { SkyParams } from '../sky';
 import { CloudAccumulation } from './cloudAccumulation';
 import { cloudLightInputs, insideWeightCpu } from './cloudLight';
-import { createMarchMaterial, createMarchUniforms, type MarchUniforms } from './cloudMarch';
+import { createMarchMaterial, createMarchUniforms, type MarchOptions, type MarchUniforms } from './cloudMarch';
 import { buildCloudNoise, DETAIL_N, SHAPE_N, type CloudNoise } from './cloudNoise';
 import { CloudMap, mapSpan, overcastSlab, slabExtentHi, slabExtentLo } from './cloudShape';
 import { CloudShadowPass } from './cloudShadowPass';
 import type { CloudShadows } from '../cloudShadows';
 
 /** Reduced resolution, samples per ray and detail range per preset. */
-export interface VolumetricOptions {
+export interface VolumetricOptions extends MarchOptions {
   scale: number;
-  steps: number;
-  detailM: number;
 }
 
 export function volumetricOptions(q: QualityPreset): VolumetricOptions | null {
@@ -55,7 +53,16 @@ function devTuned(o: VolumetricOptions, u: MarchUniforms): VolumetricOptions {
     return Number.isFinite(x) && x > 0 ? x : v;
   };
   u.deckLight.value = num('deckLight', u.deckLight.value);
-  return { scale: num('cloudScale', o.scale), steps: num('cloudSteps', o.steps), detailM: num('cloudDetail', o.detailM) };
+  const opt = (k: string) => (s.has(k) ? Number(s.get(k)) : undefined);
+  return {
+    scale: num('cloudScale', o.scale),
+    steps: num('cloudSteps', o.steps),
+    detailM: num('cloudDetail', o.detailM),
+    emptyBound: opt('cloudEmpty'),
+    tailSteps: opt('cloudTail'),
+    tailMin: opt('cloudTailMin'),
+    tailLight: s.has('cloudTailLight') ? s.get('cloudTailLight') !== '0' : undefined,
+  };
 }
 
 function volume(data: Uint8Array, n: number): Data3DTexture {

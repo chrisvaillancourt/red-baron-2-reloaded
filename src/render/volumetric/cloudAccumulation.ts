@@ -7,9 +7,11 @@
  *    first clamped to the range of this frame's 3×3 neighbours, so a cloud that moved or appeared can't leave a
  *    ghost; a camera cut or weather change starts afresh.
  * 2. **Slices** (full resolution, in the scene pass): the cloud is drawn as three see-through sheets, each a
- *    third of its opacity, at depths spread over its opacity-weighted distance range. Each sheet is depth-tested
- *    against the opaque scene, so an aircraft, a wire or a strut in front of the cloud is left clean at full
- *    resolution, one in it is covered by the part in front, and one behind is covered fully.
+ *    third of its opacity, from where the ray first met cloud back over its opacity-weighted mean distance
+ *    (`cloudRange`). Each sheet is depth-tested against the opaque scene, so an aircraft, a wire or a strut in front
+ *    of the cloud is left clean at full resolution, one in it is covered by the part in front, and one behind is
+ *    covered fully. The resolved distances are kept multiplied by the opacity, so the linear filter between a cloud's
+ *    edge and clear sky keeps the cloud's distance instead of pushing the sheets far behind it.
  * 3. **Veil**: see-through effects (smoke, fire, tracers) are drawn after the slices and dim themselves by
  *    `cloudVeil(distance)`, the cloud's transmittance up to their own distance, so smoke in front of a cloud is drawn
  *    over it and smoke behind fades by the cloud between.
@@ -91,10 +93,36 @@ const veilMoments = texture(NO_MOMENTS);
  */
 export const cloudVeilState = { active: false };
 
-/** Distances (m) where the cloud's opacity begins and ends along this pixel's ray. */
-function cloudRange(mom: Node<'vec4'>): { near: F; far: F } {
-  const half = mom.y.mul(1.732);
-  return { near: max(mom.x.sub(half), 0), far: mom.x.add(half).add(1) };
+/**
+ * Where the cloud on this pixel's ray begins (m) and how far past that its opacity lies on average, from the resolved
+ * moments (the distances multiplied by the opacity `a`). The opacity-weighted mean and spread alone put a dense sheet
+ * in front of where the cloud begins, over a target in clear air.
+ */
+function cloudRange(mom: Node<'vec4'>, a: F): { near: F; depth: F } {
+  const inv = float(1).div(max(a, 1e-4));
+  const near = max(mom.z.mul(inv), 0);
+  return { near, depth: max(mom.x.mul(inv).sub(near), 1) };
+}
+
+/**
+ * The sheets' distances past the cloud's beginning, in units of `depth`: near the sixth, half and five-sixths points
+ * of the opacity, between a thin cloud's (uniform: 1/3, 1, 5/3) and an opaque face's (exponential: 0.18, 0.69, 1.79).
+ * Each sheet takes an equal share of the opacity, so a target part-way in is dimmed by about the cloud in front of it.
+ */
+const SHEET_AT = [0.25, 0.8, 1.7] as const;
+
+/**
+ * How opaque a cloud of opacity `a` is drawn through clear air of transmittance `air`: the measure the owner approved,
+ * where each of three sheets of a third of the optical depth was faded by the air, 1 - (1 - (1 - (1 - a)^⅓) air)³.
+ * CPU twin `shownOpacityCpu` (cloudLook.test.ts).
+ */
+function shownOpacity(a: F, air: F): F {
+  const third = float(1).sub(pow(max(float(1).sub(a), 1e-4), 1 / 3));
+  return float(1).sub(pow(float(1).sub(third.mul(air)), 3));
+}
+/** CPU twin of `shownOpacity`. */
+export function shownOpacityCpu(a: number, air: number): number {
+  return 1 - Math.pow(1 - (1 - Math.pow(Math.max(1 - a, 1e-4), 1 / 3)) * air, 3);
 }
 
 /**
@@ -104,10 +132,11 @@ function cloudRange(mom: Node<'vec4'>): { near: F; far: F } {
 export function cloudVeil(distance: F): F {
   // Without the volumetric clouds, nothing to read (volumetricShaders.ts).
   if (!volumetricShaders.on) return float(1);
-  const a = veilColor.sample(screenUV).w;
-  const r = cloudRange(veilMoments.sample(screenUV));
-  const f = distance.sub(r.near).div(r.far.sub(r.near)).clamp(0, 1);
-  return pow(max(float(1).sub(a), 1e-4), f);
+  const a = veilColor.sample(screenUV).w.clamp(0, 1);
+  const r = cloudRange(veilMoments.sample(screenUV), a);
+  // The opacity spread evenly over twice its mean depth past the beginning, as the sheets take it.
+  const f = distance.sub(r.near).div(r.depth.mul(2)).clamp(0, 1);
+  return float(1).sub(a.mul(f));
 }
 
 export class CloudAccumulation {
@@ -264,15 +293,17 @@ export class CloudAccumulation {
         k.assign(0);
       });
       const margin = hi.sub(lo).mul(0.25).add(0.01);
-      const h = this.hist.col.sample(puv).clamp(lo.sub(margin), hi.add(margin));
+      const hc = this.hist.col.sample(puv).toVar();
+      const h = hc.clamp(lo.sub(margin), hi.add(margin));
       const hm = this.hist.mom.sample(puv);
-      const col = mix(c, h, k);
-      // Depths blend by how much cloud each frame saw there (z holds the opacity they were measured at).
+      const col = mix(c, h, k).toVar();
+      // Depths blend by how much cloud each frame saw there. The history's distances are multiplied by its opacity.
       const wc = c.w.mul(float(1).sub(k));
-      const wh = hm.z.mul(k);
+      const wh = hc.w.mul(k);
       const sum = wc.add(wh).toVar();
+      const inv = float(1).div(max(hc.w, 1e-4));
       const blend = (a: F, b: F): F => mix(a, a.mul(wc).add(b.mul(wh)).div(max(sum, 1e-5)), sum.greaterThan(1e-4).toFloat());
-      const mom = vec4(blend(m.x, hm.x), blend(m.y, hm.y), col.w, mix(m.w, hm.w, k));
+      const mom = vec4(blend(m.x, hm.x.mul(inv)).mul(col.w), blend(m.y, hm.y), blend(m.z, hm.z.mul(inv)).mul(col.w), mix(m.w, hm.w, k));
       return Out(col, mom);
     });
     const r = fn();
@@ -285,8 +316,8 @@ export class CloudAccumulation {
   }
 
   /**
-   * Slice k of SLICES (0 nearest): a full-screen sheet at distance near + (far - near)(k + 0.5)/SLICES along each
-   * pixel's ray, with 1/SLICES of the cloud's optical depth, depth-tested against the opaque scene.
+   * Slice k of SLICES (0 nearest): a full-screen sheet at distance near + depth · SHEET_AT[k] along each pixel's ray,
+   * with 1/SLICES of the cloud's opacity, depth-tested against the opaque scene.
    */
   private createSlice(k: number, hazeFor: (rgb: Node<'vec3'>, distance: F, dir: Node<'vec3'>) => Node<'vec3'>): Mesh {
     const u = this.uniforms;
@@ -294,16 +325,24 @@ export class CloudAccumulation {
     mat.vertexNode = vec4(positionGeometry.xy, 0, 1);
     const col = this.out.col.sample(screenUV);
     const mom = this.out.mom.sample(screenUV);
-    const r = cloudRange(mom);
-    const dist = max(mix(r.near, r.far, (k + 0.5) / SLICES), NEAR_CLEAR_M);
-    const dir = viewRay(u, screenUV);
     const a = col.w.clamp(0, 1);
-    const alpha = float(1).sub(pow(max(float(1).sub(a), 1e-4), 1 / SLICES));
+    const r = cloudRange(mom, a);
+    const dist = max(r.near.add(r.depth.mul(SHEET_AT[k])), NEAR_CLEAR_M);
+    const dir = viewRay(u, screenUV);
+    // An equal share of the opacity: the light through the sheets in front of this one is 1 - k a / SLICES.
     const rgb = col.rgb.div(max(a, 1e-4));
     mat.colorNode = hazeFor(rgb, dist, dir);
-    // The clear air in front of the sheet: a distant cloud fades into the sky behind it, as the sky's own air would
-    // hide it (haze.ts airTransmittanceAlong), so at 25 km it is a pale shape in the horizon's light.
-    mat.opacityNode = alpha.mul(a.greaterThan(0.002).toFloat()).mul(airTransmittanceAlong(dist, dir));
+    // The clear air in front of the cloud: a distant cloud fades into the sky behind it, as the sky's own air would
+    // hide it (haze.ts airTransmittanceAlong), so at 25 km it is a pale shape in the horizon's light. Once for the sight
+    // line, at the cloud's mean distance, in the approved look's measure (`shownOpacity`).
+    const shown = shownOpacity(a, airTransmittanceAlong(r.near.add(r.depth), dir));
+    // An equal share of what is shown: the light through the sheets in front of this one is 1 - k shown / SLICES.
+    const alpha = float(1).sub(
+      float(1)
+        .sub(shown.mul((k + 1) / SLICES))
+        .div(float(1).sub(shown.mul(k / SLICES))),
+    );
+    mat.opacityNode = alpha.mul(a.greaterThan(0.002).toFloat());
     // The sheet's depth: its distance along the ray as view z, in whichever depth mode the renderer uses.
     const fwd = u.camWorld.mul(vec4(0, 0, -1, 0)).xyz;
     const viewZ = max(dist.mul(dir.dot(fwd)).negate(), cameraFar.mul(-0.999));
@@ -315,7 +354,7 @@ export class CloudAccumulation {
     mat.depthNode = depthFn();
     const mesh = new Mesh(new PlaneGeometry(2, 2), mat);
     mesh.frustumCulled = false;
-    // Farthest first; after the sky (and the dots, renderOrder 3), before smoke and tracers (20+).
+    // Farthest first; after the sky, before the spotting dots (19 while these draw, cloudVeilState) and smoke and tracers (20+).
     mesh.renderOrder = 10 + (SLICES - 1 - k);
     mesh.name = mat.name;
     return mesh;

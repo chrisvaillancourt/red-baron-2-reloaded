@@ -8,6 +8,7 @@ import type { Weather } from '../../core/types';
 import { atmosphereFor, type Atmosphere } from '../atmosphere';
 import { airTransmittanceCpu, displayToLinear, hazeAmountAlongCpu, hazeMixCpu, linearToDisplay } from '../haze';
 import { skyRadiance } from '../sky';
+import { shownOpacityCpu } from './cloudAccumulation';
 import {
   cloudLightInputs,
   heapLightShareCpu,
@@ -49,10 +50,14 @@ function skyPixel(a: Atmosphere, dir: Vector3): RGB {
   return hazeMixCpu(s, hazeToward(a, dir), 1 - smooth(-0.01, a.hazeBand, dir.y));
 }
 
-/** A cloud of linear radiance `rgb` and opacity 1, `d` m away along `dir` from height `y0`, drawn over the sky. */
+/**
+ * A cloud of linear radiance `rgb` and opacity 1, `d` m away along `dir` from height `y0`, drawn over the sky, as the
+ * slices draw it: the clear air in front faded in the approved measure (cloudAccumulation.ts `shownOpacity`). Faded
+ * once by the air's transmittance, as this test had it, the picture was paler than what it draws.
+ */
 function cloudPixel(a: Atmosphere, w: Weather, rgb: RGB, d: number, y0: number, dir: Vector3): RGB {
   const hazed = hazeMixCpu(rgb, hazeToward(a, dir), hazeAmountAlongCpu(d, y0, dir.y, 2 / Math.max(2000, w.visibilityM)));
-  const t = airTransmittanceCpu(d, y0, dir.y, a.airRayleigh, a.airMie);
+  const t = shownOpacityCpu(1, airTransmittanceCpu(d, y0, dir.y, a.airRayleigh, a.airMie));
   const sky = skyPixel(a, dir);
   return [0, 1, 2].map((i) => hazed[i] * t + sky[i] * (1 - t)) as RGB;
 }
@@ -98,7 +103,8 @@ describe('clouds beside the sky', () => {
     const dark = (): RGB => [0.08, 0.08, 0.08];
     for (const off of [0.3, 1.2]) {
       for (const rgb of [body, dark]) {
-        expect(contrast(dawn, rgb, 25_000, off)).toBeLessThan(0.12);
+        // 0.17 at most as the slices draw it, the look the owner approved (0.12 was set for a fade the picture never drew).
+        expect(contrast(dawn, rgb, 25_000, off)).toBeLessThan(0.18);
         expect(contrast(dawn, rgb, 3000, off)).toBeGreaterThan(rgb === dark ? 0.3 : 0.06);
         expect(contrast(dawn, rgb, 15_000, off)).toBeLessThan(contrast(dawn, rgb, 3000, off));
       }
