@@ -63,8 +63,10 @@ export class CloudMap {
   longestStepMs = 0;
   /**
    * The build in progress and the buffers it writes, made once: the map in use stays as it is until the new one is
-   * complete, then the two change places (`step`). So a rebuild while flying is spread over frames, a step at most
-   * about a millisecond and a half, and allocates nothing.
+   * complete, then the two change places (`step`). So a rebuild while flying is spread over frames, a step about a
+   * millisecond and a half (the budget is checked after each piece of work, so a step can run a little over), into
+   * buffers made once. What it does make is the AI's body lists of the cells the map newly covers (`CloudField` keeps
+   * them): about 30 lists of 120-170 domes when the map moves 3 km.
    */
   private pending: Iterator<void> | null = null;
   private readonly next = {

@@ -225,6 +225,14 @@ describe('the white-out inside a cloud', () => {
     expect(inCloudWhiteOut(0.4, false).colorShare).toBeCloseTo(0.6);
   });
 
+  it('makes nothing each frame: one result object, written again', () => {
+    const a = inCloudWhiteOut(0.4, false);
+    const b = inCloudWhiteOut(0.8, false);
+    expect(b).toBe(a);
+    expect(b.density).toBeCloseTo(0.0096);
+    expect(inCloudWhiteOut(0, false)).toBe(a);
+  });
+
   it('is left to the march with the volumetric clouds: a fog would paint what the cloud hides a colour it does not have', () => {
     for (const inside of [0, 0.3, 1]) expect(inCloudWhiteOut(inside, true)).toEqual({ density: 0, colorShare: 0 });
   });

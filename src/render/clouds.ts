@@ -244,12 +244,16 @@ const DECK_ORDER = 9;
  * colour, from the AI's cloud density at the camera (`densityAt`). The billboard clouds draw nothing round a camera
  * inside them, so the haze does it. The volumetric clouds' march draws the cloud round the camera itself; a white-out
  * there painted everything behind the cloud a pale colour the cloud didn't have, which showed as hard-edged pale
- * patches wherever the march's cloud was thinner than the AI's.
+ * patches wherever the march's cloud was thinner than the AI's. Asked every frame, it writes one object, made once: read
+ * it before the next call.
  */
-export function inCloudWhiteOut(inside: number, volumetric: boolean): { density: number; colorShare: number } {
-  if (volumetric || inside <= 0) return { density: 0, colorShare: 0 };
-  return { density: inside * 0.012, colorShare: Math.min(1, inside * 1.5) };
+export function inCloudWhiteOut(inside: number, volumetric: boolean): Readonly<{ density: number; colorShare: number }> {
+  const on = !volumetric && inside > 0;
+  WHITE_OUT.density = on ? inside * 0.012 : 0;
+  WHITE_OUT.colorShare = on ? Math.min(1, inside * 1.5) : 0;
+  return WHITE_OUT;
 }
+const WHITE_OUT = { density: 0, colorShare: 0 };
 
 export class CloudLayer {
   readonly group = new Group();
