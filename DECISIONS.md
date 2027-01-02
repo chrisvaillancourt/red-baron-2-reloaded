@@ -2148,5 +2148,9 @@ of the ground) and 4 by the environment map. The warm-up's `compileAsync` came l
 - **First loads on High, headless Chrome, M3 Max: 1.9 to 2.9 s instead of 12.1 to 13.1,** the next flight in the same page 1.4 to 2.1 s instead of 10.0, and a
   later visit 1.8 s instead of 1.9 (`first-load.mjs`, nine runs after and five before). Three small mipmap pipelines of three's own are still made the blocking way. `perf:counts` fails above three on WebGPU, and on any pipeline made in flight, in parallel or not; `tools/playtest/first-load.mjs` measures first loads.
 - **The pictures are the live game's:** `cockpit`, `overcast`, `broken-cloud` and `aircraft-600` differ in no pixel (`compare:builds`). In `woods` a thin horizon band differs by up to 3.6 levels; repainting the live game's own ground moves the same band, because it depends on which land chunks were loaded when it was painted.
+- **Not on a phone** (added 2027-01-02, `isPhone()`). With every shader new, the owner's iPhone loaded in 33.6, 35.6 and 37.5 s this way, and in 37.3, 37.6 and
+  37.8 s before it. Two more tries this way never finished: one page restarted while loading, and one stayed on the loading screen for minutes. The cause isn't known; the
+  measuring page's two-minute limit didn't end the second, so its scripts seem to have stopped too. Phones load as they did before this decision, decided once a flight.
+  Safari on a Mac, and an iPad whose main pointer is a trackpad, still build in parallel; neither has been tried.
 - **Not on the fallback.** three r188 checks a WebGL program compiled in parallel once an animation frame, and for good when it was deleted meanwhile, which throws
   once the context is lost. The fallback loads as before: 9.4 s the first time, 7.7 for the next flight in the same page and 2.1 on a later visit. Its programs were compiled on the main thread before too, so it never had this fault's size.
