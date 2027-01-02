@@ -46,6 +46,7 @@ import {
   formatLayers,
   judgeCounts,
   judgeFlight,
+  judgeLoading,
   layerRows,
   parseOptions,
   partialDrawing,
@@ -79,7 +80,8 @@ const FIGHT = {
  * With `hold`, the flight is frozen before its first frame, so a slow machine sees the same scene.
  */
 function probe({ hold, startMark }) {
-  const p = (window.__perf = { on: false, start: 0, last: 0, frames: [] });
+  // `loading`: the pipelines made before the first frame of the flight, as `{ name, blocking }`.
+  const p = (window.__perf = { on: false, start: 0, last: 0, frames: [], loading: [] });
   let current = null;
   if (hold) {
     let rb2;
@@ -90,7 +92,7 @@ function probe({ hold, startMark }) {
         rb2 = v;
         if (!v?.session) return;
         v.session.freeze(true);
-        window.__graphics.take(); // the loading screen's own
+        p.loading.push(...window.__graphics.takeEach()); // the loading screen's own
         p.on = true;
       },
     });
@@ -99,7 +101,7 @@ function probe({ hold, startMark }) {
   window.requestAnimationFrame = (callback) =>
     raf((ts) => {
       if (!p.on) {
-        window.__graphics.take();
+        p.loading.push(...window.__graphics.takeEach());
         return callback(ts);
       }
       if (current?.ts !== ts) {
@@ -253,14 +255,16 @@ async function measureCounts(browser, url, { graphics, view, shoot }) {
     await page.evaluate(() => window.__rb2.session.command('viewCockpit'));
     await drawMore(6);
     await assertStillFlying(page, errors);
-    const { shaders, asyncShaders, seen } = await page.evaluate(() => ({
+    const { shaders, asyncShaders, seen, loading, backend } = await page.evaluate(() => ({
       shaders: window.__perf.frames.flatMap((f) => f.shaders),
       asyncShaders: window.__perf.frames.flatMap((f) => f.asyncShaders),
       seen: window.__graphics.snapshot(),
+      loading: window.__perf.loading,
+      backend: window.__rb2render.info.backend,
     }));
     assertProbeSaw(seen, shaders.length + asyncShaders.length);
     await shoot?.(page, 'effects');
-    return { views, shaders, asyncShaders };
+    return { views, shaders, asyncShaders, loading, backend };
   } finally {
     await context.close();
   }
@@ -430,9 +434,14 @@ try {
     report.runs.push(c);
     for (const [name, v] of Object.entries(c.views))
       console.log(`${name.padEnd(8)} ${String(v.drawCalls).padStart(5)} draw calls  ${String(v.triangles).padStart(9)} triangles`);
+    const blocking = c.loading.filter((p) => p.blocking);
+    console.log(
+      c.backend === 'webgpu'
+        ? `pipelines made while loading: ${c.loading.length}, ${blocking.length} of them the blocking way${blocking.length ? ` (${blocking.map((p) => p.name).join(', ')})` : ''}`
+        : `programs linked while loading: ${c.loading.length} (the fallback's can't be told apart)`,
+    );
     console.log(`shaders compiled after loading: ${c.shaders.length ? c.shaders.join(', ') : 'none'}`);
-    if (c.asyncShaders.length)
-      console.log(`pipelines made in the background after loading, which no frame waits for: ${c.asyncShaders.join(', ')}`);
+    if (c.asyncShaders.length) console.log(`pipelines made in parallel after loading: ${c.asyncShaders.join(', ')}`);
     if (o.update) {
       const over = (n) => Math.ceil(n * 1.05);
       LIMITS.counts[o.graphics] = Object.fromEntries(
@@ -443,7 +452,13 @@ try {
     const limits = LIMITS.counts[o.graphics];
     if (!limits) throw new Error(`perf-limits.json has no counts for "${o.graphics}".`);
     failures = judgeCounts(c.views, limits);
+    // On a first load the graphics process compiles blocking pipelines one after another (docs/world.md, "Warm-up").
+    const slow = c.backend === 'webgpu' ? judgeLoading(c.loading, LIMITS.loadingBlocking) : null;
+    if (slow) failures.push(slow);
     if (c.shaders.length) failures.push(`${c.shaders.length} shaders compiled after loading: ${c.shaders.join(', ')}`);
+    // Made in parallel, but in flight: what needs it is left out of the frames until it is built.
+    if (c.asyncShaders.length)
+      failures.push(`${c.asyncShaders.length} pipelines made in parallel after loading: ${c.asyncShaders.join(', ')}`);
   }
   if (o.json) {
     mkdirSync(dirname(resolve(o.json)), { recursive: true });

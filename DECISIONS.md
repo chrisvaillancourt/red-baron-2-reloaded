@@ -2152,3 +2152,28 @@ Part of step 5 of the [visuals plan](docs/visuals.md#5-shadows-and-shading).
   oaks cast simple tree shapes.
 - **The winter shadow mask is part of `treeMaterial()`,** so every layer that draws trees gets it, and it rebuilds the shader only when
   the season changes.
+
+## D-156 — Pipelines are built in parallel behind the loading screen
+
+The first flight after a release, when no graphics driver cache knows the shaders, took 12.3 s to load on an M3 Max with WebGPU (#74), against 7.0 s for the WebGL game.
+three builds a pipeline the first time something is drawn with it, with the blocking `createRenderPipeline`, and the graphics process compiles those one after another.
+On High, 52 of a flight's 61 pipelines were made that way: 48 by the loading screen's own frames (the scene pass, the shadow map, the glow, the pass to the canvas, the paint
+of the ground) and 4 by the environment map. The warm-up's `compileAsync` came last and found only 9 left, the hidden objects (docs/world.md, "Warm-up").
+
+- **Loading-screen drawings are warm-up drawings** (`src/render/pipelineWarmup.ts`): real drawings in which three asks for every new pipeline with `createRenderPipelineAsync`,
+  so they are exactly the ones the flight draws with, and leaves out whatever needs one still compiling. `prewarm` then waits for them all and draws again, until a drawing finds
+  nothing left to build: terrain that comes while it waits (after a hidden tab, or from a slow worker) brings pipelines of its own.
+  Only `whenReady`'s frames and `prewarm`'s drawings but the last are warm-up drawings.
+  It wraps a private method of three's for the length of a drawing, as D-146 does; a test fails if an upgrade takes it away, and the old `compileAsync` path remains for that case.
+- **The environment map and the painted ground** ask for theirs the same way and are drawn again once they are built. A failure of that later environment drawing is thrown by `prewarm`, once.
+- **The wait has no time limit,** as `compileAsync`'s had none: a pipeline ends it when it is built, has failed or is no longer used (three's own release call says so, so nothing polls).
+  It ends at once when the world is disposed or its device lost, and nothing is drawn after that. A compile that never ends kept the live game on its loading screen too,
+  in `compileAsync`, or froze its first frames.
+- **A pipeline that fails counts as built,** as with the blocking call: three logs "Async render pipeline creation failed" with the pipeline's name and never draws that object.
+  The live game never drew it either; its invalid pipeline spoiled the frames drawn until the error came back.
+- **`prewarm` selects the terrain first,** so chunks that arrived while the tab was hidden (no frame drawn since) are warmed up and painted before the flight.
+- **First loads on High, headless Chrome, M3 Max: 1.9 to 2.9 s instead of 12.1 to 13.1,** the next flight in the same page 1.4 to 2.1 s instead of 10.0, and a
+  later visit 1.8 s instead of 1.9 (`first-load.mjs`, nine runs after and five before). Three small mipmap pipelines of three's own are still made the blocking way. `perf:counts` fails above three on WebGPU, and on any pipeline made in flight, in parallel or not; `tools/playtest/first-load.mjs` measures first loads.
+- **The pictures are the live game's:** `cockpit`, `overcast`, `broken-cloud` and `aircraft-600` differ in no pixel (`compare:builds`). In `woods` a thin horizon band differs by up to 3.6 levels; repainting the live game's own ground moves the same band, because it depends on which land chunks were loaded when it was painted.
+- **Not on the fallback.** three r188 checks a WebGL program compiled in parallel once an animation frame, and for good when it was deleted meanwhile, which throws
+  once the context is lost. The fallback loads as before: 9.4 s the first time, 7.7 for the next flight in the same page and 2.1 on a later visit. Its programs were compiled on the main thread before too, so it never had this fault's size.
