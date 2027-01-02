@@ -207,7 +207,7 @@ test('a flight that cannot bring its graphics back keeps what it scored', async 
 });
 
 test('Airfield Defense losing its device while it loads ends the battery, not a battery over black', async ({ page }) => {
-  collectErrors(page, [/CONTEXT_LOST_WEBGL/i, /context lost/i, /device lost/i, /Graphics/]);
+  const errors = collectErrors(page, [/CONTEXT_LOST_WEBGL/i, /context lost/i, /device lost/i, /Graphics/]);
   await page.goto('/');
   await expectScreen(page, 'title');
   // Lose the device once the loading screen has begun building pipelines: on WebGPU its drawings ask for them
@@ -257,6 +257,7 @@ test('Airfield Defense losing its device while it loads ends the battery, not a 
   // The battery goes away, with its canvas; at the reviewed commit it stayed, 'ready' over a black picture.
   await page.waitForFunction(() => !document.querySelector('.rb-defense, .defense-canvas'), undefined, { timeout: 60_000 });
   await expect(page.getByText('Battery ready. Man the guns.')).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
 
 test('a missing aircraft model falls back to the procedural mesh', async ({ page }) => {
