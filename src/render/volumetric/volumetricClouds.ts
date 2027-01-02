@@ -78,8 +78,12 @@ function volume(data: Uint8Array, n: number): Data3DTexture {
   return t;
 }
 
-/** How long the noise worker may take (ms) before the main thread builds the noise itself (about 0.7 s). */
-export const NOISE_DEADLINE_MS = 8000;
+/**
+ * How long the noise worker may take (ms) before the main thread builds the noise itself (about 0.7 s). Shorter than
+ * every loading wait that waits for the clouds (a recovered flight's 6 s, flightSession.ts RECOVER_TERRAIN_MS; a new
+ * flight's or replay's 12 s), so the build happens behind the loading card, never in flight.
+ */
+export const NOISE_DEADLINE_MS = 4000;
 
 /**
  * Start building the noise in a worker; the main thread builds it where workers aren't available, when the worker
