@@ -286,11 +286,11 @@ export class WorldRendererImpl implements WorldRenderer {
     });
     this.scene.add(this.effects.group);
     if (this.quality.shadows) {
-      this.sunShadows = new SunShadows(this.sun, this.quality.farShadow, { stillInFarOnly: isPhone() });
+      this.sunShadows = new SunShadows(this.sun, this.quality.farShadow, { sceneryInFarOnly: isPhone() });
       this.sunShadows.addStill(this.trees.group, 'all');
       this.sunShadows.addStill(this.towns.group, 'flagged');
       this.sunShadows.addStill(this.hedges.group, 'all');
-      this.sunShadows.addStill(this.aerodromes.group, 'flagged');
+      this.sunShadows.addStill(this.aerodromes.group, 'flagged', true);
     } else this.sunShadows = null;
     // Fire lights sit outside the effects group: hiding the effects must not change the lights every material is built with.
     this.scene.add(this.effects.fireLights.group);
