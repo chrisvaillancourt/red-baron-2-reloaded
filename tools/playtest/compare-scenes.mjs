@@ -471,7 +471,7 @@ export const SCENES = [
       window.__harness.spawnDemo();
       window.besideDemo(a);
     },
-    actArg: { i: 1, d: 1800 },
+    actArg: { i: 1, d: 1800, clear: true },
     seconds: 4,
   },
   // Airfield Defense.
@@ -844,9 +844,10 @@ function ownShadowScenes() {
 
 /**
  * Keep the world harness's camera `d` metres beside demo aircraft `i` (0 smoking, 1 burning), a little above,
- * looking at a point behind it so the trail is in the picture. Runs inside the page, every frame.
+ * looking at a point behind it so the trail is in the picture. Runs inside the page, every frame. `clear`: moved to the
+ * nearest clear air first (clearAirNear), so the camera is never inside a cloud.
  */
-function besideDemo({ i, d }) {
+function besideDemo({ i, d, clear = false }) {
   const h = window.__harness;
   const w = h.world;
   const update = w.update.bind(w);
@@ -864,6 +865,7 @@ function besideDemo({ i, d }) {
         .addScaledVector(side, d)
         .addScaledVector(fwd, d * 0.35)
         .add(new V(0, 4 + d * 0.12, 0));
+      if (clear) window.clearAirNear(camera.position, 80);
       camera.up.set(0, 1, 0);
       camera.lookAt(p.clone().addScaledVector(fwd, -Math.min(60, d * 0.35)));
       camera.updateMatrixWorld();

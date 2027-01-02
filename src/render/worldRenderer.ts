@@ -25,7 +25,7 @@ import type { BombView, BulletView, WorldQuery, WorldRenderer } from '../core/in
 import type { BalloonEntity, RendererInfo, GameEvent, GraphicsQuality, GroundTargetType, Side, TimeOfDay, Weather } from '../core/types';
 import { AerodromeLayer } from './aerodromes';
 import { cirrusFor } from './cirrus';
-import { CloudLayer } from './clouds';
+import { CloudLayer, inCloudWhiteOut } from './clouds';
 import { CloudShadows } from './cloudShadows';
 import { SHADOW_N } from './volumetric/cloudShadowPass';
 import { volumetricShaders } from './volumetricShaders';
@@ -466,13 +466,13 @@ export class WorldRendererImpl implements WorldRenderer {
     });
     T('effects', () => this.effects.update(dt, camera, world, bullets, bombs, cameraMoved));
     this.syncBalloons(world, dt);
-    // In-cloud whiteout: thicken fog when the camera is inside a cloud.
-    const inside = this.clouds.densityAt(cam);
+    // In-cloud whiteout: thicken fog when the camera is inside a cloud (the billboard clouds; the march draws its own).
+    const white = inCloudWhiteOut(this.clouds.densityAt(cam), this.quality.volumetricClouds !== null);
     const fog = this.scene.fog as FogExp2;
     const base = 2.0 / Math.max(2000, this.weather.visibilityM);
-    fog.density = base + inside * 0.012;
-    hazeLocalDensity.value = inside * 0.012;
-    this.tmpColor.copy(this.fogDisplay).lerp(this.clouds.insideColor, Math.min(1, inside * 1.5));
+    fog.density = base + white.density;
+    hazeLocalDensity.value = white.density;
+    this.tmpColor.copy(this.fogDisplay).lerp(this.clouds.insideColor, white.colorShare);
     fog.color.setRGB(this.tmpColor.r, this.tmpColor.g, this.tmpColor.b, SRGBColorSpace);
     this.syncHaze(this.tmpColor);
   }

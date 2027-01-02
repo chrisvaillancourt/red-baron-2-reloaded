@@ -176,6 +176,18 @@ function createDeckMaterial(windOffset: Vector3, top: boolean): CloudMaterial {
 /** The overcast sheets are drawn before the puffs (10), the far one of the two first. */
 const DECK_ORDER = 9;
 
+/**
+ * The white-out inside a cloud: extra haze density (1/m) and the share of the fog colour that is the cloud's inside
+ * colour, from the AI's cloud density at the camera (`densityAt`). The billboard clouds draw nothing round a camera
+ * inside them, so the haze does it. The volumetric clouds' march draws the cloud round the camera itself; a white-out
+ * there painted everything behind the cloud a pale colour the cloud didn't have, which showed as hard-edged pale
+ * patches wherever the march's cloud was thinner than the AI's.
+ */
+export function inCloudWhiteOut(inside: number, volumetric: boolean): { density: number; colorShare: number } {
+  if (volumetric || inside <= 0) return { density: 0, colorShare: 0 };
+  return { density: inside * 0.012, colorShare: Math.min(1, inside * 1.5) };
+}
+
 export class CloudLayer {
   readonly group = new Group();
   readonly insideColor = new Color(0.8, 0.82, 0.85);

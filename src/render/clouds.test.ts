@@ -2,7 +2,7 @@ import { Mesh, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Weather } from '../core/types';
 import { bodyDensity, type CloudBody } from '../world/clouds';
-import { CloudLayer } from './clouds';
+import { CloudLayer, inCloudWhiteOut } from './clouds';
 import { QUALITY } from './quality';
 
 const OVERCAST: Weather = { cloudCover: 1, cloudBaseM: 1900, cloudTopM: 2700, wind: [0, 0, 0], visibilityM: 30_000, turbulence: 0 };
@@ -61,3 +61,17 @@ describe('the billboard clouds', () => {
 interface Cloud extends CloudBody {
   puffs: { x: number; y: number; z: number; r: number }[];
 }
+
+describe('the white-out inside a cloud', () => {
+  it('thickens the haze to the cloud colour with the billboard clouds', () => {
+    expect(inCloudWhiteOut(0, false)).toEqual({ density: 0, colorShare: 0 });
+    const w = inCloudWhiteOut(1, false);
+    expect(w.density).toBeCloseTo(0.012);
+    expect(w.colorShare).toBe(1);
+    expect(inCloudWhiteOut(0.4, false).colorShare).toBeCloseTo(0.6);
+  });
+
+  it('is left to the march with the volumetric clouds: a fog would paint what the cloud hides a colour it does not have', () => {
+    for (const inside of [0, 0.3, 1]) expect(inCloudWhiteOut(inside, true)).toEqual({ density: 0, colorShare: 0 });
+  });
+});
