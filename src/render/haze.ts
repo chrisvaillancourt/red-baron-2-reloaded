@@ -3,18 +3,21 @@
  *
  * The scene is drawn in linear high dynamic range and tone-mapped at the end. Today's WebGL game mixed
  * haze after tone mapping, in display values; a plain linear mix before tone mapping makes distant
- * things look too hazy. So haze mixes on display values exactly, `displayToLinear(mix(T(c), T(fog), k))` with T the
- * renderer's tone map and sRGB encoding; what is brighter than `HAZE_KNEE` carries its excess through the haze
- * linearly, so the sun's glint on a distant cloud still glows.
+ * things look too hazy. With the volumetric clouds haze mixes on display values exactly,
+ * `displayToLinear(mix(T(c), T(fog), k))` with T the renderer's tone map and sRGB encoding; what is brighter than
+ * `HAZE_KNEE` carries its excess through the haze linearly, so the sun's glint on a distant cloud still glows. Without
+ * them (Low, Medium, phones) the shaders keep a425434's mix in a perceptual space (`hazeMixGamma`) and its flat haze:
+ * the thinning, the glow and the shafts below are left out of their shaders (volumetricShaders.ts).
  *
  * - Three's own materials get it through `scene.fogNode = hazeFogNode()`.
  * - Custom node materials call `applyHaze(rgb, viewDistance)` on their linear color and set `fog: false`
  *   (or leave `fog: true` and let `scene.fogNode` do it, when their output is an ordinary lit color).
  *
- * The haze thins with height (visuals plan step 4): its density falls by e every `hazeScaleHeight` metres above
- * `hazeGround`, and the amount is that of today's squared exponential over the *equivalent ground-level distance*,
- * the distance times the mean density along the ray. So along the ground visibility means exactly what the
- * mission's weather says, while a view across at 2,000 m sees about seven times as far, and a view up clears.
+ * With the volumetric clouds the haze thins with height (visuals plan step 4): its density falls by e every
+ * `hazeScaleHeight` metres above `hazeGround`, and the amount is that of today's squared exponential over the
+ * *equivalent ground-level distance*, the distance times the mean density along the ray. `hazeGround` is always 0, so
+ * visibility means exactly what the mission's weather says along the ground at sea level; over high ground the haze is
+ * thinner. A view across at 2,000 m sees about six times as far (e^(2000/1100) = 6.2), and a view up clears.
  * The haze is brighter toward the sun (`hazeSunGlow`), and where the volumetric clouds shade the air, darker:
  * shafts of sunlight (`hazeShafts`, the share of each pixel's ray in sunlight, from the cloud march).
  *
@@ -48,13 +51,19 @@ import {
 } from 'three/tsl';
 import type { Node } from 'three/webgpu';
 import { displayToLinear as displayToLinearNode, displayToLinearCpu, linearToDisplayNode } from './nodes/shared';
-import { volumetricShaders } from './volumetricShaders';
+import { byClouds } from './volumetricShaders';
 
 /**
  * Linear brightness (brightest channel) above which a colour's excess is not tone-mapped for the mix but fades
  * linearly with the haze. 2.5 tone-maps to about 0.96, inside what `displayToLinear` can invert.
  */
 export const HAZE_KNEE = 2.5;
+
+/**
+ * Exponent of the space a425434's haze mixed in (`hazeMixGamma`), chosen then by the smallest error against the WebGL
+ * game's mix after tone mapping: 1/7 gave 0.012 mean display error, 1/2.2 0.023, a linear mix 0.053.
+ */
+export const HAZE_GAMMA = 1 / 7;
 
 /** Linear fog color: `displayToLinear` of the display color today's game mixed toward. */
 export const hazeColor = uniform(new Color(0.7, 0.75, 0.8)).setGroup(renderGroup);
@@ -159,8 +168,6 @@ export const hazeAmountAlong = (distance: F, dir: Node<'vec3'>): F =>
 export function hazeColorToward(dir: Node<'vec3'>): Node<'vec3'> {
   const c = max(dot(dir, hazeSunDir), 0);
   const glow = hazeSunGlow.rgb.mul(pow(c, 5).mul(0.35).add(pow(c, 40).mul(0.9)));
-  // Without the volumetric clouds no shade to read, and none in the shader (volumetricShaders.ts).
-  if (!volumetricShaders.on) return hazeColor.rgb.add(glow);
   const lit = hazeShafts.sample(screenUV).w;
   const shade = float(1).sub(hazeShaftDepth.mul(float(1).sub(lit)));
   return hazeColor.rgb.mul(shade).add(glow.mul(lit));
@@ -170,7 +177,7 @@ export function hazeColorToward(dir: Node<'vec3'>): Node<'vec3'> {
 const belowKnee = (c: Node<'vec3'>): Node<'vec3'> => c.mul(min(float(1), float(HAZE_KNEE).div(max(max(c.x, max(c.y, c.z)), 1e-6))));
 
 /** Mix `rgb` (linear) toward `fog` (linear) by `amount` on display values (CPU twin: `hazeMixCpu`). */
-export function hazeMix(rgb: Node<'vec3'>, fog: Node<'vec3'>, amount: Node<'float'>): Node<'vec3'> {
+export function hazeMixDisplay(rgb: Node<'vec3'>, fog: Node<'vec3'>, amount: Node<'float'>): Node<'vec3'> {
   const c = max(rgb, vec3(0)).toVar();
   const lo = belowKnee(c).toVar();
   const k = amount.clamp(0, 1).toVar();
@@ -178,21 +185,55 @@ export function hazeMix(rgb: Node<'vec3'>, fog: Node<'vec3'>, amount: Node<'floa
   return mixed.add(c.sub(lo).mul(float(1).sub(k)));
 }
 
+/**
+ * The mix the game had before the volumetric clouds (a425434), in a perceptual space,
+ * `pow(mix(pow(c, g), pow(fog, g), k), 1/g)`, with `HAZE_GAMMA`: three pows, where the display mix runs the tone map
+ * twice and its inverse once. CPU twin: `hazeMixGammaCpu`.
+ */
+export function hazeMixGamma(rgb: Node<'vec3'>, fog: Node<'vec3'>, amount: Node<'float'>): Node<'vec3'> {
+  const a = pow(max(rgb, vec3(0)), vec3(HAZE_GAMMA));
+  const b = pow(max(fog, vec3(0)), vec3(HAZE_GAMMA));
+  return pow(mix(a, b, amount), vec3(1 / HAZE_GAMMA));
+}
+
+/**
+ * Mix `rgb` (linear) toward `fog` (linear) by `amount`: on display values in the shaders of a renderer with the
+ * volumetric clouds, with a425434's mix in any other's (volumetricShaders.ts).
+ */
+export const hazeMix = (rgb: Node<'vec3'>, fog: Node<'vec3'>, amount: Node<'float'>): Node<'vec3'> =>
+  byClouds(
+    () => hazeMixDisplay(rgb, fog, amount),
+    () => hazeMixGamma(rgb, fog, amount),
+  );
+
 /** Haze a linear color seen from `distance` meters away, at the camera's height. For custom node materials. */
 export const applyHaze = (rgb: Node<'vec3'>, distance: Node<'float'>): Node<'vec3'> => hazeMix(rgb, hazeColor.rgb, hazeAmount(distance));
 
-/** Haze a linear color seen `distance` meters away along `dir` (world, unit), thinning with height. */
+/** Haze a linear color seen `distance` meters away along `dir` (world, unit), thinning with height (the volumetric clouds). */
 export const applyHazeAlong = (rgb: Node<'vec3'>, distance: F, dir: Node<'vec3'>): Node<'vec3'> =>
-  hazeMix(rgb, hazeColorToward(dir), hazeAmountAlong(distance, dir));
+  hazeMixDisplay(rgb, hazeColorToward(dir), hazeAmountAlong(distance, dir));
 
-/** For `scene.fogNode`: hazes every material that has `fog: true`. */
-export const hazeFogNode = (): Node<'vec4'> => {
-  // Three's fog distance (view depth), with the height factor to this fragment's own height.
-  const amount = hazeAmountScaled(positionView.z.negate(), heightFactor(cameraPosition.y, positionWorld.y));
-  return vec4(hazeMix(output.rgb, hazeColorToward(normalize(positionWorld.sub(cameraPosition))), amount), output.a);
-};
+/**
+ * For `scene.fogNode`: hazes every material that has `fog: true`. With the volumetric clouds the haze thins with height
+ * and glows toward the sun; without them it is a425434's flat haze, the white-out inside a cloud in `hazeDensity`.
+ */
+export const hazeFogNode = (): Node<'vec4'> =>
+  byClouds(
+    () => {
+      // Three's fog distance (view depth), with the height factor to this fragment's own height.
+      const amount = hazeAmountScaled(positionView.z.negate(), heightFactor(cameraPosition.y, positionWorld.y));
+      return vec4(hazeMixDisplay(output.rgb, hazeColorToward(normalize(positionWorld.sub(cameraPosition))), amount), output.a);
+    },
+    () => vec4(hazeMixGamma(output.rgb, hazeColor.rgb, hazeAmount(positionView.z.negate())), output.a),
+  );
 
-/** CPU twin of `hazeMix` (tests and CPU estimates). */
+/** CPU twin of `hazeMixGamma`, per channel. */
+export function hazeMixGammaCpu(rgb: readonly number[], fog: readonly number[], amount: number, g = HAZE_GAMMA): [number, number, number] {
+  const f = (c: number, h: number) => Math.pow((1 - amount) * Math.pow(Math.max(0, c), g) + amount * Math.pow(Math.max(0, h), g), 1 / g);
+  return [f(rgb[0], fog[0]), f(rgb[1], fog[1]), f(rgb[2], fog[2])];
+}
+
+/** CPU twin of `hazeMixDisplay` (tests and CPU estimates). */
 export function hazeMixCpu(rgb: readonly number[], fog: readonly number[], amount: number): [number, number, number] {
   const split = (v: readonly number[]) => {
     const c = [Math.max(0, v[0]), Math.max(0, v[1]), Math.max(0, v[2])];

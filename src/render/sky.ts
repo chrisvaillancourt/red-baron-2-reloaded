@@ -36,7 +36,8 @@ import {
 } from 'three/tsl';
 import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
 import { createCirrusUniforms, highCloudFn, type CirrusUniforms, type HighCloud } from './cirrus';
-import { hazeColorToward, hazeMix } from './haze';
+import { hazeColor, hazeColorToward, hazeMixDisplay, hazeMixGamma } from './haze';
+import { byClouds } from './volumetricShaders';
 
 export const SKY_GAIN = 0.55;
 
@@ -133,11 +134,20 @@ export function createSkyMaterial(skyGain: number, cirrus: CirrusUniforms = crea
     // Overcast: desaturate and darken toward a flat grey.
     const lum = dot(ret, vec3(0.299, 0.587, 0.114));
     ret.assign(mix(ret, vec3(lum.mul(0.85)), u.overcast.mul(0.85)));
-    const linear: V3 = highCloud(direction, ret.mul(u.skyGain));
+    // The high thin cloud, and the haze's glow and shafts, only in the shaders of a renderer with the volumetric clouds:
+    // without them the sky is a425434's (volumetricShaders.ts).
+    const clearSky: V3 = ret.mul(u.skyGain);
+    const linear: V3 = byClouds(
+      () => highCloud(direction, clearSky),
+      () => clearSky,
+    );
 
     // Haze toward the horizon and below it (ground beyond the far plane).
     const haze = float(1).sub(smoothstep(-0.01, u.hazeBand, direction.y));
-    const inView = hazeMix(linear, hazeColorToward(direction), haze);
+    const inView = byClouds(
+      () => hazeMixDisplay(linear, hazeColorToward(direction), haze),
+      () => hazeMixGamma(linear, hazeColor.rgb, haze),
+    );
     const inEnvironment = mix(linear, u.hazeColor.rgb, haze);
     return select(u.sunDisc.greaterThan(0.5), inView, inEnvironment);
   })();
