@@ -24,7 +24,7 @@ import { CloudField } from '../../world/clouds';
 import type { QualityPreset } from '../quality';
 import type { SkyParams } from '../sky';
 import { CloudAccumulation } from './cloudAccumulation';
-import { cloudLightInputs, insideWeightCpu } from './cloudLight';
+import { cloudLightInputs, deckLightCpu, insideWeightCpu } from './cloudLight';
 import { createMarchMaterial, createMarchUniforms, type MarchOptions, type MarchUniforms } from './cloudMarch';
 import { buildCloudNoise, DETAIL_N, SHAPE_N, type CloudNoise } from './cloudNoise';
 import { CloudMap, mapSpan, overcastSlab, slabExtentHi, slabExtentLo } from './cloudShape';
@@ -158,6 +158,8 @@ export class VolumetricClouds {
   private readonly prevQuat = new Matrix4();
   private readonly tmp = new Vector3();
   private disposed = false;
+  /** DECK_LIGHT, or what the dev build was asked for. */
+  private readonly deckLight: number;
   private readonly cancelNoise: () => void;
   private readonly shadowPass: CloudShadowPass | null;
   /** ms of the last map rebuild (diagnostics). */
@@ -175,6 +177,7 @@ export class VolumetricClouds {
   ) {
     this.group.name = 'volumetric-clouds';
     o = devTuned(o, this.u);
+    this.deckLight = this.u.deckLight.value;
     this.weather = weather;
     this.field = new CloudField(weather);
     this.map = new CloudMap(mapSpan(q.cloudRadius));
@@ -236,6 +239,7 @@ export class VolumetricClouds {
     u.ground.value.set(...li.ground);
     const slab = overcastSlab(w);
     u.slab.value.set(slab?.lo ?? 0, slab?.hi ?? 0, slab?.density ?? 0);
+    u.deckLight.value = deckLightCpu(slab?.density ?? 0, this.deckLight);
     this.acc.invalidate();
   }
 

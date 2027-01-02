@@ -17,6 +17,8 @@ import {
   sampleRadianceCpu,
   SIGMA,
   type SampleState,
+  DECK_LIGHT,
+  deckLightCpu,
 } from './cloudLight';
 
 type RGB = [number, number, number];
@@ -197,5 +199,15 @@ describe('how far the camera is in cloud', () => {
       expect(w - last).toBeLessThan(0.02);
       last = w;
     }
+  });
+});
+
+describe("the overcast deck's own light", () => {
+  it('grows with the deck: no extra where it has only begun to form, all of it under an overcast', () => {
+    // At cover 0.6 the AI's slab has density 0, at 0.9 about 0.9. A few cells with all of it glowed white at dawn.
+    expect(deckLightCpu(0)).toBe(1);
+    expect(deckLightCpu(0.15)).toBeLessThan(1.25);
+    expect(deckLightCpu(0.9)).toBeCloseTo(DECK_LIGHT, 9);
+    expect(deckLightCpu(1)).toBe(DECK_LIGHT);
   });
 });

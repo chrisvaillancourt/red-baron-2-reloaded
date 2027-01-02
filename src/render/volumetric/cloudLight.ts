@@ -20,6 +20,12 @@ export const AMBIENT = 0.75;
  * (mean luminance 0.12 in the `overcast` compare scene against the live game's 0.26). A multiple keeps its cells' contrast.
  */
 export const DECK_LIGHT = 2.2;
+/**
+ * The deck's light with the AI's slab at `density`: none of the extra where the deck has only begun to form (cover 0.6) and
+ * the sun still shines between its cells, all of it under an overcast (cover 0.9). With all of it from the start, a few
+ * cells against a dawn sun glowed white over the dark heaps behind them.
+ */
+export const deckLightCpu = (density: number, full = DECK_LIGHT): number => 1 + (full - 1) * Math.min(1, Math.max(0, density / 0.9));
 /** How deep a crease between bulges is fully in shade (m of inward push), and how much of the sky and bounce light it keeps there. */
 export const CREASE_M = 30;
 export const CREASE_SHADE = 0.45;

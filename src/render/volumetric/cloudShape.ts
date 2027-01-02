@@ -530,7 +530,7 @@ export function slabCpu(s: ShapeInputs, slab: { lo: number; hi: number; density:
   const inside = smooth(base - 40, base + 80, y) * (1 - smooth(hi - 90, hi, y));
   if (inside <= 0) return 0;
   const cover = Math.min(1, slab.density * SLAB.cover);
-  const k = sat(((cn - (SLAB.th0 - SLAB.th1 * cover)) / SLAB.soft) * inside);
+  const k = sat(((cn - (SLAB.th0 - SLAB.th1 * Math.sqrt(cover))) / SLAB.soft) * inside);
   return k * Math.min(1, slab.density / Math.max(cover, 0.05) + 0.12);
 }
 
@@ -575,9 +575,10 @@ export function slabExtentHi(hi: number): number {
 /**
  * The stratocumulus cells: the AI's slab density d covers a share `cover`·d of the sky with cells (the rest are
  * gaps), where the cell noise (in units of its spread, `sd`; periods `cell` and `fine` metres) is above
- * `th0 - th1 · share`; `soft` is how soft a cell's edge is. So a thin slab is scattered cells with sky between, and a thick one a deck with rolls.
+ * `th0 - th1 · √share`, which follows the noise's own spread: in a straight line the cells covered a fifth of the sky as
+ * soon as the slab began; `soft` is how soft a cell's edge is. So a thin slab is scattered cells with sky between, and a thick one a deck with rolls.
  */
-export const SLAB = { cover: 1.25, sd: 0.134 * 0.85, th0: 0.95, th1: 2.55, soft: 0.6, cell: 4200, fine: 1500 } as const;
+export const SLAB = { cover: 1.25, sd: 0.134 * 0.85, th0: 2.05, th1: 3.56, soft: 0.6, cell: 4200, fine: 1500 } as const;
 
 // ---------------------------------------------------------------------------------------------------------
 // TSL.
@@ -702,7 +703,7 @@ export function cloudDensity(
       const inside = smoothstep(base.sub(40), base.add(80), q.y).mul(float(1).sub(smoothstep(span.y.sub(90), span.y, q.y)));
       const cover = min(u.slab.z.mul(SLAB.cover), 1);
       const k = cn
-        .sub(float(SLAB.th0).sub(cover.mul(SLAB.th1)))
+        .sub(float(SLAB.th0).sub(cover.sqrt().mul(SLAB.th1)))
         .div(SLAB.soft)
         .mul(inside)
         .clamp(0, 1);

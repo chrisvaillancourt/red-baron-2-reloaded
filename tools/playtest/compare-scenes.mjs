@@ -365,7 +365,7 @@ export const SCENES = [
     tags: ['sky', 'clouds'],
     title: 'A wall of cumulus at dawn, sun behind, 700 m',
     page: 'world',
-    query: { town: 'Amiens', alt: 700, pitch: 5, yaw: 80, date: '1917-07-01', tod: 'dawn', cover: 0.62, base: 1000, back: 0 },
+    query: { town: 'Amiens', alt: 700, pitch: 5, yaw: 80, date: '1917-07-01', tod: 'dawn', cover: 0.65, base: 1000, back: 0 },
   },
   {
     name: 'sky-evening-shafts',

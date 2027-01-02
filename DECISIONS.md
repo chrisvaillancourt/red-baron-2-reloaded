@@ -2233,8 +2233,8 @@ underneath; no shading could make it cumulus, and the sprites drawn over it did 
   cloud took 42 hits instead of 67, with no other difference.
 - **Drawn from the same domes on every preset.** On High and Ultra the render marches the domes (`src/render/volumetric/`, D-155),
   displaced in metres by centred rounded-cellular bulges sized to keep sight-line agreement with the AI high: on the game's own
-  maps with generated weather the two agree on whether an aircraft is hidden on 93–95 % of hard sight lines at cover 0.35–0.55, 90 % at
-  0.65 and 98 % from 0.8 up (`cloudShape.test.ts`; docs/world.md "Parity with the AI"), the AI the more often blinded. The live game's
+  maps with generated weather the two agree on whether an aircraft is hidden on 93–95 % of hard sight lines at cover 0.35–0.55, 91 % at
+  0.65, 97 % at 0.7 and 98 % from 0.8 up (`cloudShape.test.ts`; docs/world.md "Parity with the AI"), the AI the more often blinded. The live game's
   sprites and AI agreed on 64 %. The billboards cover the same domes (`puffsOf`, `clouds.test.ts`): along sight lines between
   clear points they agree with the AI on whether an aircraft is hidden 82 % of the time, and 10 % of the lines the AI finds opaque
   show the aircraft at more than half its contrast. The live game before this (a425434) managed 64 % and 24 % against its own AI's
@@ -2246,6 +2246,12 @@ underneath; no shading could make it cumulus, and the sprites drawn over it did 
   agree with the AI on 81 % of the grazing lines (82 % before) and show 10 % of the opaque ones (0.4 %, when they hid everything
   near the layer). Smaller puffs (their hiding part 0.55 of the radius, not 0.5) hid 0.5 % of those lines but agreed on 81.5 % of
   the Quick Mission layers' lines and showed 11.6 % of the opaque ones, past round one's limits (81.5 % and 11 %).
+- **Under an overcast the AI sees the heaps too.** From cover 0.6 up, `densityAt` returned the slab's density in its band instead of the
+  heaps', so a pilot deep in a cumulus at cover 0.65 was hidden by 15 % of full cloud, an old fault that the sight survey showed only
+  once it ran just above 0.6. The denser of the two counts now. It changes missions from cover 0.65 up; the generator makes those in
+  steps of a tenth, Quick Missions of a twentieth.
+- **The deck's own light** (`deckLightCpu`) grows with the slab: with all of `DECK_LIGHT` from the start, the first cells glowed white
+  against a dawn sun.
 - **Light:** sun through the cloud toward it with three octaves of multiple scattering; sunlight diffused through a heap seen facing
   the sun, 0.22/(1 + 0.11τ) weighted by (c⁺)⁴, so noon shading is untouched; a face turned from the sun takes the anti-sun sky.
   The view keeps the AI's extinction, so none of the light changes what is hidden.

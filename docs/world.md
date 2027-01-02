@@ -271,11 +271,12 @@ no shader a renderer builds reads anything of them, and its sky and haze are a42
 * **Parity with the AI** (`cloudShape.test.ts`): on the maps High and Ultra build (76 and 90 km), in the Quick Mission generator's
   weather and wind (three seeds), along 1,442–4,511 sight lines per cover that graze and cross bodies, the two agree on whether an
   aircraft is hidden (transmittance below `SIGHT_MIN_TRANSMITTANCE`) on 93.6/93.1 % (High/Ultra) at cover 0.35, 95.4/95.1 % at 0.55,
-  90.6/90.4 % at 0.65, 98.2 % at 0.8 and 98.7 % at 0.9. Where they differ, the AI is the more often blinded: 71 lines against 21 at
-  0.35, 264 against 68 at 0.65, on High. At 0.65 the deck is cells with gaps, and the AI's slab is even, so a long line that the
-  slab blocks finds a gap. What sets it: `SLAB`'s thresholds (1.6 and 3.4 gave the cells 42 % of the AI's water at 0.65, and 84 %
-  agreement) and `SURFACE.e0` (at 0.46 the thin edge of tall heaps, where the AI is already blind, was clear air in the picture:
-  94.5 % at 0.55). The bulges are most of what is left: a grazing line through a bulge or a crease disagrees with the AI's smooth
+  91.1/91.0 % at 0.65, 96.9/96.8 % at 0.7, 98.3 % at 0.8 and 98.7 % at 0.9. Where they differ, the AI is the more often blinded: 71 lines
+  against 21 at 0.35, 283 against 31 at 0.65, on High. At 0.65 the deck is cells with gaps, and the AI's slab is even, so a long line that
+  the slab blocks finds a gap. What sets it: `SLAB`'s thresholds, `SURFACE.e0` (at 0.46 the thin edge of tall heaps, where the AI is already
+  blind, was clear air in the picture: 94.5 % at 0.55), and that in the AI's slab the denser of slab and heap counts. Until D-154 the slab
+  replaced the heaps there, in the live game too: at cover 0.61 the AI saw through solid cumulus and the two agreed on 61 %.
+  The bulges are most of what is left: a grazing line through a bulge or a crease disagrees with the AI's smooth
   dome, so their size is held. An earlier test on a 40 km map in still air read 95.4, 95.5 and 98.3 %, which no player ever saw.
   `EXTINCTION_GAIN` is 1.0: the crisp surface is solid where the AI's edge is still thin.
 * **Cost**, measured 2027-01-01 on the M3 Max in headless Chrome, High at 2268×1290 and Medium at 1890×1075: median ms a
