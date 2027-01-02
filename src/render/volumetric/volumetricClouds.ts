@@ -24,7 +24,7 @@ import { CloudField, cloudDrift } from '../../world/clouds';
 import type { QualityPreset } from '../quality';
 import type { SkyParams } from '../sky';
 import { CloudAccumulation } from './cloudAccumulation';
-import { cloudLightInputs } from './cloudLight';
+import { cloudLightInputs, insideWeightCpu } from './cloudLight';
 import { createMarchMaterial, createMarchUniforms, type MarchUniforms } from './cloudMarch';
 import { buildCloudNoise, DETAIL_N, SHAPE_N, type CloudNoise } from './cloudNoise';
 import { CloudMap, mapSpan, overcastSlab, slabExtent } from './cloudShape';
@@ -218,6 +218,7 @@ export class VolumetricClouds {
     u.rect.value.copy(this.map.rect);
     u.drift.value.set(d.x, d.z);
     u.cam.value.copy(cam);
+    u.inCloud.value = insideWeightCpu(this.field.densityAt(cam.x, cam.y, cam.z, time));
     u.invProj.value.copy(camera.projectionMatrixInverse);
     u.camWorld.value.copy(camera.matrixWorld);
     const slab = u.slab.value;

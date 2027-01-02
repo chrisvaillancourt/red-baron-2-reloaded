@@ -8,7 +8,15 @@ import type { Weather } from '../../core/types';
 import { atmosphereFor, type Atmosphere } from '../atmosphere';
 import { airTransmittanceCpu, displayToLinear, hazeAmountAlongCpu, hazeMixCpu, linearToDisplay } from '../haze';
 import { skyRadiance } from '../sky';
-import { cloudLightInputs, heapLightShareCpu, insideLightCpu, sampleRadianceCpu, SIGMA, type SampleState } from './cloudLight';
+import {
+  cloudLightInputs,
+  heapLightShareCpu,
+  insideLightCpu,
+  insideWeightCpu,
+  sampleRadianceCpu,
+  SIGMA,
+  type SampleState,
+} from './cloudLight';
 
 type RGB = [number, number, number];
 const weather = (cover: number, vis = 30_000): Weather => ({
@@ -169,5 +177,20 @@ describe('under an overcast', () => {
     expect(heapLightShareCpu(false, 0)).toBe(0);
     expect(heapLightShareCpu(true, 0.9)).toBeCloseTo(0.1);
     expect(heapLightShareCpu(true, 1)).toBe(0);
+  });
+});
+
+describe('how far the camera is in cloud', () => {
+  it('rises smoothly from clear air to the inside of a cloud', () => {
+    expect(insideWeightCpu(0)).toBe(0);
+    expect(insideWeightCpu(0.3)).toBe(1);
+    expect(insideWeightCpu(1)).toBe(1);
+    let last = 0;
+    for (let d = 0; d <= 0.3; d += 0.01) {
+      const w = insideWeightCpu(d);
+      expect(w).toBeGreaterThanOrEqual(last);
+      expect(w - last).toBeLessThan(0.1);
+      last = w;
+    }
   });
 });

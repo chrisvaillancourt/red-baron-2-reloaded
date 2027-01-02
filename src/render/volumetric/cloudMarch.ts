@@ -96,6 +96,8 @@ export function createMarchUniforms() {
     ground: uniform(new Vector3(0.05, 0.06, 0.04)),
     /** Light of the overcast deck's samples, a share of what the heaps' light model gives (DECK_LIGHT). */
     deckLight: uniform(DECK_LIGHT),
+    /** How far the camera is in cloud, 0..1 (cloudLight.ts insideWeightCpu). */
+    inCloud: uniform(0),
   };
 }
 export type MarchUniforms = ReturnType<typeof createMarchUniforms>;
@@ -249,9 +251,9 @@ export function createMarchMaterial(
       // has diffused through it (cloudLight.ts).
       const fwd = pow(max(c, 0), FORWARD_POWER).toVar();
       const tauS = float(0).toVar();
-      // How deep the camera stands in cloud (the march's own density there): the samples near a camera in cloud take at
+      // How far the camera stands in cloud (u.inCloud): the samples near a camera in cloud take at
       // least the light inside a cloud, which comes from all sides (cloudLight.ts insideLightCpu). Seen from outside, nothing changes.
-      const inCam = smoothstep(0.02, 0.3, densCoarse(u.cam)).toVar();
+      const inCam = u.inCloud;
       const insideTop = u.sun
         .mul(min(max(u.sunDir.y, 0).div(0.3), 1).mul(INSIDE_SUN))
         .add(u.skyTop)
