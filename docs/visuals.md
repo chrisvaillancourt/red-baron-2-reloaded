@@ -2,8 +2,7 @@
 
 Goal (owner, 2027-01-01): make the game look amazing. The owner also decided that day to move to WebGPU before writing new
 effects, so that no shader is written twice. This plan says what holds the picture back, what to build and in what order. Done so far:
-step 1, the villages and hedgerows of step 6, most of step 8 (finer models and cockpits, but no sunlight through the wings, oil or torn fabric), and the
-replay and photo mode of step 9. How the renderer works now: [world.md](world.md).
+steps 1 to 4, and most of steps 5 to 9; each step below says what is left. How the renderer works now: [world.md](world.md).
 
 ## What holds the picture back
 
@@ -194,7 +193,7 @@ Volumetric clouds, haze that thins with height, shafts of sunlight and high thin
 code. Done when fast turns, camera cuts and weather changes show no smearing, wires and distant dots stay clean against cloud, the
 clouds hide an aircraft where `CloudField.transmittance` says they do, and the dogfight still meets step 2's limit.
 
-**In review: volumetric clouds** (D-154, D-155, branch `feat/new-clouds`). On High and Ultra on a computer the cumulus and the
+**Done: volumetric clouds** (D-154, D-155). On High and Ultra on a computer the cumulus and the
 overcast are ray-marched from the AI's own heaps of domes, with bulges, rims against a low sun, distant clouds fading into the sky,
 a stratocumulus deck under overcast, shafts and high thin cloud; Low, Medium and phones keep billboards that cover the same domes, and
 the sky and haze of a425434 in their shaders (D-155), so they change only in the clouds' shapes. The
