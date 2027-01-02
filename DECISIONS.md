@@ -2160,8 +2160,8 @@ Step 6 of the [visuals plan](docs/visuals.md#6-ground). Scattered trees looked l
 - **Brightness:** crown shades (`CROWN_SHADE`) are set so a single broadleaf at midday, from 60 and 300 m, is within 7% of the round crown's mean light
   and hue, drawn against black in a render test in headless Chrome (`treeShapes.dom.test.ts`). The game's pictures of a summer wood at midday, captured
   apart from that test, measured 4.7% lighter from 60 m and 0.3% from 300 m, its hue within 1%; no test repeats those figures. The far shapes of High
-  are lighter than Low's (`FAR_LEAFY_SHADE`, oak 1.2, poplar 1.5) so that a wood of 144 bent trees at 1.3 km, at the 1.3 m a pixel the game sees there,
-  keeps its light and cover within 10% at the switch (oaks 1.06 and 1.00, poplars 0.96 and 0.92); at 1.22 a poplar wood went 22% darker.
+  are lighter than Low's (`FAR_LEAFY_SHADE`, oak 1.2, poplar 1.5) so that a wood of 144 bent trees at 1.3 km, at the 1.7 m a pixel the game sees there,
+  keeps its light and cover within 10% at the switch (oaks 1.06 and 1.00, poplars 0.92 and 0.92); at 1.22 a poplar wood went 22% darker.
 - **Sizes:** every leafy crown fills the box of the simple shape it replaces, which the far trees and shadow stand-ins were made for. The world gives a
   tree only its place, turn and scale, and the sim collides with no tree; placement is unchanged. The far broadleaf is sized to the leafy one, and on
   High poplars get a far shape of their own, tall and narrow. Shadow stand-ins are a ball for each mass, on a trunk that rises to the middle of the

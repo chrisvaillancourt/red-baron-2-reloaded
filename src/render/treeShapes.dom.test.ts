@@ -140,7 +140,7 @@ describe('a leafy crown in the sun', () => {
     ['broadleaf', farTreeGeometry],
     ['poplar', farPoplarGeometry],
   ] as const)('a wood of %s at the switch to its far shape, 1.3 km off, keeps its light and its cover', async (kind, farShape) => {
-    // As the game sees it there: 1.3 m a pixel (70 degrees across 1,080 rows is 1.3 mm a metre). A wood of 144 trees,
+    // As the game sees it there: 1.7 m a pixel (70 degrees across 1,080 rows is 1.3 mm a metre). A wood of 144 trees,
     // each bent its own way, 9 m apart, so that its pixels are many and the jump a player sees is the wood's.
     const trees: Matrix4[] = [];
     for (let i = 0; i < 12; i++)
