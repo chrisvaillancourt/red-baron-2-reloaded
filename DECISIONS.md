@@ -2152,6 +2152,16 @@ Part of step 5 of the [visuals plan](docs/visuals.md#5-shadows-and-shading).
   oaks cast simple tree shapes.
 - **The winter shadow mask is part of `treeMaterial()`,** so every layer that draws trees gets it, and it rebuilds the shader only when
   the season changes.
+- **On a phone, woods, hedgerows and towns cast into the far map only** (`SunShadows` option `sceneryInFarOnly`, set from `isPhone()`). The
+  near map draws what it did before there was a far one: aircraft, balloons, targets, hangars. A surface inside it takes the darker of the two maps' shadows, blending to the
+  far map alone at its edge; their product made an aircraft's shadow on a tree's shade too dark under cloud. Without a far map (Medium)
+  woods, hedgerows and towns cast nothing. A computer draws and shades as before. Their shadows near a phone's camera are soft, 2 m a texel,
+  and at a low sun seen from 15 m up they begin a little off the trunk. Measured on an iPhone (High, WebGPU, 1503×580) low over woods,
+  in ms of the graphics card's time a frame, each pair within one page load (everything, then the same with the near map not drawn
+  again): this branch 22.00 to 18.67, 18.67 to 15.83, 20.33 to 16.50 and 21.33 to 17.17, so the near map cost 2.8 to 4.2 ms; with all still
+  scenery in the far map only, 20.00 to 18.67, or 1.3 ms; the live game, whose trees cast nothing, 15.50 to 14.83 and 18.33 to 17.67,
+  about 0.7 ms. Triangles: 2.88 M live, 4.00 M on this branch, 2.88 M without the still scenery in the near map. A frame that draws the
+  far map took about 7 ms more (18.67 to 25.50). The phone slows as it warms, so runs made minutes apart can't be compared.
 
 ## D-151 — Trees have leafy crowns of cut-out leaf cards
 
@@ -2243,5 +2253,9 @@ of the ground) and 4 by the environment map. The warm-up's `compileAsync` came l
 - **First loads on High, headless Chrome, M3 Max: 1.9 to 2.9 s instead of 12.1 to 13.1,** the next flight in the same page 1.4 to 2.1 s instead of 10.0, and a
   later visit 1.8 s instead of 1.9 (`first-load.mjs`, nine runs after and five before). Three small mipmap pipelines of three's own are still made the blocking way. `perf:counts` fails above three on WebGPU, and on any pipeline made in flight, in parallel or not; `tools/playtest/first-load.mjs` measures first loads.
 - **The pictures are the live game's:** `cockpit`, `overcast`, `broken-cloud` and `aircraft-600` differ in no pixel (`compare:builds`). In `woods` a thin horizon band differs by up to 3.6 levels; repainting the live game's own ground moves the same band, because it depends on which land chunks were loaded when it was painted.
+- **Not on a phone** (added 2027-01-02, `isPhone()`). With every shader new, the owner's iPhone loaded in 33.6, 35.6 and 37.5 s this way, and in 37.3, 37.6 and
+  37.8 s before it. Two more tries this way never finished: one page restarted while loading, and one stayed on the loading screen for minutes. The cause isn't known; the
+  measuring page's two-minute limit didn't end the second, so its scripts seem to have stopped too. Phones load as they did before this decision, decided once a flight.
+  Safari on a Mac, and an iPad whose main pointer is a trackpad, still build in parallel; neither has been tried.
 - **Not on the fallback.** three r188 checks a WebGL program compiled in parallel once an animation frame, and for good when it was deleted meanwhile, which throws
   once the context is lost. The fallback loads as before: 9.4 s the first time, 7.7 for the next flight in the same page and 2.1 on a later visit. Its programs were compiled on the main thread before too, so it never had this fault's size.
