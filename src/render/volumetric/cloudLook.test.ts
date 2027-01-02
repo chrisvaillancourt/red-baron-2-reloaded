@@ -8,7 +8,7 @@ import type { Weather } from '../../core/types';
 import { atmosphereFor, type Atmosphere } from '../atmosphere';
 import { airTransmittanceCpu, displayToLinear, hazeAmountAlongCpu, hazeMixCpu, linearToDisplay } from '../haze';
 import { skyRadiance } from '../sky';
-import { cloudLightInputs, sampleRadianceCpu, SIGMA, type SampleState } from './cloudLight';
+import { cloudLightInputs, insideLightCpu, sampleRadianceCpu, SIGMA, type SampleState } from './cloudLight';
 
 type RGB = [number, number, number];
 const weather = (cover: number, vis = 30_000): Weather => ({
@@ -133,5 +133,32 @@ describe('clouds beside the sky', () => {
       expect(lum(shade) / lum(lit)).toBeLessThan(0.6);
       expect(lum(shade) / lum(lit)).toBeGreaterThan(0.4);
     }
+  });
+});
+
+describe('inside a cloud', () => {
+  const w: Weather = { cloudCover: 1, cloudBaseM: 900, cloudTopM: 2600, wind: [5, 0, 1.5], visibilityM: 12_000, turbulence: 0.2 };
+  const dec = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  /** Mean linear luminance on screen, as the compare tools measure it. */
+  const screen = (c: RGB) => lum(linearToDisplay(c, 1).map(dec));
+  const inside = (tod: 'afternoon' | 'midday' | 'dawn', above: number) => {
+    const a = atmosphereFor('1917-10-10', tod, w);
+    const { sun, li } = lightFor(a);
+    return screen(insideLightCpu(above, a.sunDirection, sun, li.skyTop));
+  };
+
+  it('is a pale white-out by day, brighter toward the top of the deck than at its base', () => {
+    // The in-cloud scene: 770 m of deck above the camera.
+    for (const tod of ['afternoon', 'midday'] as const) {
+      expect(inside(tod, 770)).toBeGreaterThan(0.35);
+      expect(inside(tod, 770)).toBeLessThan(0.5);
+      expect(inside(tod, 50)).toBeGreaterThan(inside(tod, 500));
+      expect(inside(tod, 500)).toBeGreaterThan(inside(tod, 980));
+    }
+  });
+
+  it('at dawn in proportion to the light of the day', () => {
+    expect(inside('dawn', 770)).toBeLessThan(inside('afternoon', 770) * 0.6);
+    expect(inside('dawn', 770)).toBeGreaterThan(0.04);
   });
 });

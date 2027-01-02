@@ -53,6 +53,8 @@ import {
   DECK_LIGHT,
   DIFFUSE_GAIN,
   FORWARD_POWER,
+  INSIDE_FLOOR,
+  INSIDE_SUN,
   LIGHT_EXTINCTION,
   SIGMA,
   SKY_REACH,
@@ -247,6 +249,13 @@ export function createMarchMaterial(
       // has diffused through it (cloudLight.ts).
       const fwd = pow(max(c, 0), FORWARD_POWER).toVar();
       const tauS = float(0).toVar();
+      // How deep the camera stands in cloud (the march's own density there): the samples near a camera in cloud take at
+      // least the light inside a cloud, which comes from all sides (cloudLight.ts insideLightCpu). Seen from outside, nothing changes.
+      const inCam = smoothstep(0.02, 0.3, densCoarse(u.cam)).toVar();
+      const insideTop = u.sun
+        .mul(min(max(u.sunDir.y, 0).div(0.3), 1).mul(INSIDE_SUN))
+        .add(u.skyTop)
+        .toVar();
       Loop(o.steps, () => {
         If(t.greaterThanEqual(t1).or(T.lessThan(0.01)), () => {
           Break();
@@ -381,9 +390,15 @@ export function createMarchMaterial(
               .mul(ms.mul(SUN_GAIN).mul(powder).add(diffused))
               .add(amb.mul(AMBIENT))
               .mul(mix(u.deckLight, float(1), heap));
+            const inLight = insideTop.mul(
+              float(1 - INSIDE_FLOOR)
+                .div(above.mul(0.11 * sigma).add(1))
+                .add(INSIDE_FLOOR),
+            );
+            const lit = mix(S, max(S, inLight), inCam.mul(float(1).sub(smoothstep(120, 400, t))));
             const tr = exp(st.mul(ds).negate());
             const w = T.mul(float(1).sub(tr)).toVar();
-            col.addAssign(S.mul(w));
+            col.addAssign(lit.mul(w));
             wSum.addAssign(w);
             dSum.addAssign(w.mul(t));
             d2Sum.addAssign(w.mul(t).mul(t));

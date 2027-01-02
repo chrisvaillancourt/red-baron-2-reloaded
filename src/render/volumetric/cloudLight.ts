@@ -131,3 +131,21 @@ export function sampleRadianceCpu(s: SampleState, sunDir: Vector3, sun: readonly
   }
   return out;
 }
+
+/**
+ * Inside a cloud the light comes from all sides: sunlight and skylight diffused down through the cloud above, about
+ * 1 / (1 + 0.75 (1 - g) τ) of it (g ≈ 0.85), over a floor of light scattered back up from the cloud and the land below.
+ * The samples near a camera that is in cloud take at least this (cloudMarch.ts); seen from outside, the surface's own
+ * light is unchanged. `INSIDE_SUN` is the share of the sun's light at the cloud's top, tuned against the live game's
+ * white-out; the sun's share saturates above 17 degrees, as the live game's inside colour does.
+ */
+export const INSIDE_SUN = 0.16;
+export const INSIDE_FLOOR = 0.35;
+/** The factor the march and its twin share: the cloud above (m of density-1 cloud) to the share of the top's light. */
+export const insideDepthCpu = (above: number): number => INSIDE_FLOOR + (1 - INSIDE_FLOOR) / (1 + 0.11 * SIGMA * above);
+/** CPU twin of the march's in-cloud light: linear radiance, with `above` m of density-1 cloud over the sample. */
+export function insideLightCpu(above: number, sunDir: Vector3, sun: readonly number[], skyTop: RGB): RGB {
+  const k = INSIDE_SUN * Math.min(1, Math.max(sunDir.y, 0) / 0.3);
+  const f = insideDepthCpu(above);
+  return [0, 1, 2].map((i) => (sun[i] * k + skyTop[i]) * f) as RGB;
+}
