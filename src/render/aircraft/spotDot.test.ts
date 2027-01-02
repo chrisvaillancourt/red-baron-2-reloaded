@@ -2,7 +2,7 @@ import { Color } from 'three';
 import { describe, expect, it } from 'vitest';
 import { displayToLinear, linearToDisplay } from '../haze';
 import { sceneDecodeCpu, sceneEncodeCpu } from '../post/sceneEncoding';
-import { cloudVeilState } from '../volumetric/cloudAccumulation';
+import { CloudAccumulation, cloudVeilState } from '../volumetric/cloudAccumulation';
 import {
   DOT_PX,
   createSpotDot,
@@ -168,6 +168,23 @@ describe('spotting dot draw order', () => {
       }
     } finally {
       cloudVeilState.active = was;
+    }
+  });
+
+  it("is after the volumetric clouds when another world's clouds have gone (a recovery that started late)", () => {
+    const was = { ...cloudVeilState };
+    const drawing = {};
+    try {
+      // This world's clouds draw; another world, which never drew, is disposed.
+      cloudVeilState.active = true;
+      cloudVeilState.owner = drawing;
+      new CloudAccumulation(0.35, (rgb) => rgb).dispose();
+      const dot = createSpotDot(9);
+      expect(dot.points.renderOrder).toBe(19);
+      dot.points.geometry.dispose();
+      dot.material.dispose();
+    } finally {
+      Object.assign(cloudVeilState, was);
     }
   });
 });

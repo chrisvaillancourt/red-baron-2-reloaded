@@ -89,9 +89,11 @@ const veilMoments = texture(NO_MOMENTS);
 
 /**
  * Whether the volumetric clouds are being drawn (their slices are in the scene): see-through things that clouds
- * should cover from behind (the spotting dot) then draw after the slices, dimmed by `cloudVeil`.
+ * should cover from behind (the spotting dot) then draw after the slices, dimmed by `cloudVeil`. `owner` is the
+ * accumulation whose result the veil reads: only it puts the veil back to "no cloud", so a world disposed while another
+ * draws (a recovery that started late) leaves the other's dots after its slices.
  */
-export const cloudVeilState = { active: false };
+export const cloudVeilState: { active: boolean; owner: object | null } = { active: false, owner: null };
 
 /**
  * Where the cloud on this pixel's ray begins (m) and how far past that its opacity lies on average, from the resolved
@@ -216,8 +218,14 @@ export class CloudAccumulation {
    */
   deactivate(): void {
     this.reset = true;
-    if (!cloudVeilState.active) return;
+    this.release();
+  }
+
+  /** The veil and the shafts back to "no cloud", if they are this accumulation's. */
+  private release(): void {
+    if (cloudVeilState.owner !== this) return;
     cloudVeilState.active = false;
+    cloudVeilState.owner = null;
     veilColor.value = NO_CLOUD;
     veilMoments.value = NO_MOMENTS;
     clearHazeShafts();
@@ -250,6 +258,7 @@ export class CloudAccumulation {
     this.out.col.value = dst.textures[0];
     this.out.mom.value = dst.textures[1];
     cloudVeilState.active = true;
+    cloudVeilState.owner = this;
     veilColor.value = dst.textures[0];
     veilMoments.value = dst.textures[1];
     hazeShafts.value = dst.textures[1];
@@ -374,9 +383,6 @@ export class CloudAccumulation {
       s.geometry.dispose();
       (s.material as NodeMaterial).dispose();
     }
-    cloudVeilState.active = false;
-    veilColor.value = NO_CLOUD;
-    veilMoments.value = NO_MOMENTS;
-    clearHazeShafts();
+    this.release();
   }
 }
