@@ -200,8 +200,8 @@ no shader a renderer builds reads anything of them, and its sky and haze are a42
   and read as clear past the opaque cloud beyond, whole distant clouds missing whose shadows lay on the ground (of 2,700
   level rays in the band at cover 0.55 on High, 19 % did without a tail). Over 2,400 sight lines of 1 to 8 km at each cover
   (CPU twin of the march as it ships, targets at every kilometre, generated weather), the share of targets behind opaque
-  cloud (by the render's own density in 5 m steps) shown at over half their contrast is 0, 0.19, 0.28, 0.37 and 0.29 % at
-  covers 0.35, 0.55, 0.65, 0.75 and 0.9 (0.17, 0.41, 1.2, 1.1 and 0.9 % with 24 samples), and no target in
+  cloud (by the render's own density in 5 m steps) shown at over half their contrast is 0, 0.19, 0.32, 0.37 and 0.30 % at
+  covers 0.35, 0.55, 0.65, 0.75 and 0.9 (0.17, 0.41, 1.3, 1.1 and 1.0 % with 24 samples), and no target in
   clear air loses a tenth (0.01–0.02 % did). 48 samples missed at most 0.02 % but cost 0.4 ms more in the overcast; 32 cost
   0.06 ms. Crowding the samples more or less changed nothing that more samples didn't. Not counting empty steps, up to
   twice the budget, cost 2.8 ms more in the overcast; even samples, 0.5 ms and stepped over the cloud just beyond. Fine detail out to 8 or 12 km (D-155; half the resolution and 96 or 128 steps cost up to 7.5 and
@@ -253,7 +253,7 @@ no shader a renderer builds reads anything of them, and its sky and haze are a42
   average of the render's own cloud, 0.18 of the AI's, whose shape differs. Over the CPU twin's sight lines above,
   |contrast - the render's own transmittance| is 0 in front of the cloud; part-way in, 0.10–0.15 on average, 0.43–0.58 at the
   95th percentile and 0.70–0.93 at the 99th (0.11–0.16, 0.44–0.61 and 0.66–0.97 before); behind opaque cloud at most 0.011,
-  0.04 and 0.23 (0.031, 0.33 and 0.67). Three equal sheets bound nothing part-way in: a target just inside a dense face is
+  0.04 and 0.33 (0.032, 0.33 and 0.67), the 0.33 at cover 0.65 and at most 0.22 at the others. Three equal sheets bound nothing part-way in: a target just inside a dense face is
   shown whole until the first sheet, which stands a quarter of the mean depth in. A fourth sheet (a fourth full-screen
   pass) was not measured. The
   clear air in front fades the cloud once for the sight line, at its mean distance, in the measure the owner approved

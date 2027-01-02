@@ -2246,6 +2246,11 @@ underneath; no shading could make it cumulus, and the sprites drawn over it did 
   agree with the AI on 81 % of the grazing lines (82 % before) and show 10 % of the opaque ones (0.4 %, when they hid everything
   near the layer). Smaller puffs (their hiding part 0.55 of the radius, not 0.5) hid 0.5 % of those lines but agreed on 81.5 % of
   the Quick Mission layers' lines and showed 11.6 % of the opaque ones, past round one's limits (81.5 % and 11 %).
+  Keeping the puffs under the crowns also thinned them at the bases of thick layers (the last review): of level lines 5–39 m above the
+  base that the AI can't see through, 28.5 % show the aircraft at over half its contrast at covers 0.35–0.55 and 15.9 % at 0.65–0.9,
+  where 20.3 and 10.1 % did. Kept, because the live game fails there the other way round and worse: of such lines with cloud in the
+  way for either, only the player was blind on 88 and 83 %; now nobody but the enemy is, on 49 and 32 %, and the two agree on the
+  rest (three Quick Mission seeds, 4,000 lines a cover; H-89).
 - **Under an overcast the AI sees the heaps too.** From cover 0.6 up, `densityAt` returned the slab's density in its band instead of the
   heaps', so a pilot deep in a cumulus at cover 0.65 was hidden by 15 % of full cloud, an old fault that the sight survey showed only
   once it ran just above 0.6. The denser of the two counts now. It changes missions from cover 0.65 up; the generator makes those in
@@ -2343,7 +2348,7 @@ top, where it jumped 0.08 before.
   first met cloud, each with an equal share of what is shown, none past where the cloud ends (the moments' second channel,
   once the unread spread); the air fades the cloud once per sight line in the approved measure (`shownOpacity`). They bound
   no error part-way into a cloud: |contrast - the render's own transmittance| there is 0.10–0.15 on average, 0.43–0.58 at the
-  95th percentile and 0.70–0.93 at the 99th; behind opaque cloud at most 0.23 at the 99th (0.67 before the cloud's end was
+  95th percentile and 0.70–0.93 at the 99th; behind opaque cloud at most 0.33 at the 99th, at cover 0.65, and 0.22 elsewhere (0.67 before the cloud's end was
   kept). The earlier "within a third" was wrong: equal shares of opacity don't place the sheets at the right distances.
   Measured in docs/world.md.
 - Rejected: half the canvas's resolution on High (5.0, 4.8 and 7.5 ms among cumulus, over broken cloud and in the overcast); Ultra
