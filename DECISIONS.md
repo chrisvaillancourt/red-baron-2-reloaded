@@ -703,6 +703,7 @@ when its text has changed, so repeated `get()` calls stay cheap.
 - Real sim, 6 seeds: a regular spots a D.V diving straight out of the sun at ~600 m, against ~3.4 km with the sun behind the observer.
 - Cost: a full 16-aircraft sweep round with everyone inside the cumulus band takes ~0.42 ms. Each aircraft sweeps every 0.2–0.9 s, so that is ≤ 2 ms per second of flight at worst.
 - Tactics can now use the sun and cloud (the tactics work builds on `contact()`, `sunAngle` and `likelySpottedBy`). Humans get the same cover from the sun, and the HUD no longer warns of a bounce the player couldn't see.
+**Update (2027-01-01).** The ray toward the sun climbs 8 km above the observer instead of ending after 3 km. With the sun as low as it stands at dawn and dusk, 3 km never reached the clouds: under a full overcast the glare was on all the time, for the AI and on the HUD. Under a full overcast it is now gone; below broken cloud at dawn it comes and goes over 2 to 3 s as clouds cross the sun (on at about 68% of positions, where it was always on). It can be hidden by a cloud farther off than Low and Medium draw (22 and 30 km), about one time in ten on Low. On the HUD the wash-out now fades to nothing at its rim, where it used to end in a ring. `ab.mjs` found no difference in quick missions or the fairness fights, few of which have a low sun under cloud.
 
 ## D-074 — Tactics: stalking out of the sun, ace signatures, cloud refuge, memory pursuit (tactics, AI depth)
 **Context.** With perception able to lose a target in glare or cloud (D-073), the AI still attacked from wherever it happened to be: in `gundiag` (8 runs) regular D.Vs entered 0% of attack passes from above and 5% up-sun, and almost no pass was unseen. Hurt pilots flew straight home with a scout on their tail, a pursuer who lost sight of a target still read its true position, and every ace fought alike.
@@ -2067,6 +2068,43 @@ Step 8 of the [visuals plan](docs/visuals.md#8-aircraft-up-close).
 - **Normals are stored as bytes,** which three reads without a decoder, and turned back into full numbers as a model loads. All models together are 17 MB, from 11 MB before this step; without it they would be 21.
 - **Instrument names, screws and sights follow general practice of the period,** not research for each type.
 
+## D-153 — Ground with character, snow and wet ground
+
+Step 6 of the [visuals plan](docs/visuals.md#6-ground).
+
+- **Medium and up draw each crop kind with its own procedural texture** in the painted ground pattern (`fieldsRich` in
+  `src/render/terrain/groundPattern.ts`): grain, roots, hay, plow, stubble and grazed pasture. The field layout is
+  unchanged (`fieldLayout`, tested against `src/world/fields.ts`).
+- **A texture varies around the field's color and never shifts it:** every feature has a mean of nothing, and one
+  that covers part of a field (a soil row, a swath) is weighed against its mean coverage, so from above the land has
+  the color Low gives it (`cropMean.dom.test.ts`, every kind within 3% over many fields; a single narrow plowed field
+  with the chalk streaks of Artois can be up to 5% off in red and 8% in blue). The first version mixed soil, chalk and
+  weeds into the crop, which left roots 19% less green and hay 45% bluer, the summer ground greyer than before.
+- **Every feature is box-filtered or faded by footprint,** so from above it turns into its mean instead of shimmering;
+  beyond a 20 m footprint the crop textures are skipped, since their mean is nothing.
+- **Low keeps the earlier pattern,** chosen when the shader is built, and is pixel-identical.
+- **The day's snow, thaw, frost, wetness and standing water come from `groundStateFor(date, timeOfDay, weather)`**
+  (`src/render/groundState.ts`): the war's known cold spells, a week's thaw after each, frost on clear winter mornings,
+  and wetness from the month and the overcast. Only the renderer reads it. A thaw thins the snow everywhere at
+  once, a little sooner on dark plowed soil than on pasture, until the ground shows through. Wet ground darkens, and water stands only in the bottoms of shell holes and in
+  the trench cuts.
+- **Snow also lies on hedges, streets and roads** (`snowTop.ts`), which are layers of their own over the painted ground
+  and stood out as black lines; streets and roads are trodden, so theirs is thinner. Churches and the aerodromes'
+  hangars, huts and tents take it on their roofs as the houses do.
+- **Targets stand out on snow, and that is accepted:** the original's snow did the same. On Medium and up a player sees
+  dark aircraft and ground targets more easily over snow; the AI's perception doesn't change, since nothing in the sim
+  or the AI reads the ground's state, and Low shows no snow. The Weber contrast of the targets' paints against the
+  winter fields and against snow: grey German −0.16 and −0.81, khaki −0.09 and −0.79, dark canvas +0.25 and −0.71.
+- **Cut after the pictures:** a thaw in patches (camouflage) or a field at a time (white paper cut-outs), snow kept
+  along hedges, in furrows and on slopes in a thaw (white outlines), ponds in
+  damp hollows (blue floods in a thaw, a pale stain in a wet field at a low sun), flat pools over the churned belt
+  (hard-edged pale shapes) and water in furrows: each looked worse than the ground without it.
+- **Stepped crater walls (H-32):** the painted relief near the camera is lit from its slope in the world instead of
+  screen derivatives, read from level 0 only and fading out as level 1 comes in, weighting the relief's derivative
+  rather than its height, so no line of dots marks where one level gives way to the next.
+- **Rejected:** snow as a live overlay every frame (it costs every pixel every frame, while painted costs only the new
+  strips), and a rain field in the core Weather contract (a contract change; inferred from cloud instead).
+
 ## D-149 — Flames are drawn over the scene from a temperature ramp
 
 Part of step 7 of the [visuals plan](docs/visuals.md#7-fire-and-smoke). Added flame strokes overlapped on the scene pass's stored curve
@@ -2121,8 +2159,8 @@ Step 6 of the [visuals plan](docs/visuals.md#6-ground). Scattered trees looked l
 
 - **On High and Ultra each kind of tree has its own leafy shape** (`leafyTreeGeometry` in `src/render/treeShapes.ts`): an oak or elm for woods and
   hedges, a Lombardy poplar, a pollard willow and an apple tree. A crown is a few masses of leaves; each is a dark core (a twenty-sided ball) inside a
-  cluster of clumps, and each clump is three crossed quads, about 1.4 to 1.8 m across. 180 to 350 triangles (broadleaf 350, poplar 320, pollard 212,
-  apple 180), against 184 to 384 before. A poplar is one tall mass drawn in as a flame (`Species.flame`: widest low down, narrowing to a point),
+  cluster of clumps, and each clump is three crossed quads, 1.35 to 2.4 m across on an oak, 0.8 to 1.3 m on a pollard or an apple tree. 180 to 350
+  triangles (broadleaf 350, poplar 320, pollard 212, apple 180), against the detailed shapes of before: broadleaf 384, poplar 104, pollard 136, apple 212. A poplar is one tall mass drawn in as a flame (`Species.flame`: widest low down, narrowing to a point),
   of tall, narrow cards standing up, each as wide as the flame is where it stands, over a finer core (an eighty-sided ball), so it is one closed,
   narrow flame from 1.5 m to the tip. Five masses one above the other, each lit as a ball, read as a stack of balls on a stick. Low and Medium keep
   their solid crowns and material: they pay for none of what follows.
@@ -2137,24 +2175,39 @@ Step 6 of the [visuals plan](docs/visuals.md#6-ground). Scattered trees looked l
 - **The cutout is made in the shader, with no texture** (`leafMask`): two scales of noise eat a round clump's edge, and inside it single leaves of
   about 15 cm (11 across a card) leave sky between them. Each edge is a pixel wide and becomes coverage in the multisampled target
   (alpha-to-coverage), so it doesn't stair-step. Where a leaf shrinks under about a pixel the leaves give way to their mean cover, so a far card
-  keeps the same share of sky and doesn't sparkle. Without multisampling it is a discard. D-029's "no texture assets" still holds for trees.
+  keeps the same share of sky and doesn't sparkle: LEAF_COVER (0.67) is the share of a clump the leaves cover near to, measured by a test, with holes where
+  the leaf noise is under LEAF_HOLE (0.35). It was 0.74 against a real 0.585 (threshold 0.4), so crowns grew a quarter denser as they drew away; the new
+  threshold splits the change, far cards 9% sparser, near ones with 30% fewer holes. Without multisampling it is a discard. D-029's "no texture assets" still holds for trees.
 - **No card is seen edge-on:** a card fades out as it turns from the eye, whole to about 66 degrees off face-on, gone past about 83, measured from
-  its own face in screen space (`CARD_FADE`). A fade near the eye, within 1.5 to 4 m, was dropped for its cost: only an aircraft flying through a crown
-  (the sim collides with no tree) comes that close, and it then sees the cards for an instant.
+  its own face in screen space (`CARD_FADE`). It also fades near the eye, gone within 2 m and whole from 6. That was dropped
+  once for its cost and came back: a replay or photo camera can stand inside a crown, where one card was a dark shape across the picture.
 - **Leaves lit from behind glow** in the sun's light when the eye looks toward the sun through them (`LEAF_GLOW` 0.05, `setTreeSun`), most at the
   crown's outline: the glow is weighted by how far the crown's normal has turned from the eye (`GLOW_EDGE`, a tenth where it faces the eye, rising with the fourth power
   of how far it has turned, to six times at the outline), since light gets through a crown's thin edge and not its thick middle. Against a low sun a crown is dark with a thin,
   warm rim; an even glow of 0.14 over the whole crown made it glow lime. The glow is the leaf's own color with most of its blue and some of its green gone, so it is a golden
   saturated yellow-green however bright the sun, never pale.
 - **No two trees of a batch have the same outline:** in the vertex shader each tree leans its own way (up to half a metre at the top of an oak),
-  stands up to 10% taller or shorter, and has its crown pushed out or in by up to 0.7 m by two crossed waves its instance number shifts, so different
-  clumps stand out (`TREE_VARIETY`), less within 2.2 m of the trunk, so a poplar stays narrow. Its shadow stand-in bends with it. No extra batch or triangle.
-- **Brightness:** crown shades (`CROWN_SHADE`) are set so a broadleaf at midday, from 60 and 300 m, is within 7% of the round crown's mean light and
-  hue in the render test; in the game's pictures a summer wood at midday is 4.7% lighter from 60 m and 0.3% from 300 m, its hue within 1%, and the far shapes of High are lighter than Low's (`FAR_LEAFY_SHADE`) to match the leafy crowns at 1.3 km, all measured in a render test in
-  headless Chrome (`treeShapes.dom.test.ts`).
+  stands up to 10% taller or shorter than its own placed height, and has its crown pushed out or in by up to 0.7 m, out from its trunk, by two crossed
+  waves its seed shifts, so different clumps stand out (`TREE_VARIETY`), less within 2.2 m of the trunk, so a poplar stays narrow; all of it in the
+  tree's own size (a tree placed at half scale bends half as far). The seed comes from the tree's place in the world, to the metre, read from its instance
+  matrix (`placeSeed`), the same in every batch and both shadow maps: a seed from its number in its batch changed when a far block was built again
+  and renumbered its trees, a jump of 2 to 9 pixels at 100 m. Lean and height have seeds of their own. The bulge runs out from the trunk's axis, not
+  along the normal: the far shapes and shadow shapes are flat-faced, with a copy of each corner for every face, and moving the copies along their
+  faces' normals opened gaps of up to 1.1 m. Each shape's bounding sphere is widened by the farthest the bend moves a point, since three culls before
+  the vertex shader bends (an orchard tree bent over the screen's edge vanished). Its shadow stand-in bends with it. No extra batch or triangle.
+- **Brightness:** crown shades (`CROWN_SHADE`) are set so a single broadleaf at midday, from 60 and 300 m, is within 7% of the round crown's mean light
+  and hue, drawn against black in a render test in headless Chrome (`treeShapes.dom.test.ts`). The game's pictures of a summer wood at midday, captured
+  apart from that test, measured 4.7% lighter from 60 m and 0.3% from 300 m, its hue within 1%; no test repeats those figures. The far shapes of High
+  are lighter than Low's (`FAR_LEAFY_SHADE`, oak 1.2, poplar 1.5) so that a wood of 144 bent trees at 1.3 km, at the 1.7 m a pixel the game sees there,
+  keeps its light and cover within 10% at the switch (oaks 1.06 and 0.99, poplars 1.04 and 0.97; in CI's software renderer 0.97 and 0.98, 0.97 and 0.93).
+  The far poplar is 1.8 m out, a little wider than the leafy one: at 1.5 m it covered 9% less, and 14% less in software. In an earlier round, at a shade
+  of 1.22, a poplar wood went 22% darker.
 - **Sizes:** every leafy crown fills the box of the simple shape it replaces, which the far trees and shadow stand-ins were made for. The world gives a
   tree only its place, turn and scale, and the sim collides with no tree; placement is unchanged. The far broadleaf is sized to the leafy one, and on
-  High poplars get a far shape of their own, tall and narrow. Shadow stand-ins are a ball for each mass.
+  High poplars get a far shape of their own, tall and narrow. Shadow stand-ins are a ball for each mass, on a trunk that rises to the middle of the
+  lowest mass: they cast no limbs, and a trunk that stopped at the drawn one's top cast a dawn shadow of a crown standing 0.8 m (pollard) or 0.5 m
+  (apple) apart from its trunk's. Hedge pollards have no far shape and keep their near one at every distance; their far blocks cast it through its
+  stand-in too, so the shadow doesn't change at 450 m (it was the leaf cards, uncut: three's shadow pass doesn't use the cutout).
 - **Rejected: clumps of small solid balls** (the same layout, each clump a jittered twenty-sided ball), built and pictured beside the cards in the same
   scenes: 382 triangles for a broadleaf, and it still read as a heap of balls, with faceted outlines and no sky between the clumps.
 - **Rejected: two or three broadleaf variants, one batch each.** A draw more per cell, in the main pass and both shadow maps; bending each tree in the

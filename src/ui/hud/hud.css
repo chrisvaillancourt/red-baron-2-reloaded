@@ -597,12 +597,14 @@
   top: 0;
   pointer-events: none;
   border-radius: 50%;
+  /* closest-side: without it the gradient runs on to the box's corners, and the round clip cuts it at a visible ring. */
   background: radial-gradient(
-    circle,
+    circle closest-side,
     rgba(255, 253, 244, 1) 0%,
-    rgba(255, 250, 232, 0.96) 22%,
-    rgba(255, 244, 214, 0.55) 40%,
-    rgba(255, 238, 205, 0.18) 66%,
+    rgba(255, 250, 232, 0.96) 31%,
+    rgba(255, 244, 214, 0.55) 55%,
+    rgba(255, 239, 207, 0.22) 76%,
+    rgba(255, 236, 202, 0.06) 90%,
     rgba(255, 235, 200, 0) 100%
   );
 }

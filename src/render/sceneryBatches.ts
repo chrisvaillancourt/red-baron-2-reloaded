@@ -55,7 +55,7 @@ export interface BatchKind {
    * Cast in the sun's shadow maps in place of the near shape, or null to cast the near shape itself. A simpler
    * shape fits inside the near one, so a surface never sits in its own shadow. It is a second mesh on
    * `SHADOW_ONLY_LAYER`, sharing the near mesh's instance buffers, and the near mesh is marked `castsThroughProxy`
-   * so that the shadow maps leave it out (sunShadows.ts).
+   * so that the shadow maps leave it out (sunShadows.ts). A kind whose `far` is null casts it from its far blocks too.
    */
   shadow?: BatchShape | null;
   /** Drawn beyond the near distance; null to keep the near shape at every distance. */
@@ -277,17 +277,20 @@ export class SceneryBatches {
         m.dispose();
       }
       block.meshes = [];
-      const byShape = new Map<string, { shape: BatchShape; sets: PlacedSet[] }>();
+      const byShape = new Map<string, { shape: BatchShape; shadow: BatchShape | null; sets: PlacedSet[] }>();
       for (const c of block.far)
         for (const b of c.batches) {
           const shape = b.kind.far ?? b.kind.near;
-          const k = shapeKey(shape);
+          // A kind that keeps its near shape far keeps casting its shadow shape too, so its shadow doesn't change
+          // at the near distance (a hedge pollard's leaf cards cast uncut in the shadow maps).
+          const shadow = b.kind.far ? null : (b.kind.shadow ?? null);
+          const k = shadow ? `${shapeKey(shape)}>${shapeKey(shadow)}` : shapeKey(shape);
           let e = byShape.get(k);
-          if (!e) byShape.set(k, (e = { shape, sets: [] }));
+          if (!e) byShape.set(k, (e = { shape, shadow, sets: [] }));
           e.sets.push(b.set);
         }
       let i = 0;
-      for (const { shape, sets } of byShape.values()) {
+      for (const { shape, shadow, sets } of byShape.values()) {
         const n = sets.reduce((a, s) => a + s.n, 0);
         const m = new Float32Array(n * 16);
         const col = new Float32Array(n * 3);
@@ -305,6 +308,17 @@ export class SceneryBatches {
         mesh.receiveShadow = shape.receiveShadow;
         mesh.name = `far ${block.key}:${i++}`;
         block.meshes.push(mesh);
+        if (shadow) {
+          const sh = new InstancedMesh(shadow.geometry, shadow.material ?? shape.material ?? this.material, 0);
+          sh.instanceMatrix = mesh.instanceMatrix;
+          sh.instanceColor = mesh.instanceColor;
+          sh.count = n;
+          sh.boundingSphere = mesh.boundingSphere;
+          sh.layers.set(SHADOW_ONLY_LAYER);
+          sh.name = `${mesh.name}:shadow`;
+          mesh.userData.castsThroughProxy = true;
+          block.meshes.push(sh);
+        }
       }
       if (block.meshes.length) this.group.add(...block.meshes);
       if (!block.cells) this.blocks.delete(block.key);

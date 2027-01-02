@@ -54,6 +54,10 @@ interface Shot {
   eye: Vector3;
   at?: Vector3;
   fov?: number;
+  /** Where the tree stands (its bend comes from its place); the eye and the view move with it. */
+  place?: Vector3;
+  /** Many trees in place of one: their instance matrices. */
+  trees?: Matrix4[];
 }
 
 /** Linear RGB of every pixel (rows from the bottom), drawn over black. */
@@ -61,19 +65,24 @@ async function shoot(s: Shot): Promise<Float32Array> {
   const scene = new Scene();
   scene.background = new Color(0, 0, 0);
   const look = treeMaterial(s.leafy);
-  const mesh = new InstancedMesh(s.geometry, look.material, 1);
-  mesh.instanceMatrix = new InstancedBufferAttribute(new Float32Array(new Matrix4().toArray()), 16);
-  mesh.instanceColor = new InstancedBufferAttribute(new Float32Array([LEAF.r, LEAF.g, LEAF.b]), 3);
+  const mats = s.trees ?? [new Matrix4()];
+  const mesh = new InstancedMesh(s.geometry, look.material, mats.length);
+  const place = s.place ?? new Vector3();
+  const at = new Matrix4().makeTranslation(place);
+  mesh.instanceMatrix = new InstancedBufferAttribute(new Float32Array(mats.flatMap((m) => at.clone().multiply(m).toArray())), 16);
+  mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(mats.flatMap(() => [LEAF.r, LEAF.g, LEAF.b])), 3);
+  mesh.frustumCulled = false;
   const el = (s.sun.el * Math.PI) / 180;
   const yaw = ((s.sunYaw ?? 0) * Math.PI) / 180;
   const toward = new Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), -Math.cos(yaw) * Math.cos(el));
   const sun = new DirectionalLight(s.sun.color, s.sun.intensity);
-  sun.position.copy(toward).multiplyScalar(100);
+  sun.position.copy(toward).multiplyScalar(100).add(place);
+  sun.target.position.copy(place);
   setTreeSun(toward, s.sun.color.clone().multiplyScalar(s.sun.intensity));
   scene.add(mesh, sun, sun.target, new AmbientLight(SKY, 0.6));
   const camera = new PerspectiveCamera(s.fov ?? 14, 1, 0.2, 2000);
-  camera.position.copy(s.eye);
-  camera.lookAt(s.at ?? new Vector3(0, 5, 0));
+  camera.position.copy(s.eye).add(place);
+  camera.lookAt((s.at ?? new Vector3(0, 5, 0)).clone().add(place));
   renderer.setRenderTarget(target);
   renderer.render(scene, camera);
   renderer.setRenderTarget(null);
@@ -127,16 +136,56 @@ describe('a leafy crown in the sun', () => {
     expect(now.green / old.green).toBeLessThan(1.06);
   });
 
+  it('no leaf card fills the view of a camera inside a crown', async () => {
+    // A camera in the replay or photo mode, or a chase view low among trees: cards a meter or two away were dark shapes
+    // across the whole picture. Looking out from 2.5 m off the axis, half way up the crown, there is mostly sky.
+    const shares: number[] = [];
+    for (const yaw of [0, 90, 180, 270]) {
+      const out = new Vector3(Math.sin((yaw * Math.PI) / 180), 0, Math.cos((yaw * Math.PI) / 180));
+      const eye = out.clone().multiplyScalar(2.5).setY(6);
+      const px = await shoot({ geometry: leafyTreeGeometry('broadleaf'), leafy: true, sun: NOON, eye, at: eye.clone().add(out), fov: 70 });
+      let covered = 0;
+      for (let j = 0; j < px.length; j += 3) if (px[j] + px[j + 1] + px[j + 2] > 0.02) covered++;
+      shares.push(covered / (SIZE * SIZE));
+    }
+    expect(Math.max(...shares), shares.map((v) => v.toFixed(2)).join(' ')).toBeLessThan(0.15);
+  });
+
   it.each([
     ['broadleaf', farTreeGeometry],
     ['poplar', farPoplarGeometry],
-  ] as const)('a %s at the switch to its far shape, 1.3 km off, keeps its brightness', async (kind, farShape) => {
-    const view = { sun: NOON, sunYaw: 120, eye: far(1300, 5), fov: 1.2, leafy: true };
-    const near = measure(await shoot({ ...view, geometry: leafyTreeGeometry(kind) }));
-    const farOne = measure(await shoot({ ...view, geometry: farShape(true) }));
-    const said = `far ${farOne.mean.toFixed(4)} against near ${near.mean.toFixed(4)}`;
-    expect(farOne.mean / near.mean, said).toBeGreaterThan(0.88);
-    expect(farOne.mean / near.mean, said).toBeLessThan(1.12);
+  ] as const)('a wood of %s at the switch to its far shape, 1.3 km off, keeps its light and its cover', async (kind, farShape) => {
+    // As the game sees it there: 1.7 m a pixel (70 degrees across 1,080 rows is 1.3 mm a metre). A wood of 144 trees,
+    // each bent its own way, 9 m apart, so that its pixels are many and the jump a player sees is the wood's. Three
+    // such woods, since one alone differs by up to 5% from the next. CI draws in software, where the near poplars
+    // cover about 6% more than on a graphics card.
+    const trees: Matrix4[] = [];
+    for (let i = 0; i < 12; i++)
+      for (let j = 0; j < 12; j++)
+        trees.push(new Matrix4().makeTranslation(-50 + i * 9 + ((j * 3.7) % 4), 0, -50 + j * 9 + ((i * 2.3) % 4)));
+    const view = {
+      sun: NOON,
+      sunYaw: 120,
+      eye: far(1300, 5),
+      fov: (2 * Math.atan((1.3e-3 * SIZE) / 2) * 180) / Math.PI,
+      leafy: true,
+      trees,
+    };
+    const near = { sum: 0, n: 0 };
+    const farOne = { sum: 0, n: 0 };
+    for (let k = 0; k < 3; k++) {
+      const place = new Vector3(k * 37, 0, k * 13);
+      for (const [total, geometry] of [[near, leafyTreeGeometry(kind)] as const, [farOne, farShape(true)] as const]) {
+        const m = measure(await shoot({ ...view, place, geometry }));
+        total.sum += m.sum;
+        total.n += m.n;
+      }
+    }
+    const said = `far against near: light ${(farOne.sum / near.sum).toFixed(3)}, pixels ${farOne.n} against ${near.n}`;
+    expect(farOne.sum / near.sum, said).toBeGreaterThan(0.9);
+    expect(farOne.sum / near.sum, said).toBeLessThan(1.1);
+    expect(farOne.n / near.n, said).toBeGreaterThan(0.9);
+    expect(farOne.n / near.n, said).toBeLessThan(1.1);
   });
 
   it('seen against a low sun, no leaf turns near-white: they stay a saturated green', async () => {
@@ -199,43 +248,48 @@ function rows(px: Float32Array) {
 
 describe('a leafy crown against a low sun', () => {
   it('is mostly dark, with a thin warm glow at its edge', async () => {
-    const px = await shoot({
-      geometry: leafyTreeGeometry('broadleaf'),
-      leafy: true,
-      sun: DAWN,
-      sunYaw: 0,
-      eye: new Vector3(0, 4, 30),
-      fov: 30,
-    });
+    // Over eight trees, each bent its own way by where it stands: one tree's edge may lie a little lower or higher.
     let inner = 0,
       nIn = 0,
       outer = 0,
       nOut = 0,
       red = 0,
       green = 0;
-    for (const row of rows(px)) {
-      const w = row.r - row.l + 1;
-      if (w < 20) continue;
-      for (let x = row.l; x <= row.r; x++) {
-        const at = (x - row.l) / w;
-        const j = (row.y * SIZE + x) * 3;
-        if (px[j] + px[j + 1] + px[j + 2] < 1e-4) continue;
-        if (at > 0.3 && at < 0.7) {
-          inner += lum(px, j);
-          nIn++;
-        } else if (at < 0.1 || at > 0.9) {
-          outer += lum(px, j);
-          nOut++;
-          red += px[j];
-          green += px[j + 1];
+    for (let k = 0; k < 8; k++) {
+      const px = await shoot({
+        geometry: leafyTreeGeometry('broadleaf'),
+        leafy: true,
+        sun: DAWN,
+        sunYaw: 0,
+        eye: new Vector3(0, 4, 30),
+        fov: 30,
+        place: new Vector3(k * 37, 0, k * 13),
+      });
+      for (const row of rows(px)) {
+        const w = row.r - row.l + 1;
+        if (w < 20) continue;
+        for (let x = row.l; x <= row.r; x++) {
+          const at = (x - row.l) / w;
+          const j = (row.y * SIZE + x) * 3;
+          if (px[j] + px[j + 1] + px[j + 2] < 1e-4) continue;
+          if (at > 0.3 && at < 0.7) {
+            inner += lum(px, j);
+            nIn++;
+          } else if (at < 0.1 || at > 0.9) {
+            outer += lum(px, j);
+            nOut++;
+            red += px[j];
+            green += px[j + 1];
+          }
         }
       }
     }
     const said = `middle ${(inner / nIn).toFixed(4)}, edge ${(outer / nOut).toFixed(4)}`;
-    expect(nIn).toBeGreaterThan(1000);
+    expect(nIn).toBeGreaterThan(8000);
     // The middle of the crown is dark: 0.036 with the glow even over the crown, 0.015 with none.
     expect(inner / nIn, said).toBeLessThan(0.025);
-    expect(outer / nOut, said).toBeGreaterThan((inner / nIn) * 1.08);
+    // Eight trees: 1.06 times the middle (one tree alone 1.0 to 1.17, by its bend).
+    expect(outer / nOut, said).toBeGreaterThan((inner / nIn) * 1.04);
     // Warm: the glow at the edge has a good share of red.
     expect(red / green, said).toBeGreaterThan(0.5);
   });
@@ -317,7 +371,7 @@ describe('a leaf card', () => {
         all++;
         if (px[j] + px[j + 1] + px[j + 2] < 1e-4) holes++;
       }
-    expect(holes / all).toBeGreaterThan(0.12);
+    expect(holes / all, `holes ${(holes / all).toFixed(3)}`).toBeGreaterThan(0.12);
     expect(holes / all).toBeLessThan(0.5);
   });
 });
@@ -343,8 +397,8 @@ describe('the round crowns of Low, Medium and phones', () => {
   it.each([true, false])('carry none of the leafy crowns in their shaders (multisampled: %s)', async (samples) => {
     const leafy = await shaders(true, samples);
     const round = await shaders(false, samples);
-    // The leaf mask's derivatives and noise, each tree's own bend (from its instance), and without samples the cutout.
-    const parts = ['fwidth', 'fxN2', 'gl_InstanceID', ...(samples ? [] : ['discard'])];
+    // The leaf mask's derivatives and noise, each tree's own bend (its seed from its place), and without samples the cutout.
+    const parts = ['fwidth', 'fxN2', '73856093', ...(samples ? [] : ['discard'])];
     for (const part of parts) {
       expect(leafy, part).toContain(part);
       expect(round, part).not.toContain(part);

@@ -18,8 +18,9 @@
  * The haze is brighter toward the sun (`hazeSunGlow`), and where the volumetric clouds shade the air, darker:
  * shafts of sunlight (`hazeShafts`, the share of each pixel's ray in sunlight, from the cloud march).
  *
- * The uniforms are module-level: one world renderer draws at a time, and each sets them in
- * `setEnvironment` and `update`. They hold no GPU resource. They are in renderGroup, uploaded once a drawing for
+ * The uniforms are module-level: one world renderer draws at a time. Each keeps its own values and writes them
+ * before every drawing (`applySharedUniforms` in worldRenderer.ts), so one started late and thrown away can't
+ * leave its haze in another's picture. They hold no GPU resource. They are in renderGroup, uploaded once a drawing for
  * every object: in the default objectGroup, an object three doesn't refresh (one that hasn't moved) keeps old values.
  */
 import { Color, DataTexture, DataUtils, HalfFloatType, RGBAFormat, Vector3 } from 'three';

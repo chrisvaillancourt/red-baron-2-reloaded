@@ -7,6 +7,11 @@
  */
 import {
   BackSide,
+  type BufferAttribute,
+  type InstancedMesh,
+  type InterleavedBuffer,
+  InterleavedBufferAttribute,
+  type Object3D,
   DoubleSide,
   BufferGeometry,
   Color,
@@ -34,12 +39,13 @@ import {
   fract,
   fwidth,
   hash,
-  instanceIndex,
+  int,
   length,
   max,
+  modelWorldMatrix,
   mix,
+  nodeObject,
   normalFlat,
-  normalLocal,
   normalViewGeometry,
   positionGeometry,
   positionLocal,
@@ -53,13 +59,14 @@ import {
   specularColor,
   specularColorBlended,
   specularF90,
+  uint,
   uniform,
   uv,
   vec3,
   vec4,
   vec2,
 } from 'three/tsl';
-import { MeshStandardNodeMaterial, type Node, type NodeBuilder, type UniformNode } from 'three/webgpu';
+import { BufferAttributeNode, MeshStandardNodeMaterial, type Node, type NodeBuilder, type UniformNode } from 'three/webgpu';
 import { n2 } from './nodes/shared';
 import { settle } from './nodes/settled';
 import type { Season } from './treeCells';
@@ -183,8 +190,8 @@ export function stumpGeometry(): BufferGeometry {
   return mergeGeometries([ni(t), ni(b)]);
 }
 
-/** How much lighter the far shapes of High and Ultra are than Low's, to match the leafy crowns they stand for as drawn. */
-export const FAR_LEAFY_SHADE = { broadleaf: 1.2, poplar: 1.22 };
+/** How much lighter the far shapes of High and Ultra are than Low's, to match a wood of the leafy crowns they stand for where they switch, 1.3 km off (treeShapes.dom.test.ts). */
+export const FAR_LEAFY_SHADE = { broadleaf: 1.2, poplar: 1.5 };
 
 function lighten(g: BufferGeometry, k: number): BufferGeometry {
   const c = g.getAttribute('color');
@@ -195,15 +202,19 @@ function lighten(g: BufferGeometry, k: number): BufferGeometry {
 /** A far broadleaf: an eight-sided crown. `leafy` (High and Ultra) as light as the leafy crown it replaces at the switch. */
 export function farTreeGeometry(leafy = false): BufferGeometry {
   const crown = paintCrown(new OctahedronGeometry(1, 0).scale(3.6, 4.3, 3.6).translate(0, 5.3, 0));
-  return lighten(ni(crown), leafy ? FAR_LEAFY_SHADE.broadleaf : 1);
+  const g = lighten(ni(crown), leafy ? FAR_LEAFY_SHADE.broadleaf : 1);
+  return leafy ? withBendBounds(g) : g;
 }
 
 /**
  * A far Lombardy poplar (High and Ultra): a tall, narrow eight-sided crown, so a row along a road doesn't swell into
- * round trees at the switch, as light as the near poplar's column.
+ * round trees at the switch, as light as the near poplar's column. A little wider than that column: its flat outline
+ * covers fewer pixels than ragged leaves of the same width do.
  */
 export function farPoplarGeometry(): BufferGeometry {
-  return lighten(ni(paintCrown(new OctahedronGeometry(1, 0).scale(1.5, 6.9, 1.5).translate(0, 8.7, 0))), FAR_LEAFY_SHADE.poplar);
+  return withBendBounds(
+    lighten(ni(paintCrown(new OctahedronGeometry(1, 0).scale(1.8, 6.9, 1.8).translate(0, 8.7, 0))), FAR_LEAFY_SHADE.poplar),
+  );
 }
 
 /**
@@ -498,9 +509,8 @@ function cardClump(s: number, r: () => number, cell: number, upright = false): B
 
 /** A small, lumpy solid clump: a jittered twenty-sided ball. */
 function lumpClump(s: number, seed: number): BufferGeometry {
-  const g = jitterSphere(new IcosahedronGeometry(1, 0), 0.5, seed)
-    .scale(s, s * 0.85, s)
-    .toNonIndexed();
+  // An icosahedron is made without an index: three warns at toNonIndexed on it.
+  const g = ni(jitterSphere(new IcosahedronGeometry(1, 0), 0.5, seed).scale(s, s * 0.85, s));
   withUv(g);
   return g;
 }
@@ -525,10 +535,9 @@ export function leafyTreeGeometry(kind: TreeKind, style: CrownStyle = LEAFY_STYL
     if (style === 'cards') {
       // The dark core keeps the middle of the crown from being see-through and gives it its shadowed inside.
       // A flame's core is finer: as a twenty-sided ball drawn out to 15 m its outline was a zigzag.
-      const core = new IcosahedronGeometry(1, sp.flame ? 1 : 0)
-        .scale(m.r[0] * coreShare, m.r[1] * coreShare, m.r[2] * coreShare)
-        .translate(...m.c)
-        .toNonIndexed();
+      const core = ni(
+        new IcosahedronGeometry(1, sp.flame ? 1 : 0).scale(m.r[0] * coreShare, m.r[1] * coreShare, m.r[2] * coreShare).translate(...m.c),
+      );
       parts.push(shadeCrownPart(flameShape(core, m, sp.flame), m, body, 0, top, false));
     }
     // Solid lumps are 20 triangles to a card clump's 6: fewer and larger, for the same budget.
@@ -544,16 +553,20 @@ export function leafyTreeGeometry(kind: TreeKind, style: CrownStyle = LEAFY_STYL
     }
   }
   for (const g of parts) if (!g.getAttribute('uv')) withUv(g);
-  return mergeGeometries(parts.map(ni));
+  return withBendBounds(mergeGeometries(parts.map(ni)));
 }
 
-/** What a leafy tree casts in the shadow maps: its masses as twenty-sided balls, a little smaller, on a four-sided trunk. */
+/**
+ * What a leafy tree casts in the shadow maps: its masses as twenty-sided balls, a little smaller, on a four-sided trunk
+ * that rises to the middle of its lowest mass. The limbs cast nothing, so a trunk that stopped at the drawn one's top
+ * (below a pollard's head, an apple tree's crown) cast a low sun's shadow of a crown standing apart from its trunk.
+ */
 export function leafyShadowGeometry(kind: TreeKind): BufferGeometry {
   const sp = SPECIES[kind];
-  const parts = [shadowTrunk(sp.trunk.r0, sp.trunk.r1, Math.min(sp.trunk.h, sp.masses[0].c[1]))];
+  const parts = [shadowTrunk(sp.trunk.r0, sp.trunk.r1, Math.min(...sp.masses.map((m) => m.c[1])))];
   // The clumps stand out past the masses, so a shadow ball a little larger than its mass still fits inside the crown.
   for (const m of sp.masses) parts.push(flameShape(shadowBall(m.r[0] * 1.12, m.r[1] * 1.05, m.r[2] * 1.12, ...m.c), m, sp.flame));
-  return withUv(mergeGeometries(parts));
+  return withBendBounds(withUv(mergeGeometries(parts)));
 }
 
 /** The share of a bare winter crown's texels that cast a shadow. */
@@ -602,16 +615,24 @@ export const LEAF_GLOW = 0.05;
  */
 export const GLOW_EDGE = { middle: 0.1, edge: 6 };
 
-/** Tell the tree materials where the sun is and how bright its light is (linear, times intensity). */
-export function setTreeSun(towardSun: Vector3, light: Color): void {
+/** Tell the tree materials where the sun is and how bright its light is (linear colour, times `intensity`). Allocates nothing. */
+export function setTreeSun(towardSun: Vector3, light: Color, intensity = 1): void {
   sunToward.value.copy(towardSun).normalize();
-  sunLight.value.copy(light);
+  sunLight.value.copy(light).multiplyScalar(intensity);
 }
 
 /** Single leaves across a card's uv square: 11 to a card of 1.4 to 1.8 m, so leaves of about 13 to 16 cm. */
 export const LEAVES_ACROSS = 11;
-/** The share of a card's inside that its leaves cover; the holes between them are sky. */
-export const LEAF_COVER = 0.74;
+/** Where the leaf-sized noise is below this there is a hole between leaves. */
+export const LEAF_HOLE = 0.35;
+/**
+ * The share of a card's clump that its leaves cover (the noise above LEAF_HOLE there), as measured
+ * (treeShapes.test.ts); the holes between them are sky. A far card, whose leaves are under a pixel, is covered this
+ * much, so a crown keeps its density as it draws away. With a threshold of 0.4 the leaves covered 0.585 of a clump and
+ * far cards, at 0.74, were a quarter denser than near ones. 0.35 splits the change: far cards 9 % sparser than they
+ * were, near ones with a quarter fewer holes.
+ */
+export const LEAF_COVER = 0.67;
 
 /**
  * The leaf cards' cutout: a ragged, round clump in each unit square of uv, eaten at its edge by two scales of noise
@@ -619,7 +640,10 @@ export const LEAF_COVER = 0.74;
  * sky between them, where `leaves` is low. 1 inside, 0 outside, each edge about a pixel wide (the derivative), which
  * alpha-to-coverage turns into partly covered samples: no hard stair-step to shimmer in motion. Where a leaf
  * shrinks to under about a pixel the leaves give way to their mean cover (LEAF_COVER), so a far card keeps the
- * same share of sky and doesn't sparkle. Solid parts have uv (0.5, 0.5), the middle of a square, where the mask is 1.
+ * same share of sky and doesn't sparkle. Solid parts (bark, cores) have uv (0.5, 0.5), the middle of a square, where
+ * the mask is 1 (treeVariety.dom.test.ts): there the clump is whole, and `leaves`, at 5.5 (0.5 times LEAVES_ACROSS, the
+ * middle of a noise cell, not a lattice point), is 0.53, above the holes' threshold; uv doesn't change across a solid
+ * part, so its derivatives are 0 and both edges are hard, at 1.
  * Two noise lookups a pixel: `leaves` (leafNoise) is the card's one leaf-sized noise, shared with its shading.
  */
 export function leafMask(p: Node<'vec2'>, leaves: Node<'float'>): Node<'float'> {
@@ -636,9 +660,8 @@ export function leafMask(p: Node<'vec2'>, leaves: Node<'float'>): Node<'float'> 
       .mul(0.6)
       .add(0.5),
   );
-  // Single leaves: where the leaf-sized noise is low there is a hole. Solid parts sit at uv 0.5 of a
-  // square, a lattice point of the noise, far above the holes' threshold.
-  const lv = leaves.sub(0.4);
+  // Single leaves: where the leaf-sized noise is low there is a hole.
+  const lv = leaves.sub(LEAF_HOLE);
   const leaf = saturate(
     lv
       .div(max(fwidth(lv), 1e-4))
@@ -659,46 +682,128 @@ const leafNoise = () => n2(uv().mul(LEAVES_ACROSS));
 /**
  * How much of a leaf card is drawn as it turns from the eye: whole down to about 66 degrees off face-on, nothing
  * past about 83, so no card is ever seen edge-on as a flat plate. From the card's own face (its screen-space
- * derivatives), since its normal is the crown's.
+ * derivatives), since its normal is the crown's. And nothing within `gone` meters of the eye, all of it from `clear`
+ * meters: a camera inside a crown (replay, photo mode) saw single cards as dark shapes across the whole picture.
  */
-export const CARD_FADE = { edgeOn: 0.12, whole: 0.4 };
+export const CARD_FADE = { edgeOn: 0.12, whole: 0.4, gone: 2, clear: 6 };
 
-/** A tree's own lean, height and bulges, from its instance: no two trees of a batch have the same outline. */
+/** A tree's own lean, height and bulges, from where it stands: no two trees of a batch have the same outline. */
 export const TREE_VARIETY = { lean: 0.05, height: 0.1, bulge: 0.7 };
 
 /**
- * Each tree of a batch bent a little its own way, in the vertex shader: leaning up to TREE_VARIETY.lean of its
- * height squared over 10 m (half a metre at the top of an oak), taller or shorter by up to `height`, and its crown
- * pushed out or in by up to `bulge` metres along its surface, by two crossed waves its number shifts, so the
- * clumps that stand out differ from tree to tree; less within 2.2 m of the trunk, so a poplar stays narrow. The base stays put. Seeded by the instance's number in its batch,
- * which a tree keeps while its cell is drawn; its shadow stand-in shares the number and bends with it.
+ * Column `offset` (0, 4, 8 or 12) of the instance matrix of the instanced mesh being drawn, bound for each mesh as three
+ * binds the matrix itself (its ReferenceAttributeNode): a column over the same buffer, so no vertex buffer is added.
+ */
+const ColumnBase = BufferAttributeNode as unknown as new (
+  value: null,
+  type: string,
+  stride: number,
+  offset: number,
+) => BufferAttributeNode<'vec4'>;
+
+class InstanceMatrixColumn extends ColumnBase {
+  private static readonly columns = new WeakMap<BufferAttribute, InterleavedBufferAttribute[]>();
+
+  constructor(private readonly column: number) {
+    super(null, 'vec4', 16, column);
+  }
+
+  override getObjectAttribute(object: Object3D): InterleavedBufferAttribute | null {
+    const m = (object as InstancedMesh).instanceMatrix;
+    if (!m) return null;
+    let cols = InstanceMatrixColumn.columns.get(m);
+    if (!cols) InstanceMatrixColumn.columns.set(m, (cols = []));
+    // An InterleavedBufferAttribute over the matrix attribute itself, as three makes its own columns.
+    return (cols[this.column] ??= new InterleavedBufferAttribute(m as unknown as InterleavedBuffer, 4, this.column));
+  }
+
+  override setup(builder: NodeBuilder): undefined {
+    this.attribute = this.getObjectAttribute(builder.object);
+  }
+}
+
+/** A column of the instance matrix being drawn (`fallback` for a mesh that isn't instanced). */
+function instanceColumn(builder: NodeBuilder, column: number, fallback: Node<'vec3'>): Node<'vec3'> {
+  const instanced = (builder.object as InstancedMesh).isInstancedMesh === true;
+  return instanced ? (nodeObject(new InstanceMatrixColumn(column)) as unknown as Node<'vec4'>).xyz : fallback;
+}
+
+/** A tree's seed from where it stands (`at`, in its mesh): its place in the world, to the metre (see `treeVariety`). */
+function placeSeed(at: Node<'vec3'>): Node<'uint'> {
+  const place = modelWorldMatrix.mul(vec4(at, 1)).xyz;
+  return uint(int(floor(place.x)))
+    .mul(uint(73856093))
+    .bitXor(uint(int(floor(place.z))).mul(uint(19349663)));
+}
+
+/**
+ * Each tree bent a little its own way, in the vertex shader, all in the tree's own size (at scale 1): leaning up to
+ * TREE_VARIETY.lean of its height squared over 10 m (half a metre at the top of an oak), taller or shorter by up to
+ * `height` of its height, and its crown pushed out or in by up to `bulge` metres out from its trunk, by two crossed waves its seed shifts, so the clumps that stand out
+ * differ from tree to tree; less within 2.2 m of the trunk, so a poplar stays narrow. The base stays put.
+ *
+ * Seeded by where the tree stands (`placeSeed`), not by its number in its batch: a far block is built again whenever
+ * one of its cells comes, goes or changes shape, which renumbers the trees after it, and a tree that changed its number
+ * changed its shape. Its place is the same in every batch, near or far, and in the shadow maps, which draw with this
+ * position node. Lean and height have seeds of their own, so a tall tree doesn't also lean the most.
  */
 function treeVariety(): Node<'vec3'> {
-  const a = hash(instanceIndex);
-  const b = hash(instanceIndex.add(7919));
-  const c = hash(instanceIndex.add(104729));
-  const y = positionGeometry.y;
-  const turn = a.mul(Math.PI * 2);
-  const lean = vec3(cos(turn), 0, sin(turn)).mul(b.mul(TREE_VARIETY.lean).mul(y).mul(y).div(10));
-  const tall = vec3(
-    0,
-    b
-      .sub(0.5)
-      .mul(2 * TREE_VARIETY.height)
-      .mul(y),
-    0,
-  );
-  const crown = attribute<'float'>('crown', 'float');
-  const bulge = normalLocal.mul(
-    sin(dot(positionGeometry, vec3(0.26, 0.35, 0.2)).add(c.mul(6.283)))
-      .mul(sin(dot(positionGeometry, vec3(-0.3, 0.16, 0.28)).add(a.mul(6.283))))
-      .mul(TREE_VARIETY.bulge)
-      // Less near the trunk: a narrow crown (a poplar's, 1.5 m out) bulges a third as far as an oak's sides, or its
-      // flame swelled and pinched along its height like a stack of balls.
-      .mul(smoothstep(0.5, 2.2, length(positionGeometry.xz)))
-      .mul(crown),
-  );
-  return positionLocal.add(lean).add(tall).add(bulge);
+  return Fn((builder: NodeBuilder) => {
+    // Where the tree stands in its mesh (the foot of its trunk), and its own up, as long as its height scale.
+    const at = instanceColumn(builder, 12, vec3(0));
+    const up = instanceColumn(builder, 4, vec3(0, 1, 0));
+    const size = length(up);
+    const s = placeSeed(at);
+    const a = hash(s);
+    const b = hash(s.add(uint(7919)));
+    const c = hash(s.add(uint(104729)));
+    const d = hash(s.add(uint(1299709)));
+    const y = positionGeometry.y;
+    const turn = a.mul(Math.PI * 2);
+    // In the tree's own size: a tree placed at half scale leans and bulges half as far, and its height changes by
+    // the same share of its own (along its up, before its scale, not added in metres after it).
+    const lean = vec3(cos(turn), 0, sin(turn)).mul(d.mul(TREE_VARIETY.lean).mul(y).mul(y).div(10).mul(size));
+    const tall = up.mul(
+      b
+        .sub(0.5)
+        .mul(2 * TREE_VARIETY.height)
+        .mul(y),
+    );
+    const crown = attribute<'float'>('crown', 'float');
+    // Out from the trunk's axis, level: every copy of a corner of a crown (flat-shaded far and shadow shapes have one
+    // for each face, each with the face's normal) moves the same way, so the bend opens no gap between faces.
+    const out = positionLocal.sub(at);
+    const away = vec3(out.x, 0, out.z).div(max(length(out.xz), 1e-3));
+    const bulge = away.mul(
+      sin(dot(positionGeometry, vec3(0.26, 0.35, 0.2)).add(c.mul(6.283)))
+        .mul(sin(dot(positionGeometry, vec3(-0.3, 0.16, 0.28)).add(a.mul(6.283))))
+        .mul(TREE_VARIETY.bulge)
+        // Less near the trunk: a narrow crown (a poplar's, 1.5 m out) bulges a third as far as an oak's sides, or its
+        // flame swelled and pinched along its height like a stack of balls.
+        .mul(smoothstep(0.5, 2.2, length(positionGeometry.xz)))
+        .mul(crown)
+        .mul(size),
+    );
+    return positionLocal.add(lean).add(tall).add(bulge);
+  })();
+}
+
+/** The farthest `treeVariety` moves a point at height `y` of a shape at scale 1, m: its lean, height change and bulge. */
+function bendReach(y: number): number {
+  return (TREE_VARIETY.lean * y * y) / 10 + TREE_VARIETY.height * y + TREE_VARIETY.bulge;
+}
+
+/**
+ * Widen a leafy material's shape's bounding sphere by the farthest its bend moves a point (at its top), so that three,
+ * which culls a mesh by the sphere before the vertex shader bends it, never leaves out a tree bent into the view. Its
+ * instanced meshes' bounds grow from it (SceneryBatches' `boundsOf`, three's `InstancedMesh.computeBoundingSphere`),
+ * scaled with the instance as the bend is.
+ */
+function withBendBounds(g: BufferGeometry): BufferGeometry {
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  g.boundingSphere!.radius += bendReach(g.boundingBox!.max.y);
+  return g;
 }
 
 /** The tree material of High and Ultra: leaves keep their faint 4% reflection but lose the bright sheen at a grazing angle. */
@@ -749,7 +854,9 @@ export function treeMaterial(leafy = false): TreeMaterial {
     const samples = builder.renderer.currentSamples > 0;
     if (!leaves) return samples ? bareAlpha : float(1);
     const facing = abs(dot(normalFlat, positionView.normalize()));
-    const fade = smoothstep(CARD_FADE.edgeOn, CARD_FADE.whole, facing);
+    const fade = smoothstep(CARD_FADE.edgeOn, CARD_FADE.whole, facing).mul(
+      smoothstep(CARD_FADE.gone, CARD_FADE.clear, positionView.length()),
+    );
     const m = leafMask(uv(), leaves).mul(mix(float(1), fade, onCard));
     if (samples) return m.mul(bareAlpha);
     Discard(m.lessThan(0.5));

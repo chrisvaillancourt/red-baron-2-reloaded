@@ -83,7 +83,8 @@ before him in the list and the last tick's of those after.
    sweep rate; threat = range × enemy nose-on × our aspect. Sight is impaired
    by the sun and by cloud (`perception.ts`; DECISIONS "Perception: sun glare,
    cloud and memory"): within 15° of the sun (full inside 5°, ramping in as the
-   sun climbs from 2° to 6° and gone when cloud hides it) the spotting range
+   sun climbs from 2° to 6° and gone when cloud hides it, looked for up to 8 km above
+   the observer however low the sun stands) the spotting range
    falls to 12% (novice) – 30% (ace), and cloud on the line of sight
    (`WorldQuery.cloudTransmittance`, the clouds the renderer draws: since D-154 each cumulus is a heap of domes on one
    flat base, `world/clouds.ts`, drawn from the same domes on every preset) scales it by

@@ -18,13 +18,13 @@ import {
   type Material,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { FacadeMaterial, RoofTileMaterial } from './facades';
 import { seasonOf } from './environment';
 import { hedgeGeometry, hedgeShadowGeometry } from './hedgeShapes';
 import { settle } from './nodes/settled';
 import { lieOnGround } from './nodes/shared';
 import type { QualityPreset } from './quality';
+import { SnowTopMaterial } from './snowTop';
 import { StillGroup } from './stillGroup';
 import {
   leafyShadowGeometry,
@@ -174,7 +174,8 @@ export class TownLayer {
   private readonly churchGeo = churchGeometry();
   private readonly wallMat = new FacadeMaterial({ roughness: 0.92, metalness: 0 });
   private readonly roofMat = new RoofTileMaterial({ roughness: 0.8, metalness: 0 });
-  private readonly churchMat = new MeshStandardMaterial({ roughness: 0.9, vertexColors: true });
+  /** Settled: besides the camera it reads only the day's snow, which is in renderGroup. The spire is too steep to hold more than a trace. */
+  private readonly churchMat = settle(new SnowTopMaterial({ roughness: 0.9, vertexColors: true }, 0.9));
   /** Ruins share the wall look without windows (their walls are broken stubs). */
   private readonly ruinMat = new MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   private readonly hedgeGeo = hedgeGeometry();
@@ -186,9 +187,9 @@ export class TownLayer {
   private readonly fruitLook: TreeMaterial;
   private readonly laneGeo = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2).deleteAttribute('uv');
   /** Hedges: shaded by their vertex colours, toned by the instance colour. */
-  private readonly greenMat = new MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: true });
-  /** Settled: besides the camera it reads nothing that changes. */
-  private readonly laneMat = settle(lieOnGround(new MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 })));
+  private readonly greenMat = settle(new SnowTopMaterial({ roughness: 0.95, metalness: 0, vertexColors: true }, 0.9));
+  /** Settled: besides the camera it reads only the day's snow, which is in renderGroup. Trodden, so never white. */
+  private readonly laneMat = settle(lieOnGround(new SnowTopMaterial({ roughness: 0.95, metalness: 0 }, 0.6)));
 
   /** Lit materials, for renderer-wide shading such as cloud shadows. */
   litMaterials(): Material[] {

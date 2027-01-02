@@ -40,6 +40,7 @@ import {
 import { MeshBasicNodeMaterial, type Node, type Renderer } from 'three/webgpu';
 import {
   Fn,
+  If,
   abs,
   attribute,
   ceil,
@@ -60,6 +61,7 @@ import {
   sqrt,
   texture,
   uniform,
+  vec2,
   vec4,
 } from 'three/tsl';
 import { CHUNK_SEGMENTS } from './chunkBuilder';
@@ -69,6 +71,19 @@ import { PaintPlan, coverageHalfWidth, type Tile } from './paintedGroundPlan';
 type F = Node<'float'>;
 type V2 = Node<'vec2'>;
 type V4 = Node<'vec4'>;
+
+/**
+ * How much of the painted relief's light comes from its world slope (the rest from screen derivatives), at footprint
+ * `px` (metres) reading level `lp` (fractional: between floor(lp) and the next): all of it up to half `below`, none
+ * from `below` on, and only level 0's share of what is read, so it fades out as level 1 comes in. Weighting by the
+ * finer of any two levels read instead jumped from 0 to 1 where level 1 gave way to 2, or level 0 to 1 at its reach,
+ * and the relief's screen derivative jumped with it: rows of dark dots across a crater field.
+ */
+export function reliefSlopeWeight(px: F, lp: F, below: number): F {
+  return float(1)
+    .sub(smoothstep(below * 0.5, below, px))
+    .mul(clamp(float(1).sub(lp), 0, 1));
+}
 
 export interface PaintedGroundOptions {
   uniforms: GroundUniforms;
@@ -118,7 +133,7 @@ export interface PaintedGround {
    * its edge goes on. The pattern itself is never emitted here: a phone pays for a shader's code whether it runs or
    * not, and with it the ground took an iPhone 28 ms a frame instead of 2 (D-145).
    */
-  read(p: V2, px: F): GroundOutput & { level: F; wanted: F };
+  read(p: V2, px: F, gradBelow?: number): GroundOutput & { level: F; wanted: F; grad: V2; gradK: F };
   /**
    * Per frame, before the scene is drawn: follow the camera and paint what is due. `chunks` is the terrain's group;
    * its visible meshes are what gets painted, and a mesh that appears or goes repaints its square.
@@ -188,6 +203,7 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
       front: attribute('aFront', 'vec2'),
       px: paintTexel.add(1e-3),
       mask: m,
+      normal: attribute('normal', 'vec3'),
     });
     pBump.assign(g.bump);
     return vec4(sqrt(clamp(g.color, 0, 1)), g.water);
@@ -307,7 +323,31 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
     return { color: c.xyz.mul(c.xyz), water: c.w, bump: r.x };
   };
 
-  const read: PaintedGround['read'] = (at, px) => {
+  /**
+   * The relief's slope (metres a metre) in world x and z, from central differences one texel either side: bilinear
+   * texels make that gradient continuous, so the bump's light doesn't step in 2×2 pixel blocks as the screen
+   * derivatives do (H-32).
+   */
+  const reliefGrad = (p: V2, k: Node<'int'>, kf: F): V2 => {
+    const span = exp2(kf).mul(N * T0);
+    const uv = p.div(span);
+    const e = 1 / N;
+    const rx0 = texture(reliefTex, uv.sub(vec2(e, 0)))
+      .depth(k)
+      .level(float(0)) as unknown as V4;
+    const rx1 = texture(reliefTex, uv.add(vec2(e, 0)))
+      .depth(k)
+      .level(float(0)) as unknown as V4;
+    const rz0 = texture(reliefTex, uv.sub(vec2(0, e)))
+      .depth(k)
+      .level(float(0)) as unknown as V4;
+    const rz1 = texture(reliefTex, uv.add(vec2(0, e)))
+      .depth(k)
+      .level(float(0)) as unknown as V4;
+    return vec2(rx1.x.sub(rx0.x), rz1.x.sub(rz0.x)).div(span.mul(2 * e));
+  };
+
+  const read: PaintedGround['read'] = (at, px, gradBelow) => {
     const p = camXZ.add(clamp(at.sub(camXZ), -reach, reach)).toVar();
     // The footprint's level: level k is painted at a footprint of T0·2^k.
     const lf = max(log2(px.div(T0)).sub(sharpen), 0);
@@ -322,12 +362,23 @@ export function createPaintedGround(o: PaintedGroundOptions): PaintedGround {
     const f = l.sub(k);
     const lo = readLevel(p, int(k), k);
     const hi = L > 1 ? readLevel(p, int(k).add(1), k.add(1)) : lo;
+    const grad = vec2(0).toVar();
+    const gradK = float(0).toVar();
+    if (gradBelow !== undefined) {
+      // Near, where the relief is lit and level 0 is read: its slope from level 0.
+      If(px.lessThan(gradBelow).and(l.lessThan(1)), () => {
+        grad.assign(reliefGrad(p, int(0), float(0)));
+        gradK.assign(reliefSlopeWeight(px, l, gradBelow));
+      });
+    }
     return {
       color: mix(lo.color, hi.color, f),
       bump: mix(lo.bump, hi.bump, f),
       water: mix(lo.water, hi.water, f),
       level: l,
       wanted,
+      grad,
+      gradK,
     };
   };
 

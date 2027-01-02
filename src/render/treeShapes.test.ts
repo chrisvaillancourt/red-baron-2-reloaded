@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Color, InstancedMesh, type Material } from 'three';
+import { Color, InstancedMesh, Vector3, type BufferGeometry, type Material } from 'three';
 import { HedgeLayer } from './hedgerows';
 import { QUALITY } from './quality';
 import { TownLayer } from './towns';
@@ -16,6 +16,10 @@ import {
   poplarGeometry,
   LEAFY_STYLE,
   TRIANGLE_BUDGET,
+  TREE_VARIETY,
+  LEAF_COVER,
+  LEAF_HOLE,
+  LEAVES_ACROSS,
   treeMaterial,
 } from './treeShapes';
 
@@ -180,5 +184,97 @@ describe('far trees', () => {
     expect(widthOf(far.box) / widthOf(near.box)).toBeGreaterThan(0.7);
     expect(widthOf(far.box) / widthOf(near.box)).toBeLessThan(1.15);
     expect(far.triangles).toBeLessThanOrEqual(8);
+  });
+});
+
+describe('the bounds of a leafy shape', () => {
+  // three leaves a mesh out of a view by its bounding sphere before the vertex shader bends its trees: an orchard tree
+  // bent over the edge of the screen vanished there (review, 812eae4).
+  const shapes: [string, BufferGeometry][] = [
+    ...(['broadleaf', 'poplar', 'pollard', 'orchard'] as const).flatMap((k): [string, BufferGeometry][] => [
+      [k, leafyTreeGeometry(k)],
+      [`${k} shadow`, leafyShadowGeometry(k)],
+    ]),
+    ['far oak', farTreeGeometry(true)],
+    ['far poplar', farPoplarGeometry()],
+  ];
+  it.each(shapes)('%s: hold every point as far as its bend may move it', (_, g) => {
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    const sphere = g.boundingSphere!;
+    // Lean, height change and bulge at scale 1 (treeShapes.ts `treeVariety`).
+    const reach = (y: number) => (TREE_VARIETY.lean * y * y) / 10 + TREE_VARIETY.height * y + TREE_VARIETY.bulge;
+    const p = g.getAttribute('position');
+    const v = new Vector3();
+    let worst = -Infinity;
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      worst = Math.max(worst, v.distanceTo(sphere.center) + reach(v.y) - sphere.radius);
+    }
+    expect(worst, 'm outside the sphere').toBeLessThanOrEqual(1e-6);
+  });
+});
+
+describe('a leafy shadow shape', () => {
+  it.each(['broadleaf', 'poplar', 'pollard', 'orchard'] as const)(
+    '%s: its trunk reaches well into its crown, so a low sun casts them joined',
+    (kind) => {
+      const g = leafyShadowGeometry(kind);
+      const p = g.getAttribute('position');
+      const crown = g.getAttribute('crown');
+      let trunkTop = -Infinity,
+        crownFoot = Infinity;
+      for (let i = 0; i < p.count; i++)
+        if (crown.getX(i)) crownFoot = Math.min(crownFoot, p.getY(i));
+        else trunkTop = Math.max(trunkTop, p.getY(i));
+      // Half a metre in: more than the bend's lean moves the crown's foot from the trunk's top.
+      expect(trunkTop - crownFoot, `trunk top ${trunkTop.toFixed(2)} m, crown foot ${crownFoot.toFixed(2)} m`).toBeGreaterThan(0.5);
+    },
+  );
+});
+
+describe('a leaf card far off', () => {
+  // The noise of the leaf mask (nodes/shared.ts h12 and n2, treeShapes.ts leafMask), here on the CPU.
+  const fract = (x: number) => x - Math.floor(x);
+  const h12 = (px: number, py: number) => {
+    let x = fract(px * 0.1031),
+      y = fract(py * 0.1031),
+      z = fract(px * 0.1031);
+    const d = x * (y + 33.33) + y * (z + 33.33) + z * (x + 33.33);
+    x += d;
+    y += d;
+    z += d;
+    return fract((x + y) * z);
+  };
+  const n2 = (px: number, py: number) => {
+    const ix = Math.floor(px),
+      iy = Math.floor(py);
+    const ux = (px - ix) ** 2 * (3 - 2 * (px - ix)),
+      uy = (py - iy) ** 2 * (3 - 2 * (py - iy));
+    const a = h12(ix, iy),
+      b = h12(ix + 1, iy),
+      c = h12(ix, iy + 1),
+      d = h12(ix + 1, iy + 1);
+    return (a + (b - a) * ux) * (1 - uy) + (c + (d - c) * ux) * uy;
+  };
+
+  it('is covered by LEAF_COVER, the share its leaves cover near to, so a crown keeps its density', () => {
+    let clump = 0,
+      leaves = 0;
+    for (let sq = 0; sq < 30; sq++)
+      for (let i = 0; i < 400; i++)
+        for (let j = 0; j < 400; j++) {
+          const px = ((sq * 3) % 40) + (i + 0.5) / 400,
+            py = (sq % 7) + (j + 0.5) / 400;
+          const fx = (fract(px) - 0.5) * 2,
+            fy = (fract(py) - 0.5) * 2;
+          const d2 = fx * fx + fy * fy;
+          const l = n2(px * LEAVES_ACROSS, py * LEAVES_ACROSS);
+          const n = n2(px * 4.3, py * 4.3) * 0.6 + l * 0.4;
+          if (0.92 - d2 - (n - 0.5) * 1.1 - (l - 0.5) * (d2 * 0.5 + 0.25) <= 0) continue;
+          clump++;
+          if (l > LEAF_HOLE) leaves++;
+        }
+    expect(leaves / clump).toBeGreaterThan(LEAF_COVER - 0.015);
+    expect(leaves / clump).toBeLessThan(LEAF_COVER + 0.015);
   });
 });

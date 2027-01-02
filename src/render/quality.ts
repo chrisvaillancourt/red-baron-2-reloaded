@@ -39,6 +39,8 @@ export interface QualityPreset {
   volumetricClouds: { scale: number; steps: number; detailM: number } | null;
   /** Texels a side of each level of the painted ground (terrain/paintedGround.ts); phones use 1024 whatever the preset. */
   paintedSize: number;
+  /** Crops drawn each its own way, snow, frost and wet ground (visuals plan step 6); Low keeps the plainer ground. */
+  richGround: boolean;
 }
 
 export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
@@ -67,6 +69,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     farShadow: null,
     volumetricClouds: null,
     paintedSize: 1024,
+    richGround: false,
   },
   medium: {
     pixelRatioCap: 1.25,
@@ -93,6 +96,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     farShadow: null,
     volumetricClouds: null,
     paintedSize: 1536,
+    richGround: true,
   },
   high: {
     pixelRatioCap: 1.5,
@@ -119,6 +123,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     farShadow: { size: 4096, reach: 4000 },
     volumetricClouds: { scale: 0.35, steps: 72, detailM: 8000 },
     paintedSize: 1536,
+    richGround: true,
   },
   ultra: {
     pixelRatioCap: 2,
@@ -145,6 +150,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     farShadow: { size: 4096, reach: 5000 },
     volumetricClouds: { scale: 0.4, steps: 72, detailM: 12000 },
     paintedSize: 2048,
+    richGround: true,
   },
 };
 
