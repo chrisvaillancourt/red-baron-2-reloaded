@@ -144,7 +144,7 @@ export class WorldRendererImpl implements WorldRenderer {
     return this.disposed || this.deviceLost;
   }
   /**
-   * From whenReady() until it or prewarm() ends, drawings are loading-screen drawings (pipelineWarmup.ts): every new pipeline
+   * From whenReady() until it ends, and in prewarm()'s first drawing, drawings are warm-up drawings (pipelineWarmup.ts): every new pipeline
    * is built in parallel, and what would need one still compiling is left out of that drawing.
    */
   private warming = false;

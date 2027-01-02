@@ -4,7 +4,7 @@
  * three builds a pipeline the first time something is drawn with it, with the blocking call (WebGPU's
  * `createRenderPipeline`, or a WebGL program linked and checked at once). The graphics process then compiles those one
  * after another, and the next frame waits for all of them: on a first load after a release, when no driver cache knows
- * the shaders, 58 of them held the loading screen for about ten seconds. Only `compileAsync` asks the parallel way, and it
+ * the shaders, 52 of a flight's 61 on High held the loading screen for about ten seconds (D-156). Only `compileAsync` asks the parallel way, and it
  * sees only one scene in one render target: not the shadow map, the glow's passes or the pass that draws to the canvas,
  * which three draws from inside the drawing.
  *
