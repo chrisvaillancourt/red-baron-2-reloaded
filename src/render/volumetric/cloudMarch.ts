@@ -76,11 +76,10 @@ const EMPTY_BOUND = 1;
  * (CPU twin, targets at every kilometre), the share of targets behind opaque cloud shown at over half their contrast:
  * with 24, 0.17, 0.41, 1.2, 1.0 and 0.9 % at covers 0.35, 0.55, 0.65, 0.75 and 0.9; with 32, 0, 0.19, 0.28, 0.37 and
  * 0.25 %; with 48, at most 0.02 %, but 0.4 ms more in the overcast (32: 0.06 ms). No clear-air target lost a tenth with
- * 32. Crowding them more or less, or halving back to where a coarse sample first met cloud, did no better (D-155).
+ * 32. Crowding them more or less did no better. The cloud a tail sample finds begins a quarter of its length in front of
+ * it (half put cloud over aircraft in clear air); halving back to where it begins did as well, for 0.4 ms in the overcast.
  */
 const TAIL_STEPS = 32;
-/** Halvings back to where the tail first meets cloud: to a sixteenth of a coarse sample. */
-const TAIL_HALVINGS = 4;
 /**
  * The tail runs only on rays that still let through at least this much light. At 0.3, where the AI's sight is blocked, a
  * thin cloud edge in front of a farther cloud let the ground's green through; 0.05 costs nothing measurable.
@@ -422,8 +421,8 @@ export function createMarchMaterial(
         dSum.addAssign(w.mul(t));
         end.assign(select01(T.greaterThanEqual(END_T), t.add(ds.mul(0.5)), end));
         T.mulAssign(tr);
-        // The tail's samples are long: where its cloud begins is found by halving (below).
-        if (!far) first.assign(min(first, t.sub(ds.mul(0.5))));
+        // A tail sample stands for hundreds of metres: half of that in front of it put the cloud over aircraft in clear air.
+        first.assign(min(first, t.sub(ds.mul(far ? 0.25 : 0.5))));
       };
       // A level ray through broken cloud has kilometres of empty air inside the heaps' footprints, above and between the
       // domes, and spends the budget there: the tail below crosses what is left (EMPTY_BOUND).
@@ -484,25 +483,6 @@ export function createMarchMaterial(
         // stepped over the cloud just beyond.
         const n = o.tailSteps ?? TAIL_STEPS;
         const span = t1.sub(t).toVar();
-        /** The coarse density at distance tt, where the tail reads it (0 elsewhere). */
-        const tailDensity = (tt: F): Node<'vec2'> => {
-          const p = u.cam.add(dir.mul(tt)).toVar();
-          const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
-          const m = mapAt(su, q.xz).toVar();
-          const a = auxAt(su, q.xz);
-          // Empty air beyond every footprint, unless it is where an overcast deck can be (it has no footprint; slabExtent).
-          const inDeck = inSlabBand
-            .and(p.y.greaterThan(u.slab.x.add((SLAB_ROLL.min - NOISE_STATS.shape.mean) * SLAB_ROLL.lo - SLAB_ROLL.reach)))
-            .and(p.y.lessThan(u.slab.y.add((SLAB_ROLL.max - NOISE_STATS.shape.mean) * SLAB_ROLL.hi)));
-          const dc = vec2(0).toVar();
-          If(a.x.lessThanEqual(0).or(inDeck), () => {
-            dc.assign(densFar(p, m, a));
-          });
-          return dc;
-        };
-        /** The last sample's distance, and whether the tail has met cloud. */
-        const prev = t.toVar();
-        const met = float(0).toVar();
         Loop(n, ({ i }: { i: Node<'int'> }) => {
           If(T.lessThan(0.01), () => {
             Break();
@@ -513,27 +493,17 @@ export function createMarchMaterial(
           const p = u.cam.add(dir.mul(t2)).toVar();
           const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
           const m = mapAt(su, q.xz).toVar();
-          const dc = tailDensity(t2);
-          If(dc.x.greaterThan(0.003), () => {
-            addSample(p, m, dc.x, dc.y, t2, len, true);
-            // Where the cloud begins: halved back between the last sample and this one. A coarse sample stands for
-            // hundreds of metres, and the cloud put half of that in front of it stood over aircraft in clear air.
-            If(met.equal(0), () => {
-              met.assign(1);
-              const lo = prev.toVar();
-              const hi = t2.toVar();
-              Loop(TAIL_HALVINGS, () => {
-                const mid = lo.add(hi).mul(0.5).toVar();
-                If(tailDensity(mid).x.greaterThan(0.003), () => {
-                  hi.assign(mid);
-                }).Else(() => {
-                  lo.assign(mid);
-                });
-              });
-              first.assign(min(first, hi));
+          const a = auxAt(su, q.xz);
+          // Empty air beyond every footprint, unless it is where an overcast deck can be (it has no footprint; slabExtent).
+          const inDeck = inSlabBand
+            .and(p.y.greaterThan(u.slab.x.add((SLAB_ROLL.min - NOISE_STATS.shape.mean) * SLAB_ROLL.lo - SLAB_ROLL.reach)))
+            .and(p.y.lessThan(u.slab.y.add((SLAB_ROLL.max - NOISE_STATS.shape.mean) * SLAB_ROLL.hi)));
+          If(a.x.lessThanEqual(0).or(inDeck), () => {
+            const dc = densFar(p, m, a);
+            If(dc.x.greaterThan(0.003), () => {
+              addSample(p, m, dc.x, dc.y, t2, len, true);
             });
           });
-          prev.assign(t2);
         });
       });
     });
