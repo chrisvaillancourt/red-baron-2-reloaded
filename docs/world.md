@@ -130,7 +130,7 @@ Step 4 of the [visuals plan](visuals.md). On High and Ultra on a computer (`volu
 cumulus and the overcast are ray-marched; Low, Medium and phones keep the billboard puffs and decks (D-155), the puffs rounding the
 same domes, so what hides a pilot is what the player sees on every preset (`clouds.test.ts`). `?clouds=volumetric` draws the
 ray-marched clouds whatever the device and preset, to measure them on a phone; `?clouds=billboard` the billboards. Without them
-no shader a renderer builds reads anything of them, and its sky and haze are a425434's: the veil, the haze's shafts, thinning and glow, its display mix and the high thin cloud are left out when that renderer builds a material (`volumetricShaders.ts`, `byClouds`), so Low, Medium and phones change only in the clouds' shapes. The puffs (`puffsOf`): as many as the old heap had, shared among the domes by their side view, each dome covered where the AI's sight through it is blocked (stacked up a tall turret, a ring on a wide one), the lowest row the darker base. Along sight lines between clear points that graze and cross heaps, in the Quick Mission's range of layers, the puffs and the AI agree on whether an aircraft is hidden 82 % of the time (64 % in the live game before D-154), and 10 % of the lines the AI finds opaque show the aircraft at more than half its contrast (24 %), mostly at the rims of small and flat clouds, where a round soft puff can't follow the dome; they draw 1.7 times fewer puffs than that game and about half its quad area (`clouds.test.ts`). `CloudLayer` (`clouds.ts`) keeps its interface for both, and
+no shader a renderer builds reads anything of them, and its sky and haze are a425434's: the veil, the haze's shafts, thinning and glow, its display mix and the high thin cloud are left out when that renderer builds a material (`volumetricShaders.ts`, `byClouds`), so Low, Medium and phones change only in the clouds' shapes. The puffs (`puffsOf`): as many as the old heap had, shared among the domes by their side view, each dome covered where the AI's sight through it is blocked (stacked up a tall turret, a ring on a wide one), the lowest row the darker base. Along sight lines between clear points that graze and cross heaps, in the Quick Mission's range of layers, the puffs and the AI agree on whether an aircraft is hidden 82 % of the time (64 % in the live game before D-154), and 10 % of the lines the AI finds opaque show the aircraft at more than half its contrast (24 %), mostly at the rims of small and flat clouds, where a round soft puff can't follow the dome; they draw 1.7 times fewer puffs than that game and about half its quad area (`clouds.test.ts`). No puff hides what is above its dome's crown or below the base beyond its soft rim (`PUFF_FIT.rim`, half its radius), so a puff on a low dome is smaller than the dome's width would make it: sized by the width alone, the puffs of a thin layer hid an aircraft flying above every cloud. Of level 4 km lines in clear air for the AI just above the layer or just below a base, the puffs hide 2.8 % (22 % before), and 0.6 % over the campaign's thin layers of 90–400 m (34 %), where they agree with the AI on 81 % of the grazing lines and show 10 % of the opaque ones (82 % and 0.4 % before, when they hid everything near the layer). `CloudLayer` (`clouds.ts`) keeps its interface for both, and
 `worldRenderer.ts` calls `clouds.prepare(renderer, camera)` before the scene pass. The parts, each in its own file under
 `src/render/volumetric/`:
 
@@ -150,8 +150,9 @@ no shader a renderer builds reads anything of them, and its sky and haze are a42
   level lines 1–4 % more; the hiding places at hiding height as large (median within 4 %) with 10–20 % more volume above
   density 0.3; `densityAt` 1.24–1.32 times the cost, a line of sight about 1.25 times.
 * **The shape** (`cloudShape.ts`). `CloudMap` writes the AI's domes (`CloudField.bodiesInCell`) into a 512² half-float map
-  in the drifting frame, rebuilt when the camera has moved 3 km, over the frames that follow: at most 1.5 ms a frame (13 steps, 19 ms
-  in all on the M3 Max, into buffers made once), the old map in use until the new one is complete, on the same grid of texels, so
+  in the drifting frame, rebuilt when the camera has moved 3 km, over the frames that follow: about 1.5 ms a frame (the budget is
+  checked after each piece of work, and a step took up to 1.6 ms; 13 steps, 19 ms in all on the M3 Max, into buffers made once;
+  what a move makes is the AI's body lists of the cells the map newly covers, about 30 lists of 120–170 domes for 3 km), the old map in use until the new one is complete, on the same grid of texels, so
   nothing moves at the change; all at once only for the first map, a weather change or a jump of over 6 km (a cut, a seek). Its
   outermost ring of texels is empty, as the march reads it clamped to its edge. For each texel, the dome whose surface reaches highest there (outside every
   surface, the nearest; chosen by its whole column, a tall dome too thin at a texel to reach the surface left a slit between
@@ -176,17 +177,24 @@ no shader a renderer builds reads anything of them, and its sky and haze are a42
 * **The noise** (`cloudNoise.ts`): a 96³ Perlin–Worley volume (the overcast's cells and rolls, and a slow swell of the
   base) and a 32³ volume of three octaves of rounded cellular noise (1 - d², the bulges), bytes built in a worker
   (`cloudNoise.worker.ts`, about 0.7 s) while the loading screen waits (`whenReady`, `CloudLayer.pendingCount`). A worker
-  that fails (its error kept from the fatal-error card) or hasn't answered in 8 s is stopped and the noise built on the main
-  thread; a world disposed first stops it and builds nothing.
+  that fails (its error kept from the fatal-error card) or hasn't answered in 4 s is stopped and the noise built on the main
+  thread, behind the loading card: 4 s is shorter than every loading wait that waits for the clouds (a recovered flight's 6 s,
+  a flight's or replay's 12 s; `flightSession.recovery.test.ts`). A world disposed first stops it and builds nothing.
   `NOISE_STATS` holds their mean and spread (tested), so a push can be centred and given in metres.
 * **The march** (`cloudMarch.ts`): one ray per pixel of a target at 0.35 (High) or 0.4 (Ultra) of the canvas's
-  resolution, 72 steps, then, on a ray with band left and still more than 0.05 of the light, 24 coarse samples over the
+  resolution, 72 steps, then, on a ray with band left and still more than 0.05 of the light, 32 coarse samples over the
   rest, crowded toward where the steps ended (`TAIL_STEPS`; the first with cloud takes its light toward the sun for the
-  rest): a level ray through broken cloud spends its steps in the empty air inside the heaps' footprints, above and
-  between the domes, and read as clear past the opaque cloud beyond, whole distant clouds missing whose shadows lay on the
-  ground (of 2,700 level rays in the band at cover 0.55 on High, 19 % did; 2.0 % now, CPU twin). Not counting empty
-  steps, up to twice the budget, did better (0.9 %) but cost 2.8 ms more in the overcast; even samples, 0.5 ms and stepped
-  over the cloud just beyond. Fine detail out to 8 or 12 km (D-155; half the resolution and 96 or 128 steps cost up to 7.5 and
+  rest, and the cloud it finds begins a quarter of the sample's length in front of it: half put cloud over aircraft in clear
+  air, and halving back to where it begins did as well for 0.4 ms more in the overcast): a level
+  ray through broken cloud spends its steps in the empty air inside the heaps' footprints, above and between the domes,
+  and read as clear past the opaque cloud beyond, whole distant clouds missing whose shadows lay on the ground (of 2,700
+  level rays in the band at cover 0.55 on High, 19 % did without a tail). Over 2,400 sight lines of 1 to 8 km at each cover
+  (CPU twin of the march as it ships, targets at every kilometre, generated weather), the share of targets behind opaque
+  cloud (by the render's own density in 5 m steps) shown at over half their contrast is 0, 0.19, 0.28, 0.37 and 0.25 % at
+  covers 0.35, 0.55, 0.65, 0.75 and 0.9 (0.17, 0.41, 1.2, 1.1 and 0.9 % with 24 samples), and no target in
+  clear air loses a tenth (0.01–0.02 % did). 48 samples missed at most 0.02 % but cost 0.4 ms more in the overcast; 32 cost
+  0.06 ms. Crowding the samples more or less changed nothing that more samples didn't. Not counting empty steps, up to
+  twice the budget, cost 2.8 ms more in the overcast; even samples, 0.5 ms and stepped over the cloud just beyond. Fine detail out to 8 or 12 km (D-155; half the resolution and 96 or 128 steps cost up to 7.5 and
   10.7 ms in the overcast, and Ultra took 96 until its overcast cost more than the billboards it replaces). In the dev build `?cloudScale=&cloudSteps=&cloudDetail=&deckLight=` change them, to measure variants. The ray ignores the scene's depth: it runs from the camera
   through the cloud band to the clouds' far edge. Each sample is lit by the sun through the cloud toward it (six growing
   steps of the coarse density, which has the largest bulges but not the finer ones, the first 16 m so a bulge's flank sees
@@ -212,8 +220,8 @@ no shader a renderer builds reads anything of them, and its sky and haze are a42
   bulges (where they push the surface in, fully at 30 m) the sky and bounce light drop to 45 %, so the creases are soft
   grey-blue between bright bulges. Sky and bounce light count 0.75 (`AMBIENT`), the sun 4.2 times the phase. In linear high dynamic
   range. The sun's light is the light above the clouds (the overcast's dimming of the ground's sun is the clouds' own doing);
-  its colour and the sky's give the time of day. It writes premultiplied radiance and opacity, the opacity-weighted mean and spread of the distance
-  along the ray, and where the ray first met cloud. It also works out the shafts (below). Empty air costs one read of the second map, and a jump to the nearest
+  its colour and the sky's give the time of day. It writes premultiplied radiance and opacity, the opacity-weighted mean of the distance
+  along the ray, where the ray first met cloud and where the cloud ends. It also works out the shafts (below). Empty air costs one read of the second map, and a jump to the nearest
   cloud; under or over the overcast deck also no farther than where the ray could first meet the deck's lowest belly or
   highest roll, whose slope the gentle relief bounds (`SLAB_SLOPE`). Behind nearly opaque cloud the steps grow 1.5 times.
 * **The accumulation** (`cloudAccumulation.ts`). Each frame's march, jittered along the ray, is blended with the last frame's
@@ -225,12 +233,19 @@ no shader a renderer builds reads anything of them, and its sky and haze are a42
   full every frame); its distances are kept multiplied by the opacity, so the linear filter across a cloud's soft edge keeps
   the cloud's distance instead of pushing the sheets far behind it. It is drawn in the scene pass as three full-screen sheets,
   each a third of what is shown of the cloud, from where the ray first met cloud back over the opacity's mean depth past it (0.25,
-  0.8 and 1.7 times it, `SHEET_AT`; nearest at least 24 m away). From the mean and spread alone the nearest sheet could stand
-  hundreds of metres in front of the cloud, over an aircraft in clear air, and a third of the optical depth each left an aircraft
-  part-way in nearly hidden. Measured through the real shaders (`cloudDepth.dom.test.ts`, 33 lines, all three depth modes): in
-  clear air in front of a cloud every target shows whole, behind an opaque one none shows more than 0.05, and part-way in a
-  target shows within 0.11 on average of the render's own cloud (0.34 before), 0.21 of the AI's, whose shape differs. Three
-  sheets leave steps of a third: a fourth would cut the worst error to a quarter, for a fourth full-screen pass. The
+  0.8 and 1.7 times it, `SHEET_AT`; nearest at least 24 m away), and none past where the cloud ends: the far side of the sample
+  through which the light fell below 0.05, or of the last with cloud (the moments' second channel, which held the spread
+  when it was read). From the mean and spread alone the nearest sheet could stand hundreds of metres in front of the cloud,
+  over an aircraft in clear air; a third of the optical depth each left an aircraft part-way in nearly hidden; and the last
+  sheet could stand behind an aircraft just past an opaque cloud (0.36 of its contrast shown, the second review). Measured
+  through the real shaders (`cloudDepth.dom.test.ts`, 38 lines, all three depth modes): in clear air in front of a cloud
+  every target shows whole, behind an opaque one none shows more than 0.1, and part-way in a target shows within 0.11 on
+  average of the render's own cloud, 0.18 of the AI's, whose shape differs. Over the CPU twin's sight lines above,
+  |contrast - the render's own transmittance| is 0 in front of the cloud; part-way in, 0.10–0.15 on average, 0.43–0.56 at the
+  95th percentile and 0.68–0.93 at the 99th (0.11–0.16, 0.44–0.61 and 0.66–0.97 before); behind opaque cloud at most 0.011,
+  0.04 and 0.33 (0.031, 0.33 and 0.67). Three equal sheets bound nothing part-way in: a target just inside a dense face is
+  shown whole until the first sheet, which stands a quarter of the mean depth in. A fourth sheet (a fourth full-screen
+  pass) was not measured. The
   clear air in front fades the cloud once for the sight line, at its mean distance, in the measure the owner approved
   (`shownOpacity`: as when each of three sheets was faded by it; `cloudLook.test.ts` uses the same). Depth-tested
   against the opaque scene at full resolution, hazed at their own distance and faded by the clear air in front of them
@@ -239,12 +254,12 @@ no shader a renderer builds reads anything of them, and its sky and haze are a42
   picture: wires, struts and distant aircraft are cut out by the depth test at full resolution and pick up no cloud colour,
   and reprojection never has to guess what was behind an aircraft. An aircraft inside a cloud is covered by the sheets in front
   of it. Smoke, fire and tracers (`renderOrder` 20–22) are drawn after the sheets and dim themselves by `cloudVeil(distance)`,
-  the cloud's transmittance up to their own distance (its opacity spread evenly over twice the mean depth past its beginning), so smoke in front of a cloud is drawn over it and
+  the cloud's transmittance up to their own distance (its opacity spread evenly over twice the mean depth past its beginning, all of it by where the cloud ends), so smoke in front of a cloud is drawn over it and
   smoke behind fades by the cloud between. The spotting dot is drawn after the sheets too (`renderOrder` 19 while the volumetric
-  clouds draw, `cloudVeilState`; 3 with Low's sprites, which cover it; set when the dot is made as well as before each draw, since three sorts before any `onBeforeRender`) and its opacity is multiplied by `cloudVeil` at its
+  clouds draw, `cloudVeilState`; 3 with Low's sprites, which cover it; set when the dot is made as well as before each draw, since three sorts before any `onBeforeRender`, and then by the drawing renderer's own mark; only the world whose cloud the veil reads clears the state, so disposing another world leaves it) and its opacity is multiplied by `cloudVeil` at its
   distance, so a dot in front of a cloud stays whole and one behind or inside fades as the aircraft does.
 * **Parity with the AI** (`cloudShape.test.ts`): on the maps High and Ultra build (76 and 90 km), in the Quick Mission generator's
-  weather and wind (three seeds), along 1,438–4,513 sight lines per cover that graze and cross bodies, the two agree on whether an
+  weather and wind (three seeds), along 1,442–4,511 sight lines per cover that graze and cross bodies, the two agree on whether an
   aircraft is hidden (transmittance below `SIGHT_MIN_TRANSMITTANCE`) on 93.6/93.1 % (High/Ultra) at cover 0.35, 95.4/95.1 % at 0.55,
   90.6/90.4 % at 0.65, 98.2 % at 0.8 and 98.7 % at 0.9. Where they differ, the AI is the more often blinded: 71 lines against 21 at
   0.35, 264 against 68 at 0.65, on High. At 0.65 the deck is cells with gaps, and the AI's slab is even, so a long line that the

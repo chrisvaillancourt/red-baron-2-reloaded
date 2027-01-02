@@ -2239,7 +2239,13 @@ underneath; no shading could make it cumulus, and the sprites drawn over it did 
   clear points they agree with the AI on whether an aircraft is hidden 82 % of the time, and 10 % of the lines the AI finds opaque
   show the aircraft at more than half its contrast. The live game before this (a425434) managed 64 % and 24 % against its own AI's
   ellipsoids, with 1.7 times the puffs and 1.8 times the quad area. The rest is at the rims of small, flat clouds, which round soft
-  puffs can't follow without more overdraw.
+  puffs can't follow without more overdraw. No puff hides what is above its dome's crown or below the base beyond its soft rim:
+  sized by a dome's width alone, the puffs of a thin layer hid an aircraft flying above every cloud (the second review: a 103 m
+  layer at cover 0.3, contrast 0.005). Of level lines in clear air for the AI just above the layer or just below a base, they hide
+  2.8 % (22 % before) and 0.6 % over the campaign's thin layers of 90–400 m (34 %). The trade: over those thin layers the puffs
+  agree with the AI on 81 % of the grazing lines (82 % before) and show 10 % of the opaque ones (0.4 %, when they hid everything
+  near the layer). Smaller puffs (their hiding part 0.55 of the radius, not 0.5) hid 0.5 % of those lines but agreed on 81.5 % of
+  the Quick Mission layers' lines and showed 11.6 % of the opaque ones, past round one's limits (81.5 % and 11 %).
 - **Light:** sun through the cloud toward it with three octaves of multiple scattering; sunlight diffused through a heap seen facing
   the sun, 0.22/(1 + 0.11τ) weighted by (c⁺)⁴, so noon shading is untouched; a face turned from the sun takes the anti-sun sky.
   The view keeps the AI's extinction, so none of the light changes what is hidden.
@@ -2315,14 +2321,23 @@ top, where it jumped 0.08 before.
 - **The limit** set for this step: no cloud scene over 4.3 ms on High (the live game's fight view) and 6.5 on Ultra. The cumulus
   scenes meet it on High. The two overcast scenes can't with any clouds: the live game itself takes 6.2 and 6.6–6.9 ms there and
   812eae4's billboards 5.9 and 6.5, so they are held to no more than the billboards they replace on the same preset (5.6 and 5.0 now; on Ultra 6.9 against the billboards' 7.4).
-- **Seen to the end, and stood where it begins** (the first review's points 1 and 2). A ray with band and light left after
-  its 72 steps crosses the rest in 24 coarse samples crowded toward where they ended: level rays through broken cloud had
-  spent their steps in empty air inside the footprints and read as clear past opaque cloud, and whole distant clouds were
-  missing (19 % of level rays in the band at cover 0.55; 2.0 % now). Rejected: not counting empty steps, up to twice the
-  budget (0.9 %, but 2.8 ms more in the overcast); even tail samples (stepped over the cloud just beyond, 0.5 ms). The
-  three sheets stand from where the ray first met cloud, each with an equal share of what is shown, and the air fades the
-  cloud once per sight line in the approved measure (`shownOpacity`); a fourth sheet would cut the worst error for a target
-  part-way in from a third to a quarter, for a fourth full-screen pass (not taken). Measured in docs/world.md.
+- **Seen to the end, and stood where it begins** (the first two reviews' points 1 and 2). A ray with band and light left
+  after its 72 steps crosses the rest in 32 coarse samples crowded toward where they ended, the cloud each finds
+  beginning a quarter of its length in front of it: level rays through broken cloud had spent their steps in empty air inside the
+  footprints and read as clear past opaque cloud (19 % of level rays in the band at cover 0.55). With 24 samples the
+  tail still stepped over opaque clouds, and a cloud's beginning put half a long sample in front of it stood over aircraft
+  in clear air (the second review's four lines). Over 2,400 sight lines of 1 to 8 km per cover (CPU twin), targets
+  behind opaque cloud shown at over half their contrast: 0–0.37 % at covers 0.35–0.9 (0.17–1.2 % before); none in clear air
+  loses a tenth. 48 samples missed at most 0.02 %, but cost 0.4 ms more in the overcast, 32 cost 0.06 ms; crowding the
+  samples more or less did no better; halving back to where the cloud begins placed it as well as the quarter, for 0.46 ms
+  more in the overcast. Rejected: not counting empty steps, up to twice the budget (2.8 ms more in the
+  overcast); even tail samples (stepped over the cloud just beyond, 0.5 ms). The three sheets stand from where the ray
+  first met cloud, each with an equal share of what is shown, none past where the cloud ends (the moments' second channel,
+  once the unread spread); the air fades the cloud once per sight line in the approved measure (`shownOpacity`). They bound
+  no error part-way into a cloud: |contrast - the render's own transmittance| there is 0.10–0.15 on average, 0.43–0.56 at the
+  95th percentile and 0.68–0.93 at the 99th; behind opaque cloud at most 0.33 at the 99th (0.67 before the cloud's end was
+  kept). The earlier "within a third" was wrong: equal shares of opacity don't place the sheets at the right distances.
+  Measured in docs/world.md.
 - Rejected: half the canvas's resolution on High (5.0, 4.8 and 7.5 ms among cumulus, over broken cloud and in the overcast); Ultra
   only (it would leave High players the billboards for a look judged superb, where a lower march resolution keeps it, see the
   pictures); reading the deck's tears only near its base as the saving (exact, kept, but no measurable gain).
