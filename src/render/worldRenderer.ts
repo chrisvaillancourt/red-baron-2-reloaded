@@ -382,11 +382,13 @@ export class WorldRendererImpl implements WorldRenderer {
 
   /**
    * Whether loading screens build pipelines in parallel (pipelineWarmup.ts): on WebGPU, but not on a phone. The owner's
-   * iPhone failed to finish loading that way twice in five tries, and it saved two seconds of 37 (D-156).
+   * iPhone failed to finish loading that way twice in five tries, and it hardly loaded faster (D-156). Decided at the
+   * first drawing and kept: a tablet that gains a trackpad while loading must not change ways halfway.
    */
   private get inParallel(): boolean {
-    return this.backend === 'webgpu' && !isPhone();
+    return (this.parallel ??= this.backend === 'webgpu' && !isPhone());
   }
+  private parallel: boolean | null = null;
 
   /**
    * A warm-up drawing (pipelineWarmup.ts) where pipelines are built in parallel; null when it drew as usual. The fallback draws as before:

@@ -124,38 +124,62 @@ describe('prewarm', () => {
 });
 
 describe('on a phone', () => {
-  // In parallel, the owner's iPhone failed to finish loading twice in five tries, and gained two seconds of 37 (D-156).
+  // In parallel, the owner's iPhone failed to finish loading twice in five tries, and hardly loaded faster (D-156).
   const phone = (pointer: 'coarse' | 'fine') => {
     vi.stubGlobal('navigator', { maxTouchPoints: 5 });
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === `(pointer: ${pointer})` }));
   };
-  const load = async (pointer: 'coarse' | 'fine') => {
+  const load = async (pointer: 'coarse' | 'fine', flipTo?: 'coarse' | 'fine') => {
     phone(pointer);
     const rig = warmupRig();
-    const compiled = vi.fn(() => Promise.resolve());
+    let askedBefore = -1;
+    const compiled = vi.fn(() => ((askedBefore = rig.draws.length), Promise.resolve()));
+    let idle = false;
+    const ground = rig.mesh('ground');
+    const painted = {
+      get idle() {
+        return idle;
+      },
+      update: () => (rig.draw(ground), (idle = true)),
+      reset: () => (idle = false),
+    };
+    rig.inside.terrainMaterial = { painted };
     Object.assign(rig.inside.output as object, { compile: compiled });
     Object.assign(rig.inside, { drawEnvironment: () => rig.draw(rig.mesh('sky')) });
     (rig.inside.renderEnvironment as () => void).call(rig.world);
     const ready = rig.world.whenReady();
+    rig.inside.lastCamera = rig.camera;
     rig.world.render(rig.camera); // the loading screen's own frames
     await ready;
+    if (flipTo) phone(flipTo);
+    const loadingDraws = rig.draws.length;
     await rig.world.prewarm(rig.camera);
-    return { asked: rig.asked.map((a) => a.replace(/renderPipeline_(\w+?)_.*/, '$1')), draws: rig.draws, compiled };
+    return {
+      asked: rig.asked.map((a) => a.replace(/renderPipeline_(\w+?)_.*/, '$1')),
+      draws: rig.draws,
+      compiled,
+      compiledFirst: askedBefore === loadingDraws,
+    };
   };
   afterEach(() => vi.unstubAllGlobals());
 
   it('the loading screen builds its pipelines the blocking way, after compiling the scene pass, and draws whole', async () => {
-    const { asked, draws, compiled } = await load('coarse');
-    expect(asked.length).toBeGreaterThan(1);
-    expect(asked.filter((a) => a.startsWith('async'))).toEqual([]);
+    const { asked, draws, compiled, compiledFirst } = await load('coarse');
+    expect([...asked].sort()).toEqual(['blocking:canvas', 'blocking:ground', 'blocking:sky']);
     expect(compiled).toHaveBeenCalledTimes(1);
+    expect(compiledFirst).toBe(true);
     expect(draws).toContain('canvas');
   });
 
   it('a computer with a touch screen still builds them in parallel', async () => {
     const { asked, compiled } = await load('fine');
-    expect(asked.filter((a) => a.startsWith('async')).length).toBeGreaterThan(0);
+    expect([...asked].sort()).toEqual(['async:canvas', 'async:ground', 'async:sky']);
     expect(compiled).not.toHaveBeenCalled();
+  });
+
+  it('keeps the way it began when the main pointer changes while loading (a tablet and its trackpad)', async () => {
+    expect((await load('coarse', 'fine')).compiled).toHaveBeenCalledTimes(1);
+    expect((await load('fine', 'coarse')).compiled).not.toHaveBeenCalled();
   });
 });
 
