@@ -177,6 +177,19 @@ export class CloudAccumulation {
     this.reset = true;
   }
 
+  /**
+   * No cloud this frame (clear weather): the veil and the shafts go back to "no cloud", and the history starts afresh
+   * when cloud returns. Left pointing at the last result, an invisible cloud hid smoke, tracers and dots.
+   */
+  deactivate(): void {
+    this.reset = true;
+    if (!cloudVeilState.active) return;
+    cloudVeilState.active = false;
+    veilColor.value = NO_CLOUD;
+    veilMoments.value = NO_MOMENTS;
+    clearHazeShafts();
+  }
+
   /** After the march: blend into the history and point the slices and the veil at the result. */
   resolve(renderer: WebGPURenderer, camera: Camera, driftDelta: Vector3): void {
     const src = this.history[0];

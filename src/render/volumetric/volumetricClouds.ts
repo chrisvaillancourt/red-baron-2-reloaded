@@ -20,7 +20,7 @@ import {
 } from 'three';
 import { QuadMesh, type Node, type NodeMaterial, type WebGPURenderer } from 'three/webgpu';
 import type { Weather } from '../../core/types';
-import { CloudField, cloudDrift } from '../../world/clouds';
+import { CloudField } from '../../world/clouds';
 import type { QualityPreset } from '../quality';
 import type { SkyParams } from '../sky';
 import { CloudAccumulation } from './cloudAccumulation';
@@ -139,6 +139,8 @@ export class VolumetricClouds {
   private field: CloudField;
   private weather: Weather;
   private frame = 0;
+  /** Last frame's mission time, to see the clouds' own time jump (a replay seek). */
+  private prevTime = NaN;
   private readonly drift = new Vector3();
   private readonly prevDrift = new Vector3();
   private readonly prevCam = new Vector3(1e9, 0, 0);
@@ -231,10 +233,17 @@ export class VolumetricClouds {
     const w = this.weather;
     const clear = this.field.clear;
     this.group.visible = !clear;
-    if (clear) return;
+    if (clear) {
+      // Nothing to veil or shade: not the last cloud's result.
+      this.acc.deactivate();
+      return;
+    }
     const u = this.u;
-    const d = cloudDrift(w, time);
-    this.drift.set(d.x, 0, d.z);
+    // The clouds' own time jumped (a replay seek, either way): last frame's cloud is not this time's. A pause or photo
+    // mode holds the time; a frame is well under a second even in a fast replay.
+    if (!(Math.abs(time - this.prevTime) < 1)) this.acc.invalidate();
+    this.prevTime = time;
+    const d = this.drift.set(w.wind[0] * time, 0, w.wind[2] * time);
     const cam = camera.getWorldPosition(this.tmp);
     // A camera cut: start the history afresh.
     const moved = cam.distanceTo(this.prevCam);
