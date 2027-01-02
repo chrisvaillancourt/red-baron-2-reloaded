@@ -424,8 +424,7 @@ try {
         : `programs linked while loading: ${c.loading.length} (the fallback's can't be told apart)`,
     );
     console.log(`shaders compiled after loading: ${c.shaders.length ? c.shaders.join(', ') : 'none'}`);
-    if (c.asyncShaders.length)
-      console.log(`pipelines made in the background after loading, which no frame waits for: ${c.asyncShaders.join(', ')}`);
+    if (c.asyncShaders.length) console.log(`pipelines made in parallel after loading: ${c.asyncShaders.join(', ')}`);
     if (o.update) {
       const over = (n) => Math.ceil(n * 1.05);
       LIMITS.counts[o.graphics] = Object.fromEntries(
@@ -440,6 +439,9 @@ try {
     const slow = c.backend === 'webgpu' ? judgeLoading(c.loading, LIMITS.loadingBlocking) : null;
     if (slow) failures.push(slow);
     if (c.shaders.length) failures.push(`${c.shaders.length} shaders compiled after loading: ${c.shaders.join(', ')}`);
+    // Made in parallel, but in flight: what needs it is left out of the frames until it is built.
+    if (c.asyncShaders.length)
+      failures.push(`${c.asyncShaders.length} pipelines made in parallel after loading: ${c.asyncShaders.join(', ')}`);
   }
   if (o.json) {
     mkdirSync(dirname(resolve(o.json)), { recursive: true });
