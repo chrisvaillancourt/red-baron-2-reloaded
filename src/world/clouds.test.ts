@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Weather } from '../core/types';
-import { CLOUD_CELL, CloudField, cloudBodiesInCell } from './clouds';
+import { CLOUD_CELL, CloudField, bodyDensity, cloudBodiesInCell } from './clouds';
 import { sunDirectionFor } from './sun';
 
 const CUMULUS: Weather = { cloudCover: 0.5, cloudBaseM: 1500, cloudTopM: 2300, wind: [4, 0, -2], visibilityM: 25_000, turbulence: 0.2 };
@@ -88,6 +88,61 @@ describe('cloud field', () => {
         }
     expect(heaps).toBeGreaterThan(10);
     expect(puffs).toBeGreaterThan(0);
+  });
+
+  it('keeps a lower cloud whole where a higher base overlaps it', () => {
+    // Each body's base fades over BASE_RAMP_M. Where a second body's fade begins inside the first, a climb of 20 cm
+    // once swapped the first body's density for the second's faded one: 0.84 to 0.003.
+    const w: Weather = { cloudCover: 0.55, cloudBaseM: 1710, cloudTopM: 3014, wind: [4, 0, -1], visibilityM: 30_000, turbulence: 0.15 };
+    const f = new CloudField(w);
+    const bodies = [];
+    for (let ix = -8; ix < 8; ix++) for (let iz = -8; iz < 8; iz++) bodies.push(...f.bodiesInCell(ix, iz));
+    let pairs = 0;
+    let worst = { jump: 0, sight: 0 };
+    for (const low of bodies)
+      for (const high of bodies) {
+        if (high.floor - low.floor < 13 || Math.hypot(high.cx - low.cx, high.cz - low.cz) > low.reach + high.reach) continue;
+        // Just under where the higher body's fade starts to count.
+        const y = high.floor - 15;
+        for (let x = Math.max(low.cx - low.reach, high.cx - high.reach); x < Math.min(low.cx + low.reach, high.cx + high.reach); x += 50)
+          for (
+            let z = Math.max(low.cz - low.reach, high.cz - high.reach);
+            z < Math.min(low.cz + low.reach, high.cz + high.reach);
+            z += 50
+          ) {
+            const below = f.densityAt(x, y - 0.1, z, 0);
+            if (below < 0.4 || bodyDensity(high, x, y + 0.1, z) <= 0) continue;
+            pairs++;
+            const jump = below - f.densityAt(x, y + 0.1, z, 0);
+            const sight =
+              f.transmittance(x - 100, y + 0.1, z, x + 100, y + 0.1, z, 0) - f.transmittance(x - 100, y - 0.1, z, x + 100, y - 0.1, z, 0);
+            worst = { jump: Math.max(worst.jump, jump), sight: Math.max(worst.sight, sight) };
+          }
+      }
+    expect(pairs).toBeGreaterThan(20);
+    expect(worst.jump).toBeLessThan(0.02);
+    expect(worst.sight).toBeLessThan(0.02);
+  });
+
+  it('reads every crown it builds, in the thinnest layers the weather makes', () => {
+    // The seasonal weather (campaign/weather.ts) makes layers from 90 m thick. A dome is drawn to its crown on every preset, so
+    // the AI must see cloud up there too: once the heaps of a 90 m layer reached 70 m above where its density stopped.
+    for (const cloudCover of [0.1, 0.2, 0.3])
+      for (const thick of [90, 150, 250]) {
+        const w: Weather = { cloudCover, cloudBaseM: 1500, cloudTopM: 1500 + thick, wind: [0, 0, 0], visibilityM: 30_000, turbulence: 0 };
+        const f = new CloudField(w);
+        let domes = 0;
+        for (let ix = -6; ix < 6; ix++)
+          for (let iz = -6; iz < 6; iz++)
+            for (const b of f.bodiesInCell(ix, iz)) {
+              expect(b.crown).toBeLessThanOrEqual(f.band().hi);
+              for (const d of b.domes) {
+                domes++;
+                expect(f.densityAt(d.x, b.floor + 0.9 * d.h, d.z, 0), ` m layer`).toBeGreaterThan(0);
+              }
+            }
+        expect(domes).toBeGreaterThan(20);
+      }
   });
 
   it('cell size matches the renderer grid', () => {

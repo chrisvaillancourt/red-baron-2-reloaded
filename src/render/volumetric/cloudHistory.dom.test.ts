@@ -11,7 +11,7 @@ import { atmosphereFor } from '../atmosphere';
 import { advanceNodeFrame, createGpuRenderer } from '../gpuRenderer';
 import { applyHazeAlong, hazeAirMie, hazeAirRayleigh, hazeDensity, hazeShafts } from '../haze';
 import { QUALITY } from '../quality';
-import { volumetricShaders } from '../volumetricShaders';
+import { forgetVolumetricShaders, markVolumetricShaders } from '../volumetricShaders';
 import { cloudVeil, cloudVeilState } from './cloudAccumulation';
 import { VolumetricClouds } from './volumetricClouds';
 
@@ -25,7 +25,7 @@ async function world(size: number) {
   canvas.width = canvas.height = size;
   const r = await createGpuRenderer(canvas, { backend: 'webgl', antialias: false });
   r.setSize(size, size, false);
-  volumetricShaders.on = true;
+  markVolumetricShaders(r, true);
   const v = new VolumetricClouds(q, q.volumetricClouds!, w, applyHazeAlong, null, null);
   v.setWeather(w, atm.sunDirection, sun, atm.sky, new Vector3(0.2, 0.2, 0.2));
   hazeAirRayleigh.value = atm.airRayleigh;
@@ -41,7 +41,7 @@ async function world(size: number) {
   const done = async () => {
     v.dispose();
     await r.dispose();
-    volumetricShaders.on = false;
+    forgetVolumetricShaders(r);
   };
   return { r, v, acc, opacity, done };
 }

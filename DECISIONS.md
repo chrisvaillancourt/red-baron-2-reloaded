@@ -2233,7 +2233,11 @@ underneath; no shading could make it cumulus, and the sprites drawn over it did 
   cloud took 42 hits instead of 67, with no other difference.
 - **Drawn from the same domes on every preset.** On High and Ultra the render marches the domes (`src/render/volumetric/`, D-155),
   displaced in metres by centred rounded-cellular bulges sized to keep sight-line agreement with the AI at 95 % or more (95.4, 95.5
-  and 98.3 % at cover 0.35, 0.55 and 0.9). The billboards round the same domes, a few puffs per dome (`clouds.test.ts`).
+  and 98.3 % at cover 0.35, 0.55 and 0.9). The billboards cover the same domes (`puffsOf`, `clouds.test.ts`): along sight lines between
+  clear points they agree with the AI on whether an aircraft is hidden 82 % of the time, and 10 % of the lines the AI finds opaque
+  show the aircraft at more than half its contrast. The live game before this (a425434) managed 64 % and 24 % against its own AI's
+  ellipsoids, with 1.7 times the puffs and 1.8 times the quad area. The rest is at the rims of small, flat clouds, which round soft
+  puffs can't follow without more overdraw.
 - **Light:** sun through the cloud toward it with three octaves of multiple scattering; sunlight diffused through a heap seen facing
   the sun, 0.22/(1 + 0.11τ) weighted by (c⁺)⁴, so noon shading is untouched; a face turned from the sun takes the anti-sun sky.
   The view keeps the AI's extinction, so none of the light changes what is hidden.
@@ -2244,8 +2248,19 @@ underneath; no shading could make it cumulus, and the sprites drawn over it did 
 - **Distant clouds fade into the sky by the clear air:** the slices' opacity is multiplied by the sky dome's own Preetham Rayleigh
   and Mie transmittance (scale heights 8.4 and 1.25 km, ×`AIR_GAIN` 2.4, by eye). Rejected: thicker weather haze aloft (it would
   change the ground and horizon that match the live game); the sky computed in the slice shader (more arithmetic, no better).
-- **Overcast** is the AI's stratus slab shaped into a stratocumulus deck: a gentle roll (220 and 380 m a spread), dense cells hanging
+- **Overcast** is the AI's stratus slab shaped into a stratocumulus deck: a gentle roll (220 and 380 m per unit of the centred
+  roll noise, about 29 and 51 m a spread of it), dense cells hanging
   up to 110 m lower, a torn base, and a band that holds the whole deck, which removed the draped folds and polished sheets.
+- **What it changes in play**, measured after the base fix (cad0000 against a425434, `ab.mjs`): the Quick Mission survey
+  (24 reps) killed or captured the player 36.4 % (31.6–41.5) against 35.3 % (30.5–40.3), collisions 6.4 against 6.9 a hundred
+  missions; fairness (48 reps) put the player down 22.9 % (13.3–36.5) against 18.8 % (10.2–31.9); both within noise. The
+  wounded pilot hiding in cloud (`cloudEscape.realsim.test.ts`) still took 42 hits, none in cloud and none unseen. **Where Quick
+  Missions start** moves with the shape, since the generator keeps a head-on start and a bombing run in clear sight
+  (`quickMission.ts`): over 96 seeds, 6 default dogfights and 16 DH.4 bombing runs at cover 0.5 start elsewhere than at a425434
+  (seed 8930's fight from (973, -9369) to (369, -11256); seed 5524's target from (10080, -6202) to (8733, -9067)), the same each
+  time for a seed. The briefing is written from the built mission, so it matches; campaign missions don't use cloud sight when
+  generated. **Replays recorded before this** play the recorded flight among the new cloud shapes: a pilot who hid in a cloud may
+  be drawn beside one.
 
 Consequences: the AI and the player see the same clouds on every preset; the veil and the shafts read the stored opacity; `AIR_GAIN`
 and the deck's light (`DECK_LIGHT` 2.2) is tuned against the live game. The `overcast` scene's mean luminance was 0.156 (0.12
@@ -2267,9 +2282,16 @@ top, where it jumped 0.08 before.
 - **The white-out inside a cloud** (the fog thickened by the AI's density at the camera) applies only with the billboards
   (`inCloudWhiteOut`): the march draws the cloud round the camera, and the fog painted what the cloud hides a pale colour
   it did not have, in hard-edged patches where the march's cloud was thinner than the AI's (`sky-far-dot-cloud`).
-- **Without them no shader reads anything of them.** The veil over effects and the spotting dot (`cloudVeil`) and the shafts in the
-  haze (`hazeColorToward`) are left out when the shader is built, not skipped at run time (`volumetricShaders.ts`, set by the world
-  before it builds anything; `volumetricShaders.test.ts` checks that the built nodes sample no texture). The deck's shade on the haze
+- **Without them no shader reads anything of them, and the sky and haze are a425434's.** The veil over effects and the spotting dot
+  (`cloudVeil`), the haze's shafts, thinning with height and glow toward the sun, its mix on display values (the tone map twice
+  and its inverse once in every hazed shader, where a425434 had three pows) and the high thin cloud (three fbm in the sky) are left
+  out when the shader is built, not skipped at run time. The choice belongs to the renderer that builds the material
+  (`volumetricShaders.ts`: the world marks its renderer before it builds anything and forgets it when disposed, and `byClouds`
+  takes its branch at build time), so a High renderer that a recovery starts late can't put the reads into a Low renderer's new
+  materials, nor the reverse. The haze's values are a425434's too: its density is `scene.fog`'s, the white-out inside a billboard
+  cloud included. `volumetricShaders.dom.test.ts` checks the built shaders and `worldRendererShared.dom.test.ts` the values;
+  on Medium, `pnpm compare:builds` against a425434 draws the `clear` scene to the same pixel (0 changed), and in eight scenes with
+  cloud in view only the clouds and their shadows on the ground differ. Low, Medium and phones so change only in the clouds' shapes. The deck's shade on the haze
   under an overcast applies only with them (`atmosphereFor` `deckShade`), so the billboard presets keep the live game's haze.
 - **Cost** (headless Chrome, M3 Max, 2268×1290, median ms a drawing of nine bursts of 24, builds alternated in one job, two rounds):
   High, two runs each. "Half" is the merged march (0.5 of the canvas, 96 steps); "now" is 0.35 and 72 steps.
@@ -2285,7 +2307,9 @@ top, where it jumped 0.08 before.
   Ultra with the merged march (0.5, 128 steps) took 5.6, 5.7, 4.3, 10.7 and 7.7 ms, and 812eae4's billboards on Ultra 3.5, 4.3,
   2.9, 7.3 and 7.9; Ultra at 0.4 and 96 steps took 4.75, 4.98, 3.70, 7.63 and 6.34 (one run), where the live game takes 4.58, 5.00, 4.82, 7.19
   and 7.60; its overcast was 0.3 ms over the billboards' 7.37, so Ultra now takes 72 steps, as High does. Measured again after the light inside a cloud (two jobs, builds alternated, two runs each): High 3.93/3.92, 4.02/4.10, 3.27/3.20, 5.59/5.59 and 4.95/4.97 ms, against 3e7ede5's 3.94/3.91, 3.95/4.05, 3.25/3.32, 5.56/5.57 and 4.97/5.00 in the same job (the march's own density read at the camera once a pixel had cost 0.1 ms in the overcast, so the AI's density, once a frame, gives the camera's place in cloud); Ultra with 72 steps 4.66/4.68, 4.77/4.78, 3.54/3.55, 6.93/6.88 and 6.51/6.47, where 96 steps took 4.77/4.77, 5.21/5.00, 3.72/3.78, 8.15/7.70 and 6.77/6.53 and the billboards on Ultra 3.54/3.56, 4.29/4.31, 2.94/2.93, 7.42/7.47 and 8.02/7.99: the overcast is now under the billboards' cost. A one-pixel march (a broken knob) cost 2.8, 3.0, 2.5, 3.7 and 3.5: the
-  rest of the scene.
+  rest of the scene. On the WebGL 2 fallback (High, the same machine and size, two rounds), without the new clouds and
+  with them: among cumulus 3.5 and 4.7 ms, broken cloud 4.0 and 4.8, above broken cloud 3.4 and 4.3, overcast 5.9 and 6.1, inside
+  the overcast 6.1 and 5.7.
 - **The limit** set for this step: no cloud scene over 4.3 ms on High (the live game's fight view) and 6.5 on Ultra. The cumulus
   scenes meet it on High. The two overcast scenes can't with any clouds: the live game itself takes 6.2 and 6.6–6.9 ms there and
   812eae4's billboards 5.9 and 6.5, so they are held to no more than the billboards they replace on the same preset (5.6 and 5.0 now; on Ultra 6.9 against the billboards' 7.4).

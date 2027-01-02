@@ -74,6 +74,12 @@ export const DOME_GAIN = 1.65;
 /** Thickness of the soft layer at the flat base (m): density rises from 0 to full over it. */
 export const BASE_RAMP_M = 30;
 
+/**
+ * How far above the weather's cloud top the crowns may rise (m), and the AI reads cloud: one limit for both, so no drawn
+ * crown hides nobody. Thin layers (the seasonal weather makes them from 90 m) have heaps taller than the layer.
+ */
+export const CROWN_OVER_TOP_M = 100;
+
 function bodyDomes(
   ix: number,
   iz: number,
@@ -131,7 +137,8 @@ export function cloudBodiesInCell(w: Weather, ix: number, iz: number): CloudBody
     // One condensation level for the whole sky, within a few tens of metres.
     const floor = w.cloudBaseM - 20 + (cloudHash(ix, iz, 80 + c) - 0.5) * 30;
     const height = Math.max(80, top - floor);
-    const domes = bodyDomes(ix, iz, c, cx, cz, rx * 0.75, rz * 0.75, height, Math.max(height, w.cloudTopM - floor));
+    const ceiling = Math.min(Math.max(height, w.cloudTopM - floor), w.cloudTopM + CROWN_OVER_TOP_M - floor);
+    const domes = bodyDomes(ix, iz, c, cx, cz, rx * 0.75, rz * 0.75, height, ceiling);
     let reach = 0;
     let crown = 0;
     for (const d of domes) {
@@ -195,7 +202,7 @@ export class CloudField {
   /** Altitude band (m) outside which density is always 0. */
   band(): { lo: number; hi: number } {
     const w = this.weather;
-    return { lo: w.cloudBaseM - 110, hi: w.cloudTopM + 100 };
+    return { lo: w.cloudBaseM - 110, hi: w.cloudTopM + CROWN_OVER_TOP_M };
   }
 
   /** 0..1 cloud density at a world position at mission time t. */
@@ -204,13 +211,12 @@ export class CloudField {
     if (w.cloudCover > 0.6 && y > w.cloudBaseM + 40 && y < w.cloudBaseM + (w.cloudTopM - w.cloudBaseM) * 0.6) {
       return Math.min(1, (w.cloudCover - 0.6) * 3);
     }
-    if (w.cloudCover <= 0.02 || y < w.cloudBaseM - 50 || y > w.cloudTopM + 100) return 0;
+    if (w.cloudCover <= 0.02 || y < w.cloudBaseM - 50 || y > w.cloudTopM + CROWN_OVER_TOP_M) return 0;
     const lx = x - w.wind[0] * t;
     const lz = z - w.wind[2] * t;
     const ix = Math.floor(lx / CLOUD_CELL);
     const iz = Math.floor(lz / CLOUD_CELL);
     let best = 0;
-    let ramp = 0;
     for (let i = -1; i <= 1; i++)
       for (let j = -1; j <= 1; j++)
         for (const c of this.bodiesInCell(ix + i, iz + j)) {
@@ -219,13 +225,12 @@ export class CloudField {
           const dx = lx - c.cx;
           const dz = lz - c.cz;
           if (dx * dx + dz * dz > c.reach * c.reach) continue;
-          const e = bodyDensity(c, lx, y, lz);
-          if (e > best) {
-            best = e;
-            ramp = Math.min(1, (y - c.floor) / BASE_RAMP_M + 0.5);
-          }
+          // Each body's own base fade before the greatest is taken: where a higher base overlaps a lower cloud, the
+          // higher body's faded density must not replace the lower one's.
+          const d = Math.min(1, bodyDensity(c, lx, y, lz) * DOME_GAIN) * Math.min(1, (y - c.floor) / BASE_RAMP_M + 0.5);
+          if (d > best) best = d;
         }
-    return Math.min(1, best * DOME_GAIN) * ramp;
+    return best;
   }
 
   /**

@@ -28,7 +28,7 @@ import { atmosphereFor } from '../atmosphere';
 import { advanceNodeFrame, createGpuRenderer, depthModeOf } from '../gpuRenderer';
 import { applyHazeAlong, hazeAirMie, hazeAirRayleigh, hazeDensity } from '../haze';
 import { QUALITY } from '../quality';
-import { volumetricShaders } from '../volumetricShaders';
+import { forgetVolumetricShaders, markVolumetricShaders } from '../volumetricShaders';
 import { CloudMap, densityCpu, OPAQUE_PATH_M } from './cloudShape';
 import { VolumetricClouds } from './volumetricClouds';
 
@@ -118,7 +118,7 @@ async function measure(backend: 'webgl' | 'webgpu') {
   const plane = new Mesh(new PlaneGeometry(40, 40), white);
   plane.frustumCulled = false;
   scene.add(plane);
-  volumetricShaders.on = true;
+  markVolumetricShaders(r, true);
   const v = new VolumetricClouds(q, q.volumetricClouds!, w, applyHazeAlong, null, null);
   scene.add(v.group);
   v.setWeather(w, atm.sunDirection, new Vector3(...atm.sunColor).multiplyScalar(atm.sunIntensity), atm.sky, new Vector3(0.2, 0.2, 0.2));
@@ -184,7 +184,7 @@ async function measure(backend: 'webgl' | 'webgpu') {
     white.dispose();
     black.dispose();
     await r.dispose();
-    volumetricShaders.on = false;
+    forgetVolumetricShaders(r);
   }
 }
 

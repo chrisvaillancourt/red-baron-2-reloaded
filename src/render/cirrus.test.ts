@@ -19,7 +19,7 @@ describe('high thin cloud', () => {
   it('comes on some days and not others, and is hidden by a solid overcast', () => {
     const days = Array.from(
       { length: 60 },
-      (_, i) => `1917-${String(1 + (i % 12)).padStart(2, '0')}-${String(1 + i / 12 + (i % 7)).padStart(2, '0')}`,
+      (_, i) => `1917-${String(1 + (i % 12)).padStart(2, '0')}-${String(1 + Math.floor(i / 12) + (i % 7)).padStart(2, '0')}`,
     );
     const withCirrus = days.filter((d) => cirrusFor(d, w(0.3)).cirrus > 0).length;
     const withAlto = days.filter((d) => cirrusFor(d, w(0.3)).altocumulus > 0).length;

@@ -55,7 +55,7 @@ import type { QualityPreset } from './quality';
 
 type F = Node<'float'>;
 
-interface Puff {
+export interface Puff {
   x: number;
   y: number;
   z: number;
@@ -66,6 +66,63 @@ interface Puff {
 
 interface Cloud extends CloudBody {
   puffs: Puff[];
+}
+
+/**
+ * Where the billboard puffs of one cumulus body stand (drifting frame). What the AI can't see through must look like
+ * cloud, and the clear air round it must not (`clouds.test.ts` checks both along sight lines). Each dome is covered
+ * across its side view where the AI's sight is blocked: where its e = 1 - ρ²/r² - s⁴/h⁴ exceeds `PUFF_FIT.edge` (on a dome
+ * of 300 m radius, about where a level line through it is just hidden), as wide as the dome is there and up to
+ * its crown. A tall turret gets its puffs stacked, a wide low dome a ring round a middle puff, and the lowest row is the
+ * flat, darker base. A puff hides an aircraft (opacity 0.7) only within about half its radius, inside its soft rim, so
+ * it is sized to cover its share of the side view within `PUFF_FIT.hide` of its radius, the lowest of several rows
+ * `PUFF_FIT.base` times as large, since a cloud hides most near its base. As many puffs as the old heap
+ * had, shared among the domes by the size of their side view, at most four a dome (five for a lone dome).
+ */
+export const PUFF_FIT = { edge: 0.3, cover: 0.8, hide: 0.47, ring: 0.25, ringWide: 0.65, base: 1.15, most: 4 } as const;
+
+export function puffsOf(body: CloudBody): Puff[] {
+  const { ix, iz, c, size, floor, crown, domes } = body;
+  const puffs: Puff[] = [];
+  // The old heap's puffs on its domes and under its five largest.
+  const count = Math.round(8 + 22 * Math.min(1, size / 1600)) + Math.min(5, domes.length);
+  const heapH = Math.max(1, crown - floor);
+  let side = 0;
+  for (const d of domes) side += d.r * d.h;
+  const most = domes.length === 1 ? PUFF_FIT.most + 1 : PUFF_FIT.most;
+  domes.forEach((d, k) => {
+    const n = Math.max(1, Math.min(most, Math.round((count * d.r * d.h) / side)));
+    // The side view where the AI's sight is blocked: as wide as the dome at e = edge, and as tall.
+    const wide = 2 * d.r * Math.sqrt(1 - PUFF_FIT.edge);
+    const tall = d.h * Math.sqrt(Math.sqrt(1 - PUFF_FIT.edge));
+    const rows = Math.max(1, Math.min(n, Math.round(Math.sqrt((n * tall) / wide))));
+    let p = 0;
+    for (let row = 0; row < rows; row++) {
+      const cols = Math.floor(n / rows) + (row < n % rows ? 1 : 0);
+      const cellH = tall / rows;
+      const fit = PUFF_FIT.cover * (row === 0 && rows > 1 ? PUFF_FIT.base : 1);
+      const r0 = (0.5 * Math.hypot(wide / cols, cellH) * fit) / PUFF_FIT.hide;
+      for (let q = 0; q < cols; q++, p++) {
+        const h = (j: number) => hash(ix * 31 + c, iz * 17 + k * 5 + p, j);
+        const r = r0 * (0.92 + 0.16 * h(83));
+        // Round the dome's axis: a ring of three or more round a middle puff on a wide dome.
+        const middle = cols >= 4 && q === 0;
+        const rr = cols === 1 || middle ? 0 : (cols >= 4 ? PUFF_FIT.ringWide : PUFF_FIT.ring) * d.r;
+        const a = h(81) * Math.PI * 2 + (q * Math.PI * 2) / cols;
+        const hy = Math.max(cellH * (row + 0.5), r * 0.3);
+        puffs.push({
+          x: d.x + Math.cos(a) * rr,
+          y: floor + hy,
+          z: d.z + Math.sin(a) * rr,
+          r,
+          // The lowest row is the flat, darker base.
+          shade: Math.max(0, Math.min(1, (hy + (row === 0 ? -0.5 : 0.5) * r) / heapH)),
+          seed: hash(p, c * 31 + k, 84),
+        });
+      }
+    }
+  });
+  return puffs;
 }
 
 /**
@@ -95,17 +152,18 @@ function createPuffMaterial(windOffset: Vector3, far: number): CloudMaterial {
   const shade = attribute<'vec2'>('iShade', 'vec2');
   const mat = new MeshBasicNodeMaterial({ name: 'CloudPuffs', transparent: true, depthWrite: false, blending: NormalBlending, fog: false });
 
-  // Vertex stage: the quad faces the camera, 1.25 radii across; fade and distance are per puff.
+  // Vertex stage: the quad faces the camera, two radii across (nothing shows beyond one radius); fade and distance are
+  // per puff.
   const center = puff.xyz.add(u.uWindOffset);
   const r = puff.w;
-  mat.positionNode = billboardLocal(center, positionGeometry.xy.mul(r).mul(1.25));
+  mat.positionNode = billboardLocal(center, positionGeometry.xy.mul(r));
   const dist = varying(length(center.sub(cameraPosition)), 'vPuffDist');
   // Fade when the camera gets close or inside.
   const fade = varying(smoothstep(r.mul(0.6), r.mul(2.2), length(center.sub(cameraPosition))), 'vPuffFade');
   const worldCenter = varying(center, 'vPuffCenter');
 
   const out = Fn(() => {
-    const uv = positionGeometry.xy.mul(1.25).toVar();
+    const uv = positionGeometry.xy.toVar();
     const r2 = dot(uv, uv).toVar();
     Discard(r2.greaterThan(1));
     // A dense core with a soft, irregular rim reads as water vapour rather than a Gaussian smoke sprite. The
@@ -305,41 +363,7 @@ export class CloudLayer {
     let list = this.cells.get(key);
     if (list) return list;
     list = [];
-    for (const body of this.field.bodiesInCell(ix, iz)) {
-      const { c, size, floor, crown, domes } = body;
-      const puffs: Puff[] = [];
-      // As many puffs as the old heap had, shared among the AI's domes by their footprint (world/clouds.ts).
-      const count = Math.round(8 + 22 * Math.min(1, size / 1600));
-      const heapH = Math.max(1, crown - floor);
-      let area = 0;
-      for (const d of domes) area += d.r * d.r;
-      domes.forEach((d, k) => {
-        const n = Math.max(1, Math.min(4, Math.round((count * d.r * d.r) / area)));
-        for (let p = 0; p < n; p++) {
-          const s = hash(ix * 31 + c, iz * 17 + k * 5 + p, 80);
-          const a = hash(ix * 31 + c, iz * 17 + k * 5 + p, 81) * Math.PI * 2;
-          const rr = n === 1 ? 0 : 0.25 + 0.3 * s;
-          // A puff rounds the dome: centred partway up it, as wide as the dome is tall or wide, whichever is less.
-          const r = Math.min(d.r * 0.8, d.h * 0.75) * (0.8 + 0.3 * hash(ix * 31 + c, iz * 17 + k * 5 + p, 83));
-          const hy = Math.max(r * 0.45, d.h * (0.3 + 0.25 * s) * Math.sqrt(1 - rr * rr));
-          puffs.push({
-            x: d.x + Math.cos(a) * rr * d.r,
-            y: floor + hy,
-            z: d.z + Math.sin(a) * rr * d.r,
-            r,
-            shade: Math.min(1, (hy + r * 0.5) / heapH),
-            seed: hash(p, c * 31 + k, 84),
-          });
-        }
-      });
-      // The flat, darker base under the largest domes.
-      const byArea = [...domes].sort((a, b) => b.r - a.r).slice(0, 5);
-      byArea.forEach((d, p) => {
-        const r = d.r * 0.85;
-        puffs.push({ x: d.x, y: floor + Math.min(r * 0.3, d.h * 0.3), z: d.z, r, shade: 0, seed: hash(p, c, 85) });
-      });
-      list.push({ ...body, puffs });
-    }
+    for (const body of this.field.bodiesInCell(ix, iz)) list.push({ ...body, puffs: puffsOf(body) });
     this.cells.set(key, list);
     return list;
   }

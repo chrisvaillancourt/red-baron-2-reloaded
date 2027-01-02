@@ -28,7 +28,7 @@ import { cirrusFor } from './cirrus';
 import { CloudLayer, inCloudWhiteOut } from './clouds';
 import { CloudShadows } from './cloudShadows';
 import { SHADOW_N } from './volumetric/cloudShadowPass';
-import { volumetricShaders } from './volumetricShaders';
+import { forgetVolumetricShaders, markVolumetricShaders } from './volumetricShaders';
 import { cloudShadowNode, shadeSunlight } from './cloudShadowNodes';
 import { drawCalls } from './drawCalls';
 import { EffectsSystem } from './effects/effectsSystem';
@@ -189,8 +189,8 @@ export class WorldRendererImpl implements WorldRenderer {
   /** Use createWorldRenderer(): the renderer must have finished `init()`. */
   constructor(renderer: WebGPURenderer, opts: WorldRendererOptions) {
     this.quality = presetFor(QUALITY[opts.quality]);
-    // Before anything is built: shaders read the volumetric clouds only where they are drawn.
-    volumetricShaders.on = this.quality.volumetricClouds !== null;
+    // Before anything is built: this renderer's shaders read the volumetric clouds only where it draws them.
+    markVolumetricShaders(renderer, this.quality.volumetricClouds !== null);
     this.far = this.quality.farPlane;
     this.date = opts.date;
     this.renderer = renderer;
@@ -506,8 +506,10 @@ export class WorldRendererImpl implements WorldRenderer {
    * color was a display value, mixed in after tone mapping). scene.fog keeps the display color sRGB-decoded.
    */
   private syncHaze(display: Color = this.fogDisplay): void {
-    // The white-out inside a cloud is hazeLocalDensity, which doesn't thin with height.
-    this.sharedOwn.density = 2.0 / Math.max(2000, this.weather.visibilityM);
+    // scene.fog's density, the white-out inside a billboard cloud included, as a425434 had it: its flat haze reads only
+    // this (haze.ts `hazeFogNode`). The volumetric presets have no white-out, and their haze, which thins with height,
+    // would read it as hazeLocalDensity, which doesn't.
+    this.sharedOwn.density = (this.scene.fog as FogExp2).density;
     if (!display.equals(this.hazeDisplay)) {
       this.hazeDisplay.copy(display);
       const lin = displayToLinear([display.r, display.g, display.b], this.renderer.toneMappingExposure);
@@ -702,6 +704,7 @@ export class WorldRendererImpl implements WorldRenderer {
   }
 
   dispose(): void {
+    forgetVolumetricShaders(this.renderer);
     // Dev QA hook: don't let it pin a finished flight's renderer (and its GL context).
     const g = globalThis as unknown as { __rb2render?: WorldRendererImpl };
     if (g.__rb2render === this) g.__rb2render = undefined;

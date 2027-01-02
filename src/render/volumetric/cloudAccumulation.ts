@@ -54,7 +54,7 @@ import {
 } from 'three/tsl';
 import { MeshBasicNodeMaterial, NodeMaterial, QuadMesh, type Node, type WebGPURenderer } from 'three/webgpu';
 import { airTransmittanceAlong, clearHazeShafts, hazeShafts } from '../haze';
-import { volumetricShaders } from '../volumetricShaders';
+import { byClouds } from '../volumetricShaders';
 import { viewRay } from './cloudMarch';
 
 type F = Node<'float'>;
@@ -130,13 +130,17 @@ export function shownOpacityCpu(a: number, air: number): number {
  * effects: 1 in front of the cloud, its full transmittance behind it, in between across it.
  */
 export function cloudVeil(distance: F): F {
-  // Without the volumetric clouds, nothing to read (volumetricShaders.ts).
-  if (!volumetricShaders.on) return float(1);
-  const a = veilColor.sample(screenUV).w.clamp(0, 1);
-  const r = cloudRange(veilMoments.sample(screenUV), a);
-  // The opacity spread evenly over twice its mean depth past the beginning, as the sheets take it.
-  const f = distance.sub(r.near).div(r.depth.mul(2)).clamp(0, 1);
-  return float(1).sub(a.mul(f));
+  // Without the volumetric clouds, nothing to read, and no read in the shader (volumetricShaders.ts).
+  return byClouds(
+    () => {
+      const a = veilColor.sample(screenUV).w.clamp(0, 1);
+      const r = cloudRange(veilMoments.sample(screenUV), a);
+      // The opacity spread evenly over twice its mean depth past the beginning, as the sheets take it.
+      const f = distance.sub(r.near).div(r.depth.mul(2)).clamp(0, 1);
+      return float(1).sub(a.mul(f));
+    },
+    () => float(1),
+  );
 }
 
 export class CloudAccumulation {
