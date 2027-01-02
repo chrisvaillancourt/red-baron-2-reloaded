@@ -67,8 +67,6 @@ vi.mock('./townTiles', async (original) => ({
 }));
 
 const DATE = '1917-06-01';
-/** A town layer's tiles, without its hidden shader stand-ins. */
-const tileGroups = (t: TownLayer) => t.group.children.filter((o) => o.name !== 'stand-in');
 const LATER = '1918-04-10';
 
 beforeEach(() => void vi.spyOn(console, 'error').mockImplementation(() => {})); // Failed workers are reported there.
@@ -339,6 +337,9 @@ describe.each(['in the worker', 'on the main thread'])('a build that throws %s',
   });
 });
 
+/** The town layer's tiles: its children but the hidden stand-ins that warm the shaders. */
+const tileGroups = (t: TownLayer) => t.group.children.filter((o) => o.name !== 'stand-in');
+
 describe('town tiles from a worker', () => {
   const cam = new Vector3(1200, 300, -800);
   const distance = (r: TownTileRequest) => Math.hypot(r.cx - cam.x, r.cz - cam.z);
@@ -366,6 +367,26 @@ describe('town tiles from a worker', () => {
     expect(tileGroups(towns)).toHaveLength(pending);
     towns.dispose();
     expect(worker.terminated).toBe(true);
+  });
+
+  it('tells the far shadow map when gardens appear and disappear with height', async () => {
+    const workers = await installFakeWorkers<TownTileRequest>();
+    const towns = new TownLayer(DATE, { ...QUALITY.low });
+    settle(
+      towns,
+      () => towns.update(cam),
+      () => workers[0].answer(),
+    );
+    const changesAt = (y: number) => {
+      const before = towns.group.version;
+      towns.update(new Vector3(cam.x, y, cam.z));
+      return towns.group.version - before;
+    };
+    expect(changesAt(301)).toBe(0);
+    expect(changesAt(4000)).toBeGreaterThan(0);
+    expect(changesAt(4001)).toBe(0);
+    expect(changesAt(300)).toBeGreaterThan(0);
+    towns.dispose();
   });
 
   it('is not pending once disposed', async () => {

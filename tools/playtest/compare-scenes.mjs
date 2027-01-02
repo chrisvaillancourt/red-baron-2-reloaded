@@ -410,7 +410,380 @@ export const SCENES = [
     view: 'viewChase',
     filmSeconds: 10,
   },
+  // Shadows (visuals plan step 5): still scenery near and far, low sun, and the edge between the two maps.
+  {
+    name: 'shadow-village-60',
+    tags: ['shadows'],
+    title: 'A village, Cassel from 60 m',
+    page: 'world',
+    query: { town: 'Cassel', alt: 60, pitch: -8, date: '1917-06-01', tod: 'morning', cover: 0.2, back: 500 },
+  },
+  {
+    name: 'shadow-village-300',
+    tags: ['shadows'],
+    title: 'A village, Cassel from 300 m',
+    page: 'world',
+    query: { town: 'Cassel', alt: 300, pitch: -20, date: '1917-06-01', tod: 'morning', cover: 0.2, back: 900 },
+  },
+  {
+    name: 'shadow-dawn-300',
+    tags: ['shadows'],
+    title: 'Fields and hedges at dawn, near Doullens from 300 m',
+    page: 'world',
+    query: { town: 'Doullens', alt: 300, pitch: -14, date: '1917-07-01', tod: 'dawn', cover: 0.1, back: 1500 },
+  },
+  {
+    name: 'shadow-dawn-1000',
+    tags: ['shadows'],
+    title: 'Fields and woods at dawn, near Doullens from 1,000 m',
+    page: 'world',
+    query: { town: 'Doullens', alt: 1000, pitch: -24, date: '1917-07-01', tod: 'dawn', cover: 0.1, back: 2500 },
+  },
+  {
+    name: 'shadow-aerodrome',
+    tags: ['shadows'],
+    title: 'Vert Galand aerodrome from 150 m',
+    page: 'world',
+    query: { town: 'Vert Galand', alt: 150, pitch: -16, date: '1917-06-01', tod: 'afternoon', cover: 0.2, back: 700 },
+  },
+  {
+    name: 'shadow-winter',
+    tags: ['shadows'],
+    title: 'Winter without snow, Cassel from 150 m',
+    page: 'world',
+    query: { town: 'Cassel', alt: 150, pitch: -14, date: '1917-01-20', tod: 'midday', cover: 0.2, back: 800 },
+  },
+  {
+    name: 'shadow-winter-woods',
+    tags: ['shadows'],
+    title: 'Bare woods beside Vert Galand aerodrome in winter, 60 m, midday',
+    page: 'world',
+    query: { town: 'Vert Galand', alt: 60, pitch: -10, yaw: 45, date: '1917-01-20', tod: 'midday', cover: 0.1, back: 700 },
+  },
+  {
+    name: 'shadow-town-dawn-300',
+    tags: ['shadows'],
+    title: 'A town at dawn, Cassel from 300 m: houses, gardens and hedges in long shadows',
+    page: 'world',
+    query: { town: 'Cassel', alt: 300, pitch: -18, date: '1917-07-01', tod: 'dawn', cover: 0.1, back: 900 },
+  },
+  {
+    name: 'shadow-hedges-dawn-60',
+    tags: ['shadows'],
+    title: 'Hedged fields at dawn, near Doullens from 60 m',
+    page: 'world',
+    query: { town: 'Doullens', alt: 60, pitch: -9, date: '1917-07-01', tod: 'dawn', cover: 0.1, back: 900 },
+  },
+  {
+    name: 'film-shadow-pass',
+    tags: ['films', 'shadows'],
+    filmOnly: true,
+    title: 'A fast low pass over Cassel at dawn, 80 m, 150 m/s',
+    page: 'world',
+    query: { town: 'Cassel', alt: 80, pitch: -10, date: '1917-07-01', tod: 'dawn', cover: 0.1, back: 900 },
+    move: (t) => {
+      const h = window.__harness;
+      window.__compareStart ??= h.camera.position.clone();
+      h.camera.position.copy(window.__compareStart);
+      h.camera.position.z -= 150 * t;
+    },
+    filmSeconds: 10,
+  },
+  {
+    name: 'film-shadow-turn',
+    tags: ['films', 'shadows'],
+    filmOnly: true,
+    title: 'A turn on the spot over Cassel at dawn, 150 m',
+    page: 'world',
+    query: { town: 'Cassel', alt: 150, pitch: -14, date: '1917-07-01', tod: 'dawn', cover: 0.1, back: 700 },
+    move: (t) => {
+      const c = window.__harness.camera;
+      c.rotation.order = 'YXZ';
+      c.rotation.set(-0.24, -0.45 * t, 0);
+    },
+    filmSeconds: 8,
+  },
+  ...fireSmokeScenes(),
+  ...ownShadowScenes(),
 ];
 
+/**
+ * An aircraft's own shadow on the ground, as its pilot would look for it: the camera 14 m sunward of a demo
+ * aircraft, 40 m to its side and 8 m above, looking down to where its shadow falls. `alt` is above sea level;
+ * the ground near Bapaume is at about 100 m.
+ */
+function ownShadowScenes() {
+  return [300, 600, 1000].map((agl) => ({
+    name: `shadow-own-${agl}`,
+    tags: ['shadows', 'own-shadow'],
+    title: `An aircraft’s own shadow from about ${agl} m above the ground, afternoon`,
+    page: 'world',
+    query: { town: 'Bapaume', alt: agl + 100, pitch: 0, date: '1917-06-01', tod: 'afternoon', cover: 0.1, back: 2000 },
+    act: async () => {
+      const { terrainHeightAt } = await import('/src/world/terrain.ts');
+      const h = window.__harness;
+      h.spawnDemo();
+      const w = h.world;
+      const update = w.update.bind(w);
+      w.update = (dt, camera, query, ...rest) => {
+        const ac = query.aircraft[0];
+        if (ac) {
+          const p = ac.state.position;
+          const V = p.constructor;
+          const sd = w.sunDirection;
+          const g = terrainHeightAt(p.x, p.z);
+          const t = (p.y - g) / Math.max(0.1, sd.y);
+          const s = new V(p.x - sd.x * t, g, p.z - sd.z * t);
+          const hz = new V(sd.x, 0, sd.z).normalize();
+          // Beside the sun's ray, or the aircraft would hide its own shadow.
+          camera.position
+            .copy(p)
+            .addScaledVector(hz, 14)
+            .addScaledVector(new V(-hz.z, 0, hz.x), 40)
+            .add(new V(0, 8, 0));
+          camera.up.set(0, 1, 0);
+          camera.lookAt(s);
+          camera.updateMatrixWorld();
+        }
+        return update(dt, camera, query, ...rest);
+      };
+    },
+    seconds: 2,
+  }));
+}
+
+/**
+ * Keep the world harness's camera `d` metres beside demo aircraft `i` (0 smoking, 1 burning), a little above,
+ * looking at a point behind it so the trail is in the picture. Runs inside the page, every frame.
+ */
+function besideDemo({ i, d }) {
+  const h = window.__harness;
+  const w = h.world;
+  const update = w.update.bind(w);
+  w.update = (dt, camera, query, ...rest) => {
+    const ac = query.aircraft[i];
+    if (ac) {
+      const p = ac.state.position;
+      const V = p.constructor;
+      const fwd = ac.state.velocity.clone().setY(0);
+      if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1);
+      fwd.normalize();
+      const side = new V(-fwd.z, 0, fwd.x);
+      camera.position
+        .copy(p)
+        .addScaledVector(side, d)
+        .addScaledVector(fwd, d * 0.35)
+        .add(new V(0, 4 + d * 0.12, 0));
+      camera.up.set(0, 1, 0);
+      camera.lookAt(p.clone().addScaledVector(fwd, -Math.min(60, d * 0.35)));
+      camera.updateMatrixWorld();
+    }
+    return update(dt, camera, query, ...rest);
+  };
+}
+
+/**
+ * The camera `d` metres straight behind demo aircraft `i`, along its heading (the harness flies each on a circle, `orbit`,
+ * and its velocity is zero in a frame with no time), and `below` metres under it, looking at it: where a pursuer sits.
+ */
+function behindDemo({ i, d, below }) {
+  const w = window.__harness.world;
+  const update = w.update.bind(w);
+  w.update = (dt, camera, query, ...rest) => {
+    const ac = query.aircraft[i];
+    const o = ac?.orbit;
+    if (ac && o) {
+      const p = ac.state.position;
+      const s = Math.sign(o.w) * d;
+      camera.position.set(p.x + Math.sin(o.a) * s, p.y - below, p.z - Math.cos(o.a) * s);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(p);
+      camera.updateMatrixWorld();
+    }
+    return update(dt, camera, query, ...rest);
+  };
+}
+
+/** Effects set off `d` metres ahead of the camera, `spread` apart. */
+function effectsAt({ d, kind }) {
+  const h = window.__harness;
+  const fx = h.world.effects;
+  const V = h.camera.position.constructor;
+  const right = new V(1, 0, 0).applyQuaternion(h.camera.quaternion);
+  const at = (k) => ahead(d).addScaledVector(right, k * d * 0.18);
+  if (kind === 'flak') {
+    fx.flak(at(-1), true);
+    fx.flak(at(1), false);
+  } else if (kind === 'explosion') {
+    fx.explosion(at(0), 3, false);
+  } else if (kind === 'hit') {
+    for (let k = 0; k < 3; k++)
+      h.world.handleEvent({ type: 'bullet-hit', targetId: 0, shooterId: 0, zone: k ? 'fuselage' : 'engine', position: at(k - 1) });
+  }
+}
+
+/** The step 7 scenes: demo aircraft trails and set-off effects at 50, 200 and 800 m, midday and dusk. */
+function fireSmokeScenes() {
+  const out = [];
+  const place = { town: 'Bapaume', alt: 300, pitch: 0, date: '1917-05-01', cover: 0.3, back: 2500 };
+  for (const tod of ['midday', 'dusk']) {
+    for (const d of [50, 200, 800]) {
+      out.push({
+        name: `fs-burning-${d}-${tod}`,
+        tags: ['fire-smoke', `fs-${tod}`],
+        title: `A burning aircraft (and the smoking one behind) from ${d} m, ${tod}`,
+        page: 'world',
+        query: { ...place, tod },
+        act: (a) => {
+          window.__harness.spawnDemo();
+          window.besideDemo(a);
+        },
+        actArg: { i: 1, d },
+        seconds: 7,
+      });
+      out.push({
+        name: `fs-smoking-${d}-${tod}`,
+        tags: ['fire-smoke', `fs-${tod}`],
+        title: `A smoking engine from ${d} m, ${tod}`,
+        page: 'world',
+        query: { ...place, tod },
+        act: (a) => {
+          window.__harness.spawnDemo();
+          window.besideDemo(a);
+        },
+        actArg: { i: 0, d },
+        seconds: 7,
+      });
+      for (const [kind, seconds] of [
+        ['flak', 1.5],
+        ['explosion', 1.2],
+        ['hit', 0.15],
+      ])
+        out.push({
+          name: `fs-${kind}-${d}-${tod}`,
+          tags: ['fire-smoke', `fs-${tod}`],
+          title: `${kind === 'flak' ? 'Flak, German left and British right' : kind === 'hit' ? 'Bullet hits' : 'A mid-air explosion'} at ${d} m, ${tod}`,
+          page: 'world',
+          query: { ...place, tod, alt: 600, pitch: -4 },
+          act: (a) => window.effectsAt(a),
+          actArg: { d, kind },
+          seconds,
+        });
+    }
+    out.push({
+      name: `fs-wreck-${tod}`,
+      tags: ['fire-smoke', `fs-${tod}`],
+      title: `A crashed aircraft burning on the ground, 600 m away, after 12 s, ${tod}`,
+      page: 'world',
+      query: { ...place, tod, alt: 120, pitch: -3 },
+      act: async () => {
+        const { terrainHeightAt } = await import('/src/world/terrain.ts');
+        const p = window.ahead(600);
+        p.y = terrainHeightAt(p.x, p.z) + 0.5;
+        window.__harness.world.handleEvent({ type: 'aircraft-destroyed', aircraftId: 0, killerId: null, outcome: 'crashed', position: p });
+      },
+      seconds: 12,
+    });
+    out.push({
+      name: `fs-wreck-far-${tod}`,
+      tags: ['fire-smoke', `fs-${tod}`],
+      title: `A wreck burning on the ground 2.5 km away, after 20 s, ${tod}`,
+      page: 'world',
+      query: { ...place, tod, alt: 400, pitch: -2 },
+      act: async () => {
+        const { terrainHeightAt } = await import('/src/world/terrain.ts');
+        const p = window.ahead(2500);
+        p.y = terrainHeightAt(p.x, p.z) + 0.5;
+        window.__harness.world.handleEvent({ type: 'ground-destroyed', targetId: 0, killerId: null, position: p });
+      },
+      seconds: 20,
+    });
+  }
+  for (const tod of ['midday', 'dusk'])
+    out.push({
+      name: `fs-burning-below-${tod}`,
+      tags: ['fire-smoke', 'fs-below'],
+      title: `A burning aircraft from a pursuer's place, 150 m behind and 18 m below, ${tod}`,
+      page: 'world',
+      query: { ...place, tod },
+      act: (a) => {
+        window.__harness.spawnDemo();
+        window.behindDemo(a);
+      },
+      actArg: { i: 1, d: 150, below: 18 },
+      seconds: 7,
+    });
+  out.push(
+    {
+      name: 'fs-flames-close',
+      tags: ['fire-smoke', 'fs-close'],
+      title: 'A burning aircraft’s flames from 15 m, midday',
+      page: 'world',
+      query: { ...place, tod: 'midday' },
+      act: (a) => {
+        window.__harness.spawnDemo();
+        window.besideDemo(a);
+      },
+      actArg: { i: 1, d: 15 },
+      seconds: 7,
+    },
+    {
+      name: 'fs-flames-close-dusk',
+      tags: ['fire-smoke', 'fs-close'],
+      title: 'A burning aircraft’s flames from 15 m, dusk',
+      page: 'world',
+      query: { ...place, tod: 'dusk' },
+      act: (a) => {
+        window.__harness.spawnDemo();
+        window.besideDemo(a);
+      },
+      actArg: { i: 1, d: 15 },
+      seconds: 7,
+    },
+    {
+      name: 'film-fs-burning',
+      tags: ['films', 'fire-smoke-film'],
+      filmOnly: true,
+      title: 'A burning aircraft circling, from 150 m',
+      page: 'world',
+      query: { ...place, tod: 'afternoon' },
+      act: (a) => {
+        window.__harness.spawnDemo();
+        window.besideDemo(a);
+      },
+      actArg: { i: 1, d: 150 },
+      filmSeconds: 8,
+    },
+    {
+      name: 'film-fs-burning-close',
+      tags: ['films', 'fire-smoke-film'],
+      filmOnly: true,
+      title: 'A burning aircraft’s flame and smoke from 30 m, frame by frame',
+      page: 'world',
+      query: { ...place, tod: 'midday' },
+      act: (a) => {
+        window.__harness.spawnDemo();
+        window.besideDemo(a);
+      },
+      actArg: { i: 1, d: 30 },
+      filmSeconds: 3,
+    },
+    {
+      name: 'film-fs-explosion',
+      tags: ['films', 'fire-smoke-film'],
+      filmOnly: true,
+      title: 'A mid-air explosion and flak from 250 m',
+      page: 'world',
+      query: { ...place, tod: 'afternoon', alt: 600, pitch: -4 },
+      act: () => {
+        window.effectsAt({ d: 250, kind: 'explosion' });
+        window.effectsAt({ d: 400, kind: 'flak' });
+      },
+      filmSeconds: 8,
+    },
+  );
+  return out;
+}
+
 /** Installed in every page as globals, so scene functions can call them by name. */
-export const PAGE_HELPERS = { ahead, besideEnemy, enemySubject, firstEnemy, watchCamera };
+export const PAGE_HELPERS = { ahead, behindDemo, besideDemo, besideEnemy, effectsAt, enemySubject, firstEnemy, watchCamera };

@@ -217,9 +217,16 @@ export interface WorldRenderer {
   handleEvent(e: GameEvent): void;
   /**
    * Take away every effect in flight and on the ground: smoke, fire, flashes, tracers' trails and
-   * bomb craters (optional). A replay that jumps back calls it, so nothing from later is left.
+   * bomb craters (optional). A replay that jumps calls it, so nothing from the time it left is left;
+   * `keepCraters` (a jump forward) keeps the craters already made, which the new time still has.
    */
-  clearEffects?(): void;
+  clearEffects?(keepCraters?: boolean): void;
+  /**
+   * Seconds of flight in each second of `update`'s dt (optional; 1 until told): the flight's time compression. The
+   * effects take a step longer than the fastest aircraft flies in that time for a jump, not flight, and lay no trail
+   * over it.
+   */
+  setTimeScale?(scale: number): void;
   render(camera: Camera): void;
   /**
    * Display-space post effects applied by render() (optional; absent or null when the

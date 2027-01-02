@@ -138,3 +138,11 @@ export function farHedgeGeometry(): BufferGeometry {
   g.computeVertexNormals();
   return shadeByHeight(g, 0.5, 1.05);
 }
+
+/**
+ * What a near stretch casts in the sun's shadow maps in its place: the far mound, drawn in a little so that it stays
+ * inside the bushes (no sunlit surface lies in its own shadow). 14 triangles for 96.
+ */
+export function hedgeShadowGeometry(): BufferGeometry {
+  return farHedgeGeometry().scale(0.8, 0.85, 0.94);
+}

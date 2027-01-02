@@ -11,7 +11,15 @@ import { buildTreeCell, CELL, KINDS, type CellData, type Season, type TreeCellRe
 import type { QualityPreset } from './quality';
 import { SceneryBatches } from './sceneryBatches';
 import type { StillGroup } from './stillGroup';
-import { broadleafGeometry, clusteredBroadleafGeometry, farTreeGeometry, poplarGeometry, stumpGeometry, treeMaterial } from './treeShapes';
+import {
+  broadleafGeometry,
+  clusteredBroadleafGeometry,
+  farTreeGeometry,
+  poplarGeometry,
+  stumpGeometry,
+  treeMaterial,
+  treeShadowGeometry,
+} from './treeShapes';
 import { WorkerPool } from './workerPool';
 
 const NEAR_DIST = 1300;
@@ -64,12 +72,19 @@ export class TreeLayer {
     // and poplar alike. Stumps are small and cheap: they keep their shape at every distance.
     const far = { geometry: farTreeGeometry(), receiveShadow: false };
     const near = (geometry: BufferGeometry) => ({ geometry, receiveShadow: true });
+    // In the shadow maps near trees cast a simpler shape: the near map holds every tree within 220 m, and the
+    // detailed ones were most of its triangles. The far shape has no trunk, so its shadow would come loose from it.
+    const cast = (geometry: BufferGeometry) => (q.shadows ? { geometry, receiveShadow: false } : null);
     this.batches = new SceneryBatches(this.material, {
       nearDistance: NEAR_DIST,
       farBlock: 4 * CELL,
       kinds: [
-        { near: near(q.clusteredTreeCrowns ? clusteredBroadleafGeometry() : broadleafGeometry(true)), far },
-        { near: near(poplarGeometry(true)), far },
+        {
+          near: near(q.clusteredTreeCrowns ? clusteredBroadleafGeometry() : broadleafGeometry(true)),
+          far,
+          shadow: cast(q.clusteredTreeCrowns ? clusteredBroadleafGeometry(true) : treeShadowGeometry('broadleaf')),
+        },
+        { near: near(poplarGeometry(true)), far, shadow: cast(treeShadowGeometry('poplar')) },
         { near: near(stumpGeometry()), far: null },
       ],
     });

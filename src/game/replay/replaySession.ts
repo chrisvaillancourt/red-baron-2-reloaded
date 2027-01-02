@@ -258,19 +258,20 @@ export class ReplaySession {
     }
   }
 
-  /** Back in time, the scene is put back first (replayScene.ts). */
+  /** The scene is put right after a jump either way (replayScene.ts `afterJump`): nothing of the time left stays. */
   private async jump(t: number): Promise<void> {
     if (this.busy) {
       this.pendingSeek = t;
       return;
     }
+    // A jump to the time shown (L at the end of the film) is none: clearing would take the flames away for nothing.
+    if (Math.min(this.tape.endTime, Math.max(this.tape.startTime, t)) === this.player.time) return;
     this.silence(); // or a burst on its way is heard at the new time, even before it happens
     const back = t < this.player.time;
     this.player.seek(t);
-    if (!back) return;
     this.busy = true;
     try {
-      await this.scene.rewind();
+      await this.scene.afterJump(back);
     } finally {
       this.busy = false;
     }

@@ -58,6 +58,8 @@ import { PALETTES } from './terrain/terrainMaterial';
 import { createTerrainNodeMaterial, type TerrainNodeMaterial } from './terrain/terrainNodeMaterial';
 import { createDetailTexture } from './terrain/detailTexture';
 import { TerrainSystem } from './terrain/terrainSystem';
+import { LIGHT_BACK, keptShadowFar, nearShadowFar } from './farShadowPlan';
+import { goldenLight, SunShadows } from './sunShadows';
 import { TownLayer } from './towns';
 import { HedgeLayer } from './hedgerows';
 import { TreeLayer } from './trees';
@@ -120,6 +122,8 @@ export class WorldRendererImpl implements WorldRenderer {
   private readonly aerodromes: AerodromeLayer;
   private readonly clouds: CloudLayer;
   private readonly cloudShadows = new CloudShadows();
+  /** The near and far shadow maps (sunShadows.ts), or null on presets without shadows. */
+  readonly sunShadows: SunShadows | null;
   private readonly rivers: RiverRibbons;
   private readonly roads: RoadRibbons;
   private readonly tmpColor = new Color();
@@ -151,6 +155,8 @@ export class WorldRendererImpl implements WorldRenderer {
   /** The environment map's first drawing asks for its pipelines (pipelineWarmup.ts); this resolves once it is drawn with them. */
   private envBuilt: Promise<void> | null = null;
   private envPending = false;
+  /** The sunlight the environment map shows: a drawing put off until its pipelines are built uses the latest. */
+  private envSunlight = 0;
   /** How the environment map's deferred drawing failed, for prewarm() to throw once. */
   private envError: { error: unknown } | null = null;
   /** Likewise the painted ground's first paint: null until then, true once its pipeline is built and everything repainted. */
@@ -274,8 +280,20 @@ export class WorldRendererImpl implements WorldRenderer {
     this.scene.add(this.aerodromes.group);
     this.clouds = new CloudLayer(this.quality);
     this.scene.add(this.clouds.group);
-    this.effects = new EffectsSystem(this.quality.maxParticles, (x, z) => this.sideOfGround(x, z));
+    this.effects = new EffectsSystem(this.quality.maxParticles, (x, z) => this.sideOfGround(x, z), {
+      fireLights: this.quality.fireLights,
+      simple: this.quality.fireLights === 0,
+    });
     this.scene.add(this.effects.group);
+    if (this.quality.shadows) {
+      this.sunShadows = new SunShadows(this.sun, this.quality.farShadow, { sceneryInFarOnly: isPhone() });
+      this.sunShadows.addStill(this.trees.group, 'all');
+      this.sunShadows.addStill(this.towns.group, 'flagged');
+      this.sunShadows.addStill(this.hedges.group, 'all');
+      this.sunShadows.addStill(this.aerodromes.group, 'flagged', true);
+    } else this.sunShadows = null;
+    // Fire lights sit outside the effects group: hiding the effects must not change the lights every material is built with.
+    this.scene.add(this.effects.fireLights.group);
 
     this.setEnvironment(this.date, 'morning', DEFAULT_WEATHER);
     if (import.meta.env?.DEV) (globalThis as unknown as { __rb2render?: WorldRendererImpl }).__rb2render = this;
@@ -290,6 +308,8 @@ export class WorldRendererImpl implements WorldRenderer {
     const hour = hourForTimeOfDay(date, timeOfDay);
     const sun = sunPosition(date, hour);
     this.sunDirection.set(...sun.direction);
+    this.sunShadows?.setSun(this.sunDirection);
+    this.sunShadows?.setOvercast(Math.max(0, (weather.cloudCover - 0.55) / 0.45));
     const overcast = Math.max(0, (weather.cloudCover - 0.55) / 0.45);
     const p = this.skyParams;
     p.sunDirection.copy(this.sunDirection);
@@ -329,11 +349,13 @@ export class WorldRendererImpl implements WorldRenderer {
     const warm = Math.max(0, 1 - el / 35);
     this.sun.color.setRGB(1, 1 - 0.28 * warm, 1 - 0.55 * warm);
     const lowSun = Math.min(1, el / 6);
-    this.sun.intensity = (0.3 + 2.3 * lowSun) * (1 - 0.75 * overcast);
+    const sunlight = (0.3 + 2.3 * lowSun) * (1 - 0.75 * overcast);
+    const golden = this.sunShadows ? goldenLight(el) : { sun: 1, sky: 1 };
+    this.sun.intensity = sunlight * golden.sun;
 
     // Image-based ambient from the sky.
-    this.renderEnvironment();
-    this.scene.environmentIntensity = 0.65 * (1 - 0.3 * overcast) + 0.15;
+    this.renderEnvironment(sunlight);
+    this.scene.environmentIntensity = (0.65 * (1 - 0.3 * overcast) + 0.15) * golden.sky;
 
     // Season palette.
     this.terrainMaterial.setPalette(PALETTES[seasonOf(date).name]);
@@ -356,12 +378,27 @@ export class WorldRendererImpl implements WorldRenderer {
     this.cloudShadows.setWeather(weather, this.sunDirection, overcast);
     this.effects.setWind(weather.wind);
     this.effects.setDate(date);
-    const lightK = Math.min(1, 0.35 + this.sun.intensity / 3);
+    const lightK = Math.min(1, 0.35 + sunlight / 3);
     this.effects.setFog(fog.density, new Color(lightK, lightK * (1 - 0.1 * warm), lightK * (1 - 0.2 * warm)));
+    // Smoke is lit by the sun from its real direction, by the sky above and the ground below (effects/particles.ts).
+    const h = hazeColor.value;
+    const hg = (h.r + h.g + h.b) / 3;
+    const sky = new Color(hg + (h.r - hg) * 0.5, hg + (h.g - hg) * 0.5, hg + (h.b - hg) * 0.5)
+      .multiplyScalar(0.8)
+      .multiplyScalar(this.scene.environmentIntensity);
+    const ground = new Color(h.r * 0.26, h.g * 0.24, h.b * 0.19).multiplyScalar(this.scene.environmentIntensity);
+    this.effects.setLighting(
+      this.sunDirection,
+      this.sun.color.clone().multiplyScalar(sunlight * (0.6 + 0.4 * golden.sun) * 0.34),
+      sky,
+      ground,
+    );
     if (this.post) Object.assign(this.post.grade, gradeFor(sun.elevationDeg, overcast, weather.visibilityM));
   }
 
-  private renderEnvironment(): void {
+  /** The environment map, lit by `sunlight` (before the low-sun boost of the shadowed presets, goldenLight). */
+  private renderEnvironment(sunlight: number): void {
+    this.envSunlight = sunlight;
     if (this.envPending) return; // drawn once its pipelines are built, as the environment is then
     if (this.envBuilt) return this.drawEnvironment();
     const built = this.drawWarming(() => this.drawEnvironment());
@@ -406,7 +443,7 @@ export class WorldRendererImpl implements WorldRenderer {
     const u = this.sky.material.uniforms;
     const prevHaze = (u.hazeColor.value as Color).clone();
     // Below the horizon in the env map: a dim, linear ground colour.
-    (u.hazeColor.value as Color).setRGB(0.12, 0.13, 0.1).multiplyScalar(Math.max(0.15, this.sun.intensity / 3));
+    (u.hazeColor.value as Color).setRGB(0.12, 0.13, 0.1).multiplyScalar(Math.max(0.15, this.envSunlight / 3));
     u.sunDisc.value = 0;
     const at = this.sky.position.clone(); // around the camera (update()), as the next drawing needs it
     envScene.add(this.sky);
@@ -445,17 +482,20 @@ export class WorldRendererImpl implements WorldRenderer {
     T('terrain', () => this.terrain.update(camera));
     this.sea.update(dt, camera);
     this.terrainMaterial.update(this.time, camera, this.renderer.domElement.height);
-    // Shadow frustum follows the camera.
-    this.sun.position.copy(cam).addScaledVector(this.sunDirection, 2000);
-    this.sun.target.position.copy(cam);
-    this.sun.target.updateMatrixWorld();
-    // The shadow box must reach the ground below the camera: with a reversed depth
+    // The near shadow map follows the camera in whole texels; the far one is placed when it is due (sunShadows.ts).
+    const groundY = Math.max(0, terrainHeightAt(cam.x, cam.z));
+    if (this.sunShadows) this.sunShadows.update(cam, groundY);
+    else {
+      this.sun.position.copy(cam).addScaledVector(this.sunDirection, LIGHT_BACK);
+      this.sun.target.position.copy(cam);
+      this.sun.target.updateMatrixWorld();
+    }
+    // The shadow box must reach the ground down the sun's ray from the camera: with a reversed depth
     // buffer, fragments beyond the shadow camera's far plane read as shadowed.
     {
-      const agl = Math.max(0, cam.y - Math.max(0, terrainHeightAt(cam.x, cam.z)));
-      const far = Math.min(40_000, Math.max(4000, 2000 + (agl + 400) / Math.max(0.12, this.sunDirection.y) + 400));
       const sc = this.sun.shadow.camera;
-      if (Math.abs(sc.far - far) > far * 0.08) {
+      const far = keptShadowFar(sc.far, nearShadowFar(cam.y, this.sunDirection.y));
+      if (far !== sc.far) {
         sc.far = far;
         sc.updateProjectionMatrix();
         this.sun.shadow.bias = -SHADOW_BIAS_M / (sc.far - sc.near);
@@ -511,8 +551,12 @@ export class WorldRendererImpl implements WorldRenderer {
     this.effects.handleEvent(e);
   }
 
-  clearEffects(): void {
-    this.effects.clear();
+  clearEffects(keepCraters = false): void {
+    this.effects.clear(keepCraters);
+  }
+
+  setTimeScale(scale: number): void {
+    this.effects.setTimeScale(scale);
   }
 
   /** Dev/QA: called with the game camera just before rendering (screenshot rigs). */
@@ -603,6 +647,8 @@ export class WorldRendererImpl implements WorldRenderer {
       cam.updateMatrixWorld();
       await this.paintWhole(cam);
     }
+    // And the far shadow map, with all that streamed in.
+    this.sunShadows?.drawFarNow();
   }
 
   /** Paint all the ground that is due around `camera`, its pipeline first (see paint()). */
@@ -658,6 +704,8 @@ export class WorldRendererImpl implements WorldRenderer {
       for (let i = 0; warmUp && i < 10 && !this.gone; i++) {
         // The terrain this camera sees: chunks that came since the last drawing are drawn and painted now.
         this.terrain.update(camera);
+        // And the far shadow map, which a drawing with pipelines missing leaves incomplete and doesn't draw again.
+        this.sunShadows?.drawFarNow();
         this.warming = true;
         try {
           this.render(camera);
@@ -676,12 +724,17 @@ export class WorldRendererImpl implements WorldRenderer {
         throw error;
       }
       if (!warmUp) await this.output.compile(this.renderer, this.scene, camera); // the fallback, a phone, or three changed: the scene pass at least
-      if (!whole && !this.gone) this.render(camera);
+      if (!whole && !this.gone) {
+        this.sunShadows?.drawFarNow(); // its pipelines are built here too
+        this.render(camera);
+      }
     } finally {
       undoOverlay();
       undo();
     }
     if (this.gone) return;
+    // What was revealed was drawn into the far map too: draw it again as the flight sees it.
+    this.sunShadows?.drawFarNow();
     this.render(camera); // never leave that frame on the screen
     await waitForGpu(this.renderer);
   }
@@ -735,6 +788,7 @@ export class WorldRendererImpl implements WorldRenderer {
     this.effects.dispose();
     this.clouds.dispose();
     this.cloudShadows.dispose();
+    this.sunShadows?.dispose();
     this.renderer.onDeviceLost = () => {};
     releaseRenderer(this.renderer);
   }

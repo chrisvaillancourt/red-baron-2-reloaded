@@ -123,6 +123,30 @@ describe('prewarm', () => {
   });
 });
 
+it('prewarm draws the far shadow map whole, though it is drawn only when it is due', async () => {
+  const slow = slowCompile();
+  const rig = warmupRig(slow.compile);
+  const casters = rig.mesh('far casters');
+  let due = false;
+  rig.inside.sunShadows = { drawFarNow: () => void (due = true) };
+  // As three does with `autoUpdate` off: a drawing clears `needsUpdate`, also one that left the casters out.
+  const drawing: string[][] = [];
+  (rig.inside.output as { render(): void }).render = () => {
+    const before = rig.draws.length;
+    if (due) rig.draw(casters);
+    due = false;
+    rig.draw(rig.output);
+    drawing.push(rig.draws.slice(before));
+  };
+  const load = rig.world.prewarm(rig.camera);
+  await vi.advanceTimersByTimeAsync(10);
+  slow.finish();
+  await vi.advanceTimersByTimeAsync(1);
+  await load;
+  expect(rig.asked.filter((p) => p.startsWith('blocking'))).toEqual([]); // its pipeline is built with the others
+  expect(drawing.at(-1)).toEqual(['far casters', 'canvas']); // the frame the flight starts with
+});
+
 describe('on a phone', () => {
   // In parallel, the owner's iPhone failed to finish loading twice in five tries, and hardly loaded faster (D-156).
   const phone = (pointer: 'coarse' | 'fine') => {
