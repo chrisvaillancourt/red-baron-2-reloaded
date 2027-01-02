@@ -123,6 +123,42 @@ describe('prewarm', () => {
   });
 });
 
+describe('on a phone', () => {
+  // In parallel, the owner's iPhone failed to finish loading twice in five tries, and gained two seconds of 37 (D-156).
+  const phone = (pointer: 'coarse' | 'fine') => {
+    vi.stubGlobal('navigator', { maxTouchPoints: 5 });
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === `(pointer: ${pointer})` }));
+  };
+  const load = async (pointer: 'coarse' | 'fine') => {
+    phone(pointer);
+    const rig = warmupRig();
+    const compiled = vi.fn(() => Promise.resolve());
+    Object.assign(rig.inside.output as object, { compile: compiled });
+    Object.assign(rig.inside, { drawEnvironment: () => rig.draw(rig.mesh('sky')) });
+    (rig.inside.renderEnvironment as () => void).call(rig.world);
+    const ready = rig.world.whenReady();
+    rig.world.render(rig.camera); // the loading screen's own frames
+    await ready;
+    await rig.world.prewarm(rig.camera);
+    return { asked: rig.asked.map((a) => a.replace(/renderPipeline_(\w+?)_.*/, '$1')), draws: rig.draws, compiled };
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('the loading screen builds its pipelines the blocking way, after compiling the scene pass, and draws whole', async () => {
+    const { asked, draws, compiled } = await load('coarse');
+    expect(asked.length).toBeGreaterThan(1);
+    expect(asked.filter((a) => a.startsWith('async'))).toEqual([]);
+    expect(compiled).toHaveBeenCalledTimes(1);
+    expect(draws).toContain('canvas');
+  });
+
+  it('a computer with a touch screen still builds them in parallel', async () => {
+    const { asked, compiled } = await load('fine');
+    expect(asked.filter((a) => a.startsWith('async')).length).toBeGreaterThan(0);
+    expect(compiled).not.toHaveBeenCalled();
+  });
+});
+
 describe('the environment map', () => {
   function withEnvironment(compile = slowCompile()) {
     const rig = warmupRig(compile.compile);
