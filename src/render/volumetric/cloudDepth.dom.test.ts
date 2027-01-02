@@ -226,7 +226,10 @@ function check(res: Awaited<ReturnType<typeof measure>>): void {
   expect(bad.length, evidence).toBeLessThanOrEqual(Math.ceil(between.length * 0.3));
 }
 
-describe('the volumetric cloud in depth, against the AI', () => {
+/** Whether the browser has a graphics card for WebGPU: CI's Chrome has the interface but no adapter. */
+const adapter = async () => !!(await (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu?.requestAdapter());
+
+describe('the volumetric cloud in depth, against the AI', async () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('WebGL 2, reversed depth', async () => {
@@ -251,7 +254,7 @@ describe('the volumetric cloud in depth, against the AI', () => {
     check(res);
   });
 
-  it.skipIf(!('gpu' in navigator))('WebGPU, reversed depth', async () => {
+  it.skipIf(!(await adapter()))('WebGPU, reversed depth', async () => {
     const res = await measure('webgpu');
     check(res);
   });
