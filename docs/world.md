@@ -130,18 +130,18 @@ Step 4 of the [visuals plan](visuals.md). On High and Ultra on a computer (`volu
 cumulus and the overcast are ray-marched; Low, Medium and phones keep the billboard puffs and decks (D-155), the puffs rounding the
 same domes, so what hides a pilot is what the player sees on every preset (`clouds.test.ts`). `?clouds=volumetric` draws the
 ray-marched clouds whatever the device and preset, to measure them on a phone; `?clouds=billboard` the billboards. Without them
-no shader reads anything of them: the veil and the haze's shafts are left out when built (`volumetricShaders.ts`). The puffs: a few per dome, shared by footprint, and a flat darker base under the five largest. `CloudLayer` (`clouds.ts`) keeps its interface for both, and
+no shader a renderer builds reads anything of them, and its sky and haze are a425434's: the veil, the haze's shafts, thinning and glow, its display mix and the high thin cloud are left out when that renderer builds a material (`volumetricShaders.ts`, `byClouds`), so Low, Medium and phones change only in the clouds' shapes. The puffs (`puffsOf`): as many as the old heap had, shared among the domes by their side view, each dome covered where the AI's sight through it is blocked (stacked up a tall turret, a ring on a wide one), the lowest row the darker base. Along sight lines between clear points that graze and cross heaps, in the Quick Mission's range of layers, the puffs and the AI agree on whether an aircraft is hidden 81 % of the time (61 % with the puffs of `e6d57cb`, which hid nothing above mid-height), and 12 % of the lines the AI finds opaque show the aircraft at more than half its contrast (33 %), mostly at the rims of small and flat clouds, where a round soft puff can't follow the dome; the quads cover 8.7 % less than before (`clouds.test.ts`). `CloudLayer` (`clouds.ts`) keeps its interface for both, and
 `worldRenderer.ts` calls `clouds.prepare(renderer, camera)` before the scene pass. The parts, each in its own file under
 `src/render/volumetric/`:
 
 * **The cloud the AI sees** (`world/clouds.ts`, shared by every preset). Each cumulus body is a heap of domes (`CloudBody.domes`)
-  standing on one flat base (`floor`, the weather's cloud base within ±15 m, so the whole sky condenses at one level). A dome is
+  standing on one flat base (`floor`, 5 to 35 m below the weather's cloud base, so the whole sky condenses at one level). A dome is
   a turret: density `1.65 (1 - ρ²/r² - s⁴/h⁴)`, clamped to 0..1, with s the height above the base; below the base the column
   keeps its value at the base, faded out over 30 m (`BASE_RAMP_M`), so a base is flat and dark. A small body is one puff; a
   larger one has a wide, low core dome (0.8 of the old ellipse's radius, 0.55 of the old ellipsoid's height) under up to 23
   crowns spread over the ellipse like a sunflower (`DOMES`), each about as tall as it is wide where the layer is thick
-  enough, the tallest near the middle (up to 1.18 times the old height, never above the layer's top, `crown`), lower and more
-  ragged toward the edge, with a few left out of the middle ring of a big heap. `densityAt` is the largest dome's; a body's
+  enough, the tallest near the middle (up to 1.18 times the old height, `crown`: in a layer of 200 m or more up to 60 m over its top, and never more than 100 m over it, `CROWN_OVER_TOP_M`, where the AI stops reading cloud), lower and more
+  ragged toward the edge, with a few left out of the middle ring of a big heap. `densityAt` is the greatest of the bodies' densest domes, each with its own base faded in (faded after the greatest was taken, a climb of 20 cm where two bases overlapped once swapped a density of 0.84 for 0.003); a body's
   domes are read only inside its `reach` and below its `crown`. `nearestCloud` points at the core dome (a third of the way up
   it, radius at most the core's), because a pilot circling among the crowns was seen between them. Measured against the
   ellipsoids it replaced (a scratch survey of 6,000 vertical columns and 3 km slant and level sight lines per weather, cover
@@ -167,7 +167,7 @@ no shader reads anything of them: the veil and the haze's shafts are left out wh
   middle octave; side and base meet in a smooth minimum over 0.6 of the dome's height (at most 240 m), so the sides curve in
   toward the base instead of standing like a drum's. The density rises from 0 to 1 over 18 m across the surface: a crisp
   edge. Downwind the surface sinks 25 m and its edge is four times as soft (`WISP`). Heavy overcast adds the AI's
-  stratus slab, its base and top rolling gently over kilometres (220 and 380 m a spread of the roll noise, `SLAB_ROLL`; at 900 and 1,200 m they rolled ±450 m on slopes up to 55°, which from below read as folds of draped cloth, and the march's band clipped them into flat sheets), its dense cells hanging up to 110 m lower than the thin places and its base torn by a finer noise, and its water gathered into cells (`SLAB`): the AI's density d covers
+  stratus slab, its base and top rolling gently over kilometres (220 and 380 m per unit of the centred roll noise, about 29 and 51 m a spread of it, `SLAB_ROLL`; at 900 and 1,200 m they rolled ±450 m on slopes up to 55°, which from below read as folds of draped cloth, and the march's band clipped them into flat sheets), its dense cells hanging up to 110 m lower than the thin places and its base torn by a finer noise, and its water gathered into cells (`SLAB`): the AI's density d covers
   1.25·d of the sky with cells and leaves gaps between, so at cover 0.62 the slab is scattered cells among the cumulus and at
   0.9 a deck with rolls and thin places. The march's band holds the whole deck (`slabExtent`). `densityCpu` is the CPU twin.
 * **The noise** (`cloudNoise.ts`): a 96³ Perlin–Worley volume (the overcast's cells and rolls, and a slow swell of the
@@ -220,7 +220,7 @@ no shader reads anything of them: the veil and the haze's shafts are left out wh
   of it. Smoke, fire and tracers (`renderOrder` 20–22) are drawn after the sheets and dim themselves by `cloudVeil(distance)`,
   the cloud's transmittance up to their own distance from the stored range, so smoke in front of a cloud is drawn over it and
   smoke behind fades by the cloud between. The spotting dot is drawn after the sheets too (`renderOrder` 19 while the volumetric
-  clouds draw, `cloudVeilState`; 3 with Low's sprites, which cover it) and its opacity is multiplied by `cloudVeil` at its
+  clouds draw, `cloudVeilState`; 3 with Low's sprites, which cover it; set when the dot is made as well as before each draw, since three sorts before any `onBeforeRender`) and its opacity is multiplied by `cloudVeil` at its
   distance, so a dot in front of a cloud stays whole and one behind or inside fades as the aircraft does.
 * **Parity with the AI** (`cloudShape.test.ts`): along 504–1,516 sight lines per weather that graze and cross bodies, the
   render's transmittance differs from `CloudField.transmittance` by 0.055–0.062 on average with cumulus (0.021 under
@@ -248,9 +248,9 @@ no shader reads anything of them: the veil and the haze's shafts are left out wh
   new deck before its light left out the fine cells). What paid for it: beyond the fine detail the light takes four steps
   instead of six, behind nearly opaque cloud a sample reuses the last light and the steps grow, the ray skips the air under
   and over the deck, and the light through the deck reads only the roll and the coarse cells.
-* **Haze** (`haze.ts`, every preset): density falls by e every 1,100 m of height, and the amount is today's squared
-  exponential over the distance times the mean density along the ray (`heightFactor`), so along the ground visibility means
-  what the weather says, a level view at 2,000 m sees about six times as far and a view up clears. The white-out inside a cloud
+* **Haze** (`haze.ts`; with the volumetric clouds; Low, Medium and phones keep a425434's flat haze and its mix): density falls by e every 1,100 m of height, and the amount is today's squared
+  exponential over the distance times the mean density along the ray (`heightFactor`), so along the ground at sea level visibility means
+  what the weather says (`hazeGround` is 0: over high ground the haze is thinner), a level view at 2,000 m sees about six times as far (e^(2000/1100) = 6.2) and a view up clears. The white-out inside a cloud
   (`hazeLocalDensity`) doesn't thin, and applies only with the billboard clouds (`inCloudWhiteOut`): with the volumetric
   clouds the march draws the cloud round the camera, and the fog painted what the cloud hides a pale colour it did not have,
   in hard-edged patches where the march's cloud was thinner than the AI's. Under a volumetric overcast its colour loses up to 28 % of its brightness, being in the deck's shade
@@ -265,7 +265,7 @@ no shader reads anything of them: the veil and the haze's shafts are left out wh
   the sky's light scattered in front of it, which is the sky behind the cloud as far as the eye can tell, so the sheets'
   opacity is multiplied by it. From 800 m, of a cloud 700 m higher, the clear air passes 0.84 at 3 km and 0.24 at 25 km at dawn
   (0.89 and 0.39 at noon), and the weather's haze takes 1 % and 30 % more: at 25 km a pale shape in the horizon's light, brighter and warmer toward the sun because that sky is (`cloudLook.test.ts`).
-* **High thin cloud** (`cirrus.ts`, every preset): soft cirrus streaks at 9 km, whose fine fibres fade out beyond 6 to 22 km
+* **High thin cloud** (`cirrus.ts`, with the volumetric clouds; each layer fades out over the last 400 m below it and is not drawn from above it): soft cirrus streaks at 9 km, whose fine fibres fade out beyond 6 to 22 km
   (farther, they aliased into dotted lines fanning out from the horizon), and, on some days, a faint altocumulus field at 5.2 km,
   drawn in the sky dome from the shared value-noise fbm, drifting at 18 m/s, lit by the sun's colour and the sky's. Which a day
   has comes from a hash of the date (`cirrusFor`), less under a heavy overcast.

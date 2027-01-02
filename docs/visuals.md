@@ -196,7 +196,8 @@ clouds hide an aircraft where `CloudField.transmittance` says they do, and the d
 
 **In review: volumetric clouds** (D-154, D-155, branch `feat/new-clouds`). On High and Ultra on a computer the cumulus and the
 overcast are ray-marched from the AI's own heaps of domes, with bulges, rims against a low sun, distant clouds fading into the sky,
-a stratocumulus deck under overcast, shafts and high thin cloud; Low, Medium and phones keep billboards that round the same domes. The
+a stratocumulus deck under overcast, shafts and high thin cloud; Low, Medium and phones keep billboards that cover the same domes, and
+the sky and haze of a425434 in their shaders (D-155), so they change only in the clouds' shapes. The
 sky holds still as the view turns (pitch -1 to +1 degree, yaw 1 degree, below, inside and above overcast and broken cloud). Left:
 H-85 (phones and Medium), H-86 (streaks, slivers, dusk colour), H-87 (WebGL 2 and laptop timing).
 
