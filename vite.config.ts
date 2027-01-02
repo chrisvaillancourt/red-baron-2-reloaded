@@ -106,6 +106,9 @@ export default defineConfig({
   base: './',
   plugins: [flightReportSink()],
   server: { port: 5173 },
+  // Only the game's own pages: by default Vite scans every HTML file in the folder, and a clone in tools/dev/scratch/
+  // then gave the dev server a second copy of three (F-246).
+  optimizeDeps: { entries: ['index.html', 'dev/*.html'] },
   build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
   define: {
     __BUILD_SHA__: JSON.stringify(buildSha()),
