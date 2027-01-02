@@ -2079,7 +2079,7 @@ of the ground) and 4 by the environment map. The warm-up's `compileAsync` came l
   so they are exactly the ones the flight draws with, and leaves out whatever needs one still compiling. `prewarm` then waits for them all and draws the frame again.
   It wraps a private method of three's for the length of a drawing, as D-146 does; a test fails if an upgrade takes it away, and the old `compileAsync` path remains for that case.
 - **The environment map and the painted ground** ask for theirs the same way and are drawn again once they are built.
-- **First loads on High, headless Chrome, M3 Max: 2.9 s instead of 12.2 to 13.1,** and 2.1 s instead of 10.0 for the next flight in the same page. Three small mipmap
-  pipelines of three's own are still made the blocking way. `perf:counts` fails above three on WebGPU, and `tools/playtest/first-load.mjs` measures first loads.
+- **First loads on High, headless Chrome, M3 Max: 1.9 to 2.9 s instead of 12.1 to 13.1,** the next flight in the same page 1.4 to 2.1 s instead of 10.0, and a
+  later visit 1.8 s instead of 1.9 (`first-load.mjs`, nine runs after and five before). Three small mipmap pipelines of three's own are still made the blocking way. `perf:counts` fails above three on WebGPU, and `tools/playtest/first-load.mjs` measures first loads.
 - **Not on the fallback.** three r188 checks a WebGL program compiled in parallel once an animation frame, and for good when it was deleted meanwhile, which throws
-  once the context is lost. The fallback loads as before: 9.4 s the first time, 7.7 later. Its programs were compiled on the main thread before too, so it never had this fault's size.
+  once the context is lost. The fallback loads as before: 9.4 s the first time, 7.7 for the next flight in the same page and 2.1 on a later visit. Its programs were compiled on the main thread before too, so it never had this fault's size.
