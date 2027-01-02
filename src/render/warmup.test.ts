@@ -98,6 +98,29 @@ describe('prewarm', () => {
     await rig.world.prewarm(rig.camera);
     expect(order[0]).toBe('terrain');
   });
+
+  it('builds the pipelines of terrain that comes while it waits for others', async () => {
+    const slow = slowCompile();
+    const rig = warmupRig((label) => (label.includes('canvas') ? slow.compile() : Promise.resolve({})));
+    const chunk = rig.mesh('terrain');
+    let arrived = false;
+    // As terrainSystem.ts: a chunk that came is drawn from the next selection on.
+    (rig.inside.terrain as { update(): void }).update = () => {
+      if (arrived && !rig.frame.includes(chunk)) rig.frame.push(chunk);
+    };
+    const load = rig.world.prewarm(rig.camera);
+    await vi.advanceTimersByTimeAsync(10);
+    arrived = true;
+    slow.finish();
+    await vi.advanceTimersByTimeAsync(1);
+    await load;
+    const asked = rig.asked.length;
+    (rig.inside.terrain as { update(): void }).update();
+    rig.world.render(rig.camera); // the flight's first frame
+    expect(rig.asked.length).toBe(asked);
+    expect(rig.asked.filter((a) => a.startsWith('blocking'))).toEqual([]);
+    expect(rig.draws.at(-1)).toBe('terrain');
+  });
 });
 
 describe('the environment map', () => {
@@ -180,6 +203,28 @@ describe('the painted ground', () => {
     expect(painted.idle).toBe(true);
     expect(rig.draws.filter((d) => d === 'paint').length).toBe(2);
   });
+});
+
+it('prewarm paints the ground whole, also when every pipeline was built before it', async () => {
+  const rig = warmupRig();
+  const ground = rig.mesh('paint');
+  rig.draw(rig.output); // the loading frames built both
+  rig.draw(ground);
+  let due = 5; // strips a frame's budget would take five frames for
+  const painted = {
+    get idle() {
+      return due === 0;
+    },
+    update: (_r: unknown, _c: unknown, _g: unknown, budget?: number) => {
+      rig.draw(ground);
+      due = budget === Infinity ? 0 : Math.max(0, due - 1);
+    },
+    reset: () => {},
+  };
+  rig.inside.terrainMaterial = { painted };
+  rig.inside.paintWarm = true;
+  await rig.world.prewarm(rig.camera);
+  expect(painted.idle).toBe(true);
 });
 
 describe('pipelinesBuilt', () => {

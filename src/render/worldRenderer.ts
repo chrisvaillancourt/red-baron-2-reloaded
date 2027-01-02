@@ -45,7 +45,7 @@ import {
 import { displayToLinear, hazeColor, hazeDensity, hazeFogNode } from './haze';
 import { releaseGpuResources } from './releaseGpu';
 import { PostFx, type PostOverlay } from './post/postFx';
-import { canDrawWarming, drawWarming, pipelinesBuilt } from './pipelineWarmup';
+import { canDrawWarming, drawWarming, pipelinesBuilt, pipelinesPending } from './pipelineWarmup';
 import { revealEverything } from './prewarm';
 import { gradeFor } from './post/grade';
 import { isPhone, paintedGroundFor, QUALITY, requestedGround, type QualityPreset } from './quality';
@@ -144,7 +144,7 @@ export class WorldRendererImpl implements WorldRenderer {
     return this.disposed || this.deviceLost;
   }
   /**
-   * From whenReady() until it ends, and in prewarm()'s first drawing, drawings are warm-up drawings (pipelineWarmup.ts): every new pipeline
+   * From whenReady() until it ends, and in prewarm()'s drawings but the last, drawings are warm-up drawings (pipelineWarmup.ts): every new pipeline
    * is built in parallel, and what would need one still compiling is left out of that drawing.
    */
   private warming = false;
@@ -631,35 +631,42 @@ export class WorldRendererImpl implements WorldRenderer {
    * prewarm.ts). It draws through render(), so what it builds is what the flight uses: the same post pass
    * target and sample count, the same lights and shadow map, the glow's passes and the pass to the canvas. On WebGPU
    * the first drawing is a warm-up drawing (pipelineWarmup.ts), which asks for all of those at once, to be built in
-   * parallel; the second draws with them, once they are built. The fallback compiles the scene pass first, in parallel
-   * where the browser can (KHR_parallel_shader_compile; drawWarming() says why no more than that), then draws.
+   * parallel. Once they are built it draws again, until a drawing finds nothing left to build: terrain that comes
+   * meanwhile (after a hidden tab, or from a slow worker) brings pipelines of its own. The fallback compiles the scene
+   * pass first, in parallel where the browser can (KHR_parallel_shader_compile; drawWarming() says why no more than
+   * that), then draws.
    */
   async prewarm(camera: Camera): Promise<void> {
     if (this.gone) return;
-    // The terrain this camera sees: chunks that came while no frame was drawn (a hidden tab) are drawn and painted now.
     const warmUp = this.backend === 'webgpu' && canDrawWarming(this.renderer);
-    if (warmUp) this.terrain.update(camera);
+    let whole = false; // the last drawing had every pipeline, over ground painted whole
     const undo = revealEverything(this.scene, this.terrain.group);
     const undoOverlay = this.overlay ? revealEverything(this.overlay.scene, null) : () => {};
     try {
       this.output.overlay = this.overlay;
-      if (warmUp) {
+      // Never more than a few rounds; the limit is for a three that asks for the same pipeline in every drawing.
+      for (let i = 0; warmUp && i < 10 && !this.gone; i++) {
+        // The terrain this camera sees: chunks that came since the last drawing are drawn and painted now.
+        this.terrain.update(camera);
         this.warming = true;
         try {
           this.render(camera);
         } finally {
           this.warming = false;
         }
+        whole = !pipelinesPending(this.renderer) && !this.envPending && (this.terrainMaterial.painted?.idle ?? true);
+        if (whole) break;
         // Also those that loading-screen drawings asked for, however long they take, as compileAsync did.
         await Promise.race([Promise.all([pipelinesBuilt(this.renderer), this.envBuilt, this.paintWarm]), this.ended]);
         await this.paintWhole(camera);
-        if (this.envError) {
-          const { error } = this.envError;
-          this.envError = null;
-          throw error;
-        }
-      } else await this.output.compile(this.renderer, this.scene, camera); // the fallback, or three changed: the scene pass at least
-      if (!this.gone) this.render(camera);
+      }
+      if (this.envError) {
+        const { error } = this.envError;
+        this.envError = null;
+        throw error;
+      }
+      if (!warmUp) await this.output.compile(this.renderer, this.scene, camera); // the fallback, or three changed: the scene pass at least
+      if (!whole && !this.gone) this.render(camera);
     } finally {
       undoOverlay();
       undo();

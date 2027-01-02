@@ -73,7 +73,10 @@ describe('drawWarming', () => {
     const { renderer, draw, drawsIn, asked } = await setup();
     const plain = await setup();
     const all = plain.drawsIn(); // a plain drawing, built the blocking way: every draw
-    expect(drawsIn(() => void drawWarming(renderer, draw))).toBeLessThan(all); // what waits for a pipeline is left out
+    const warming = drawsIn(() => void drawWarming(renderer, draw));
+    // What waits for a pipeline is left out. Software WebGL (CI) can't compile in parallel: there each is ready at once.
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    if (gl.getExtension('KHR_parallel_shader_compile')) expect(warming).toBeLessThan(all);
     await pipelinesBuilt(renderer);
     const before = asked.length;
     expect(drawsIn()).toBe(all);

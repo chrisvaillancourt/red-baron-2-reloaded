@@ -2076,8 +2076,9 @@ On High, 52 of a flight's 61 pipelines were made that way: 48 by the loading scr
 of the ground) and 4 by the environment map. The warm-up's `compileAsync` came last and found only 9 left, the hidden objects (docs/world.md, "Warm-up").
 
 - **Loading-screen drawings are warm-up drawings** (`src/render/pipelineWarmup.ts`): real drawings in which three asks for every new pipeline with `createRenderPipelineAsync`,
-  so they are exactly the ones the flight draws with, and leaves out whatever needs one still compiling. `prewarm` then waits for them all and draws the frame again.
-  Only `whenReady`'s frames and `prewarm`'s first drawing are warm-up drawings.
+  so they are exactly the ones the flight draws with, and leaves out whatever needs one still compiling. `prewarm` then waits for them all and draws again, until a drawing finds
+  nothing left to build: terrain that comes while it waits (after a hidden tab, or from a slow worker) brings pipelines of its own.
+  Only `whenReady`'s frames and `prewarm`'s drawings but the last are warm-up drawings.
   It wraps a private method of three's for the length of a drawing, as D-146 does; a test fails if an upgrade takes it away, and the old `compileAsync` path remains for that case.
 - **The environment map and the painted ground** ask for theirs the same way and are drawn again once they are built. A failure of that later environment drawing is thrown by `prewarm`, once.
 - **The wait has no time limit,** as `compileAsync`'s had none: a pipeline ends it when it is built, has failed or is no longer used (three's own release call says so, so nothing polls).

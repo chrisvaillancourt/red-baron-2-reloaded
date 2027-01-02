@@ -120,6 +120,11 @@ function ask(pipelines: PipelinesLike, w: Map<Pipeline, Asked>, pipeline: Pipeli
   return a;
 }
 
+/** Whether a pipeline that `renderer`'s warm-up drawings asked for is still being built. */
+export function pipelinesPending(renderer: WebGPURenderer): boolean {
+  return !!open.get(renderer)?.size;
+}
+
 /** Resolves once every pipeline asked for by `renderer`'s warm-up drawings so far is built, failed or no longer used. */
 export async function pipelinesBuilt(renderer: WebGPURenderer): Promise<void> {
   await Promise.all([...(open.get(renderer)?.values() ?? [])].map((a) => a.done));
