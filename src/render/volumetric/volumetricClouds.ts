@@ -27,7 +27,7 @@ import { CloudAccumulation } from './cloudAccumulation';
 import { cloudLightInputs, insideWeightCpu } from './cloudLight';
 import { createMarchMaterial, createMarchUniforms, type MarchUniforms } from './cloudMarch';
 import { buildCloudNoise, DETAIL_N, SHAPE_N, type CloudNoise } from './cloudNoise';
-import { CloudMap, mapSpan, overcastSlab, slabExtent } from './cloudShape';
+import { CloudMap, mapSpan, overcastSlab, slabExtentHi, slabExtentLo } from './cloudShape';
 import { CloudShadowPass } from './cloudShadowPass';
 import type { CloudShadows } from '../cloudShadows';
 
@@ -93,6 +93,13 @@ function loadNoise(): Promise<CloudNoise> {
     worker.postMessage(0);
   });
 }
+
+/** How far the camera goes from the map's centre (m) before a new map is built over the next frames. */
+const RECENTER_M = 3000;
+/** Farther than this (m) from the centre, a new map is built at once: the old one no longer covers the view. */
+const JUMP_M = 6000;
+/** Main-thread time a frame (ms) for a map being built over frames. */
+const MAP_STEP_MS = 1.5;
 
 export class VolumetricClouds {
   readonly group = new Group();
@@ -211,10 +218,19 @@ export class VolumetricClouds {
     this.prevQuat.copy(camera.matrixWorld);
     const fx = cam.x - d.x;
     const fz = cam.z - d.z;
-    if (Math.hypot(fx - this.map.centerX, fz - this.map.centerZ) > 3000) {
+    // The map follows the camera: once it is RECENTER_M off centre a new one is built over the next frames, at most
+    // MAP_STEP_MS a frame, the old one in use until it is complete (the texels fall on the same grid, so nothing
+    // moves at the change). A jump (the first map, a weather change, a cut or a seek far away) builds it at once.
+    const off = Math.hypot(fx - this.map.centerX, fz - this.map.centerZ);
+    let rebuilt = false;
+    if (off > JUMP_M) {
       this.map.build(this.field, fx, fz);
-      if (this.shadows) this.shadows.gpuDirty = true;
+      rebuilt = true;
+    } else {
+      if (off > RECENTER_M && !this.map.building) this.map.begin(this.field, fx, fz);
+      if (this.map.building) rebuilt = this.map.step(MAP_STEP_MS);
     }
+    if (rebuilt && this.shadows) this.shadows.gpuDirty = true;
     u.rect.value.copy(this.map.rect);
     u.drift.value.set(d.x, d.z);
     u.cam.value.copy(cam);
@@ -223,9 +239,8 @@ export class VolumetricClouds {
     u.camWorld.value.copy(camera.matrixWorld);
     const slab = u.slab.value;
     // The band holds the whole deck, its lowest bellies and highest rolls included: a band that cut them drew flat sheets.
-    const deck = slabExtent({ lo: slab.x, hi: slab.y });
-    const lo = Math.min(w.cloudBaseM - 160, slab.z > 0 ? deck.lo - 20 : 1e9);
-    const hi = Math.max(this.map.top + 60, slab.z > 0 ? deck.hi + 20 : -1e9);
+    const lo = Math.min(w.cloudBaseM - 160, slab.z > 0 ? slabExtentLo(slab.x) - 20 : 1e9);
+    const hi = Math.max(this.map.top + 60, slab.z > 0 ? slabExtentHi(slab.y) + 20 : -1e9);
     u.band.value.set(lo, hi);
     u.frame.value = this.frame = (this.frame + 1) % 4096;
     if (this.shadowPass && this.shadows?.gpuDirty) {

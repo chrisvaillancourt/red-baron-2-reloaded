@@ -47,18 +47,42 @@ export function overcastSlab(w: Weather): { lo: number; hi: number; density: num
 export class CloudMap {
   readonly texture: DataTexture;
   /** Float copy of the texels (c, middle, half thickness, relief), for the CPU twin. */
-  readonly values = new Float32Array(MAP_N * MAP_N * 4);
-  private readonly half = new Uint16Array(MAP_N * MAP_N * 4);
+  values = new Float32Array(MAP_N * MAP_N * 4);
+  private half = new Uint16Array(MAP_N * MAP_N * 4);
   /** The second map: distance to the nearest cloud (m), how far downwind (0..1) and the dome's radius (m); and its float copy. */
   readonly aux: DataTexture;
-  readonly auxValues = new Float32Array(MAP_N * MAP_N * 4);
-  private readonly auxHalf = new Uint16Array(MAP_N * MAP_N * 4);
+  auxValues = new Float32Array(MAP_N * MAP_N * 4);
+  private auxHalf = new Uint16Array(MAP_N * MAP_N * 4);
   /** x0, z0 of the map's corner in the drifting frame, and 1 / span. */
   readonly rect = new Vector4(0, 0, 1, 1);
   /** Highest cloud top in the map, metres, for the ray's band. */
   top = 0;
   builds = 0;
+  /** ms of the last build, all its steps together; and of its longest step on the main thread. */
   lastBuildMs = 0;
+  longestStepMs = 0;
+  /**
+   * The build in progress and the buffers it writes, made once: the map in use stays as it is until the new one is
+   * complete, then the two change places (`step`). So a rebuild while flying is spread over frames, a step at most
+   * about a millisecond and a half, and allocates nothing.
+   */
+  private pending: Iterator<void> | null = null;
+  private readonly next = {
+    values: new Float32Array(MAP_N * MAP_N * 4),
+    half: new Uint16Array(MAP_N * MAP_N * 4),
+    auxValues: new Float32Array(MAP_N * MAP_N * 4),
+    auxHalf: new Uint16Array(MAP_N * MAP_N * 4),
+    rect: new Vector4(),
+    centerX: 0,
+    centerZ: 0,
+    top: 0,
+  };
+  private readonly dist = new Float32Array(MAP_N * MAP_N);
+  /** Per texel, how high the chosen dome's column reaches (m, or its q when outside every dome), and its body. */
+  private readonly score = new Float32Array(MAP_N * MAP_N);
+  private readonly owner: (CloudBody | undefined)[] = new Array(MAP_N * MAP_N);
+  private readonly radius = new Float32Array(MAP_N * MAP_N);
+  private buildMs = 0;
 
   constructor(readonly span: number) {
     this.texture = new DataTexture(this.half, MAP_N, MAP_N, RGBAFormat, HalfFloatType);
@@ -85,31 +109,93 @@ export class CloudMap {
   centerX = 1e12;
   centerZ = 1e12;
 
-  /** Rebuild around drifting-frame point (fx, fz). */
+  /** Whether a rebuild is under way (`begin`, `step`). */
+  get building(): boolean {
+    return this.pending !== null;
+  }
+
+  /** Rebuild around drifting-frame point (fx, fz), all at once (the first map, a weather change, a jump). */
   build(field: CloudField, fx: number, fz: number): void {
+    this.begin(field, fx, fz);
+    this.step(Infinity);
+  }
+
+  /** Start a rebuild around drifting-frame point (fx, fz), done by `step` over the next frames; replaces one under way. */
+  begin(field: CloudField, fx: number, fz: number): void {
+    this.pending = this.steps(field, fx, fz);
+    this.buildMs = 0;
+    this.longestStepMs = 0;
+  }
+
+  /**
+   * Go on with the rebuild for about `budgetMs`; when it is complete the new map takes the old one's place (textures,
+   * rectangle and centre together, so the march never reads one with the other's rectangle). True once it has.
+   */
+  step(budgetMs: number): boolean {
+    const it = this.pending;
+    if (!it) return false;
     const t0 = performance.now();
+    const until = t0 + budgetMs;
+    let done = false;
+    for (;;) {
+      if (it.next().done) {
+        done = true;
+        break;
+      }
+      if (performance.now() >= until) break;
+    }
+    const ms = performance.now() - t0;
+    this.buildMs += ms;
+    this.longestStepMs = Math.max(this.longestStepMs, ms);
+    if (!done) return false;
+    this.pending = null;
+    const n = this.next;
+    [this.values, n.values] = [n.values, this.values];
+    [this.half, n.half] = [n.half, this.half];
+    [this.auxValues, n.auxValues] = [n.auxValues, this.auxValues];
+    [this.auxHalf, n.auxHalf] = [n.auxHalf, this.auxHalf];
+    (this.texture.image as { data: Uint16Array }).data = this.half;
+    (this.aux.image as { data: Uint16Array }).data = this.auxHalf;
+    this.rect.copy(n.rect);
+    this.centerX = n.centerX;
+    this.centerZ = n.centerZ;
+    this.top = n.top;
+    this.texture.needsUpdate = true;
+    this.aux.needsUpdate = true;
+    this.builds++;
+    this.lastBuildMs = this.buildMs;
+    return true;
+  }
+
+  /** The build, in pieces: it yields every few rows of texels and after every few bodies. */
+  private *steps(field: CloudField, fx: number, fz: number): Generator<void, void> {
+    const out = this.next;
     const texel = this.texel;
     const cx = Math.round(fx / texel) * texel;
     const cz = Math.round(fz / texel) * texel;
-    this.centerX = cx;
-    this.centerZ = cz;
+    out.centerX = cx;
+    out.centerZ = cz;
     const x0 = cx - this.span / 2;
     const z0 = cz - this.span / 2;
-    this.rect.set(x0, z0, 1 / this.span, 1 / this.span);
-    const v = this.values;
+    out.rect.set(x0, z0, 1 / this.span, 1 / this.span);
+    const v = out.values;
     const w = field.weather;
-    for (let k = 0; k < MAP_N * MAP_N; k++) {
-      v[k * 4] = -3;
-      v[k * 4 + 1] = w.cloudBaseM;
-      v[k * 4 + 2] = 200;
-      v[k * 4 + 3] = 200;
+    const { dist, score, owner, radius } = this;
+    const ROWS = 16;
+    for (let y = 0; y < MAP_N; y += ROWS) {
+      for (let k = y * MAP_N; k < (y + ROWS) * MAP_N; k++) {
+        v[k * 4] = -3;
+        v[k * 4 + 1] = w.cloudBaseM;
+        v[k * 4 + 2] = 200;
+        v[k * 4 + 3] = 200;
+        dist[k] = 1e6;
+        score[k] = -1e9;
+        owner[k] = undefined;
+        radius[k] = 200;
+      }
+      yield;
     }
     let top = w.cloudTopM;
-    const dist = new Float32Array(MAP_N * MAP_N).fill(1e6);
-    /** Per texel, how high the chosen dome's column reaches (m, or its q when outside every dome), and its body. */
-    const score = new Float32Array(MAP_N * MAP_N).fill(-1e9);
-    const owner: CloudBody[] = [];
-    const radius = new Float32Array(MAP_N * MAP_N).fill(200);
     const q0 = SURFACE.e0 / DOME_GAIN;
     const wl = Math.hypot(w.wind[0], w.wind[2]);
     const wx = wl > 0.5 ? w.wind[0] / wl : 0;
@@ -120,7 +206,7 @@ export class CloudMap {
       const j0 = Math.floor(z0 / CLOUD_CELL) - 1;
       const j1 = Math.floor((z0 + this.span) / CLOUD_CELL) + 1;
       for (let i = i0; i <= i1; i++)
-        for (let j = j0; j <= j1; j++)
+        for (let j = j0; j <= j1; j++) {
           for (const b of field.bodiesInCell(i, j)) {
             top = Math.max(top, b.crown);
             for (const d of b.domes) {
@@ -156,10 +242,25 @@ export class CloudMap {
               }
             }
           }
+          yield;
+        }
+    }
+    // The outermost ring of texels is empty: the march reads the map clamped to its edge, and a cloud on the edge
+    // would stretch out beyond it in a band that changed at every rebuild.
+    const clearTexel = (k: number) => {
+      v[k * 4] = -3;
+      owner[k] = undefined;
+      dist[k] = 1e6;
+    };
+    for (let t = 0; t < MAP_N; t++) {
+      clearTexel(t);
+      clearTexel((MAP_N - 1) * MAP_N + t);
+      clearTexel(t * MAP_N);
+      clearTexel(t * MAP_N + MAP_N - 1);
     }
     // How far downwind in its body each texel is.
-    const rv = this.auxValues;
-    for (let y = 0; y < MAP_N; y++)
+    const rv = out.auxValues;
+    for (let y = 0; y < MAP_N; y++) {
       for (let x = 0; x < MAP_N; x++) {
         const k = y * MAP_N + x;
         const b = owner[k];
@@ -170,31 +271,39 @@ export class CloudMap {
         const along = ((x0 + (x + 0.5) * texel - b.cx) * wx + (z0 + (y + 0.5) * texel - b.cz) * wz) / (Math.max(b.rx, b.rz) * 0.75);
         rv[k * 4 + 1] = smooth(0.1, 0.9, along);
       }
+      if (y % ROWS === 0) yield;
+    }
     // Chamfer distance transform (texels), two passes.
     const g = Math.SQRT2;
-    for (let y = 1; y < MAP_N; y++)
+    for (let y = 1; y < MAP_N; y++) {
       for (let x = 1; x < MAP_N - 1; x++) {
         const k = y * MAP_N + x;
         dist[k] = Math.min(dist[k], dist[k - 1] + 1, dist[k - MAP_N] + 1, dist[k - MAP_N - 1] + g, dist[k - MAP_N + 1] + g);
       }
-    for (let y = MAP_N - 2; y >= 0; y--)
+      if (y % ROWS === 0) yield;
+    }
+    for (let y = MAP_N - 2; y >= 0; y--) {
       for (let x = MAP_N - 2; x > 0; x--) {
         const k = y * MAP_N + x;
         dist[k] = Math.min(dist[k], dist[k + 1] + 1, dist[k + MAP_N] + 1, dist[k + MAP_N + 1] + g, dist[k + MAP_N - 1] + g);
       }
-    const h = this.half;
-    for (let k = 0; k < MAP_N * MAP_N; k++) {
-      v[k * 4] = Math.max(-3, v[k * 4]);
-      rv[k * 4] = Math.min(60_000, Math.max(0, dist[k] - 1.5) * texel);
-      for (let c = 0; c < 4; c++) h[k * 4 + c] = DataUtils.toHalfFloat(v[k * 4 + c]);
+      if (y % ROWS === 0) yield;
     }
-    for (let k = 0; k < MAP_N * MAP_N * 4; k++) this.auxHalf[k] = DataUtils.toHalfFloat(rv[k]);
+    const h = out.half;
+    const ah = out.auxHalf;
+    for (let y = 0; y < MAP_N; y += 8) {
+      for (let k = y * MAP_N; k < (y + 8) * MAP_N; k++) {
+        v[k * 4] = Math.max(-3, v[k * 4]);
+        rv[k * 4] = Math.min(60_000, Math.max(0, dist[k] - 1.5) * texel);
+        for (let c = 0; c < 4; c++) {
+          h[k * 4 + c] = DataUtils.toHalfFloat(v[k * 4 + c]);
+          ah[k * 4 + c] = DataUtils.toHalfFloat(rv[k * 4 + c]);
+        }
+      }
+      yield;
+    }
     // Billows lift a crown by up to about a fifth of its height.
-    this.top = top + 60 + 0.25 * (top - w.cloudBaseM);
-    this.texture.needsUpdate = true;
-    this.aux.needsUpdate = true;
-    this.builds++;
-    this.lastBuildMs = performance.now() - t0;
+    out.top = top + 60 + 0.25 * (top - w.cloudBaseM);
   }
 
   /** Bilinear read of the float copy, as the GPU's linear filter (drifting-frame x, z). */
@@ -450,10 +559,15 @@ export const TEAR_TOP_M = 2 * SLAB_ROLL.hang + 3 * SLAB_ROLL.tear + 80;
 export const SLAB_SLOPE = (SLAB_ROLL.lo * 8.6) / SLAB_ROLL.period;
 /** Lowest and highest the deck can reach (m), for the march's band. */
 export function slabExtent(slab: { lo: number; hi: number }): { lo: number; hi: number } {
-  return {
-    lo: slab.lo + (SLAB_ROLL.min - NOISE_STATS.shape.mean) * SLAB_ROLL.lo - SLAB_ROLL.reach,
-    hi: slab.hi + (SLAB_ROLL.max - NOISE_STATS.shape.mean) * SLAB_ROLL.hi,
-  };
+  return { lo: slabExtentLo(slab.lo), hi: slabExtentHi(slab.hi) };
+}
+/** `slabExtent`'s lowest, from the slab's lo (no object made: it is read each frame). */
+export function slabExtentLo(lo: number): number {
+  return lo + (SLAB_ROLL.min - NOISE_STATS.shape.mean) * SLAB_ROLL.lo - SLAB_ROLL.reach;
+}
+/** `slabExtent`'s highest, from the slab's hi. */
+export function slabExtentHi(hi: number): number {
+  return hi + (SLAB_ROLL.max - NOISE_STATS.shape.mean) * SLAB_ROLL.hi;
 }
 
 /**

@@ -153,9 +153,11 @@ export class CloudAccumulation {
     for (let k = 0; k < SLICES; k++) this.slices.push(this.createSlice(k, hazeFor));
   }
 
+  private readonly size = new Vector2();
+
   /** The target the march draws into, sized for the canvas. */
   marchTarget(renderer: WebGPURenderer): RenderTarget {
-    const size = renderer.getDrawingBufferSize(new Vector2());
+    const size = renderer.getDrawingBufferSize(this.size);
     const w = Math.max(1, Math.ceil(size.x * this.scale));
     const h = Math.max(1, Math.ceil(size.y * this.scale));
     if (w !== this.width || h !== this.height) {

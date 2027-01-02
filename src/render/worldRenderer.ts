@@ -118,6 +118,9 @@ const DEFAULT_WEATHER: Weather = {
  */
 const SHADOW_BIAS_M = 0.1;
 
+/** No in-cloud whiteout (made once: the frame loop reads it every frame). */
+const NO_WHITE_OUT = { density: 0, colorShare: 0 } as const;
+
 export class WorldRendererImpl implements WorldRenderer {
   readonly scene = new Scene();
   readonly renderer: WebGPURenderer;
@@ -472,8 +475,10 @@ export class WorldRendererImpl implements WorldRenderer {
     });
     T('effects', () => this.effects.update(dt, camera, world, bullets, bombs, cameraMoved));
     this.syncBalloons(world, dt);
-    // In-cloud whiteout: thicken fog when the camera is inside a cloud (the billboard clouds; the march draws its own).
-    const white = inCloudWhiteOut(this.clouds.densityAt(cam), this.quality.volumetricClouds !== null);
+    // In-cloud whiteout: thicken fog when the camera is inside a cloud (the billboard clouds; the march draws its own,
+    // and asks the density itself). Out of cloud, nothing to ask or make.
+    const inside = this.quality.volumetricClouds !== null ? 0 : this.clouds.densityAt(cam);
+    const white = inside > 0 ? inCloudWhiteOut(inside, false) : NO_WHITE_OUT;
     const fog = this.scene.fog as FogExp2;
     const base = 2.0 / Math.max(2000, this.weather.visibilityM);
     fog.density = base + white.density;
