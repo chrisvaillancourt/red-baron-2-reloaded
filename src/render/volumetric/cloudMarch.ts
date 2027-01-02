@@ -15,8 +15,9 @@
  * - the sky from above and the ground from below, dimmed by the cloud above the sample.
  * All in linear high dynamic range: the renderer tone-maps at the end.
  *
- * Output (two targets): premultiplied radiance and opacity; and the opacity-weighted mean and spread of the
- * distance along the ray, which the composite and the see-through effects use to place the cloud in depth.
+ * Output (two targets): premultiplied radiance and opacity; and the opacity-weighted mean distance along the ray,
+ * where the cloud ends (END_T) and where it begins, which the composite and the see-through effects use to place the
+ * cloud in depth.
  */
 import { Matrix4, Vector2, Vector3, Vector4, type Data3DTexture, type DataTexture } from 'three';
 import {
@@ -37,7 +38,6 @@ import {
   screenCoordinate,
   screenUV,
   smoothstep,
-  sqrt,
   struct,
   uniform,
   vec2,
@@ -71,8 +71,16 @@ type V3 = Node<'vec3'>;
  * a level ray through broken cloud reached the cloud beyond, but the overcast cost 2.8 ms more (D-155): the tail does it.
  */
 const EMPTY_BOUND = 1;
-/** Coarse samples over what is left of a ray that ran out of budget. */
-const TAIL_STEPS = 24;
+/**
+ * Coarse samples over what is left of a ray that ran out of budget. Over 2,400 sight lines of 1 to 8 km at each cover
+ * (CPU twin, targets at every kilometre), the share of targets behind opaque cloud shown at over half their contrast:
+ * with 24, 0.17, 0.41, 1.2, 1.0 and 0.9 % at covers 0.35, 0.55, 0.65, 0.75 and 0.9; with 32, 0, 0.19, 0.28, 0.37 and
+ * 0.25 %; with 48, at most 0.02 %, but 0.4 ms more in the overcast (32: 0.06 ms). No clear-air target lost a tenth with
+ * 32. Crowding them more or less, or halving back to where a coarse sample first met cloud, did no better (D-155).
+ */
+const TAIL_STEPS = 32;
+/** Halvings back to where the tail first meets cloud: to a sixteenth of a coarse sample. */
+const TAIL_HALVINGS = 4;
 /**
  * The tail runs only on rays that still let through at least this much light. At 0.3, where the AI's sight is blocked, a
  * thin cloud edge in front of a farther cloud let the ground's green through; 0.05 costs nothing measurable.
@@ -84,6 +92,11 @@ const TAIL_MIN = 0.05;
  * tail as if in full sun).
  */
 const TAIL_LIGHT: 'once' | 'each' | 'none' = 'once';
+/**
+ * Where the cloud ends: the far side of the sample through which the light reaching the eye fell below this share, or of
+ * the last sample with cloud. No sheet stands behind it (cloudAccumulation.ts).
+ */
+const END_T = 0.05;
 
 export interface MarchOptions {
   /** Most samples along one ray. */
@@ -247,7 +260,8 @@ export function createMarchMaterial(
     const T = float(1).toVar();
     const wSum = float(0).toVar();
     const dSum = float(0).toVar();
-    const d2Sum = float(0).toVar();
+    /** Where the cloud ends (m, END_T). */
+    const end = float(0).toVar();
     /** Where the ray first met cloud (m): nothing of the cloud is in front of it. */
     const first = float(u.far).toVar();
     // Clip the ray to the cloud band.
@@ -406,9 +420,10 @@ export function createMarchMaterial(
         col.addAssign(lit.mul(w));
         wSum.addAssign(w);
         dSum.addAssign(w.mul(t));
-        d2Sum.addAssign(w.mul(t).mul(t));
+        end.assign(select01(T.greaterThanEqual(END_T), t.add(ds.mul(0.5)), end));
         T.mulAssign(tr);
-        first.assign(min(first, t.sub(ds.mul(0.5))));
+        // The tail's samples are long: where its cloud begins is found by halving (below).
+        if (!far) first.assign(min(first, t.sub(ds.mul(0.5))));
       };
       // A level ray through broken cloud has kilometres of empty air inside the heaps' footprints, above and between the
       // domes, and spends the budget there: the tail below crosses what is left (EMPTY_BOUND).
@@ -463,13 +478,31 @@ export function createMarchMaterial(
         });
       });
       // A ray that ran out of samples before the end of the band has not seen all the cloud on it, and must not read as
-      // clear: the rest is crossed in TAIL_STEPS long coarse samples, lit as distant cloud. Of 2,700 level rays in the band
-      // at cover 0.55 on High, 19 % read clear before a cloud they crossed without it, 0.7 % with it (CPU twin).
+      // clear: the rest is crossed in TAIL_STEPS long coarse samples, lit as distant cloud.
       If(t.lessThan(t1).and(T.greaterThanEqual(o.tailMin ?? TAIL_MIN)), () => {
         // Closer together near where the steps ended, as shaftLight's: spread evenly over tens of kilometres, they
         // stepped over the cloud just beyond.
         const n = o.tailSteps ?? TAIL_STEPS;
         const span = t1.sub(t).toVar();
+        /** The coarse density at distance tt, where the tail reads it (0 elsewhere). */
+        const tailDensity = (tt: F): Node<'vec2'> => {
+          const p = u.cam.add(dir.mul(tt)).toVar();
+          const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
+          const m = mapAt(su, q.xz).toVar();
+          const a = auxAt(su, q.xz);
+          // Empty air beyond every footprint, unless it is where an overcast deck can be (it has no footprint; slabExtent).
+          const inDeck = inSlabBand
+            .and(p.y.greaterThan(u.slab.x.add((SLAB_ROLL.min - NOISE_STATS.shape.mean) * SLAB_ROLL.lo - SLAB_ROLL.reach)))
+            .and(p.y.lessThan(u.slab.y.add((SLAB_ROLL.max - NOISE_STATS.shape.mean) * SLAB_ROLL.hi)));
+          const dc = vec2(0).toVar();
+          If(a.x.lessThanEqual(0).or(inDeck), () => {
+            dc.assign(densFar(p, m, a));
+          });
+          return dc;
+        };
+        /** The last sample's distance, and whether the tail has met cloud. */
+        const prev = t.toVar();
+        const met = float(0).toVar();
         Loop(n, ({ i }: { i: Node<'int'> }) => {
           If(T.lessThan(0.01), () => {
             Break();
@@ -480,17 +513,27 @@ export function createMarchMaterial(
           const p = u.cam.add(dir.mul(t2)).toVar();
           const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
           const m = mapAt(su, q.xz).toVar();
-          const a = auxAt(su, q.xz);
-          // Empty air beyond every footprint, unless it is where an overcast deck can be (it has no footprint; slabExtent).
-          const inDeck = inSlabBand
-            .and(p.y.greaterThan(u.slab.x.add((SLAB_ROLL.min - NOISE_STATS.shape.mean) * SLAB_ROLL.lo - SLAB_ROLL.reach)))
-            .and(p.y.lessThan(u.slab.y.add((SLAB_ROLL.max - NOISE_STATS.shape.mean) * SLAB_ROLL.hi)));
-          If(a.x.lessThanEqual(0).or(inDeck), () => {
-            const dc = densFar(p, m, a);
-            If(dc.x.greaterThan(0.003), () => {
-              addSample(p, m, dc.x, dc.y, t2, len, true);
+          const dc = tailDensity(t2);
+          If(dc.x.greaterThan(0.003), () => {
+            addSample(p, m, dc.x, dc.y, t2, len, true);
+            // Where the cloud begins: halved back between the last sample and this one. A coarse sample stands for
+            // hundreds of metres, and the cloud put half of that in front of it stood over aircraft in clear air.
+            If(met.equal(0), () => {
+              met.assign(1);
+              const lo = prev.toVar();
+              const hi = t2.toVar();
+              Loop(TAIL_HALVINGS, () => {
+                const mid = lo.add(hi).mul(0.5).toVar();
+                If(tailDensity(mid).x.greaterThan(0.003), () => {
+                  hi.assign(mid);
+                }).Else(() => {
+                  lo.assign(mid);
+                });
+              });
+              first.assign(min(first, hi));
             });
           });
+          prev.assign(t2);
         });
       });
     });
@@ -501,7 +544,6 @@ export function createMarchMaterial(
       A.assign(1);
     });
     const mean = select01(wSum.greaterThan(1e-5), dSum.div(max(wSum, 1e-5)), u.far).toVar();
-    const spread = sqrt(max(d2Sum.div(max(wSum, 1e-5)).sub(mean.mul(mean)), 0));
     let lit: F = float(1);
     if (shadow) {
       // Shafts end at the cloud (where it is mostly opaque) or the ground, and within 16 km.
@@ -511,7 +553,7 @@ export function createMarchMaterial(
       });
       lit = shaftLight(u, shadow, dir, max(end, 1), fract(ign(screenCoordinate.xy.add(17)).add(u.frame.mul(0.754877))));
     }
-    return MarchOut(vec4(col, A), vec4(mean, spread, min(first, mean), lit));
+    return MarchOut(vec4(col, A), vec4(mean, max(end, mean), min(first, mean), lit));
   });
 
   const mat = new NodeMaterial();

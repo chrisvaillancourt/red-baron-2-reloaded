@@ -45,11 +45,20 @@ interface Line {
   kind: 'clear' | 'opaque' | 'between';
 }
 
-/** The review's three lines (clear air 2,550 m out, behind an opaque cloud 3,956 m out, inside a cloud 65 m out). */
+/**
+ * The first review's three lines (clear air 2,550 m out, behind an opaque cloud 3,956 m out, inside a cloud 65 m out);
+ * the second's, where the march's tail stepped over an opaque cloud (6,030 and 6,010 m) or put one in clear air (3,690
+ * and 4,350 m), and where the last sheet stood behind an aircraft past an opaque cloud (4,140 m).
+ */
 const REVIEW: [number, number, number, number][] = [
   [7002, 2239, -8453, 2550],
   [4419, 1858, -12356, 3956],
   [-1273.72, 2063.2, -338.17, 65],
+  [-3803, 2246, -4542, 6030],
+  [1921, 2456, -11035, 6010],
+  [10650, 2347, 12926, 3690],
+  [12544, 1912, -2221, 4350],
+  [-11351, 2231, 9913, 4140],
 ];
 
 /**
