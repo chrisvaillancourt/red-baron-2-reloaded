@@ -210,9 +210,11 @@ test('Airfield Defense losing its device while it loads ends the battery, not a 
   collectErrors(page, [/CONTEXT_LOST_WEBGL/i, /context lost/i, /device lost/i, /Graphics/]);
   await page.goto('/');
   await expectScreen(page, 'title');
-  // Lose the device once the loading screen has begun building pipelines.
+  // Lose the device once the loading screen has begun building pipelines: on WebGPU its drawings ask for them
+  // (D-156), on the fallback its compileAsync does.
   await page.evaluate(() => {
-    type R = { compileAsync(...a: unknown[]): Promise<unknown>; backend: { gl?: WebGL2RenderingContext; device?: { destroy(): void } } };
+    type Device = { destroy(): void; createRenderPipelineAsync(d: unknown): Promise<unknown> };
+    type R = { compileAsync(...a: unknown[]): Promise<unknown>; backend: { gl?: WebGL2RenderingContext; device?: Device } };
     type L = R & { onDeviceLost(info: object): void; domElement: HTMLCanvasElement };
     const t = setInterval(() => {
       const w = (window as unknown as { __rb2render?: { renderer: L } }).__rb2render;
@@ -220,10 +222,7 @@ test('Airfield Defense losing its device while it loads ends the battery, not a 
       if (!w?.renderer.domElement.classList.contains('defense-canvas')) return;
       clearInterval(t);
       const r = w.renderer;
-      const compile = r.compileAsync.bind(r);
-      r.compileAsync = (...a) => {
-        r.compileAsync = compile;
-        const p = compile(...a);
+      const lose = () => {
         (window as { __lostInLoad?: boolean }).__lostInLoad = true;
         const ext = r.backend.gl?.getExtension('WEBGL_lose_context');
         if (ext) ext.loseContext();
@@ -231,6 +230,23 @@ test('Airfield Defense losing its device while it loads ends the battery, not a 
           r.onDeviceLost({ api: 'WebGPU', message: 'simulated', reason: null, originalEvent: null });
           r.backend.device?.destroy();
         }
+      };
+      const device = r.backend.device;
+      if (device) {
+        const make = device.createRenderPipelineAsync.bind(device);
+        device.createRenderPipelineAsync = (d) => {
+          device.createRenderPipelineAsync = make;
+          const p = make(d);
+          lose();
+          return p;
+        };
+        return;
+      }
+      const compile = r.compileAsync.bind(r);
+      r.compileAsync = (...a) => {
+        r.compileAsync = compile;
+        const p = compile(...a);
+        lose();
         return p;
       };
     }, 5);
