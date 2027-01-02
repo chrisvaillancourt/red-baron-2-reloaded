@@ -2179,8 +2179,8 @@ Step 6 of the [visuals plan](docs/visuals.md#6-ground). Scattered trees looked l
   the leaf noise is under LEAF_HOLE (0.35). It was 0.74 against a real 0.585 (threshold 0.4), so crowns grew a quarter denser as they drew away; the new
   threshold splits the change, far cards 9% sparser, near ones with 30% fewer holes. Without multisampling it is a discard. D-029's "no texture assets" still holds for trees.
 - **No card is seen edge-on:** a card fades out as it turns from the eye, whole to about 66 degrees off face-on, gone past about 83, measured from
-  its own face in screen space (`CARD_FADE`). A fade near the eye, within 1.5 to 4 m, was dropped for its cost: only an aircraft flying through a crown
-  (the sim collides with no tree) comes that close, and it then sees the cards for an instant.
+  its own face in screen space (`CARD_FADE`). It also fades near the eye, gone within 2 m and whole from 6. That was dropped
+  once for its cost and came back: a replay or photo camera can stand inside a crown, where one card was a dark shape across the picture.
 - **Leaves lit from behind glow** in the sun's light when the eye looks toward the sun through them (`LEAF_GLOW` 0.05, `setTreeSun`), most at the
   crown's outline: the glow is weighted by how far the crown's normal has turned from the eye (`GLOW_EDGE`, a tenth where it faces the eye, rising with the fourth power
   of how far it has turned, to six times at the outline), since light gets through a crown's thin edge and not its thick middle. Against a low sun a crown is dark with a thin,

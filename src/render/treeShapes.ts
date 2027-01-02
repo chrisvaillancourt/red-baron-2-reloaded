@@ -681,9 +681,10 @@ const leafNoise = () => n2(uv().mul(LEAVES_ACROSS));
 /**
  * How much of a leaf card is drawn as it turns from the eye: whole down to about 66 degrees off face-on, nothing
  * past about 83, so no card is ever seen edge-on as a flat plate. From the card's own face (its screen-space
- * derivatives), since its normal is the crown's.
+ * derivatives), since its normal is the crown's. And nothing within `gone` meters of the eye, all of it from `clear`
+ * meters: a camera inside a crown (replay, photo mode) saw single cards as dark shapes across the whole picture.
  */
-export const CARD_FADE = { edgeOn: 0.12, whole: 0.4 };
+export const CARD_FADE = { edgeOn: 0.12, whole: 0.4, gone: 2, clear: 6 };
 
 /** A tree's own lean, height and bulges, from where it stands: no two trees of a batch have the same outline. */
 export const TREE_VARIETY = { lean: 0.05, height: 0.1, bulge: 0.7 };
@@ -852,7 +853,9 @@ export function treeMaterial(leafy = false): TreeMaterial {
     const samples = builder.renderer.currentSamples > 0;
     if (!leaves) return samples ? bareAlpha : float(1);
     const facing = abs(dot(normalFlat, positionView.normalize()));
-    const fade = smoothstep(CARD_FADE.edgeOn, CARD_FADE.whole, facing);
+    const fade = smoothstep(CARD_FADE.edgeOn, CARD_FADE.whole, facing).mul(
+      smoothstep(CARD_FADE.gone, CARD_FADE.clear, positionView.length()),
+    );
     const m = leafMask(uv(), leaves).mul(mix(float(1), fade, onCard));
     if (samples) return m.mul(bareAlpha);
     Discard(m.lessThan(0.5));

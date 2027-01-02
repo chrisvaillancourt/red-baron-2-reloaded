@@ -136,6 +136,21 @@ describe('a leafy crown in the sun', () => {
     expect(now.green / old.green).toBeLessThan(1.06);
   });
 
+  it('no leaf card fills the view of a camera inside a crown', async () => {
+    // A camera in the replay or photo mode, or a chase view low among trees: cards a meter or two away were dark shapes
+    // across the whole picture. Looking out from 2.5 m off the axis, half way up the crown, there is mostly sky.
+    const shares: number[] = [];
+    for (const yaw of [0, 90, 180, 270]) {
+      const out = new Vector3(Math.sin((yaw * Math.PI) / 180), 0, Math.cos((yaw * Math.PI) / 180));
+      const eye = out.clone().multiplyScalar(2.5).setY(6);
+      const px = await shoot({ geometry: leafyTreeGeometry('broadleaf'), leafy: true, sun: NOON, eye, at: eye.clone().add(out), fov: 70 });
+      let covered = 0;
+      for (let j = 0; j < px.length; j += 3) if (px[j] + px[j + 1] + px[j + 2] > 0.02) covered++;
+      shares.push(covered / (SIZE * SIZE));
+    }
+    expect(Math.max(...shares), shares.map((v) => v.toFixed(2)).join(' ')).toBeLessThan(0.15);
+  });
+
   it.each([
     ['broadleaf', farTreeGeometry],
     ['poplar', farPoplarGeometry],

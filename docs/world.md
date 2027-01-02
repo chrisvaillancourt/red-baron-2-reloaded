@@ -371,7 +371,7 @@ are samples; a discard on a target without them). Where a leaf shrinks under abo
 leaves give way to their mean cover (LEAF_COVER, 0.67, the share of a clump the leaves cover
 where the leaf noise is above LEAF_HOLE, measured in `treeShapes.test.ts`), so a far card keeps
 its share of sky and doesn't sparkle. A card fades out as it turns edge-on to the eye, from its own face in screen
-space (CARD_FADE), so no flat plate is seen from its side.
+space (CARD_FADE), so no flat plate is seen from its side, and within 2 to 6 m of the eye, so none fills the view.
 
 Cards are drawn from both sides and lit by the crown's normal, half from the whole crown's
 ellipsoid and half from the card's mass, on both sides (the material's `normalNode` is the
