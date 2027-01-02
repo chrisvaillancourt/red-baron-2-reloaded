@@ -703,6 +703,7 @@ when its text has changed, so repeated `get()` calls stay cheap.
 - Real sim, 6 seeds: a regular spots a D.V diving straight out of the sun at ~600 m, against ~3.4 km with the sun behind the observer.
 - Cost: a full 16-aircraft sweep round with everyone inside the cumulus band takes ~0.42 ms. Each aircraft sweeps every 0.2–0.9 s, so that is ≤ 2 ms per second of flight at worst.
 - Tactics can now use the sun and cloud (the tactics work builds on `contact()`, `sunAngle` and `likelySpottedBy`). Humans get the same cover from the sun, and the HUD no longer warns of a bounce the player couldn't see.
+**Update (2027-01-01).** The ray toward the sun climbs 8 km above the observer instead of ending after 3 km. With the sun as low as it stands at dawn and dusk, 3 km never reached the clouds: under a full overcast the glare was on all the time, for the AI and on the HUD. Under a full overcast it is now gone; below broken cloud at dawn it comes and goes over 2 to 3 s as clouds cross the sun (on at about 68% of positions, where it was always on). It can be hidden by a cloud farther off than Low and Medium draw (22 and 30 km), about one time in ten on Low. On the HUD the wash-out now fades to nothing at its rim, where it used to end in a ring. `ab.mjs` found no difference in quick missions or the fairness fights, few of which have a low sun under cloud.
 
 ## D-074 — Tactics: stalking out of the sun, ace signatures, cloud refuge, memory pursuit (tactics, AI depth)
 **Context.** With perception able to lose a target in glare or cloud (D-073), the AI still attacked from wherever it happened to be: in `gundiag` (8 runs) regular D.Vs entered 0% of attack passes from above and 5% up-sun, and almost no pass was unseen. Hurt pilots flew straight home with a scout on their tail, a pursuer who lost sight of a target still read its true position, and every ace fought alike.
@@ -2066,6 +2067,43 @@ Step 8 of the [visuals plan](docs/visuals.md#8-aircraft-up-close).
   They add nothing to the download and survive the move to WebGPU.
 - **Normals are stored as bytes,** which three reads without a decoder, and turned back into full numbers as a model loads. All models together are 17 MB, from 11 MB before this step; without it they would be 21.
 - **Instrument names, screws and sights follow general practice of the period,** not research for each type.
+
+## D-153 — Ground with character, snow and wet ground
+
+Step 6 of the [visuals plan](docs/visuals.md#6-ground).
+
+- **Medium and up draw each crop kind with its own procedural texture** in the painted ground pattern (`fieldsRich` in
+  `src/render/terrain/groundPattern.ts`): grain, roots, hay, plow, stubble and grazed pasture. The field layout is
+  unchanged (`fieldLayout`, tested against `src/world/fields.ts`).
+- **A texture varies around the field's color and never shifts it:** every feature has a mean of nothing, and one
+  that covers part of a field (a soil row, a swath) is weighed against its mean coverage, so from above the land has
+  the color Low gives it (`cropMean.dom.test.ts`, every kind within 3% over many fields; a single narrow plowed field
+  with the chalk streaks of Artois can be up to 5% off in red and 8% in blue). The first version mixed soil, chalk and
+  weeds into the crop, which left roots 19% less green and hay 45% bluer, the summer ground greyer than before.
+- **Every feature is box-filtered or faded by footprint,** so from above it turns into its mean instead of shimmering;
+  beyond a 20 m footprint the crop textures are skipped, since their mean is nothing.
+- **Low keeps the earlier pattern,** chosen when the shader is built, and is pixel-identical.
+- **The day's snow, thaw, frost, wetness and standing water come from `groundStateFor(date, timeOfDay, weather)`**
+  (`src/render/groundState.ts`): the war's known cold spells, a week's thaw after each, frost on clear winter mornings,
+  and wetness from the month and the overcast. Only the renderer reads it. A thaw thins the snow everywhere at
+  once, a little sooner on dark plowed soil than on pasture, until the ground shows through. Wet ground darkens, and water stands only in the bottoms of shell holes and in
+  the trench cuts.
+- **Snow also lies on hedges, streets and roads** (`snowTop.ts`), which are layers of their own over the painted ground
+  and stood out as black lines; streets and roads are trodden, so theirs is thinner. Churches and the aerodromes'
+  hangars, huts and tents take it on their roofs as the houses do.
+- **Targets stand out on snow, and that is accepted:** the original's snow did the same. On Medium and up a player sees
+  dark aircraft and ground targets more easily over snow; the AI's perception doesn't change, since nothing in the sim
+  or the AI reads the ground's state, and Low shows no snow. The Weber contrast of the targets' paints against the
+  winter fields and against snow: grey German −0.16 and −0.81, khaki −0.09 and −0.79, dark canvas +0.25 and −0.71.
+- **Cut after the pictures:** a thaw in patches (camouflage) or a field at a time (white paper cut-outs), snow kept
+  along hedges, in furrows and on slopes in a thaw (white outlines), ponds in
+  damp hollows (blue floods in a thaw, a pale stain in a wet field at a low sun), flat pools over the churned belt
+  (hard-edged pale shapes) and water in furrows: each looked worse than the ground without it.
+- **Stepped crater walls (H-32):** the painted relief near the camera is lit from its slope in the world instead of
+  screen derivatives, read from level 0 only and fading out as level 1 comes in, weighting the relief's derivative
+  rather than its height, so no line of dots marks where one level gives way to the next.
+- **Rejected:** snow as a live overlay every frame (it costs every pixel every frame, while painted costs only the new
+  strips), and a rain field in the core Weather contract (a contract change; inferred from cloud instead).
 
 ## D-149 — Flames are drawn over the scene from a temperature ramp
 

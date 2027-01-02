@@ -4,9 +4,9 @@
  * farther roads are carried by the terrain shader's feature mask.
  */
 import { BufferGeometry, Float32BufferAttribute, Mesh, Vector3 } from 'three';
-import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { ON_GROUND } from './groundLayers';
 import { lieOnGround } from './nodes/shared';
+import { SnowTopMaterial } from './snowTop';
 import { StillGroup } from './stillGroup';
 import { roadNetwork } from '../world/roads';
 import { terrainHeightAt } from '../world/terrain';
@@ -29,11 +29,19 @@ interface Piece {
   mesh: Mesh | null;
 }
 
+/** The road ribbons' color (sRGB). */
+export const ROAD_RIBBON_COLOR = 0x8f8672;
+/**
+ * How much of the day's snow lies on a road ribbon: trodden and dirty, so that it is as light as the painted roads
+ * beyond the ribbons (groundPattern.ts `seasonGround`; richGround.dom.test.ts compares them).
+ */
+export const ROAD_SNOW = 0.2;
+
 export class RoadRibbons {
   readonly group = new StillGroup();
   private readonly pieces: Piece[] = [];
   private readonly checkedAt = new Vector3(Infinity, 0, 0);
-  private readonly material = lieOnGround(new MeshStandardNodeMaterial({ color: 0x8f8672, roughness: 0.95 }));
+  private readonly material = lieOnGround(new SnowTopMaterial({ color: ROAD_RIBBON_COLOR, roughness: 0.95 }, ROAD_SNOW));
 
   constructor() {
     this.group.name = 'roads';

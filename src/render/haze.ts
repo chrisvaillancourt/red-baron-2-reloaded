@@ -10,8 +10,9 @@
  * - Custom node materials call `applyHaze(rgb, viewDistance)` on their linear color and set `fog: false`
  *   (or leave `fog: true` and let `scene.fogNode` do it, when their output is an ordinary lit color).
  *
- * The uniforms are module-level: one world renderer draws at a time, and each sets them in
- * `setEnvironment` and `update`. They hold no GPU resource. They are in renderGroup, uploaded once a drawing for
+ * The uniforms are module-level: one world renderer draws at a time. Each keeps its own values and writes them
+ * before every drawing (`applySharedUniforms` in worldRenderer.ts), so one started late and thrown away can't
+ * leave its haze in another's picture. They hold no GPU resource. They are in renderGroup, uploaded once a drawing for
  * every object: in the default objectGroup, an object three doesn't refresh (one that hasn't moved) keeps old values.
  */
 import { Color } from 'three';

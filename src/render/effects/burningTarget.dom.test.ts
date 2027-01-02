@@ -131,4 +131,4 @@ it('a burning aircraft stays about as visible through its fire as before step 7'
     post.dispose();
     releaseRenderer(r);
   }
-}, 20000);
+});

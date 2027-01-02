@@ -217,9 +217,12 @@ cores, lit as one rounded body: small leaves with sky between them, limbs showin
 Lombardy poplars as single tall flames, and no two trees of a batch with the same outline. A wood is as bright as the old round
 crowns. Low, Medium and phones keep solid crowns; `?trees=leafy` draws the leafy ones on a phone, to measure them there.
 
-Still to do: field and soil textures, snow and wet ground, and woods with a ragged edge of shrubs (H-60).
-Textures come from our own Blender pipeline, which ends D-029's "no texture assets". Also fixes the stepped crater walls (H-32).
-Because the ground is painted once, a richer pattern costs little per frame.
+**Done: crops, snow and wet ground** (D-153). On Medium and up every crop kind has its own procedural texture in the
+painted ground, varying around the field's color without shifting it; the day's snow, thaw, frost and wetness come
+from the date and the weather, and the painted relief near the camera is lit from its world slope (H-32). Procedural,
+not texture assets: D-029 stands.
+
+Still to do: woods with a ragged edge of shrubs (H-60); snow on trees, and a muddy rim round the water in shell holes (H-75).
 
 ### 7. Fire and smoke
 

@@ -30,6 +30,8 @@ import { shadeSunlight } from './cloudShadowNodes';
 import { drawCalls } from './drawCalls';
 import { EffectsSystem } from './effects/effectsSystem';
 import { hourForTimeOfDay, seasonOf, sunPosition, turbidityFor } from './environment';
+import { groundStateFor } from './groundState';
+import { roofSnow } from './facades';
 import { balloonBurnState, createBalloonVisual, syncBalloonVisual } from './objects/balloon';
 import { CraterGridLoader } from './terrain/craterGridLoader';
 import { createGroundTargetVisual, setGroundTargetDestroyed } from './objects/groundTargets';
@@ -227,6 +229,7 @@ export class WorldRendererImpl implements WorldRenderer {
       maskRect: this.mask.rect,
       grain: this.grainTexture,
       ground: painted ? 'painted' : 'computed',
+      rich: this.quality.richGround,
       ...(painted ? { painted } : {}),
     });
     // Cloud shadows dim only the sun's own light, on every lit material (cloudShadowNodes.ts).
@@ -336,6 +339,11 @@ export class WorldRendererImpl implements WorldRenderer {
 
     // Season palette.
     this.terrainMaterial.setPalette(PALETTES[seasonOf(date).name]);
+    const ground = groundStateFor(date, timeOfDay, weather);
+    this.terrainMaterial.setGround(ground, this.sunDirection);
+    this.roofSnowK = this.quality.richGround ? Math.min(1, ground.snow * 1.2) * (1 - 0.6 * ground.thaw) : 0;
+    roofSnow.value = this.roofSnowK;
+    this.aerodromes.setSnow(this.quality.richGround ? Math.min(1, ground.snow * 1.4) * (1 - 0.7 * ground.thaw) : 0);
     this.aerodromes.setGrassColor(PALETTES[seasonOf(date).name].pasture);
 
     if (dateChanged) {
@@ -358,17 +366,17 @@ export class WorldRendererImpl implements WorldRenderer {
     const lightK = Math.min(1, 0.35 + sunlight / 3);
     this.effects.setFog(fog.density, new Color(lightK, lightK * (1 - 0.1 * warm), lightK * (1 - 0.2 * warm)));
     // Smoke is lit by the sun from its real direction, by the sky above and the ground below (effects/particles.ts).
-    const h = hazeColor.value;
+    const h = this.hazeLinear;
     const hg = (h.r + h.g + h.b) / 3;
     const sky = new Color(hg + (h.r - hg) * 0.5, hg + (h.g - hg) * 0.5, hg + (h.b - hg) * 0.5)
       .multiplyScalar(0.8)
       .multiplyScalar(this.scene.environmentIntensity);
-    const ground = new Color(h.r * 0.26, h.g * 0.24, h.b * 0.19).multiplyScalar(this.scene.environmentIntensity);
+    const fromBelow = new Color(h.r * 0.26, h.g * 0.24, h.b * 0.19).multiplyScalar(this.scene.environmentIntensity);
     this.effects.setLighting(
       this.sunDirection,
       this.sun.color.clone().multiplyScalar(sunlight * (0.6 + 0.4 * golden.sun) * 0.34),
       sky,
-      ground,
+      fromBelow,
     );
     if (this.post) Object.assign(this.post.grade, gradeFor(sun.elevationDeg, overcast, weather.visibilityM));
   }
@@ -457,16 +465,33 @@ export class WorldRendererImpl implements WorldRenderer {
   }
 
   private readonly hazeDisplay = new Color(-1, -1, -1);
+  /** This renderer's values of the module-level uniforms every world renderer shares (applySharedUniforms). */
+  private roofSnowK = 0;
+  private readonly hazeLinear = new Color();
+  private hazeDensityK = 0;
   /**
    * Set haze.ts's uniforms: scene.fog's density, and the linear color that tone-maps to `display` (today's fog
    * color was a display value, mixed in after tone mapping). scene.fog keeps the display color sRGB-decoded.
    */
   private syncHaze(display: Color = this.fogDisplay): void {
-    hazeDensity.value = (this.scene.fog as FogExp2).density;
-    if (display.equals(this.hazeDisplay)) return;
-    this.hazeDisplay.copy(display);
-    const lin = displayToLinear([display.r, display.g, display.b], this.renderer.toneMappingExposure);
-    hazeColor.value.setRGB(lin[0], lin[1], lin[2]);
+    this.hazeDensityK = (this.scene.fog as FogExp2).density;
+    if (!display.equals(this.hazeDisplay)) {
+      this.hazeDisplay.copy(display);
+      const lin = displayToLinear([display.r, display.g, display.b], this.renderer.toneMappingExposure);
+      this.hazeLinear.setRGB(lin[0], lin[1], lin[2]);
+    }
+    this.applySharedUniforms();
+  }
+
+  /**
+   * Write this renderer's snow and haze into the module-level uniforms (facades.ts, haze.ts), before each drawing:
+   * another renderer may have written its own since, such as one a recovery started too late and threw away
+   * (rendererRecovery.ts), and a value written once would stay in this one's picture.
+   */
+  private applySharedUniforms(): void {
+    roofSnow.value = this.roofSnowK;
+    hazeDensity.value = this.hazeDensityK;
+    hazeColor.value.copy(this.hazeLinear);
   }
 
   private syncBalloons(world: WorldQuery, dt: number): void {
@@ -514,6 +539,7 @@ export class WorldRendererImpl implements WorldRenderer {
     if (this.deviceLost) return;
     const t0 = performance.now();
     this.renderer.info.reset();
+    this.applySharedUniforms();
     const dt = Math.min(0.1, this.frameTimes[this.frameTimes.length - 1] / 1000);
     // The painted ground first (paintedGround.ts): the strips that came into range, then stale land use within a budget.
     const painted = this.terrainMaterial.painted;
@@ -568,6 +594,7 @@ export class WorldRendererImpl implements WorldRenderer {
     const painted = this.terrainMaterial.painted;
     const cam = this.lastCamera;
     if (painted && cam && !this.deviceLost) {
+      this.applySharedUniforms();
       cam.updateMatrixWorld();
       for (let i = 0; i < 20 && !painted.idle; i++) painted.update(this.renderer, cam, this.terrain.group, Infinity);
     }

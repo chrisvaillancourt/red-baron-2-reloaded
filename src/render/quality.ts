@@ -33,6 +33,8 @@ export interface QualityPreset {
   farShadow: { size: number; reach: number } | null;
   /** Texels a side of each level of the painted ground (terrain/paintedGround.ts); phones use 1024 whatever the preset. */
   paintedSize: number;
+  /** Crops drawn each its own way, snow, frost and wet ground (visuals plan step 6); Low keeps the plainer ground. */
+  richGround: boolean;
 }
 
 export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
@@ -60,6 +62,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     bloom: false,
     farShadow: null,
     paintedSize: 1024,
+    richGround: false,
   },
   medium: {
     pixelRatioCap: 1.25,
@@ -85,6 +88,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     bloom: false,
     farShadow: null,
     paintedSize: 1536,
+    richGround: true,
   },
   high: {
     pixelRatioCap: 1.5,
@@ -110,6 +114,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     bloom: true,
     farShadow: { size: 4096, reach: 4000 },
     paintedSize: 1536,
+    richGround: true,
   },
   ultra: {
     pixelRatioCap: 2,
@@ -135,6 +140,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     bloom: true,
     farShadow: { size: 4096, reach: 5000 },
     paintedSize: 2048,
+    richGround: true,
   },
 };
 
