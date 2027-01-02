@@ -8,7 +8,7 @@ import type { Weather } from '../../core/types';
 import { atmosphereFor, type Atmosphere } from '../atmosphere';
 import { airTransmittanceCpu, displayToLinear, hazeAmountAlongCpu, hazeMixCpu, linearToDisplay } from '../haze';
 import { skyRadiance } from '../sky';
-import { cloudLightInputs, insideLightCpu, sampleRadianceCpu, SIGMA, type SampleState } from './cloudLight';
+import { cloudLightInputs, heapLightShareCpu, insideLightCpu, sampleRadianceCpu, SIGMA, type SampleState } from './cloudLight';
 
 type RGB = [number, number, number];
 const weather = (cover: number, vis = 30_000): Weather => ({
@@ -160,5 +160,14 @@ describe('inside a cloud', () => {
   it('at dawn in proportion to the light of the day', () => {
     expect(inside('dawn', 770)).toBeLessThan(inside('afternoon', 770) * 0.6);
     expect(inside('dawn', 770)).toBeGreaterThan(0.04);
+  });
+});
+
+describe('under an overcast', () => {
+  it('a heap in the deck is lit as the deck: the deck above it has already spread the light', () => {
+    expect(heapLightShareCpu(true, 0)).toBe(1);
+    expect(heapLightShareCpu(false, 0)).toBe(0);
+    expect(heapLightShareCpu(true, 0.9)).toBeCloseTo(0.1);
+    expect(heapLightShareCpu(true, 1)).toBe(0);
   });
 });

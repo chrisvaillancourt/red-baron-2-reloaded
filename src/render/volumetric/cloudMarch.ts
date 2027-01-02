@@ -334,7 +334,11 @@ export function createMarchMaterial(
             // in the map, so the sky light needs no march of its own.
             // The heap's top here is its dome's (the map holds the dome's q, the flat base, the dome's height and the
             // tallest crown's); the height in the heap is over the flat base, up to the tallest crown.
-            const heap = m.x.greaterThan(0).toFloat();
+            // Under an overcast a heap takes the deck's light, by the deck's density (cloudLight.ts heapLightShareCpu).
+            const heap = m.x
+              .greaterThan(0)
+              .toFloat()
+              .mul(float(1).sub(u.slab.z.clamp(0, 1)));
             const top = m.y.add(m.z.mul(max(m.x, 0).sqrt().sqrt()));
             const hbH = p.y.sub(m.y).div(max(m.w, 40)).clamp(0, 1);
             const hbS = p.y

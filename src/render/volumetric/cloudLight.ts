@@ -149,3 +149,11 @@ export function insideLightCpu(above: number, sunDir: Vector3, sun: readonly num
   const f = insideDepthCpu(above);
   return [0, 1, 2].map((i) => (sun[i] * k + skyTop[i]) * f) as RGB;
 }
+
+/**
+ * How far a sample is lit as a heap rather than as the overcast deck: in a heap's footprint, less the deck's density
+ * (`slab.z`, 0 at cover 0.6 and 1 from cover 0.93). Under an overcast the deck over a heap has already spread the sun
+ * and the sky, so a heap there takes the deck's light; lit as a lone heap (dark base, no `DECK_LIGHT`) the heaps, over
+ * half the map at cover 0.9, made the underside of the overcast dark and stormy. Below cover 0.6 nothing changes.
+ */
+export const heapLightShareCpu = (inHeap: boolean, slabDensity: number): number => (inHeap ? 1 - Math.min(1, Math.max(0, slabDensity)) : 0);
