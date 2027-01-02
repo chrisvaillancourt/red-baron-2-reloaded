@@ -2233,7 +2233,8 @@ underneath; no shading could make it cumulus, and the sprites drawn over it did 
   cloud took 42 hits instead of 67, with no other difference.
 - **Drawn from the same domes on every preset.** On High and Ultra the render marches the domes (`src/render/volumetric/`, D-155),
   displaced in metres by centred rounded-cellular bulges sized to keep sight-line agreement with the AI at 95 % or more (95.4, 95.5
-  and 98.3 % at cover 0.35, 0.55 and 0.9). The billboards cover the same domes (`puffsOf`, `clouds.test.ts`): along sight lines between
+  and 98.3 % at cover 0.35, 0.55 and 0.9, on a 40 km map in still air; on the game's 76 and 90 km maps with generated weather
+  84–94 % below cover 0.9 and 99 % at it, the AI the more often blinded, H-86 and docs/world.md "Parity with the AI"). The billboards cover the same domes (`puffsOf`, `clouds.test.ts`): along sight lines between
   clear points they agree with the AI on whether an aircraft is hidden 82 % of the time, and 10 % of the lines the AI finds opaque
   show the aircraft at more than half its contrast. The live game before this (a425434) managed 64 % and 24 % against its own AI's
   ellipsoids, with 1.7 times the puffs and 1.8 times the quad area. The rest is at the rims of small, flat clouds, which round soft
@@ -2313,6 +2314,14 @@ top, where it jumped 0.08 before.
 - **The limit** set for this step: no cloud scene over 4.3 ms on High (the live game's fight view) and 6.5 on Ultra. The cumulus
   scenes meet it on High. The two overcast scenes can't with any clouds: the live game itself takes 6.2 and 6.6–6.9 ms there and
   812eae4's billboards 5.9 and 6.5, so they are held to no more than the billboards they replace on the same preset (5.6 and 5.0 now; on Ultra 6.9 against the billboards' 7.4).
+- **Seen to the end, and stood where it begins** (the first review's points 1 and 2). A ray with band and light left after
+  its 72 steps crosses the rest in 24 coarse samples crowded toward where they ended: level rays through broken cloud had
+  spent their steps in empty air inside the footprints and read as clear past opaque cloud, and whole distant clouds were
+  missing (19 % of level rays in the band at cover 0.55; 2.0 % now). Rejected: not counting empty steps, up to twice the
+  budget (0.9 %, but 2.8 ms more in the overcast); even tail samples (stepped over the cloud just beyond, 0.5 ms). The
+  three sheets stand from where the ray first met cloud, each with an equal share of what is shown, and the air fades the
+  cloud once per sight line in the approved measure (`shownOpacity`); a fourth sheet would cut the worst error for a target
+  part-way in from a third to a quarter, for a fourth full-screen pass (not taken). Measured in docs/world.md.
 - Rejected: half the canvas's resolution on High (5.0, 4.8 and 7.5 ms among cumulus, over broken cloud and in the overcast); Ultra
   only (it would leave High players the billboards for a look judged superb, where a lower march resolution keeps it, see the
   pictures); reading the deck's tears only near its base as the saving (exact, kept, but no measurable gain).

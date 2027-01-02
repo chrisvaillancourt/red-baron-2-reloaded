@@ -180,11 +180,13 @@ no shader a renderer builds reads anything of them, and its sky and haze are a42
   thread; a world disposed first stops it and builds nothing.
   `NOISE_STATS` holds their mean and spread (tested), so a push can be centred and given in metres.
 * **The march** (`cloudMarch.ts`): one ray per pixel of a target at 0.35 (High) or 0.4 (Ultra) of the canvas's
-  resolution, 72 steps, then, on a ray with band left and still more than 0.3 of the light, 32 long coarse samples over the
-  rest (`TAIL_STEPS`): a level ray through broken cloud spends its steps in the empty air inside the heaps' footprints,
-  above and between the domes, and read as clear past the opaque cloud beyond (of 2,700 level rays in the band at cover
-  0.55 on High, 19 % did; 0.7 % now, CPU twin). Not counting empty steps, up to twice the budget, did as well but cost
-  2.8 ms more in the overcast. Fine detail out to 8 or 12 km (D-155; half the resolution and 96 or 128 steps cost up to 7.5 and
+  resolution, 72 steps, then, on a ray with band left and still more than 0.3 of the light, 24 coarse samples over the
+  rest, crowded toward where the steps ended (`TAIL_STEPS`; the first with cloud takes its light toward the sun for the
+  rest): a level ray through broken cloud spends its steps in the empty air inside the heaps' footprints, above and
+  between the domes, and read as clear past the opaque cloud beyond, whole distant clouds missing whose shadows lay on the
+  ground (of 2,700 level rays in the band at cover 0.55 on High, 19 % did; 2.0 % now, CPU twin). Not counting empty
+  steps, up to twice the budget, did better (0.9 %) but cost 2.8 ms more in the overcast; even samples, 0.5 ms and stepped
+  over the cloud just beyond. Fine detail out to 8 or 12 km (D-155; half the resolution and 96 or 128 steps cost up to 7.5 and
   10.7 ms in the overcast, and Ultra took 96 until its overcast cost more than the billboards it replaces). In the dev build `?cloudScale=&cloudSteps=&cloudDetail=&deckLight=` change them, to measure variants. The ray ignores the scene's depth: it runs from the camera
   through the cloud band to the clouds' far edge. Each sample is lit by the sun through the cloud toward it (six growing
   steps of the coarse density, which has the largest bulges but not the finer ones, the first 16 m so a bulge's flank sees
@@ -241,11 +243,18 @@ no shader a renderer builds reads anything of them, and its sky and haze are a42
   smoke behind fades by the cloud between. The spotting dot is drawn after the sheets too (`renderOrder` 19 while the volumetric
   clouds draw, `cloudVeilState`; 3 with Low's sprites, which cover it; set when the dot is made as well as before each draw, since three sorts before any `onBeforeRender`) and its opacity is multiplied by `cloudVeil` at its
   distance, so a dot in front of a cloud stays whole and one behind or inside fades as the aircraft does.
-* **Parity with the AI** (`cloudShape.test.ts`): along 504–1,516 sight lines per weather that graze and cross bodies, the
-  render's transmittance differs from `CloudField.transmittance` by 0.055–0.062 on average with cumulus (0.021 under
-  overcast), and the two agree on whether an aircraft is hidden (transmittance below `SIGHT_MIN_TRANSMITTANCE`) on 95.4 and
-  95.6 % of them with cumulus (cover 0.35 and 0.55) and 98.3 % under overcast; the render hides where the AI doesn't, and the
-  other way round, 12/11 and 16/20 times with cumulus and 11/14 under overcast. The bulges are what is left: a grazing line
+* **Parity with the AI** (`cloudShape.test.ts`): on a 40 km map in still air with a fixed weather, along 499–1,508 sight
+  lines per weather that graze and cross bodies, the render's transmittance differs from `CloudField.transmittance` by
+  0.055–0.060 on average with cumulus (0.014 under overcast), and the two agree on whether an aircraft is hidden
+  (transmittance below `SIGHT_MIN_TRANSMITTANCE`) on 95.4 and 95.5 % of them with cumulus (cover 0.35 and 0.55) and 98.3 %
+  under overcast; the render hides where the AI doesn't, and the other way round, 12/11 and 16/20 times with cumulus and
+  11/14 under overcast. **Not on the game's own maps:** with High's 76 km and Ultra's 90 km map and Quick Mission seed 1's
+  generated weather and wind they agree on 92.1/91.4 % at cover 0.35, 94.6/94.0 % at 0.55, 84.3/84.1 % at 0.65, 93.6/93.4 %
+  at 0.7 and 99.0/99.1 % at 0.9, and lean to the worse side, the AI blinded where the player sees through (3 against 35
+  lines at 0.35, 12 against 174 at 0.65, on High). Two causes were measured (H-86): at 0.6–0.8 the deck's cells hold 42 % of
+  the AI's water at 0.65 (they cover about 5 % of the sky, not the intended 19 %: `SLAB`'s threshold ignores the cell's soft
+  edge), and the thin outer edge of tall heaps, where the AI's density is still 0.76 at the render's surface (`SURFACE.e0`).
+  The map's span, the wind and the wisps cost under a point each. The bulges are what is left: a grazing line
   through a bulge or a crease disagrees with the AI's smooth dome (with no bulges, in an earlier version, 98.1 and 96.9 %),
   so their size is held to what keeps 95 %: a first octave of 38 m per spread fell to 92 %. With
   the ellipsoids, whose domes the render could only lift onto the upper envelope, agreement was 93.2 %. `EXTINCTION_GAIN` is
