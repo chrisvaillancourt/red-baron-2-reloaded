@@ -6,7 +6,7 @@
  * A drawing of a mesh does what three's does with its pipeline: ask for it (Renderer.js `_renderObjectDirect`), and
  * draw only once it is ready and did not fail (`Pipelines.isReady`, WebGPUBackend.js `draw`).
  */
-import { BufferGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, type Camera } from 'three';
+import { BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, type Camera } from 'three';
 
 /** A mesh the rig draws: its material's name names its pipeline. */
 type Drawn = Mesh<BufferGeometry, MeshBasicMaterial>;
@@ -132,6 +132,10 @@ export function warmupRig(compile: Compile = () => Promise.resolve({})) {
     envPending: false,
     envError: null,
     paintWarm: null,
+    // Its own values of the uniforms every world shares (applySharedUniforms).
+    roofSnowK: 0,
+    hazeLinear: new Color(),
+    hazeDensityK: 0,
     warming: false,
     lastFrame: 0,
     frameTimes: [],

@@ -260,6 +260,55 @@ moisture variation crosses parcel boundaries, with stronger patchy growth inside
 each field. This reuses the existing noise samples and distance fades; parcel
 layout, regional field shapes, crop rows and land-use data are unchanged.
 
+**Crops, snow and wet ground** (visuals plan step 6; `fieldsRich` and `seasonGround` in `terrain/groundPattern.ts`,
+`groundState.ts`). Medium and up (`quality.ts` `richGround`, fixed when the shader is built); Low keeps the plainer
+pattern (`fields`) and its cost. The field layout is the same `fieldLayout`, which now also says how far a point is
+from the ends of its rows (`ends`), so hedges still stand on the painted edges.
+* Each of a season's six crop colors has a kind (`TerrainPalette.kinds`): grain (faint pairs of lines every 14–22 m
+  where the drill and the binder's wheels ran, and close up a sheen of bands across the westerly wind
+  bent by gusts), roots (green rows 0.55–0.72 m apart over dark soil), hay (mown and raked into swaths 3.6–5 m apart,
+  or built into haycocks every 9 m that stand up in the relief), plow (lands of 9–16 m between
+  dead furrows, clods close up, and in Artois faint warm streaks of chalk along the crowns of the lands) and stubble
+  (the reaper's passes). Pasture is grazed unevenly. Every field has a headland 5–8 m wide where the rows turn and a
+  ragged verge where the crop thins; damp hollows darken only when the ground is wet. Each feature is box-filtered
+  (`stripes`, `ridges`) or faded by the footprint, so it turns into its mean instead of shimmering from above, and
+  each varies around the plain field color of `fields` with a mean of nothing: a feature that covers part of a field,
+  such as a soil row, is weighed against its mean coverage. So from above the land has the same color on every
+  preset (`cropMean.dom.test.ts`: every kind, averaged over many fields, within 3% of it, and so are the three plowed
+  fields of Artois it samples, whose chalk streaks are weighed against their mean too; before, roots were 19% less green
+  and hay 45% bluer). A single narrow plowed field there holds only a few streaks and can be up to 5% off in red and 8% in
+  blue.
+  Past a 20 m footprint the crop textures are skipped (`coarseKind`).
+* The day's ground (`groundStateFor(date, timeOfDay, weather)`, pure, tested): snow lies on the war's known cold spells
+  (12 February to 6 March 1916, the Ancre's first snow of 17–21 November 1916, the great frost of 19 January to
+  15 February 1917, the Arras snowstorms of 8–11 April 1917, 12 December 1917 to 14 January 1918). Counting every day
+  with any snow, thaws included, from July to June, the war's three winters have 31, 58 and 41 snowy days (1915–16,
+  1916–17 and 1917–18; 1916–17 includes 11 in April 1917), and 30, 51 and 39 with more than a fifth of a full cover
+  (`snow > 0.2`). A winter outside the war gets two short spells from an integer hash of its year: 14 to 36 days with
+  snow, November to March, over the winters of 1850 to 2100. After a spell it thaws over a week, grey and wet,
+  thinning everywhere until the ground shows through (`melt`: a little sooner on dark plowed soil than on pasture).
+  Hoar frost whitens clear winter mornings without snow. Wetness comes from the month (dry summers, sodden autumns)
+  and the overcast (heavy, low, murky cloud counts as rain); `sodden` is how full the shell holes and trenches are.
+  The world renderer passes it with the sun's direction in `setEnvironment`; a change repaints the painted levels.
+* Snow leaves dark what shows through it: the plow's ridges (the lands read as stripes), stubble, a little of the
+  foot of hedged edges, the trench cuts, rivers and woods (about 40% cover). It thins on slopes toward the sun, more in a thaw, is
+  trodden and dirty on roads, in towns, on aerodromes and in the churned belt, and fresh shelling leaves mud. Roofs
+  take snow too (`roofSnow` in `facades.ts`, 0 on Low), and so do churches, the hangars, huts and tents of aerodromes,
+  hedges, streets and roads (`SnowTopMaterial` in `snowTop.ts`, on upward faces, so not on walls and next to nothing on
+  the steep spires, and thinner where it is trodden). Trees don't yet.
+* Wet ground: bare soil (plow, roads, churned ground) darkens by up to 18% and grass by about a tenth once the month
+  or the rain makes it wetter than a dry month's damp, a damp hollow in a field by up to 14% more, and puddles lie on
+  roads (the painted ones; the road ribbons near the camera have none). Water stands only in the bottoms of shell holes, darker and glossier
+  (through `tWater`, so it shows the sky at a shallow angle) as the ground is sodden, and in the trench cuts; fields,
+  furrows and hollows hold none. A dry summer leaves shell holes emptier than before.
+* Only the renderer reads any of it: the AI, spotting and the sim are unchanged. So on Medium and up a player sees
+  dark aircraft and ground targets more easily over snow, while the AI sees them as it does over bare ground, and Low
+  shows no snow. The Weber contrast of the targets' paints (`objects/groundTargets.ts`) against the winter fields'
+  mean luminance and against snow: grey German −0.16 and −0.81, khaki −0.09 and −0.79, dark canvas +0.25 and −0.71.
+  Accepted: the original's snow did the same.
+* `pnpm compare:builds --scenes ground` pictures fields in summer from 60, 300 and 1,000 m, autumn plow, snow, thaw,
+  frost, rain over the trench belt and wet ground at a low sun (those scenes are left out of the default set).
+
 **Painted ground** (`terrain/paintedGround.ts`, `terrain/paintedGroundPlan.ts`; visuals plan step 3). The ground
 pattern (`groundPattern.ts`, still its only home) is painted once into nested square levels around the camera, and the
 terrain material (`terrainNodeMaterial.ts`, `ground: 'painted'`) reads it and lights it. Lighting, shadows, cloud
@@ -294,6 +343,13 @@ checks take `--ground`, compare:builds `--before-ground` and `--after-ground`).
   lines at shallow angles stay as crisp as computed, but never finer than a level covers, blended with the next level
   so no edge shows. Beyond the coarsest level, deep in the haze, its edge goes on. The pattern is never in this
   material's shader, not even in a branch: a phone pays for all of a shader's code (D-145), and a test guards it.
+* Relief lighting (H-32, Medium and up): where a pixel's footprint is under 0.4 m and it reads level 0, the slope of
+  the painted relief comes from four reads of level 0 one texel either side (`reliefGrad`); over bilinear texels that
+  slope is continuous, so crater walls and furrows no longer light in 2×2 pixel steps as they did from the screen
+  derivatives of `tBump`. Its share (`reliefSlopeWeight`) fades from 0.2 to 0.4 m of footprint and with level 0's
+  share of what is read, and it weights the relief's screen derivative, not its height: weighting the height, and by
+  the finer of any two levels read, left rows of dark dots where one level gave way to the next
+  (`reliefSlope.dom.test.ts`). The grain's relief, farther pixels, Low and the computed ground keep the derivatives.
 * In the game (`worldRenderer.ts`): `render()` calls `painted.update(renderer, camera, terrain.group)` before drawing
   (its main-thread time is `stats().cpu.paint`), `whenReady()` paints the levels whole around the last updated
   camera behind the loading screen, so the paint pipeline is built there, and `dispose()` frees the levels. A new world
@@ -381,4 +437,4 @@ The QA rig logs per-subsystem CPU (`WorldRendererImpl.lastCpu`) and the program 
 ## Known gaps
 * Front-line trench network is drawn in the shader around the *current* line only; abandoned trench systems appear as craters.
 * Rivers narrower than the mask texel are drawn as partial-coverage water beyond ribbon range (~2.6 km), so they read slightly wide but no longer bead.
-* No snow cover or wet-weather ground darkening.
+* Trees carry no snow, and water at the wet front has no muddy rim (H-75).

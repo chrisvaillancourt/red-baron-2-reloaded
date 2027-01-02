@@ -21,6 +21,8 @@
 //     Hold the same fight still and say what each part of the scene costs to draw, from the same
 //     cameras. Draws in bursts, waiting for the GPU once a burst: "everything" twice, the second
 //     as the noise floor, and "everything but one part", in a new order each batch.
+//     "ground painting" leaves out the painted ground's update (a view held still paints nothing), and "ground
+//     repainted" marks every level stale before each drawing, so each paints a budget of texels: its cost.
 //     Default size 1512x860 at 1.5, a real window. Needs a real GPU and a quiet machine. --slow slows
 //     the main thread that many times, to stand in for a weak processor.
 //
@@ -281,12 +283,27 @@ async function measureLayers(browser, url, { graphics, view, views, slow, shoot 
         const m = await page.evaluate(drawLayers, { batches: 7, perBatch: 24, singles: 10, tinyRatio: 0.05 });
         const partial = partialDrawing(m.midBurst, counted);
         if (partial) throw new Error(`${name}: ${partial}`);
-        out[name] = { drawn: m.drawn, isolated: m.isolated, counted, rows: layerRows(m.variants) };
+        out[name] = {
+          drawn: m.drawn,
+          isolated: m.isolated,
+          counted,
+          rows: layerRows(m.variants),
+          texelsPerDrawing: m.texelsPerDrawing,
+          repaintedPerDrawing: m.repaintedPerDrawing,
+        };
       } finally {
         await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 1 });
       }
       await assertStillFlying(page, errors);
       console.log(formatLayers({ name, graphics, slow, ...out[name] }, out[name].rows).join('\n'));
+      const texels = out[name].texelsPerDrawing;
+      if (texels !== null)
+        console.log(`ground painting: ${texels.toLocaleString('en-US')} texels painted a drawing of the view held still`);
+      const repainted = out[name].repaintedPerDrawing;
+      if (repainted !== null)
+        console.log(
+          `ground repainted: ${repainted.toLocaleString('en-US')} texels painted a drawing (its saving, negative, is their cost)`,
+        );
       console.log('');
     }
     return out;

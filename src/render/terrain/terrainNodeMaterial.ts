@@ -9,7 +9,7 @@
  * step 3); the caller then runs `painted.update` before each frame. `ground: 'textures'` swaps the pattern for the
  * five-read stand-in of the performance study.
  */
-import { MathUtils, Vector4, type Camera, type PerspectiveCamera, type Texture } from 'three';
+import { MathUtils, Vector4, type Camera, type Vector3, type PerspectiveCamera, type Texture } from 'three';
 import { MeshStandardNodeMaterial, type Node } from 'three/webgpu';
 import {
   Fn,
@@ -45,6 +45,7 @@ import { createGroundUniforms, groundGrain, groundPattern, type GroundUniforms }
 import { settle } from '../nodes/settled';
 import { createPaintedGround, type PaintedGround, type PaintedGroundOptions } from './paintedGround';
 import type { TerrainPalette } from './terrainMaterial';
+import type { GroundState } from '../groundState';
 
 export interface TerrainNodeOptions {
   mask: Texture;
@@ -59,6 +60,8 @@ export interface TerrainNodeOptions {
   debugLevels?: boolean;
   /** 0 = low quality (no micro-detail). */
   detail?: number;
+  /** Crops drawn each its own way, snow, frost and wet ground (Medium and up; visuals plan step 6). */
+  rich?: boolean;
 }
 
 export interface TerrainNodeMaterial {
@@ -67,6 +70,8 @@ export interface TerrainNodeMaterial {
   /** The painted ground, with ground: 'painted'. */
   painted: PaintedGround | null;
   setPalette(p: TerrainPalette): void;
+  /** The day's ground (groundState.ts) and the direction toward the sun; repaints the painted levels on a change. */
+  setGround(state: GroundState, sun: Vector3): void;
   /** A new feature mask (a new date): the texture and its rect. */
   setMask(mask: Texture, rect: Vector4): void;
   /** Per frame: mission time (ripples) and the camera, for the pixel-angle floor of the footprint. */
@@ -76,7 +81,7 @@ export interface TerrainNodeMaterial {
 type V3 = Node<'vec3'>;
 
 export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMaterial {
-  const u = createGroundUniforms(o.detail ?? 1);
+  const u = createGroundUniforms(o.detail ?? 1, o.rich ?? false);
   // renderGroup: the material is settled (nodes/settled.ts), so a uniform that changes must be shared.
   const time = uniform(0).setGroup(renderGroup);
   const pxAngle = uniform(0.0019).setGroup(renderGroup);
@@ -85,6 +90,13 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
   const grain = texture(o.grain);
   const tBump = property('float', 'tBump');
   const tWater = property('float', 'tWater');
+  // The painted relief's world slope near the camera and its weight (rich only, H-32); the rest of the relief is lit
+  // from screen derivatives of tBump as before.
+  const tGrad = property('vec2', 'tGrad');
+  const tGradK = property('float', 'tGradK');
+  // The painted relief alone, whose screen derivative gives way to its world slope by tGradK.
+  const tRelief = property('float', 'tRelief');
+  const worldGrad = (o.rich ?? false) && o.ground === 'painted';
 
   const p = positionWorld.xz;
   const painted =
@@ -102,10 +114,23 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
     const d1 = grain.sample(p.div(2.6));
     const d2 = grain.sample(p.div(21).add(0.31));
     let base;
-    if (!painted) base = groundPattern(u, { p, land, front, px, mask: mask.sample(p.sub(maskRect.xy).mul(maskRect.zw)) });
+    if (!painted)
+      base = groundPattern(u, {
+        p,
+        land,
+        front,
+        px,
+        mask: mask.sample(p.sub(maskRect.xy).mul(maskRect.zw)),
+        normal: attribute('normal', 'vec3'),
+      });
     else {
-      const r = painted.read(p, px);
+      const r = painted.read(p, px, worldGrad ? 0.4 : undefined);
       base = r;
+      if (worldGrad) {
+        tGrad.assign(r.grad);
+        tGradK.assign(r.gradK);
+        tRelief.assign(r.bump);
+      }
       // Red: held coarser than the footprint by the levels' reach; green: coarser than wanted because the finer
       // level isn't painted yet.
       debugOut.assign(
@@ -160,13 +185,21 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
     // Bump from crater/trench pseudo-height (derivative-based), as the GLSL: not normalised per axis.
     const dpx = positionView.dFdx();
     const dpy = positionView.dFdy();
-    const hx = tBump.dFdx();
-    const hy = tBump.dFdy();
+    // With the world slope, the relief's own derivative gives way by its weight: weighting the derivative, not the
+    // height, so that a change of weight across a pixel lights nothing.
+    const hx = worldGrad ? tBump.dFdx().sub(tRelief.dFdx().mul(tGradK)) : tBump.dFdx();
+    const hy = worldGrad ? tBump.dFdy().sub(tRelief.dFdy().mul(tGradK)) : tBump.dFdy();
     const r1 = cross(dpy, normal);
     const r2 = cross(normal, dpx);
     const det = dot(dpx, r1);
     const grad = sign(det).mul(r1.mul(hx).add(r2.mul(hy)));
-    const bn = normalize(normal.mul(abs(det)).sub(grad));
+    let bumped = normal.mul(abs(det)).sub(grad);
+    if (worldGrad) {
+      // A height field's normal leans against its slope: (-dh/dx, 1, -dh/dz) in world space, here as a view offset.
+      const wv = cameraViewMatrix.mul(vec4(tGrad.x.negate(), 0, tGrad.y.negate(), 0)).xyz;
+      bumped = bumped.add(wv.mul(tGradK).mul(abs(det)));
+    }
+    const bn = normalize(bumped);
     const near = clamp(float(1).sub(length(fwidth(p)).div(3)), 0, 1).toVar();
     normal.assign(normalize(mix(normal, bn, near)));
     // Gentle wind ripples on water (outside a branch: WGSL allows derivatives only in uniform control flow, and
@@ -198,6 +231,16 @@ export function createTerrainNodeMaterial(o: TerrainNodeOptions): TerrainNodeMat
       u.setPalette(pal);
       // Repainted while the old picture is read (setEnvironment sets the palette again for every mission).
       painted?.invalidateAll();
+    },
+    setGround: (g, sun) => {
+      const s = u.state;
+      const next = [g.snow, g.thaw, g.frost, g.wet, g.sodden];
+      const sunMoved = s.sun.value.distanceToSquared(sun) > 1e-6;
+      const changed = next.some((v, i) => Math.abs(v - [s.snow, s.thaw, s.frost, s.wet, s.sodden][i].value) > 1e-4);
+      if (!changed && !(sunMoved && g.snow > 0)) return;
+      [s.snow.value, s.thaw.value, s.frost.value, s.wet.value, s.sodden.value] = next;
+      s.sun.value.copy(sun);
+      if (u.rich) painted?.invalidateAll();
     },
     setMask: (m, rect) => {
       mask.value = m;

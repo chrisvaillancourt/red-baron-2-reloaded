@@ -167,6 +167,7 @@ test('scenes are chosen by name or tag, in list order', () => {
     { name: 'b', tags: ['x', 'y'] },
     { name: 'c', tags: ['y'] },
     { name: 'f', tags: ['films'], filmOnly: true },
+    { name: 'g', tags: ['ground'], optIn: true },
   ];
   assert.deepEqual(
     selectScenes(list, []).map((s) => s.name),
@@ -179,6 +180,10 @@ test('scenes are chosen by name or tag, in list order', () => {
   assert.deepEqual(
     selectScenes(list, ['f']).map((s) => s.name),
     ['f'],
+  );
+  assert.deepEqual(
+    selectScenes(list, ['ground']).map((s) => s.name),
+    ['g'],
   );
   assert.throws(() => selectScenes(list, ['nope']), /nope/);
 });

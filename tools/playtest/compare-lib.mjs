@@ -120,7 +120,7 @@ export function parseCompareArgs(argv, { cwd, here, now = new Date() }) {
 
 /** Scenes whose name or tag is in `wanted` (all when empty), in list order. Unknown words throw. */
 export function selectScenes(scenes, wanted) {
-  if (!wanted.length) return scenes.filter((s) => !s.filmOnly);
+  if (!wanted.length) return scenes.filter((s) => !s.filmOnly && !s.optIn);
   const known = new Set(scenes.flatMap((s) => [s.name, ...(s.tags ?? [])]));
   const unknown = wanted.filter((w) => !known.has(w));
   if (unknown.length) throw new Error(`Unknown scene or tag: ${unknown.join(', ')}. --list shows them.`);

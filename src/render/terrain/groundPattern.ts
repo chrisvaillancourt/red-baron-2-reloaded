@@ -47,7 +47,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
-import type { TerrainPalette } from './terrainMaterial';
+import { CROP_KINDS, type TerrainPalette } from './terrainMaterial';
 
 type F = Node<'float'>;
 type V2 = Node<'vec2'>;
@@ -58,7 +58,7 @@ type Num = F | number;
 // ---------------------------------------------------------------------------------------------------------
 // Uniforms: palette, switches. One typed object per material.
 
-type PaletteKey = Exclude<keyof TerrainPalette, 'fields'>;
+type PaletteKey = Exclude<keyof TerrainPalette, 'fields' | 'kinds'>;
 const PALETTE_KEYS: PaletteKey[] = [
   'pasture',
   'forest',
@@ -82,8 +82,21 @@ export interface GroundUniforms {
   trenches: { value: number; node: F };
   /** 0 = low quality (no micro-detail). */
   detail: { value: number; node: F };
+  /**
+   * Fixed when the shader is built: Medium and up draw each crop its own way, snow, frost and wet ground (visuals
+   * plan step 6); Low keeps the plainer pattern and its cost.
+   */
+  rich: boolean;
+  /** The crop kind of each of the six colours (an index of CROP_KINDS). */
+  kinds: number[];
+  kindsNode: Node<'float'> & { element(i: Node<'int'> | number): F };
+  /** The day's ground (groundState.ts) and the sun, for snow thinning on slopes toward it. */
+  state: { snow: SNode; thaw: SNode; frost: SNode; wet: SNode; sodden: SNode; sun: { value: Vector3 } & V3 };
   setPalette(p: TerrainPalette): void;
 }
+
+type SNode = { value: number } & F;
+const stateUniform = (): SNode => uniform(0).setGroup(renderGroup);
 
 const tmpColor = new Color();
 /** A palette colour as the linear RGB three's WebGL renderer uploads for a Color uniform. */
@@ -92,8 +105,9 @@ function linear(v: Vector3, hex: string): void {
   v.set(tmpColor.r, tmpColor.g, tmpColor.b);
 }
 
-export function createGroundUniforms(detail = 1): GroundUniforms {
+export function createGroundUniforms(detail = 1, rich = false): GroundUniforms {
   const fields = Array.from({ length: 6 }, () => new Vector3());
+  const kinds = [0, 0, 1, 3, 1, 2];
   const colors = {} as GroundUniforms['colors'];
   for (const k of PALETTE_KEYS) {
     const v = new Vector3();
@@ -105,6 +119,17 @@ export function createGroundUniforms(detail = 1): GroundUniforms {
     fields,
     fieldsNode: uniformArray(fields, 'vec3').setGroup(renderGroup) as unknown as GroundUniforms['fieldsNode'],
     colors,
+    rich,
+    kinds,
+    kindsNode: uniformArray(kinds, 'float').setGroup(renderGroup) as unknown as GroundUniforms['kindsNode'],
+    state: {
+      snow: stateUniform(),
+      thaw: stateUniform(),
+      frost: stateUniform(),
+      wet: stateUniform(),
+      sodden: stateUniform(),
+      sun: uniform(new Vector3(0, 1, 0)).setGroup(renderGroup),
+    },
     trenches: {
       get value() {
         return trenches.value;
@@ -125,6 +150,7 @@ export function createGroundUniforms(detail = 1): GroundUniforms {
     },
     setPalette(p) {
       p.fields.forEach((c, i) => linear(fields[i], c));
+      if (p.kinds) p.kinds.forEach((k, i) => (kinds[i] = CROP_KINDS.indexOf(k)));
       for (const k of PALETTE_KEYS) linear(colors[k].value, p[k]);
     },
   };
@@ -327,6 +353,10 @@ export interface FieldInfo {
   fid: F;
   /** Distance to the field's edge (or the furlong's, if nearer), m. */
   edge: F;
+  /** Distance to the ends of the field's rows, where the plow turned (all its edges in Flanders), m. */
+  ends: F;
+  /** Strip width and length (openfield), m. */
+  size: V2;
   /** The point in the furlong's own frame (x across its strips), m. */
   q: V2;
   irregular: Node<'bool'>;
@@ -356,6 +386,8 @@ export function fieldLayout(p: V2, flanders: F): FieldInfo {
     .lessThan(flanders.mul(0.85).add(0.04))
     .toVar();
   const edge = float(0).toVar();
+  const ends = float(0).toVar();
+  const size = vec2(140).toVar();
   const fa = uint(0).toVar();
   const fb = uint(0).toVar();
   If(irregular, () => {
@@ -381,13 +413,18 @@ export function fieldLayout(p: V2, flanders: F): FieldInfo {
     const fx = fract(q.x.div(colW)).toVar();
     const fy = fract(yy.div(len)).toVar();
     edge.assign(min(min(fx, float(1).sub(fx)).mul(colW), min(fy, float(1).sub(fy)).mul(len)));
+    ends.assign(min(fy, float(1).sub(fy)).mul(len));
+    size.assign(vec2(colW, len));
   });
   edge.assign(min(edge, dEdge));
+  ends.assign(select(irregular, edge, min(ends, dEdge)));
   const fh = fhash3(dh, fa, fb.add(select(irregular, uint(0x51ed27), uint(0)))).toVar();
   return {
     did,
     fid: fhf(fh).toVar(),
     edge,
+    ends,
+    size,
     q,
     irregular,
     pasture: fhf(fhash3(fh, uint(17), uint(0)))
@@ -516,6 +553,8 @@ export interface GroundInput {
   px: F;
   /** The feature mask at p (R water coverage, G roads, B aerodrome grass), filtered over the footprint. */
   mask: V4;
+  /** The terrain's normal (world), for snow on slopes toward the sun (rich only). */
+  normal?: V3;
 }
 
 export interface GroundOutput {
@@ -548,6 +587,19 @@ interface Ctx {
   tw: F;
   churn: F;
   churnRaw: F;
+  // Rich only (visuals step 6), written by the sections for the season's pass:
+  /** How much of the crop's texture shows through thin snow or rime, 0..1. */
+  exposed: F;
+  /** Bare soil share (plow 1, grass about 0.15), which darkens when wet. */
+  soil: F;
+  /** Near a hedged edge: the hedge's foot and its lee stay dark under snow. */
+  hedgeNear: F;
+  /** The trench cuts' ink, which snow doesn't fill. */
+  trenchInk: F;
+  /** Wood cover. */
+  fw: F;
+  /** How long a field's snow lasts in a thaw, 0 thins soonest .. 1 last: dark plowed soil first, pasture last. */
+  melt: F;
 }
 
 const col3 = (ctx: Ctx, k: PaletteKey): V3 => ctx.c[k].node;
@@ -673,6 +725,435 @@ function fields(ctx: Ctx): void {
   );
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// Medium and up (visuals plan step 6): each crop drawn its own way, snow, frost and wet ground. Every feature is
+// box-filtered or faded by the footprint, so that from above it turns into its mean rather than shimmering.
+
+/** 1 below a footprint of a metres, 0 beyond b. */
+const fade = (px: F, a: number, b: number): F => float(1).sub(smoothstep(a, b, px));
+
+/**
+ * Box-filtered coverage of lines of half-width hw every P metres (at x = 0 mod P), turning into their mean 2hw/P
+ * once a pixel spans most of a period.
+ */
+const stripes = (x: F, P: Num, hw: Num, px: F): F => {
+  const Pf = typeof P === 'number' ? float(P) : P;
+  const d = float(0.5)
+    .sub(abs(fract(x.div(Pf)).sub(0.5)))
+    .mul(Pf);
+  return mix(
+    bandCov(d, typeof hw === 'number' ? float(hw) : hw, max(px, 0.02)),
+    (typeof hw === 'number' ? float(hw) : hw).mul(2).div(Pf),
+    smoothstep(Pf.mul(0.3), Pf.mul(0.9), px),
+  );
+};
+
+/** A ridge profile, 0 in the furrow to 1 on the crown, turning into 0.5 once a pixel spans a period. */
+const ridges = (x: F, P: Num, px: F): F => {
+  const Pf = typeof P === 'number' ? float(P) : P;
+  const t = triWave(x.div(Pf));
+  return mix(t.mul(t).mul(float(3).sub(t.mul(2))), float(0.5), smoothstep(Pf.mul(0.25), Pf.mul(0.7), px));
+};
+
+/**
+ * Mean over a plow land of the chalk streak on its crown, `smoothstep(0.62, 0.95, crown)` for the `ridges` profile
+ * (a smoothstep of a triangle wave): the integral over one period, worked out numerically.
+ */
+const FLINT_MEAN = 0.29554;
+
+/** Beyond a 20 m footprint every kind's texture has turned into its mean, which is nothing: only what the season's pass reads. */
+function coarseKind(ctx: Ctx, kind: F): void {
+  const byKind = (grain: number, roots: number, hay: number, plow: number, stubble: number): F =>
+    select(
+      kind.lessThan(0.5),
+      grain,
+      select(kind.lessThan(1.5), roots, select(kind.lessThan(2.5), hay, select(kind.lessThan(3.5), plow, stubble))),
+    );
+  ctx.exposed.assign(byKind(0.25, 0.55, 0.3, 0.5, 0.45));
+  ctx.soil.assign(byKind(0.2, 0.5, 0.2, 1, 0.55));
+}
+
+/**
+ * Crop fields and pasture, each kind with its own texture: the rich version of fields(). The field's color is
+ * fields()'s, less its rows: every kind's texture varies around it with a mean of nothing, so that from above a field
+ * has the color it had before (cropMean.dom.test.ts). A feature that covers part of a field, such as a soil row, is
+ * weighed against its mean coverage for the same reason.
+ */
+function fieldsRich(ctx: Ctx): void {
+  const { p, px, flanders, micro, crater, forest, town } = ctx;
+  const pasture = col3(ctx, 'pasture');
+  const mud = col3(ctx, 'mud');
+  const chalk = col3(ctx, 'chalk');
+  const S = ctx.u.state;
+  const fi = fieldLayout(p, flanders);
+  const { did, fid, edge, q, irregular } = fi;
+  const pastureChance = flanders.mul(0.45).add(0.18).toVar();
+  const isPasture = fi.pasture;
+  const idx = int(fid.mul(5.999)).toVar();
+  const kind = ctx.u.kindsNode.element(idx).toVar();
+  const fieldCol = vec3(0).toVar();
+  If(isPasture, () => {
+    fieldCol.assign(pasture);
+  }).Else(() => {
+    fieldCol.assign(ctx.u.fieldsNode.element(idx));
+  });
+  fieldCol.mulAssign(
+    th12(vec2(fid.mul(91), 3))
+      .mul(0.12)
+      .add(0.94),
+  );
+  const avgCrop = field(ctx, 0)
+    .add(field(ctx, 1))
+    .add(field(ctx, 2))
+    .add(field(ctx, 3))
+    .add(field(ctx, 4))
+    .add(field(ctx, 5))
+    .div(6)
+    .toVar();
+  fieldCol.assign(mix(fieldCol, mix(avgCrop, pasture, 0.3), 0.42));
+  const distCol = mix(avgCrop, pasture, pastureChance).mul(did.mul(0.16).add(0.92));
+  fieldCol.assign(mix(fieldCol, distCol, smoothstep(25, 140, px).mul(0.75)));
+
+  // The headland: where the plow and the drill turned, the rows run across the field's end.
+  const headW = tnoise(p.div(23).add(fid.mul(17)))
+    .mul(3)
+    .add(5)
+    .toVar();
+  const head = fi.ends.lessThan(headW).and(isPasture.not()).toVar();
+  const across0 = select(irregular, q.y, q.x);
+  const along0 = select(irregular, q.x, q.y);
+  const a = select(head, along0, across0).toVar();
+  const b = select(head, across0, along0).toVar();
+  const tillK = float(1)
+    .sub(smoothstep(0.1, 0.35, max(crater, max(forest, town))))
+    .toVar();
+  const h1 = fract(fid.mul(13.7)).toVar();
+  const h2 = fract(fid.mul(29.3)).toVar();
+
+  If(isPasture, () => {
+    ctx.exposed.assign(0.2);
+    ctx.soil.assign(0.12);
+    If(micro.greaterThan(0), () => {
+      const tus = tfbm(p.div(1.1).add(3)).toVar();
+      ctx.bump.addAssign(
+        tus
+          .sub(0.5)
+          .mul(0.09)
+          .mul(micro)
+          .mul(float(1).sub(smoothstep(0.1, 0.35, crater))),
+      );
+      fieldCol.mulAssign(tus.sub(0.5).mul(0.22).mul(micro).add(1));
+    });
+    // Grazed unevenly.
+    If(px.lessThan(24), () => {
+      fieldCol.mulAssign(
+        tnoise(p.div(6.5).add(fid.mul(9)))
+          .sub(0.5)
+          .mul(0.2)
+          .mul(fade(px, 8, 24))
+          .add(1),
+      );
+    });
+  })
+    .ElseIf(px.greaterThan(20), () => {
+      coarseKind(ctx, kind);
+    })
+    .ElseIf(kind.lessThan(0.5), () => {
+      // Grain: the lines of the drill's bouts and the binder's wheels, a sheen of wind over the ears. (Its drill rows,
+      // 0.18 m apart, are finer than the finest painted texel, 0.25 m: they would only ever be their mean.)
+      ctx.exposed.assign(0.25);
+      ctx.soil.assign(0.2);
+      const tP = mix(float(14), float(22), h1);
+      const tl = stripes(a.add(0.75), tP, 0.35, px).add(stripes(a.sub(0.75), tP, 0.35, px));
+      fieldCol.mulAssign(float(1).sub(tl.sub(float(1.4).div(tP)).mul(0.16)));
+      If(px.lessThan(12), () => {
+        // Sheen: bands across the westerly wind, bent by gusts. Lit bands go golden (blue rises less).
+        const pw = vec2(p.x.mul(0.94).add(p.y.mul(0.34)), p.y.mul(0.94).sub(p.x.mul(0.34)));
+        const bend = tnoise(p.div(55).add(fid.mul(3))).mul(4);
+        const sheen = tnoise(vec2(pw.x.div(10).add(bend), pw.y.div(30)))
+          .sub(0.5)
+          .mul(0.34)
+          .mul(fade(px, 3, 12));
+        fieldCol.mulAssign(vec3(sheen, sheen, sheen.mul(0.4)).add(1));
+      });
+    })
+    .ElseIf(kind.lessThan(1.5), () => {
+      // Roots (beet, potatoes, mangolds): green rows over dark soil.
+      ctx.exposed.assign(0.55);
+      ctx.soil.assign(0.5);
+      const rP = mix(float(0.55), float(0.72), h1);
+      // Soil a fifth of the period either side of the furrow's line: its mean coverage is 0.4.
+      const soilRow = stripes(a, rP, rP.mul(0.2), px).toVar();
+      fieldCol.assign(mix(fieldCol, mud.mul(1.15), soilRow.sub(0.4).mul(0.6)));
+      const rr = ridges(a.add(rP.mul(0.5)), rP, px);
+      ctx.bump.addAssign(rr.sub(0.5).mul(0.1).mul(tillK));
+      // Uneven drilling in bands along the rows.
+      fieldCol.mulAssign(
+        tnoise(vec2(a.div(4.5), b.div(40)).add(fid.mul(11)))
+          .sub(0.5)
+          .mul(0.24)
+          .mul(fade(px, 6, 20))
+          .add(1),
+      );
+    })
+    .ElseIf(kind.lessThan(2.5), () => {
+      // Hay: mown and raked into swaths (greener, darker) over the paler cut, or built into haycocks in rows.
+      ctx.exposed.assign(0.3);
+      ctx.soil.assign(0.2);
+      const cocks = h2.greaterThan(0.55);
+      const hP = mix(float(3.6), float(5), h1);
+      const share = select(cocks, float(0.25), float(1));
+      const sw = stripes(a, hP, 0.6, px).mul(share).toVar();
+      const d = sw.sub(float(1.2).div(hP).mul(share));
+      fieldCol.mulAssign(vec3(1).sub(vec3(0.2, 0.12, 0.22).mul(d)));
+      ctx.bump.addAssign(
+        sw
+          .mul(0.12)
+          .mul(fade(px, 1, 3))
+          .mul(tillK),
+      );
+      If(cocks.and(px.lessThan(3)), () => {
+        const g = vec2(a, b).div(9).toVar();
+        const cell = floor(g);
+        const o = th22(cell.add(fid.mul(113)))
+          .mul(0.4)
+          .add(0.3);
+        const dc = length(fract(g).sub(o)).mul(9);
+        const cock = float(1)
+          .sub(smoothstep(0.7, px.mul(0.5).add(1.05), dc))
+          .mul(fade(px, 1.2, 3))
+          .toVar();
+        fieldCol.mulAssign(float(1).sub(cock.mul(0.2)));
+        ctx.bump.addAssign(cock.mul(0.8).mul(tillK));
+      });
+    })
+    .ElseIf(kind.lessThan(3.5), () => {
+      // Plow: lands of 9–16 m between dead furrows, clods, and chalk turned up in Artois. (The single furrow slices,
+      // 0.3 m, would only ever be their mean at the finest painted texel, 0.25 m.)
+      ctx.exposed.assign(0.7);
+      ctx.soil.assign(1);
+      const landP = mix(float(9), float(16), h1);
+      const dead = stripes(a, landP, 0.35, px).toVar();
+      const crown = ridges(a.add(landP.mul(0.5)), landP, px);
+      fieldCol.mulAssign(
+        float(1)
+          .sub(dead.sub(float(0.7).div(landP)).mul(0.4))
+          .mul(crown.sub(0.5).mul(0.16).add(1)),
+      );
+      ctx.bump.addAssign(crown.sub(0.5).mul(0.1).sub(dead.mul(0.16)).mul(tillK));
+      If(px.lessThan(0.9), () => {
+        const cl = tnoise(p.div(0.42).add(fid.mul(3)))
+          .sub(0.5)
+          .mul(fade(px, 0.35, 0.9));
+        fieldCol.mulAssign(cl.mul(0.3).add(1));
+        ctx.bump.addAssign(cl.mul(0.06).mul(tillK));
+      });
+      // Chalk shows on the crowns of the lands, as faint streaks along the plowing, in Artois only (north of the
+      // Somme's loam, south of Flanders' clay): warm off-white, never a grey patch.
+      const artois = smoothstep(50.18, 50.3, float(50.3).sub(p.y.div(111200))).mul(float(1).sub(flanders));
+      // The streak is weighed against its mean over a land (FLINT_MEAN), so a field keeps its color: a little
+      // darker between the streaks. It is box-filtered as `ridges` is, turning into that mean, so into nothing.
+      const ct = triWave(a.add(landP.mul(0.5)).div(landP));
+      const streak = mix(
+        smoothstep(0.62, 0.95, ct.mul(ct).mul(float(3).sub(ct.mul(2)))),
+        float(FLINT_MEAN),
+        smoothstep(landP.mul(0.25), landP.mul(0.7), px),
+      )
+        .sub(FLINT_MEAN)
+        .mul(smoothstep(0.45, 0.75, tblob(p.div(60).add(2))))
+        .mul(artois)
+        .mul(0.16);
+      fieldCol.addAssign(
+        chalk
+          .mul(vec3(1.08, 1.02, 0.9))
+          .sub(fieldCol)
+          .mul(streak),
+      );
+      ctx.exposed.assign(crown.mul(0.5).add(0.25).mul(float(1).sub(dead)));
+    })
+    .Else(() => {
+      // Stubble: pale straw in the reaper's passes.
+      ctx.exposed.assign(0.45);
+      ctx.soil.assign(0.55);
+      const passes = stripes(a, 1.4, 0.3, px);
+      fieldCol.mulAssign(
+        passes
+          .sub(0.6 / 1.4)
+          .mul(0.1)
+          .add(1),
+      );
+      fieldCol.mulAssign(ridges(a, 0.18, px).sub(0.5).mul(0.12).add(1));
+    });
+  // Soil moisture across parcels, and growth within each field (as fields()).
+  fieldCol.mulAssign(
+    tnoise(p.div(900))
+      .mul(0.65)
+      .add(tnoise(p.div(370)).mul(0.35))
+      .mul(0.36)
+      .add(0.82),
+  );
+  fieldCol.mulAssign(
+    tnoise(p.div(45).add(fid.mul(13)))
+      .sub(0.5)
+      .mul(0.36)
+      .mul(clamp(float(1).sub(px.div(40)), 0, 1))
+      .add(1),
+  );
+  fieldCol.mulAssign(
+    tnoise(p.div(14))
+      .sub(0.5)
+      .mul(0.24)
+      .mul(clamp(float(1).sub(px.div(6)), 0, 1))
+      .add(1),
+  );
+  fieldCol.mulAssign(tnoise(p.div(1.7)).sub(0.5).mul(0.16).mul(micro).add(1));
+  // Damp hollows darken, only when the ground is wet.
+  If(S.wet.greaterThan(0.2), () => {
+    const hollow = smoothstep(0.58, 0.8, tblob(p.div(170).add(11)));
+    fieldCol.mulAssign(float(1).sub(hollow.mul(smoothstep(0.2, 0.9, S.wet)).mul(0.14)));
+  });
+  ctx.col.assign(fieldCol);
+  ctx.melt.assign(
+    clamp(
+      fract(fid.mul(53.1))
+        .mul(0.45)
+        .add(0.35)
+        .sub(ctx.soil.mul(0.3))
+        .add(select(isPasture, float(0.15), float(0))),
+      0.02,
+      0.98,
+    ),
+  );
+
+  // Margins: a ragged verge where the crop thins out, grassy, and hedges on some edges.
+  const edgeAA = max(px.mul(0.75), 0.4).toVar();
+  const ragged = edge.add(
+    tnoise(p.div(6.5).add(3))
+      .sub(0.5)
+      .mul(3)
+      .mul(fade(px, 3, 8)),
+  );
+  const thin = float(1)
+    .sub(smoothstep(0.8, 3.8, ragged))
+    .mul(fade(px, 6, 20));
+  ctx.col.assign(mix(ctx.col, mix(ctx.col, pasture.mul(0.9), 0.5), thin.mul(0.45)));
+  const vergeW = 1.6;
+  const verge = float(1)
+    .sub(smoothstep(edgeAA.negate().add(vergeW), edgeAA.add(vergeW), edge))
+    .mul(min(1, float(vergeW).div(edgeAA)));
+  ctx.col.assign(mix(ctx.col, pasture.mul(0.92), verge.mul(0.6)));
+  const hedgeW = 2.8;
+  const hedgeCov = float(1)
+    .sub(smoothstep(edgeAA.negate().add(hedgeW), edgeAA.add(hedgeW), edge))
+    .mul(min(1, float(hedgeW).div(edgeAA)));
+  const hasHedge = select(fi.hedge, float(1), float(0));
+  ctx.col.assign(
+    mix(
+      ctx.col,
+      col3(ctx, 'hedge'),
+      hedgeCov
+        .mul(hasHedge)
+        .mul(0.9)
+        .mul(float(1).sub(smoothstep(0.2, 0.5, crater))),
+    ),
+  );
+  // The hedge's foot: a whole cover of snow lies thin there.
+  ctx.hedgeNear.assign(
+    float(1)
+      .sub(smoothstep(4.5, float(5).add(edgeAA), edge))
+      .mul(hasHedge),
+  );
+}
+
+/** The day's ground over everything drawn so far: wet soil, water in the shell holes and trenches, frost, snow. */
+function seasonGround(ctx: Ctx, m: V4, n: V3 | undefined): void {
+  const { p, px } = ctx;
+  const S = ctx.u.state;
+  // The mask's strokes are wider than the roads and rivers, to cover them from afar: near the camera the ribbons
+  // draw the real ones, so the mask fades in with distance as in waterAndRoads, and a field beside a road or a river
+  // keeps its snow and has no puddles.
+  const road = smoothstep(0.4, 0.85, m.y)
+    .mul(smoothstep(1.2, 3, px))
+    .toVar();
+  const aero = smoothstep(0.3, 0.7, m.z).toVar();
+  const river = smoothstep(0.3, 0.7, m.x)
+    .mul(smoothstep(0.9, 3.5, px))
+    .toVar();
+  const soil = max(max(ctx.soil, ctx.churnRaw), max(road, ctx.tw.mul(0.5))).toVar();
+  const fresh = clamp(ctx.vFresh.div(max(ctx.crater, 0.05)), 0, 1).toVar();
+
+  // --- wet: darker soil (not in a dry month's ordinary damp), puddles on the roads, water in the trenches.
+  ctx.col.mulAssign(float(1).sub(smoothstep(0.2, 0.9, S.wet).mul(soil.mul(0.1).add(0.08))));
+  If(S.wet.greaterThan(0.3).and(px.lessThan(40)), () => {
+    const pud = smoothstep(0.62, 0.76, tblob(p.div(5.5).add(4)))
+      .mul(road)
+      .mul(smoothstep(0.35, 0.8, S.wet))
+      .toVar();
+    ctx.col.assign(mix(ctx.col, ctx.col.mul(0.55), pud));
+    ctx.water.assign(max(ctx.water, pud.mul(0.7)));
+  });
+  const trenchWater = ctx.trenchInk.mul(smoothstep(0.4, 0.9, S.sodden)).toVar();
+  ctx.col.mulAssign(float(1).sub(trenchWater.mul(0.3)));
+  ctx.water.assign(max(ctx.water, trenchWater.mul(0.8)));
+
+  // --- hoar frost: grass and crops whiten, plow ridges rime.
+  const rime = vec3(0.46, 0.5, 0.54);
+  const fk = S.frost
+    .mul(float(1).sub(ctx.tw))
+    .mul(float(1).sub(clamp(ctx.water.mul(2), 0, 1)))
+    .mul(float(1).sub(ctx.fw.mul(0.5)))
+    .mul(float(1).sub(road.mul(0.6)));
+  ctx.col.assign(mix(ctx.col, rime, fk.mul(ctx.exposed.mul(0.25).add(0.2))));
+
+  // --- snow
+  If(S.snow.greaterThan(0.001), () => {
+    const sn = S.snow;
+    const th = S.thaw;
+    const fineK = fade(px, 4, 12);
+    const thK = smoothstep(0, 0.12, th).toVar();
+    // A thaw thins the snow everywhere until the ground shows through, a little sooner on dark plowed soil than on
+    // pasture (ctx.melt). Never a field at a time: whole white fields among bare ones looked like paper cut-outs.
+    const pace = float(1.3)
+      .sub(ctx.melt.mul(0.45))
+      .add(tnoise(p.div(95).add(21)).sub(0.5).mul(0.4));
+    const thawed = clamp(float(1).sub(th.mul(pace)), 0, 1);
+    // Fresh snow lies whole, scoured thinner in broad streaks by the wind.
+    const cover = mix(float(1), thawed, thK).toVar();
+    cover.mulAssign(float(1).sub(smoothstep(0.55, 0.85, tblob(p.div(230).add(vec2(p.y.div(900), 0)))).mul(0.22)));
+    if (n) {
+      // Thinner on slopes toward the sun.
+      const sunH = vec2(S.sun.x, S.sun.z);
+      const sl = dot(n.xz, sunH.div(max(length(sunH), 1e-3)));
+      cover.mulAssign(float(1).sub(smoothstep(0.02, 0.14, sl).mul(th.mul(0.55).add(0.35))));
+    }
+    // Even a full cover leaves the plow's ridges and the stubble a little grey; thin or thawing snow shows more.
+    const show = clamp(float(1).sub(sn).mul(0.5).add(th.mul(0.4)).add(0.5), 0, 1);
+    cover.mulAssign(float(1).sub(ctx.exposed.mul(show).mul(0.9)));
+    cover.mulAssign(float(1).sub(ctx.hedgeNear.mul(float(1).sub(thK).mul(0.3))));
+    cover.mulAssign(float(1).sub(ctx.trenchInk.mul(0.85)));
+    cover.mulAssign(float(1).sub(ctx.fw.mul(0.6)));
+    cover.mulAssign(float(1).sub(river));
+    cover.mulAssign(float(1).sub(clamp(ctx.water.mul(1.4), 0, 1).mul(0.8)));
+    cover.mulAssign(float(1).sub(road.mul(0.2)).sub(ctx.churn.mul(fresh).mul(0.45)));
+    const dirty = max(max(road.mul(0.75), aero.mul(0.3)), max(ctx.tw.mul(0.4), ctx.churnRaw.mul(fresh.mul(0.35).add(0.35))));
+    const snowCol = vec3(0.6, 0.62, 0.655)
+      .mul(
+        tnoise(p.div(3.3))
+          .sub(0.5)
+          .mul(0.07)
+          .mul(fineK)
+          .add(tnoise(p.div(140).add(8)).sub(0.5).mul(0.06))
+          .add(1),
+      )
+      .toVar();
+    const sc = mix(mix(snowCol, snowCol.mul(0.86), th), mix(snowCol, ctx.warBase.mul(0.85), 0.6), dirty);
+    const k = cover.mul(smoothstep(0, 0.35, sn)).toVar();
+    ctx.col.assign(mix(ctx.col, sc, k));
+    ctx.bump.mulAssign(float(1).sub(k.mul(0.7)));
+    ctx.water.mulAssign(float(1).sub(k));
+  });
+}
+
 /** Woods: canopy tone at stand, clump and crown scales, each fading to its mean when it is under a pixel. */
 function woods(ctx: Ctx): void {
   const { p, px, forest, crater } = ctx;
@@ -722,6 +1203,7 @@ function woods(ctx: Ctx): void {
     // War-shattered woods become grey-brown stumps and mud.
     canopy.assign(mix(canopy, mix(ctx.warBase, col3(ctx, 'deadWood'), 0.55), smoothstep(0.4, 0.75, crater)));
     ctx.col.assign(mix(ctx.col, canopy, fw));
+    if (ctx.u.rich) ctx.fw.assign(fw);
   });
 }
 
@@ -856,14 +1338,21 @@ function warGround(ctx: Ctx): void {
     // Standing water only in freshly churned ground; regrown shell-holes drain and grass over.
     const wat = max(max(c1.z, c2.z.mul(0.8)), c3.z.mul(0.6))
       .mul(smoothstep(0.35, 0.7, crater))
-      .mul(smoothstep(0.2, 0.7, fresh));
+      .mul(
+        ctx.u.rich
+          ? max(smoothstep(0.2, 0.7, fresh), ctx.u.state.sodden.mul(0.7)).mul(ctx.u.state.sodden.add(0.5).min(1.3))
+          : smoothstep(0.2, 0.7, fresh),
+      );
     const cf = mix(float(0.15), float(1), clamp(float(1).sub(px.div(8)), 0, 1)).toVar();
     ctx.col.mulAssign(float(1).sub(bowl.mul(max(churn, churnRaw.mul(0.6)).mul(0.16).add(0.06)).mul(cf)));
     ctx.col.assign(mix(ctx.col, mix(chalk, warBase.mul(1.2), flanders), rimL.mul(0.18).mul(cf).mul(churn)));
     const wk = wat.mul(clamp(float(1).sub(px.div(4)), 0, 1)).toVar();
-    // Murky shell-hole water: silty brown-grey, reflective but not a mirror.
-    ctx.col.assign(mix(ctx.col, mix(warBase.mul(0.42), col3(ctx, 'water').mul(1.25), 0.4), wk.mul(0.92)));
-    ctx.water.assign(max(ctx.water, wk.mul(0.55)));
+    // Murky shell-hole water: silty brown-grey, reflective but not a mirror. Rich: darker and glossier as the ground
+    // is sodden, so that it shows the sky only at a shallow angle.
+    const sod = ctx.u.rich ? ctx.u.state.sodden : float(0);
+    const watCol = mix(warBase.mul(0.42), col3(ctx, 'water').mul(1.25), 0.4);
+    ctx.col.assign(mix(ctx.col, ctx.u.rich ? watCol.mul(float(1).sub(sod.mul(0.4))) : watCol, wk.mul(0.92)));
+    ctx.water.assign(max(ctx.water, ctx.u.rich ? wk.mul(sod.mul(0.35).add(0.55)) : wk.mul(0.55)));
     // Average darkening where craters are sub-pixel.
     ctx.col.mulAssign(float(1).sub(crater.mul(0.1).mul(float(1).sub(cf))));
     ctx.bump.addAssign(c1.w.add(c2.w).add(c3.w).mul(df).mul(churn.mul(0.9).add(0.1)));
@@ -1009,6 +1498,7 @@ function trenches(ctx: Ctx, along: F): void {
     });
     ctx.col.assign(mix(ctx.col, spoilCol, spoil.mul(0.75).mul(farFade)));
     ctx.col.assign(mix(ctx.col, cutCol, tr.mul(0.92).mul(farFade)));
+    if (ctx.u.rich) ctx.trenchInk.assign(tr.mul(farFade));
     ctx.col.assign(mix(ctx.col, vec3(dot(warBase, vec3(0.33)).mul(0.55)), wireFar.mul(0.18).mul(float(1).sub(nearK)).mul(farFade)));
     ctx.col.assign(mix(ctx.col, warBase.mul(0.45), wire.mul(0.5).mul(nearK)));
     ctx.bump.addAssign(
@@ -1084,13 +1574,21 @@ export function groundPattern(u: GroundUniforms, i: GroundInput): GroundOutput {
     tw: float(0).toVar(),
     churn: float(0).toVar(),
     churnRaw: float(0).toVar(),
+    exposed: float(0).toVar(),
+    soil: float(0.15).toVar(),
+    hedgeNear: float(0).toVar(),
+    trenchInk: float(0).toVar(),
+    fw: float(0).toVar(),
+    melt: float(0.5).toVar(),
   };
-  fields(ctx);
+  if (u.rich) fieldsRich(ctx);
+  else fields(ctx);
   woods(ctx);
   towns(ctx);
   warGround(ctx);
   trenches(ctx, p.y.mul(0.92).add(p.x.mul(0.38)).toVar());
   waterAndRoads(ctx, i.mask);
+  if (u.rich) seasonGround(ctx, i.mask, i.normal);
   return { color: ctx.col, bump: ctx.bump, water: ctx.water };
 }
 

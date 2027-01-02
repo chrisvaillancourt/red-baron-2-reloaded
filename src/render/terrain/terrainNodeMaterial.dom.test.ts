@@ -11,9 +11,11 @@ import {
   Vector4,
   type Material,
 } from 'three';
-import { MeshStandardNodeMaterial } from 'three/webgpu';
+import { MeshBasicNodeMaterial, MeshStandardNodeMaterial } from 'three/webgpu';
+import { attribute, Fn, positionWorld, texture, uniform, vec4 } from 'three/tsl';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createGpuRenderer, releaseRenderer } from '../gpuRenderer';
+import { createGroundUniforms, groundPattern } from './groundPattern';
 import { createTerrainNodeMaterial, type TerrainNodeOptions } from './terrainNodeMaterial';
 
 const made: (() => void)[] = [];
@@ -77,12 +79,37 @@ async function ofOurs(options: Partial<TerrainNodeOptions>): Promise<string[]> {
 }
 
 /** The shader that draws a small mesh of this material. */
+const pixel = () => Object.assign(new DataTexture(new Uint8Array(4), 1, 1), { needsUpdate: true });
+
 async function fragmentShader(options: Partial<TerrainNodeOptions>): Promise<string> {
+  const { material } = createTerrainNodeMaterial({ mask: pixel(), maskRect: new Vector4(0, 0, 1, 1), grain: pixel(), ...options });
+  return fragmentShaderOf(material);
+}
+
+/** The ground pattern as the painted ground paints it (paintedGround.ts), Low's (`rich` false) or Medium and up's. */
+async function paintShader(rich: boolean): Promise<string> {
+  const u = createGroundUniforms(1, rich);
+  const mask = texture(pixel());
+  const material = new MeshBasicNodeMaterial();
+  material.colorNode = Fn(() => {
+    const p = positionWorld.xz;
+    const g = groundPattern(u, {
+      p,
+      land: attribute('aLand', 'vec4'),
+      front: attribute('aFront', 'vec2'),
+      px: uniform(0.25),
+      mask: mask.sample(p),
+      normal: attribute('normal', 'vec3'),
+    });
+    return vec4(g.color, g.water);
+  })();
+  return fragmentShaderOf(material);
+}
+
+async function fragmentShaderOf(material: Material): Promise<string> {
   const canvas = Object.assign(document.createElement('canvas'), { width: 8, height: 8 });
   const renderer = await createGpuRenderer(canvas, { antialias: false, backend: 'webgl' });
   made.push(() => releaseRenderer(renderer));
-  const pixel = () => Object.assign(new DataTexture(new Uint8Array(4), 1, 1), { needsUpdate: true });
-  const { material } = createTerrainNodeMaterial({ mask: pixel(), maskRect: new Vector4(0, 0, 1, 1), grain: pixel(), ...options });
   const geometry = new PlaneGeometry(4, 4);
   const n = geometry.attributes.position.count;
   geometry.setAttribute('aLand', new BufferAttribute(new Float32Array(n * 4), 4));
@@ -97,13 +124,27 @@ async function fragmentShader(options: Partial<TerrainNodeOptions>): Promise<str
 describe('the painted ground', () => {
   // A phone pays for all the code of a shader, run or not: with the pattern in it, the ground took an iPhone 28 ms
   // a frame instead of 2.
-  it('is drawn without the pattern in its shader', async () => {
-    const painted = await fragmentShader({ ground: 'painted', painted: { size: 64, levels: 3 } });
-    const computed = await fragmentShader({ ground: 'computed' });
-    for (const part of ['fturn', 'tvoronoi', 'tfbm']) {
-      expect(computed).toContain(part); // functions of the pattern
-      expect(painted).not.toContain(part);
+  it('is drawn without the pattern in its shader, plain or rich', async () => {
+    for (const rich of [false, true]) {
+      const painted = await fragmentShader({ ground: 'painted', rich, painted: { size: 64, levels: 3 } });
+      const computed = await fragmentShader({ ground: 'computed', rich });
+      for (const part of ['fturn', 'tvoronoi', 'tfbm']) {
+        expect(computed, `rich ${rich}`).toContain(part); // functions of the pattern
+        expect(painted, `rich ${rich}`).not.toContain(part);
+      }
     }
+  });
+
+  // Low keeps the plainer pattern and its cost: the rich code (groundPattern.ts `fieldsRich`, `seasonGround`) is left
+  // out when the shader is built. Its constants mark it: the chalk streak's mean and the snow's color.
+  it('is painted on Low without the rich code', async () => {
+    const low = await paintShader(false);
+    const rich = await paintShader(true);
+    for (const mark of ['0.29554', '0.62, 0.655']) {
+      expect(rich).toContain(mark);
+      expect(low).not.toContain(mark);
+    }
+    expect(low.length).toBeLessThan(rich.length * 0.8);
   });
 });
 
@@ -114,5 +155,12 @@ describe('the terrain material, settled', () => {
 
   it('reads nothing of ours from objectGroup when it reads the painted ground', async () => {
     expect(await ofOurs({ ground: 'painted', painted: { size: 64, levels: 3 } })).toEqual([]);
+  });
+});
+
+describe('the terrain material with the rich ground (Medium and up), settled', () => {
+  it('reads nothing of ours from objectGroup, computed or painted', async () => {
+    expect(await ofOurs({ ground: 'computed', rich: true })).toEqual([]);
+    expect(await ofOurs({ ground: 'painted', rich: true, painted: { size: 64, levels: 3 } })).toEqual([]);
   });
 });

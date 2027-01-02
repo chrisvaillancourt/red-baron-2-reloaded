@@ -41,13 +41,16 @@ import {
   materialOpacity,
   min,
   mix,
+  renderGroup,
   smoothstep,
+  uniform,
   uv,
   vec2,
   vec3,
   vec4,
 } from 'three/tsl';
 import { movesByItself, StillGroup } from './stillGroup';
+import { SnowTopMaterial } from './snowTop';
 
 type F = Node<'float'>;
 type V2 = Node<'vec2'>;
@@ -74,7 +77,7 @@ const LUMA = vec3(0.3, 0.55, 0.15);
  * color) made a little grayer with patchy growth, worn toward dry earth along the landing lane by the T and on
  * the apron before the hangars, and the alpha of a ragged, feathered edge about 25 m wide into the fields.
  */
-export function wornGrass(grass: V3, p: V2): { color: V3; alpha: F } {
+export function wornGrass(grass: V3, p: V2): { color: V3; alpha: F; wear: F; noise: F } {
   const x = p.x.mul(560).sub(280); // meters across the field
   const n1 = aeroNoise(p.mul(vec2(14, 22)))
     .mul(0.65)
@@ -103,7 +106,7 @@ export function wornGrass(grass: V3, p: V2): { color: V3; alpha: F } {
   const worn = vec3(1.12, 0.98, 0.7).mul(dot(c, LUMA)).mul(n2.mul(0.16).add(0.82));
   // Ragged, feathered edge (about 25 m) into the surrounding ground.
   const e = min(min(p.x, float(1).sub(p.x)).mul(560), min(p.y, float(1).sub(p.y)).mul(700));
-  return { color: mix(c, worn, wear.mul(0.7)), alpha: smoothstep(0, 24, e.add(n1.sub(0.5).mul(22))) };
+  return { color: mix(c, worn, wear.mul(0.7)), alpha: smoothstep(0, 24, e.add(n1.sub(0.5).mul(22))), wear, noise: n1 };
 }
 
 /** Mown-grass stripes (tileable greyscale, tinted by material color). */
@@ -188,13 +191,17 @@ function tent(): BufferGeometry {
 
 export class AerodromeLayer {
   readonly group = new StillGroup();
-  private readonly canvasMat = new MeshStandardMaterial({ color: 0xb1a584, roughness: 0.95, side: DoubleSide });
-  private readonly germanCanvasMat = new MeshStandardMaterial({ color: 0x8d8876, roughness: 0.95, side: DoubleSide });
-  private readonly woodMat = new MeshStandardMaterial({ color: 0x5b4632, roughness: 0.9 });
-  private readonly tentMat = new MeshStandardMaterial({ color: 0xc4b894, roughness: 0.95 });
+  // Hangars, huts and tents take the day's snow on their roofs (snowTop.ts). Settled: they stand still, and besides
+  // the camera they read only the snow, which is in renderGroup.
+  private readonly canvasMat = settle(new SnowTopMaterial({ color: 0xb1a584, roughness: 0.95, side: DoubleSide }, 0.9));
+  private readonly germanCanvasMat = settle(new SnowTopMaterial({ color: 0x8d8876, roughness: 0.95, side: DoubleSide }, 0.9));
+  private readonly woodMat = settle(new SnowTopMaterial({ color: 0x5b4632, roughness: 0.9 }, 0.9));
+  private readonly tentMat = settle(new SnowTopMaterial({ color: 0xc4b894, roughness: 0.95 }, 0.8));
   private readonly sockMat = new MeshStandardMaterial({ color: 0xe0dcd0, roughness: 0.8, side: DoubleSide });
   private readonly grassMat = lieOnGround(new MeshStandardNodeMaterial({ map: mownTexture(), roughness: 0.95, color: 0x6e8a44 }));
   private readonly markMat = lieOnGround(new MeshStandardNodeMaterial({ color: 0xe8e4d8, roughness: 0.9 }));
+  /** In renderGroup: the grass material is settled. */
+  private readonly snow = uniform(0).setGroup(renderGroup);
   private readonly drumMat = new MeshStandardMaterial({ color: 0x3a3d33, roughness: 0.6, metalness: 0.3 });
 
   /** Lit materials, for renderer-wide shading such as cloud shadows. */
@@ -320,9 +327,18 @@ export class AerodromeLayer {
     m.transparent = true;
     m.depthWrite = false;
     const worn = wornGrass(materialColor.rgb, uv());
-    m.colorNode = vec4(worn.color, 1);
+    // Snow on the landing ground (as on the fields around it, groundState.ts): trodden grey and dirty where the
+    // aircraft land and stand.
+    const snow = vec3(0.64, 0.66, 0.7).mul(worn.noise.mul(0.1).add(0.95));
+    const trodden = mix(snow.mul(0.82), worn.color, worn.wear.mul(0.55));
+    m.colorNode = vec4(mix(worn.color, trodden, this.snow), 1);
     m.opacityNode = materialOpacity.mul(worn.alpha);
     settle(m); // still ground; three watches the color and opacity it reads
+  }
+
+  /** Snow lying on the landing grounds, 0..1 (0 on Low, as the fields). */
+  setSnow(k: number): void {
+    this.snow.value = k;
   }
 
   /** Tint the mown grass to the season palette. */
