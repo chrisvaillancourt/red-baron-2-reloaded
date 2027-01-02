@@ -286,7 +286,7 @@ export class WorldRendererImpl implements WorldRenderer {
     });
     this.scene.add(this.effects.group);
     if (this.quality.shadows) {
-      this.sunShadows = new SunShadows(this.sun, this.quality.farShadow);
+      this.sunShadows = new SunShadows(this.sun, this.quality.farShadow, { stillInFarOnly: isPhone() });
       this.sunShadows.addStill(this.trees.group, 'all');
       this.sunShadows.addStill(this.towns.group, 'flagged');
       this.sunShadows.addStill(this.hedges.group, 'all');

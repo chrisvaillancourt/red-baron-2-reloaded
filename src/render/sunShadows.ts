@@ -18,6 +18,10 @@
  * (`addStill`), with `'all'` for layers whose every mesh casts (woods, hedgerows), or `'flagged'` for layers that mark
  * their casters themselves (the aerodromes' hangars; the towns' buildings, garden hedges and fruit trees, not their lanes). The far map draws only those; the near map draws them too, and
  * everything else that has `castShadow`.
+ *
+ * **Phones** (`stillInFarOnly`): the near map leaves the still layers out, and a surface inside it takes the near map's
+ * shadow times the far map's, so woods and houses near the camera cast from the far map only. Without a far map
+ * (Medium), woods and hedgerows cast nothing and the `'flagged'` layers cast into the near map.
  */
 import { DirectionalLight, Vector3, type Object3D } from 'three';
 import { ShadowBaseNode, ShadowNode, type Node, type NodeBuilder, type Renderer } from 'three/webgpu';
@@ -42,6 +46,15 @@ export interface FarShadowConfig {
   size: number;
   /** Ground covered each way from the map's centre, m. */
   reach: number;
+}
+
+export interface SunShadowOptions {
+  /**
+   * Still scenery casts into the far map only, and a surface near the camera reads that map too (phones: over woods
+   * the near map drawn in every frame cost 2.8 to 4.2 ms of the graphics card's time a frame, D-150). Without a far
+   * map, woods and hedgerows then cast nothing, and layers registered `'flagged'` keep casting into the near map.
+   */
+  stillInFarOnly?: boolean;
 }
 
 /** How far a surface must be behind another to be in the far map's shadow, m, and how far along its normal it is moved first. */
@@ -102,7 +115,12 @@ function edgeOf(u: MapUniforms): Node<'float'> {
   return max(abs(dot(d, u.right)).mul(u.invX), abs(dot(d, u.upL)).mul(u.invY));
 }
 
-/** The sun's shadow node: the near map inside, the far map outside, blended at the near map's edge. */
+/**
+ * The sun's shadow node: the near map inside, the far map outside, blended at the near map's edge. With
+ * `nearTimesFar` (the still scenery is only in the far map) a surface inside takes both, the near map's shadow times
+ * the far one's, blending to the far map alone across the same band. Chosen when the node is built: a phone pays for
+ * all the code in a shader, taken or not (D-145).
+ */
 class NearFarShadowNode extends ShadowBaseNode {
   constructor(
     light: DirectionalLight,
@@ -110,6 +128,7 @@ class NearFarShadowNode extends ShadowBaseNode {
     private readonly farNode: ShadowNode | null,
     private readonly nearU: MapUniforms,
     private readonly farU: MapUniforms,
+    private readonly nearTimesFar: boolean,
   ) {
     super(light);
   }
@@ -124,6 +143,15 @@ class NearFarShadowNode extends ShadowBaseNode {
       // From the near map to the far one over the outer fifth of the near map.
       const t = smoothstep(0.78, 0.96, edgeOf(this.nearU)).toVar();
       const fade = smoothstep(0.82, 0.98, edgeOf(this.farU)).toVar();
+      if (this.nearTimesFar) {
+        If(t.lessThan(1), () => {
+          out.assign(mix(near, float(1), t));
+        });
+        If(fade.lessThan(1), () => {
+          out.assign(out.mul(mix(far, float(1), fade))); // no shadow past the far map
+        });
+        return out;
+      }
       If(t.lessThan(1), () => {
         out.assign(near);
       });
@@ -168,19 +196,23 @@ export class SunShadows {
   constructor(
     private readonly sun: DirectionalLight,
     private readonly far: FarShadowConfig | null,
+    opts: SunShadowOptions = {},
   ) {
     const sc = sun.shadow.camera;
     this.nearHalf = (sc.right - sc.left) / 2;
     this.axes = lightAxes(new Vector3(0, 1, 0));
     this.limits = { recentre: far ? far.reach * 0.3 : Infinity, quietFrames: 30, maxFrames: 150 };
+    const farOnly = opts.stillInFarOnly ?? false;
     // A mesh that casts through a simpler stand-in (sceneryBatches.ts) is left out; the stand-in is on a layer only
-    // the shadow cameras see.
-    sun.shadow.camera.layers.enable(SHADOW_ONLY_LAYER);
-    const nearNode = new ChosenShadowNode(
-      sun,
-      sun.shadow,
-      (o) => !o.userData.castsThroughProxy && (o.castShadow || this.isStill(o, false)),
-    );
+    // the shadow cameras see. Every stand-in is still scenery, so with it all in the far map the near camera skips
+    // that layer, and three doesn't even cull the stand-ins for it.
+    if (!(farOnly && far)) sun.shadow.camera.layers.enable(SHADOW_ONLY_LAYER);
+    const nearAccepts: Accept = !farOnly
+      ? (o) => !o.userData.castsThroughProxy && (o.castShadow || this.isStill(o, false))
+      : far
+        ? (o) => o.castShadow && !o.userData.castsThroughProxy && this.stillLayerOf(o) === null
+        : (o) => o.castShadow && !o.userData.castsThroughProxy && this.stillLayerOf(o) !== 'all';
+    const nearNode = new ChosenShadowNode(sun, sun.shadow, nearAccepts);
     let farNode: ShadowNode | null = null;
     if (far) {
       // A light only as a holder of the far map: it isn't in the scene, so it lights nothing.
@@ -195,7 +227,7 @@ export class SunShadows {
       fs.camera.layers.enable(SHADOW_ONLY_LAYER);
       farNode = new ChosenShadowNode(fl, fs, (o) => !o.userData.castsThroughProxy && this.isStill(o, true));
     } else this.farLight = null;
-    sun.shadow.shadowNode = new NearFarShadowNode(sun, nearNode, farNode, this.nearU, this.farU);
+    sun.shadow.shadowNode = new NearFarShadowNode(sun, nearNode, farNode, this.nearU, this.farU, farOnly);
   }
 
   /** The far map's shadow, or null without one (perf checks draw it in every frame through its `autoUpdate`). */
@@ -210,11 +242,19 @@ export class SunShadows {
   }
 
   private isStill(o: Object3D, farMap: boolean): boolean {
-    for (let p = o.parent, i = 0; p && i < 4; p = p.parent, i++) {
-      if (this.stillAll.has(p)) return true;
-      if (this.stillFlagged.has(p)) return o.castShadow;
-    }
+    const layer = this.stillLayerOf(o);
+    if (layer === 'all') return true;
+    if (layer === 'flagged') return o.castShadow;
     return farMap ? false : o.castShadow;
+  }
+
+  /** The still layer `o` belongs to, up to four levels up, or null. */
+  private stillLayerOf(o: Object3D): 'all' | 'flagged' | null {
+    for (let p = o.parent, i = 0; p && i < 4; p = p.parent, i++) {
+      if (this.stillAll.has(p)) return 'all';
+      if (this.stillFlagged.has(p)) return 'flagged';
+    }
+    return null;
   }
 
   /** A new sun: the maps' axes change, and the far map is drawn again. */

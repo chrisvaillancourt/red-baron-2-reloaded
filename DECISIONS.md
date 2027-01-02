@@ -2115,6 +2115,15 @@ Part of step 5 of the [visuals plan](docs/visuals.md#5-shadows-and-shading).
   oaks cast simple tree shapes.
 - **The winter shadow mask is part of `treeMaterial()`,** so every layer that draws trees gets it, and it rebuilds the shader only when
   the season changes.
+- **On a phone, still scenery casts into the far map only** (`SunShadows` option `stillInFarOnly`, set from `isPhone()`). The near
+  map keeps aircraft and the other casters that aren't registered still scenery, and a surface inside it takes the near map's shadow
+  times the far map's, blending to the far map alone at its edge. Without a far map (Medium), woods and hedgerows cast nothing and
+  the `'flagged'` layers cast into the near map. A computer draws and shades as before. Measured on an iPhone (High, WebGPU,
+  1503×580) low over woods, in ms of the graphics card's time a frame, each pair within one page load (everything, then the same
+  with the near map not drawn again): this branch 22.0 to 18.7, 18.7 to 15.8, 20.3 to 16.5 and 21.3 to 17.2, so the near map cost
+  2.8 to 4.2 ms; with the still scenery in the far map only, 20.0 to 18.7, or 1.3 ms; the live game, whose trees cast nothing,
+  15.5 to 14.8 and 18.3 to 17.7, about 0.7 ms. Triangles: 2.88 M live, 4.00 M on this branch, 2.88 M with the change. A frame that
+  draws the far map took about 7 ms more (18.7 to 25.5). The phone slows as it warms, so runs made minutes apart can't be compared.
 
 ## D-156 — Pipelines are built in parallel behind the loading screen
 
