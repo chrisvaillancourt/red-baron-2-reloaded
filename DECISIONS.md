@@ -2250,6 +2250,8 @@ underneath; no shading could make it cumulus, and the sprites drawn over it did 
   heaps', so a pilot deep in a cumulus at cover 0.65 was hidden by 15 % of full cloud, an old fault that the sight survey showed only
   once it ran just above 0.6. The denser of the two counts now. It changes missions from cover 0.65 up; the generator makes those in
   steps of a tenth, Quick Missions of a twentieth.
+  Whole careers don't show it (`ab.mjs` career, 7d70ff7 without the new clouds against 745dce6 with all of them): killed or captured
+  24.8 % (19.6–30.9) against 22.8 % (17.9–28.5), collisions 3.6 (1.8–7.1) against 7.2 (4.5–11.5) a hundred missions, both within noise.
 - **The deck's own light** (`deckLightCpu`) grows with the slab: with all of `DECK_LIGHT` from the start, the first cells glowed white
   against a dawn sun.
 - **Light:** sun through the cloud toward it with three octaves of multiple scattering; sunlight diffused through a heap seen facing
