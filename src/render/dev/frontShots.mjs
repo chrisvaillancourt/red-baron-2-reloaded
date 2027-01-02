@@ -97,6 +97,7 @@ for (const [name, site] of Object.entries(SITES)) {
         const w = window.__rb2.session.world;
         const g = w.groundHeightAt(f.x, f.z);
         window.__rb2render.debugCameraHook = (cam) => {
+          window.__frontCamera = cam;
           const P = cam.position.constructor;
           if (k === 0) {
             cam.position.set(f.x, g + alt, f.z);
@@ -115,6 +116,8 @@ for (const [name, site] of Object.entries(SITES)) {
     // Let terrain, trees and crater grids stream in around the new camera.
     await waitFrames(page);
     await page.evaluate(() => window.__rb2render.whenReady?.());
+    // Every pipeline built, so no object is left out of the shot (docs/world.md, "Warm-up").
+    await page.evaluate(() => window.__rb2render.prewarm?.(window.__frontCamera));
     await waitFrames(page, 10);
     if (!process.env.NOSHOT) await page.screenshot({ path: `${outDir}/${name}-${view}.png` });
     // Frame-interval p50 over 2 s with the camera parked.

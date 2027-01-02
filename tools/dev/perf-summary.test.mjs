@@ -8,6 +8,7 @@ import {
   formatLayers,
   judgeCounts,
   judgeFlight,
+  judgeLoading,
   layerRows,
   parseOptions,
   parseView,
@@ -309,4 +310,18 @@ test('fills in each mode defaults and refuses options for another mode', () => {
   const counts = parseOptions('counts', { seconds: '30', runs: '1', size: '1280x720', 'pixel-ratio': '1' }, VIEWS);
   assert.equal(counts.error, undefined);
   assert.deepEqual(counts.view, { width: 1280, height: 720, pixelRatio: 1 });
+});
+
+test('loading may make only so many pipelines the blocking way, and names them', () => {
+  const made = (blocking, parallel) => [
+    ...Array.from({ length: blocking }, (_, i) => ({ name: `renderPipeline_Wood_${i}`, blocking: true })),
+    ...Array.from({ length: parallel }, (_, i) => ({ name: `renderPipeline_Cloth_${i}`, blocking: false })),
+  ];
+  assert.equal(judgeLoading(made(6, 60), 6), null);
+  assert.equal(
+    judgeLoading(made(8, 60), 6),
+    '8 pipelines made the blocking way while loading (at most 6): renderPipeline_Wood_0, renderPipeline_Wood_1, renderPipeline_Wood_2, renderPipeline_Wood_3, renderPipeline_Wood_4, renderPipeline_Wood_5, renderPipeline_Wood_6, renderPipeline_Wood_7',
+  );
+  // A probe that saw nothing made in parallel saw no warm-up: that can't pass.
+  assert.match(judgeLoading(made(0, 0), 6) ?? '', /none in parallel/);
 });

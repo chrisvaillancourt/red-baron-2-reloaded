@@ -239,6 +239,15 @@ export class VolumetricClouds {
     this.acc.invalidate();
   }
 
+  /**
+   * Draw what is kept from frame to frame again in the next one: the shadows on the ground and the cloud's history. A
+   * loading screen's drawing leaves out what has no pipeline yet, and these would keep that.
+   */
+  drawAfresh(): void {
+    this.acc.invalidate();
+    if (this.shadows) this.shadows.gpuDirty = true;
+  }
+
   /** March and resolve for this frame's camera (before the scene pass). `time` is mission time. */
   render(renderer: WebGPURenderer, camera: Camera, time: number): void {
     const w = this.weather;

@@ -469,6 +469,11 @@ export class CloudLayer {
     }
   }
 
+  /** Draw what the volumetric clouds keep from frame to frame again in the next one (VolumetricClouds). */
+  drawAfresh(): void {
+    this.volumetric?.drawAfresh();
+  }
+
   /** Volumetric clouds: march and accumulate for this frame's camera, before the scene is drawn. */
   prepare(renderer: WebGPURenderer, camera: Camera): void {
     // Hidden (perf:layers leaves the clouds out): no march either.
