@@ -161,3 +161,33 @@ describe('sun direction', () => {
     expect(dawn.x).toBeGreaterThan(0.5); // +X is east
   });
 });
+
+describe('the overcast layer', () => {
+  it('leaves the heaps standing in it as dense as they are under less cloud', () => {
+    // From cover 0.6 up the layer's own density, next to nothing at first, once replaced the heaps': at 0.65 a pilot
+    // deep in a cumulus was seen through 15 % of full cloud.
+    const w = {
+      cloudCover: 0.65,
+      cloudBaseM: 1500,
+      cloudTopM: 2300,
+      wind: [0, 0, 0] as [number, number, number],
+      visibilityM: 30_000,
+      turbulence: 0,
+    };
+    const field = new CloudField(w);
+    let cores = 0;
+    for (let i = -3; i <= 3; i++)
+      for (let j = -3; j <= 3; j++)
+        for (const b of field.bodiesInCell(i, j)) {
+          const y = b.floor + b.domes[0].h * 0.3;
+          if (y < w.cloudBaseM + 50 || y > w.cloudBaseM + 470) continue; // in the layer
+          expect(field.densityAt(b.domes[0].x, y, b.domes[0].z, 0)).toBeGreaterThan(0.9);
+          cores++;
+        }
+    expect(cores).toBeGreaterThan(20);
+    // And between the heaps the layer is still there.
+    let least = 1;
+    for (let k = 0; k < 400; k++) least = Math.min(least, field.densityAt(k * 731, 1800, k * 397, 0));
+    expect(least).toBeCloseTo(0.15, 6);
+  });
+});

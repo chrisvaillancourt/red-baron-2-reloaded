@@ -208,15 +208,16 @@ export class CloudField {
   /** 0..1 cloud density at a world position at mission time t. */
   densityAt(x: number, y: number, z: number, t: number): number {
     const w = this.weather;
-    if (w.cloudCover > 0.6 && y > w.cloudBaseM + 40 && y < w.cloudBaseM + (w.cloudTopM - w.cloudBaseM) * 0.6) {
-      return Math.min(1, (w.cloudCover - 0.6) * 3);
-    }
+    // The overcast's layer, under which the heaps still stand: the denser of the two counts.
+    const inLayer = w.cloudCover > 0.6 && y > w.cloudBaseM + 40 && y < w.cloudBaseM + (w.cloudTopM - w.cloudBaseM) * 0.6;
+    const layer = inLayer ? Math.min(1, (w.cloudCover - 0.6) * 3) : 0;
+    if (layer === 1) return 1;
     if (w.cloudCover <= 0.02 || y < w.cloudBaseM - 50 || y > w.cloudTopM + CROWN_OVER_TOP_M) return 0;
     const lx = x - w.wind[0] * t;
     const lz = z - w.wind[2] * t;
     const ix = Math.floor(lx / CLOUD_CELL);
     const iz = Math.floor(lz / CLOUD_CELL);
-    let best = 0;
+    let best = layer;
     for (let i = -1; i <= 1; i++)
       for (let j = -1; j <= 1; j++)
         for (const c of this.bodiesInCell(ix + i, iz + j)) {
