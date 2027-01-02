@@ -73,8 +73,11 @@ type V3 = Node<'vec3'>;
 const EMPTY_BOUND = 1;
 /** Coarse samples over what is left of a ray that ran out of budget. */
 const TAIL_STEPS = 24;
-/** The tail runs only on rays that still let through at least this much light (below it the AI's sight is blocked). */
-const TAIL_MIN = 0.3;
+/**
+ * The tail runs only on rays that still let through at least this much light. At 0.3, where the AI's sight is blocked, a
+ * thin cloud edge in front of a farther cloud let the ground's green through; 0.05 costs nothing measurable.
+ */
+const TAIL_MIN = 0.05;
 /**
  * The tail's light toward the sun: its first sample with cloud takes its own and the rest keep it ('once'), each takes
  * its own ('each', 0.2 ms more in the overcast), or all keep the last step's ('none', which lit a cloud first met in the

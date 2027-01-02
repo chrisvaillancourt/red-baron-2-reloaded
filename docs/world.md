@@ -180,7 +180,7 @@ no shader a renderer builds reads anything of them, and its sky and haze are a42
   thread; a world disposed first stops it and builds nothing.
   `NOISE_STATS` holds their mean and spread (tested), so a push can be centred and given in metres.
 * **The march** (`cloudMarch.ts`): one ray per pixel of a target at 0.35 (High) or 0.4 (Ultra) of the canvas's
-  resolution, 72 steps, then, on a ray with band left and still more than 0.3 of the light, 24 coarse samples over the
+  resolution, 72 steps, then, on a ray with band left and still more than 0.05 of the light, 24 coarse samples over the
   rest, crowded toward where the steps ended (`TAIL_STEPS`; the first with cloud takes its light toward the sun for the
   rest): a level ray through broken cloud spends its steps in the empty air inside the heaps' footprints, above and
   between the domes, and read as clear past the opaque cloud beyond, whole distant clouds missing whose shadows lay on the
@@ -243,22 +243,16 @@ no shader a renderer builds reads anything of them, and its sky and haze are a42
   smoke behind fades by the cloud between. The spotting dot is drawn after the sheets too (`renderOrder` 19 while the volumetric
   clouds draw, `cloudVeilState`; 3 with Low's sprites, which cover it; set when the dot is made as well as before each draw, since three sorts before any `onBeforeRender`) and its opacity is multiplied by `cloudVeil` at its
   distance, so a dot in front of a cloud stays whole and one behind or inside fades as the aircraft does.
-* **Parity with the AI** (`cloudShape.test.ts`): on a 40 km map in still air with a fixed weather, along 499–1,508 sight
-  lines per weather that graze and cross bodies, the render's transmittance differs from `CloudField.transmittance` by
-  0.055–0.060 on average with cumulus (0.014 under overcast), and the two agree on whether an aircraft is hidden
-  (transmittance below `SIGHT_MIN_TRANSMITTANCE`) on 95.4 and 95.5 % of them with cumulus (cover 0.35 and 0.55) and 98.3 %
-  under overcast; the render hides where the AI doesn't, and the other way round, 12/11 and 16/20 times with cumulus and
-  11/14 under overcast. **Not on the game's own maps:** with High's 76 km and Ultra's 90 km map and Quick Mission seed 1's
-  generated weather and wind they agree on 92.1/91.4 % at cover 0.35, 94.6/94.0 % at 0.55, 84.3/84.1 % at 0.65, 93.6/93.4 %
-  at 0.7 and 99.0/99.1 % at 0.9, and lean to the worse side, the AI blinded where the player sees through (3 against 35
-  lines at 0.35, 12 against 174 at 0.65, on High). Two causes were measured (H-86): at 0.6–0.8 the deck's cells hold 42 % of
-  the AI's water at 0.65 (they cover about 5 % of the sky, not the intended 19 %: `SLAB`'s threshold ignores the cell's soft
-  edge), and the thin outer edge of tall heaps, where the AI's density is still 0.76 at the render's surface (`SURFACE.e0`).
-  The map's span, the wind and the wisps cost under a point each. The bulges are what is left: a grazing line
-  through a bulge or a crease disagrees with the AI's smooth dome (with no bulges, in an earlier version, 98.1 and 96.9 %),
-  so their size is held to what keeps 95 %: a first octave of 38 m per spread fell to 92 %. With
-  the ellipsoids, whose domes the render could only lift onto the upper envelope, agreement was 93.2 %. `EXTINCTION_GAIN` is
-  1.0: the crisp surface is solid where the AI's edge is still thin.
+* **Parity with the AI** (`cloudShape.test.ts`): on the maps High and Ultra build (76 and 90 km), in the Quick Mission generator's
+  weather and wind (three seeds), along 1,438–4,513 sight lines per cover that graze and cross bodies, the two agree on whether an
+  aircraft is hidden (transmittance below `SIGHT_MIN_TRANSMITTANCE`) on 93.6/93.1 % (High/Ultra) at cover 0.35, 95.4/95.1 % at 0.55,
+  90.6/90.4 % at 0.65, 98.2 % at 0.8 and 98.7 % at 0.9. Where they differ, the AI is the more often blinded: 71 lines against 21 at
+  0.35, 264 against 68 at 0.65, on High. At 0.65 the deck is cells with gaps, and the AI's slab is even, so a long line that the
+  slab blocks finds a gap. What sets it: `SLAB`'s thresholds (1.6 and 3.4 gave the cells 42 % of the AI's water at 0.65, and 84 %
+  agreement) and `SURFACE.e0` (at 0.46 the thin edge of tall heaps, where the AI is already blind, was clear air in the picture:
+  94.5 % at 0.55). The bulges are most of what is left: a grazing line through a bulge or a crease disagrees with the AI's smooth
+  dome, so their size is held. An earlier test on a 40 km map in still air read 95.4, 95.5 and 98.3 %, which no player ever saw.
+  `EXTINCTION_GAIN` is 1.0: the crisp surface is solid where the AI's edge is still thin.
 * **Cost**, measured 2027-01-01 on the M3 Max in headless Chrome, High at 2268×1290 and Medium at 1890×1075: median ms a
   drawing over seven bursts of 24, with the port's sprite clouds (`12e3373`) as "before", one run each. High, WebGPU: among
   cumulus 3.8 → 5.4, overcast at 500 m 6.5 → 6.5, above broken cloud at 3,300 m 3.9 → 5.4. High, WebGL 2 fallback: 4.9 → 7.0,

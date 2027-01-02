@@ -2232,9 +2232,10 @@ underneath; no shading could make it cumulus, and the sprites drawn over it did 
   the core dome, because a pilot circling among the crowns was seen between them. In the A/B the owner saw, a wounded pilot hiding in
   cloud took 42 hits instead of 67, with no other difference.
 - **Drawn from the same domes on every preset.** On High and Ultra the render marches the domes (`src/render/volumetric/`, D-155),
-  displaced in metres by centred rounded-cellular bulges sized to keep sight-line agreement with the AI at 95 % or more (95.4, 95.5
-  and 98.3 % at cover 0.35, 0.55 and 0.9, on a 40 km map in still air; on the game's 76 and 90 km maps with generated weather
-  84–94 % below cover 0.9 and 99 % at it, the AI the more often blinded, H-86 and docs/world.md "Parity with the AI"). The billboards cover the same domes (`puffsOf`, `clouds.test.ts`): along sight lines between
+  displaced in metres by centred rounded-cellular bulges sized to keep sight-line agreement with the AI high: on the game's own
+  maps with generated weather the two agree on whether an aircraft is hidden on 93–95 % of hard sight lines at cover 0.35–0.55, 90 % at
+  0.65 and 98 % from 0.8 up (`cloudShape.test.ts`; docs/world.md "Parity with the AI"), the AI the more often blinded. The live game's
+  sprites and AI agreed on 64 %. The billboards cover the same domes (`puffsOf`, `clouds.test.ts`): along sight lines between
   clear points they agree with the AI on whether an aircraft is hidden 82 % of the time, and 10 % of the lines the AI finds opaque
   show the aircraft at more than half its contrast. The live game before this (a425434) managed 64 % and 24 % against its own AI's
   ellipsoids, with 1.7 times the puffs and 1.8 times the quad area. The rest is at the rims of small, flat clouds, which round soft

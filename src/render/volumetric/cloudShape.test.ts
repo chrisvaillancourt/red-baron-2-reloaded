@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { Weather } from '../../core/types';
+import { buildQuickMission } from '../../campaign/quickMission';
+import type { GraphicsQuality, Weather } from '../../core/types';
+import { QUICK_DEFAULTS } from '../../data/quickDefaults';
 import { CloudField, cloudHash } from '../../world/clouds';
+import { QUALITY } from '../quality';
 import { buildCloudNoise, DETAIL_N, SHAPE_N, sampleVolume } from './cloudNoise';
-import { CloudMap, densityCpu, EXTINCTION_GAIN, NOISE_STATS, OPAQUE_PATH_M, envelopeCpu } from './cloudShape';
+import { CloudMap, densityCpu, EXTINCTION_GAIN, mapSpan, NOISE_STATS, OPAQUE_PATH_M, envelopeCpu } from './cloudShape';
 
 const noise = buildCloudNoise();
 
@@ -22,12 +25,12 @@ interface Line {
 
 /**
  * Sight lines that graze and cross cloud bodies, the hard case: from a point up to 2 km from a body, through a
- * random point in it, as far out again. The render's transmittance is its CPU twin marched in 15 m steps.
+ * random point in it, as far out again. The render's transmittance is its CPU twin marched in 15 m steps, on the map
+ * the preset builds in the game: on a 40 km one, half as coarse, the two agreed 2 to 11 points better (D-154).
  */
-function sightLines(cover: number): Line[] {
-  const w = weather(cover);
+function sightLines(w: Weather, quality: GraphicsQuality): Line[] {
   const field = new CloudField(w);
-  const map = new CloudMap(40_000);
+  const map = new CloudMap(mapSpan(QUALITY[quality].cloudRadius));
   map.build(field, 0, 0);
   const s = { map, noise, weather: w };
   const out: Line[] = [];
@@ -149,15 +152,26 @@ describe('volumetric cloud shape', () => {
     expect(off).toBeLessThan(0.05 * n);
   });
 
-  // The measured figures are printed for the record (docs/world.md, "Clouds").
-  for (const cover of [0.35, 0.55, 0.9])
-    it(`hides what the AI's line of sight says is hidden, cover ${cover}`, () => {
-      const s = stats(sightLines(cover));
-      process.stdout.write(`\n[cloud parity] cover ${cover}: ${JSON.stringify(s)}\n`);
-      expect(s.n).toBeGreaterThan(300);
-      expect(s.meanAbsError).toBeLessThan(0.09);
-      expect(s.agree).toBeGreaterThan(0.95);
-      // Neither side gets much more cover than the other.
-      expect(Math.abs(s.renderHides - s.aiHides)).toBeLessThan(0.02 * s.n);
-    }, 60_000);
+  // The measured figures are printed for the record (docs/world.md, "Parity with the AI"). The weather is the Quick
+  // Mission generator's, wind and all. At 0.65 the deck is cells with gaps, and the AI's slab is even.
+  for (const quality of ['high', 'ultra'] as const)
+    for (const [cover, least, lean] of [
+      [0.35, 0.92, 0.07],
+      [0.55, 0.94, 0.05],
+      [0.65, 0.89, 0.08],
+      [0.8, 0.97, 0.03],
+      [0.9, 0.97, 0.03],
+    ] as const)
+      it(`${quality}: hides what the AI's line of sight says is hidden, cover ${cover}`, () => {
+        const lines = [1, 2, 3].flatMap((seed) =>
+          sightLines(buildQuickMission({ ...QUICK_DEFAULTS, cloudCover: cover }, seed).weather, quality),
+        );
+        const s = stats(lines);
+        process.stdout.write(`\n[cloud parity] ${quality} cover ${cover}: ${JSON.stringify(s)}\n`);
+        expect(s.n).toBeGreaterThan(900);
+        expect(s.meanAbsError).toBeLessThan(0.12);
+        expect(s.agree).toBeGreaterThan(least);
+        // Neither side gets much more cover than the other.
+        expect(Math.abs(s.renderHides - s.aiHides) / s.n).toBeLessThan(lean);
+      }, 60_000);
 });

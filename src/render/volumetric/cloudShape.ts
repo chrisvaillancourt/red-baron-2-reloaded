@@ -378,7 +378,7 @@ export const NOISE_STATS = { shape: { mean: 0.607, sd: 0.134 }, detail: { mean: 
  * `e0` puts the surface where the AI's line of sight stops seeing through (cloudShape.test.ts).
  */
 export const SURFACE = {
-  e0: 0.46,
+  e0: 0.4,
   deep: 1000,
   ramp: 18,
   lift: 15,
@@ -575,7 +575,7 @@ export function slabExtentHi(hi: number): number {
  * gaps), where the cell noise (in units of its spread, `sd`; periods `cell` and `fine` metres) is above
  * `th0 - th1 · share`; `soft` is how soft a cell's edge is. So a thin slab is scattered cells with sky between, and a thick one a deck with rolls.
  */
-export const SLAB = { cover: 1.25, sd: 0.134 * 0.85, th0: 1.6, th1: 3.4, soft: 0.6, cell: 4200, fine: 1500 } as const;
+export const SLAB = { cover: 1.25, sd: 0.134 * 0.85, th0: 0.95, th1: 2.55, soft: 0.6, cell: 4200, fine: 1500 } as const;
 
 // ---------------------------------------------------------------------------------------------------------
 // TSL.
