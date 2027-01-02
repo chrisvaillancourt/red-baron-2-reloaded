@@ -75,10 +75,11 @@ interface Cloud extends CloudBody {
  * of 300 m radius, about where a level line through it is just hidden), as wide as the dome is there and up to
  * its crown. A tall turret gets its puffs stacked, a wide low dome a ring round a middle puff, and the lowest row is the
  * flat, darker base. A puff hides an aircraft (opacity 0.7) only within about half its radius, inside its soft rim, so
- * it is sized to cover its share of the side view within `PUFF_FIT.hide` of its radius. As many puffs as the old heap
+ * it is sized to cover its share of the side view within `PUFF_FIT.hide` of its radius, the lowest of several rows
+ * `PUFF_FIT.base` times as large, since a cloud hides most near its base. As many puffs as the old heap
  * had, shared among the domes by the size of their side view, at most four a dome (five for a lone dome).
  */
-export const PUFF_FIT = { edge: 0.3, cover: 0.8, hide: 0.47, ring: 0.25, ringWide: 0.65, most: 4 } as const;
+export const PUFF_FIT = { edge: 0.3, cover: 0.8, hide: 0.47, ring: 0.25, ringWide: 0.65, base: 1.15, most: 4 } as const;
 
 export function puffsOf(body: CloudBody): Puff[] {
   const { ix, iz, c, size, floor, crown, domes } = body;
@@ -99,7 +100,8 @@ export function puffsOf(body: CloudBody): Puff[] {
     for (let row = 0; row < rows; row++) {
       const cols = Math.floor(n / rows) + (row < n % rows ? 1 : 0);
       const cellH = tall / rows;
-      const r0 = (0.5 * Math.hypot(wide / cols, cellH) * PUFF_FIT.cover) / PUFF_FIT.hide;
+      const fit = PUFF_FIT.cover * (row === 0 && rows > 1 ? PUFF_FIT.base : 1);
+      const r0 = (0.5 * Math.hypot(wide / cols, cellH) * fit) / PUFF_FIT.hide;
       for (let q = 0; q < cols; q++, p++) {
         const h = (j: number) => hash(ix * 31 + c, iz * 17 + k * 5 + p, j);
         const r = r0 * (0.92 + 0.16 * h(83));

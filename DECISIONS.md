@@ -2234,10 +2234,10 @@ underneath; no shading could make it cumulus, and the sprites drawn over it did 
 - **Drawn from the same domes on every preset.** On High and Ultra the render marches the domes (`src/render/volumetric/`, D-155),
   displaced in metres by centred rounded-cellular bulges sized to keep sight-line agreement with the AI at 95 % or more (95.4, 95.5
   and 98.3 % at cover 0.35, 0.55 and 0.9). The billboards cover the same domes (`puffsOf`, `clouds.test.ts`): along sight lines between
-  clear points they agree with the AI on whether an aircraft is hidden 81 % of the time, and 12 % of the lines the AI finds opaque
-  show the aircraft at more than half its contrast (61 % and 33 % with puffs that stood partway up each dome and left the crowns
-  bare), with no more puffs and 8.7 % less quad area. The rest is at the rims of small, flat clouds, which round soft puffs can't
-  follow without the overdraw a phone can't pay.
+  clear points they agree with the AI on whether an aircraft is hidden 82 % of the time, and 10 % of the lines the AI finds opaque
+  show the aircraft at more than half its contrast. The live game before this (a425434) managed 64 % and 24 % against its own AI's
+  ellipsoids, with 1.7 times the puffs and 1.8 times the quad area. The rest is at the rims of small, flat clouds, which round soft
+  puffs can't follow without more overdraw.
 - **Light:** sun through the cloud toward it with three octaves of multiple scattering; sunlight diffused through a heap seen facing
   the sun, 0.22/(1 + 0.11τ) weighted by (c⁺)⁴, so noon shading is untouched; a face turned from the sun takes the anti-sun sky.
   The view keeps the AI's extinction, so none of the light changes what is hidden.

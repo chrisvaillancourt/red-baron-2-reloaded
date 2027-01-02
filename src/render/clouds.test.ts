@@ -124,10 +124,11 @@ describe('the billboard clouds', () => {
     expect(s.lines).toBeGreaterThan(3000);
     // With puffs centred partway up each dome (e6d57cb) 61 % agreed, and a third of the lines the AI found opaque
     // showed an aircraft at more than half its contrast, most through the crowns.
-    expect(s.agree).toBeGreaterThan(0.8);
-    expect(s.opaqueShown).toBeLessThan(0.13);
+    expect(s.agree).toBeGreaterThan(0.815);
+    expect(s.opaqueShown).toBeLessThan(0.11);
     expect(s.clearHidden).toBeLessThan(0.05);
-    // e6d57cb drew 7,900 puffs here with quads 2.5 radii across: 5,889 km² of quads.
+    // The live game before D-154 (a425434) agreed 64 % with its own AI's clouds and showed 24 %, with 13,122 puffs and
+    // 10,828 km² of quads here; e6d57cb drew 7,900 puffs with quads 2.5 radii across, 5,889 km².
     expect(s.puffs).toBeLessThanOrEqual(7900);
     expect(s.overdraw / 1e6).toBeLessThan(5889);
   });
