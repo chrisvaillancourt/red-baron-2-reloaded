@@ -191,8 +191,10 @@ no shader reads anything of them: the veil and the haze's shafts are left out wh
   1 / (1 + 0.11 τ) of it, brighter toward the sun's place; in a heap only where there is cloud above, as under a base: on a top
   or a side facing away from the sun it made the shade nearly as bright as the light; in the overcast the sample's own cell, half and half with the slab's mean, stands for the cloud above,
   so dense cells have dark bellies and thin places glow, and the deck's light is `DECK_LIGHT` (2.2) times the model's, which left it a
-  dark, stormy grey beside the live game's pale deck), and by grey bounce light from the ground. **Inside a cloud** the light comes from all sides: the samples within about
-  120 to 400 m of a camera that stands in cloud (by the march's own density there) take at least the sun's and sky's light at
+  dark, stormy grey beside the live game's pale deck; a heap under an overcast takes the deck's light by the deck's density,
+  `heapLightShareCpu`, as the deck over it has already spread the light: lit as lone heaps, over half the map at cover 0.9, they kept the
+  underside dark), and by grey bounce light from the ground. **Inside a cloud** the light comes from all sides: the samples within about
+  120 to 400 m of a camera that stands in cloud (by the AI's density there, once a frame, `insideWeightCpu`) take at least the sun's and sky's light at
   the cloud's top (the sun's share 0.16, saturating above 17 degrees) diffused down through the cloud above, 1 / (1 + 0.11 τ) of
   it over a floor of 0.35 scattered back up (`insideLightCpu`), so the view in the deck is a pale white-out, brighter toward
   the top than at the base and in proportion to the day's light at dawn and dusk; from outside nothing changes. In a crease between

@@ -2195,8 +2195,14 @@ underneath; no shading could make it cumulus, and the sprites drawn over it did 
   up to 110 m lower, a torn base, and a band that holds the whole deck, which removed the draped folds and polished sheets.
 
 Consequences: the AI and the player see the same clouds on every preset; the veil and the shafts read the stored opacity; `AIR_GAIN`
-and the deck's light (`DECK_LIGHT` 2.2) is tuned against the live game: the `overcast` scene's mean luminance is 0.156,
-against 0.12 before and the live game's 0.266 (3.0 gives only 0.167; the rest of the gap is the ground and the haze under the deck, H-86).
+and the deck's light (`DECK_LIGHT` 2.2) is tuned against the live game. The `overcast` scene's mean luminance was 0.156 (0.12
+before `DECK_LIGHT`; the live game 0.266, the billboards of 812eae4 0.262) because over half the map under an overcast lies in a
+heap's footprint, and there every sample was lit as a lone cumulus, without `DECK_LIGHT`: more deck light reached under half the
+deck. A heap now takes the deck's light by the deck's density (`heapLightShareCpu`; nothing changes below cover 0.6): 0.207, the
+deck's half of the picture 0.375 against 0.272 (billboards 0.476), the land's half unchanged at 0.040 (billboards 0.047). Removing the 28 % haze shade would add 0.03
+and the ground's sun doubled 0.01 (both measured, neither kept). Inside the deck (`in-cloud`, 1,150 m) the view is 0.423
+(0.149 before, the billboards 0.479), 0.37 at 880 m and 0.64 at 1,890 m, and it changes by at most 0.04 a 10 m step through the
+top, where it jumped 0.08 before.
 
 ## D-155 — Volumetric clouds on High and Ultra on a computer; billboards elsewhere
 
@@ -2225,11 +2231,11 @@ against 0.12 before and the live game's 0.266 (3.0 gives only 0.167; the rest of
 
   Ultra with the merged march (0.5, 128 steps) took 5.6, 5.7, 4.3, 10.7 and 7.7 ms, and 812eae4's billboards on Ultra 3.5, 4.3,
   2.9, 7.3 and 7.9; Ultra at 0.4 and 96 steps took 4.75, 4.98, 3.70, 7.63 and 6.34 (one run), where the live game takes 4.58, 5.00, 4.82, 7.19
-  and 7.60; its overcast was 0.3 ms over the billboards' 7.37, so Ultra now takes 72 steps, as High does (cost not yet measured, H-87). A one-pixel march (a broken knob) cost 2.8, 3.0, 2.5, 3.7 and 3.5: the
+  and 7.60; its overcast was 0.3 ms over the billboards' 7.37, so Ultra now takes 72 steps, as High does. Measured again after the light inside a cloud (two jobs, builds alternated, two runs each): High 3.93/3.92, 4.02/4.10, 3.27/3.20, 5.59/5.59 and 4.95/4.97 ms, against 3e7ede5's 3.94/3.91, 3.95/4.05, 3.25/3.32, 5.56/5.57 and 4.97/5.00 in the same job (the march's own density read at the camera once a pixel had cost 0.1 ms in the overcast, so the AI's density, once a frame, gives the camera's place in cloud); Ultra with 72 steps 4.66/4.68, 4.77/4.78, 3.54/3.55, 6.93/6.88 and 6.51/6.47, where 96 steps took 4.77/4.77, 5.21/5.00, 3.72/3.78, 8.15/7.70 and 6.77/6.53 and the billboards on Ultra 3.54/3.56, 4.29/4.31, 2.94/2.93, 7.42/7.47 and 8.02/7.99: the overcast is now under the billboards' cost. A one-pixel march (a broken knob) cost 2.8, 3.0, 2.5, 3.7 and 3.5: the
   rest of the scene.
 - **The limit** set for this step: no cloud scene over 4.3 ms on High (the live game's fight view) and 6.5 on Ultra. The cumulus
   scenes meet it on High. The two overcast scenes can't with any clouds: the live game itself takes 6.2 and 6.6–6.9 ms there and
-  812eae4's billboards 5.9 and 6.5, so they are held to no more than the billboards they replace on the same preset (5.6 and 4.9 now; on Ultra with 96 steps the overcast was 0.3 ms over, H-87).
+  812eae4's billboards 5.9 and 6.5, so they are held to no more than the billboards they replace on the same preset (5.6 and 5.0 now; on Ultra 6.9 against the billboards' 7.4).
 - Rejected: half the canvas's resolution on High (5.0, 4.8 and 7.5 ms among cumulus, over broken cloud and in the overcast); Ultra
   only (it would leave High players the billboards for a look judged superb, where a lower march resolution keeps it, see the
   pictures); reading the deck's tears only near its base as the saving (exact, kept, but no measurable gain).
