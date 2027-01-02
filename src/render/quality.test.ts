@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PAINTED_REACH_M, QUALITY, paintedGroundFor, requestedGround } from './quality';
+import { PAINTED_REACH_M, QUALITY, paintedGroundFor, presetFor, requestedGround, requestedTrees } from './quality';
 import { coverageHalfWidth } from './terrain/paintedGroundPlan';
 
 describe('the painted ground on each preset', () => {
@@ -23,5 +23,26 @@ describe('the painted ground on each preset', () => {
         // Blocks of a sixteenth of a side (paintedGroundPlan.ts) must be whole texels.
         expect(p.size % 16).toBe(0);
       }
+  });
+});
+
+describe('the leafy trees on each device', () => {
+  it('are off on a phone, as the preset says elsewhere', () => {
+    expect(presetFor(QUALITY.high, false, '').leafyTrees).toBe(true);
+    expect(presetFor(QUALITY.ultra, true, '').leafyTrees).toBe(false);
+    expect(presetFor(QUALITY.high, true, '').leafyTrees).toBe(false);
+    expect(presetFor(QUALITY.medium, false, '').leafyTrees).toBe(false);
+    // Only the trees change.
+    expect({ ...presetFor(QUALITY.high, true, ''), leafyTrees: true }).toEqual(QUALITY.high);
+  });
+
+  it('are on or off wherever the URL asks (?trees=leafy or ?trees=round)', () => {
+    expect(requestedTrees('')).toBeNull();
+    expect(requestedTrees('?renderer=webgl&trees=leafy')).toBe('leafy');
+    expect(requestedTrees('?trees=round')).toBe('round');
+    expect(requestedTrees('?trees=bushy')).toBeNull();
+    expect(presetFor(QUALITY.high, true, '?trees=leafy').leafyTrees).toBe(true);
+    expect(presetFor(QUALITY.medium, true, '?trees=leafy').leafyTrees).toBe(true);
+    expect(presetFor(QUALITY.high, false, '?trees=round').leafyTrees).toBe(false);
   });
 });

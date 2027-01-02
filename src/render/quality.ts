@@ -15,7 +15,8 @@ export interface QualityPreset {
   hedgeRadius: number;
   /** A town tile's lanes, garden plots, garden hedges and fruit trees are drawn while the camera is this near its edge, m (towns.ts). */
   townDetailDistance: number;
-  clusteredTreeCrowns: boolean;
+  /** Trees with leafy crowns of leaf cards (treeShapes.ts `leafyTreeGeometry`); without, the simpler solid crowns. */
+  leafyTrees: boolean;
   cloudRadius: number;
   cloudPuffBudget: number;
   buildingDistance: number;
@@ -50,7 +51,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     hedgeRadius: 0,
     townDetailDistance: 1500,
     cloudRadius: 22_000,
-    clusteredTreeCrowns: false,
+    leafyTrees: false,
     cloudPuffBudget: 1800,
     buildingDistance: 9_000,
     farPlane: 90_000,
@@ -76,7 +77,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     hedgeRadius: 900,
     townDetailDistance: 2200,
     cloudRadius: 30_000,
-    clusteredTreeCrowns: false,
+    leafyTrees: false,
     cloudPuffBudget: 3000,
     buildingDistance: 14_000,
     farPlane: 110_000,
@@ -102,7 +103,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     hedgeRadius: 1400,
     townDetailDistance: 3000,
     cloudRadius: 38_000,
-    clusteredTreeCrowns: true,
+    leafyTrees: true,
     cloudPuffBudget: 5000,
     buildingDistance: 20_000,
     farPlane: 130_000,
@@ -128,7 +129,7 @@ export const QUALITY: Record<GraphicsQuality, QualityPreset> = {
     hedgeRadius: 2000,
     townDetailDistance: 3000,
     cloudRadius: 45_000,
-    clusteredTreeCrowns: true,
+    leafyTrees: true,
     cloudPuffBudget: 8000,
     buildingDistance: 28_000,
     farPlane: 150_000,
@@ -154,6 +155,26 @@ export function requestedGround(search: string = globalThis.location?.search ?? 
 /** A phone or tablet: a touch screen as its main pointer. */
 export function isPhone(): boolean {
   return (globalThis.navigator?.maxTouchPoints ?? 0) > 0 && !!globalThis.matchMedia?.('(pointer: coarse)').matches;
+}
+
+/**
+ * What the URL asks of the trees: `?trees=leafy` draws the leafy crowns whatever the device and preset (to measure
+ * them on a phone), `?trees=round` the round ones; null leaves it to `presetFor`.
+ */
+export function requestedTrees(search: string = globalThis.location?.search ?? ''): 'leafy' | 'round' | null {
+  const v = new URLSearchParams(search).get('trees');
+  return v === 'leafy' || v === 'round' ? v : null;
+}
+
+/**
+ * A preset as this device draws it. Phones keep the round crowns: a phone pays for every line of a shader, run or
+ * not, and for the leaf cards' cutout and alpha-to-coverage (D-145), and the leafy trees have not been measured on
+ * one yet (D-151). The URL's `?trees=` wins over both.
+ */
+export function presetFor(q: QualityPreset, phone: boolean = isPhone(), search: string = globalThis.location?.search ?? ''): QualityPreset {
+  const asked = requestedTrees(search);
+  const leafyTrees = asked ? asked === 'leafy' : q.leafyTrees && !phone;
+  return leafyTrees === q.leafyTrees ? q : { ...q, leafyTrees };
 }
 
 /** The painted ground's levels for a preset, or null for the computed ground. */

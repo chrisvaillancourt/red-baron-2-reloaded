@@ -10,7 +10,16 @@ import { Vector3, type BufferGeometry, type Material } from 'three';
 import { terrainHeightAt } from '../world/terrain';
 import { buildHedgeCell, HEDGE_CELL, HEDGE_KINDS, type HedgeCellData, type HedgeCellRequest } from './hedgeCells';
 import { farHedgeGeometry, hedgeGeometry, hedgeShadowGeometry } from './hedgeShapes';
-import { broadleafGeometry, farTreeGeometry, pollardGeometry, treeMaterial, treeShadowGeometry } from './treeShapes';
+import {
+  broadleafGeometry,
+  farTreeGeometry,
+  leafyShadowGeometry,
+  leafyTreeGeometry,
+  pollardGeometry,
+  treeMaterial,
+  treeShadowGeometry,
+  type TreeMaterial,
+} from './treeShapes';
 import type { QualityPreset } from './quality';
 import { settle } from './nodes/settled';
 import { SceneryBatches } from './sceneryBatches';
@@ -40,7 +49,7 @@ export class HedgeLayer {
   /** Settled: besides the camera it reads only the day's snow, which is in renderGroup. */
   private readonly material = settle(new SnowTopMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }, 0.9));
   /** Trees in the hedge are the tree layer's trees, in its material, bare in winter. */
-  private readonly trees = treeMaterial();
+  private readonly trees: TreeMaterial;
   private date: string;
   private season: Season = 'summer';
   private readonly checkedAt = new Vector3(Infinity, 0, 0);
@@ -58,6 +67,7 @@ export class HedgeLayer {
     private readonly q: QualityPreset,
   ) {
     this.date = date;
+    this.trees = treeMaterial(q.leafyTrees);
     this.pool = new WorkerPool({
       name: 'hedges',
       // None on Low, which has no hedges.
@@ -92,14 +102,14 @@ export class HedgeLayer {
           shadow: cast(hedgeShadowGeometry()),
         },
         {
-          near: { geometry: pollardGeometry(), receiveShadow: true, material: tree },
+          near: { geometry: q.leafyTrees ? leafyTreeGeometry('pollard') : pollardGeometry(), receiveShadow: true, material: tree },
           far: null,
-          shadow: cast(treeShadowGeometry('pollard'), tree),
+          shadow: cast(q.leafyTrees ? leafyShadowGeometry('pollard') : treeShadowGeometry('pollard'), tree),
         },
         {
-          near: { geometry: broadleafGeometry(true), receiveShadow: true, material: tree },
-          far: { geometry: farTreeGeometry(), receiveShadow: false, material: tree },
-          shadow: cast(treeShadowGeometry('broadleaf'), tree),
+          near: { geometry: q.leafyTrees ? leafyTreeGeometry('broadleaf') : broadleafGeometry(true), receiveShadow: true, material: tree },
+          far: { geometry: farTreeGeometry(q.leafyTrees), receiveShadow: false, material: tree },
+          shadow: cast(q.leafyTrees ? leafyShadowGeometry('broadleaf') : treeShadowGeometry('broadleaf'), tree),
         },
       ],
     });

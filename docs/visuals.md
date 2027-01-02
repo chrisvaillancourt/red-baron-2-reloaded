@@ -18,7 +18,8 @@ Seen in captures of `e27e986` on High:
 4. **Bright things aren't bright.** Colors are squeezed to screen range before the glow is added (D-123), so the sun,
    fire and tracers lose their intensity.
 5. **The ground looks flat.** Despite procedural crop rows and furrows, fields read as blocks of color from the air,
-   scattered trees look like lollipops, and towns are conspicuous stars of houses.
+   scattered trees look like lollipops, and towns are conspicuous stars of houses. (Trees have leafy crowns on High
+   since D-151.)
 6. **Fire and smoke look small** at fighting distances and light nothing around them.
 
 ## Evidence
@@ -211,12 +212,17 @@ together with step 6, in the scenery batches.
 **Done: villages, towns and hedgerows** (D-147). Houses stand along streets and around blocks, with gardens behind them, and real hedges grow along the
 field edges that the ground already showed.
 
+**Done: tree shapes** (D-151). On High and Ultra every kind of tree has its own leafy crown of cut-out leaf cards over dark
+cores, lit as one rounded body: small leaves with sky between them, limbs showing through, no card seen edge-on, a dark crown with a thin, warm rim against a low sun,
+Lombardy poplars as single tall flames, and no two trees of a batch with the same outline. A wood is as bright as the old round
+crowns. Low, Medium and phones keep solid crowns; `?trees=leafy` draws the leafy ones on a phone, to measure them there.
+
 **Done: crops, snow and wet ground** (D-153). On Medium and up every crop kind has its own procedural texture in the
 painted ground, varying around the field's color without shifting it; the day's snow, thaw, frost and wetness come
 from the date and the weather, and the painted relief near the camera is lit from its world slope (H-32). Procedural,
 not texture assets: D-029 stands.
 
-Still to do: real tree shapes; snow on trees, and a muddy rim round the water in shell holes (H-75).
+Still to do: woods with a ragged edge of shrubs (H-60); snow on trees, and a muddy rim round the water in shell holes (H-75).
 
 ### 7. Fire and smoke
 

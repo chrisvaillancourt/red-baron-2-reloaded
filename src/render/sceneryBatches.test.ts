@@ -308,6 +308,28 @@ describe('SceneryBatches shadow stand-ins', () => {
     expect(all.find((m) => m.geometry === STUB)!.userData.castsThroughProxy).toBeUndefined();
   });
 
+  it('keeps casting through the shadow shape when a kind keeps its near shape far', () => {
+    // A hedge pollard: no far shape, so its far block draws the near one, whose leaf cards cast uncut.
+    const b = new SceneryBatches(new MeshStandardMaterial({ vertexColors: true }), {
+      nearDistance: 1300,
+      farBlock: 1000,
+      kinds: [{ near: { geometry: STUB, receiveShadow: true }, far: null, shadow: { geometry: SHADOW, receiveShadow: false } }],
+    });
+    b.view({ x: 250, z: 250, lift: 0, drawRadius: 3000 });
+    b.add(cell(0, 0, [20]));
+    b.view({ x: 2250, z: 250, lift: 0, drawRadius: 3000 });
+    const far = meshes(b).filter((m) => m.name.startsWith('far '));
+    const drawnFar = far.find((m) => m.geometry === STUB)!;
+    const proxy = far.find((m) => m.geometry === SHADOW)!;
+    expect(proxy, 'a shadow shape in the far block').toBeDefined();
+    expect(drawnFar.userData.castsThroughProxy).toBe(true);
+    expect(proxy.instanceMatrix).toBe(drawnFar.instanceMatrix);
+    expect(proxy.count).toBe(20);
+    expect(proxy.layers.mask).toBe(1 << SHADOW_ONLY_LAYER);
+    b.remove('0,0');
+    expect(meshes(b).filter((m) => m.geometry === SHADOW)).toHaveLength(0);
+  });
+
   it('hides the stand-in with its cell when the cell goes far, and frees it with the cell', () => {
     const b = withShadow();
     b.view({ x: 250, z: 250, lift: 0, drawRadius: 3000 });

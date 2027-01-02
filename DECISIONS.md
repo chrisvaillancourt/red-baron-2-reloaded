@@ -2163,6 +2163,74 @@ Part of step 5 of the [visuals plan](docs/visuals.md#5-shadows-and-shading).
   about 0.7 ms. Triangles: 2.88 M live, 4.00 M on this branch, 2.88 M without the still scenery in the near map. A frame that draws the
   far map took about 7 ms more (18.67 to 25.50). The phone slows as it warms, so runs made minutes apart can't be compared.
 
+## D-151 — Trees have leafy crowns of cut-out leaf cards
+
+Step 6 of the [visuals plan](docs/visuals.md#6-ground). Scattered trees looked like lollipops, and woods from above like a bed of green balls.
+
+- **On High and Ultra each kind of tree has its own leafy shape** (`leafyTreeGeometry` in `src/render/treeShapes.ts`): an oak or elm for woods and
+  hedges, a Lombardy poplar, a pollard willow and an apple tree. A crown is a few masses of leaves; each is a dark core (a twenty-sided ball) inside a
+  cluster of clumps, and each clump is three crossed quads, 1.35 to 2.4 m across on an oak, 0.8 to 1.3 m on a pollard or an apple tree. 180 to 350
+  triangles (broadleaf 350, poplar 320, pollard 212, apple 180), against the detailed shapes of before: broadleaf 384, poplar 104, pollard 136, apple 212. A poplar is one tall mass drawn in as a flame (`Species.flame`: widest low down, narrowing to a point),
+  of tall, narrow cards standing up, each as wide as the flame is where it stands, over a finer core (an eighty-sided ball), so it is one closed,
+  narrow flame from 1.5 m to the tip. Five masses one above the other, each lit as a ball, read as a stack of balls on a stick. Low and Medium keep
+  their solid crowns and material: they pay for none of what follows.
+- **Phones keep the round crowns** (`presetFor` in `src/render/quality.ts`) until the leafy ones are measured on one: a phone pays for every line of
+  a shader, run or not, and for the cutout and alpha-to-coverage (D-145). `?trees=leafy` in the URL draws them anyway, to measure them there, and
+  `?trees=round` draws the round ones anywhere. A render test checks that the round crowns' shaders carry no leaf mask, noise, per-tree bend or
+  discard.
+- **Crowns are lit as one body.** A card's normal is the crown's, half from the whole crown's ellipsoid and half from its mass, and the material keeps
+  it on both sides of the card (`normalNode` is the geometry normal, not turned over for back faces as three does for a double-sided material).
+  Turned over, half the cards faced away from their real side: at dawn they caught the low sun from inside the crown and showed as cream patches, and
+  at midday they lay in shade, which made woods dark. Leaves also keep their 4% reflection without its rise toward white at a grazing angle.
+- **The cutout is made in the shader, with no texture** (`leafMask`): two scales of noise eat a round clump's edge, and inside it single leaves of
+  about 15 cm (11 across a card) leave sky between them. Each edge is a pixel wide and becomes coverage in the multisampled target
+  (alpha-to-coverage), so it doesn't stair-step. Where a leaf shrinks under about a pixel the leaves give way to their mean cover, so a far card
+  keeps the same share of sky and doesn't sparkle: LEAF_COVER (0.67) is the share of a clump the leaves cover near to, measured by a test, with holes where
+  the leaf noise is under LEAF_HOLE (0.35). It was 0.74 against a real 0.585 (threshold 0.4), so crowns grew a quarter denser as they drew away; the new
+  threshold splits the change, far cards 9% sparser, near ones with 30% fewer holes. Without multisampling it is a discard. D-029's "no texture assets" still holds for trees.
+- **No card is seen edge-on:** a card fades out as it turns from the eye, whole to about 66 degrees off face-on, gone past about 83, measured from
+  its own face in screen space (`CARD_FADE`). It also fades near the eye, gone within 2 m and whole from 6. That was dropped
+  once for its cost and came back: a replay or photo camera can stand inside a crown, where one card was a dark shape across the picture.
+- **Leaves lit from behind glow** in the sun's light when the eye looks toward the sun through them (`LEAF_GLOW` 0.05, `setTreeSun`), most at the
+  crown's outline: the glow is weighted by how far the crown's normal has turned from the eye (`GLOW_EDGE`, a tenth where it faces the eye, rising with the fourth power
+  of how far it has turned, to six times at the outline), since light gets through a crown's thin edge and not its thick middle. Against a low sun a crown is dark with a thin,
+  warm rim; an even glow of 0.14 over the whole crown made it glow lime. The glow is the leaf's own color with most of its blue and some of its green gone, so it is a golden
+  saturated yellow-green however bright the sun, never pale.
+- **No two trees of a batch have the same outline:** in the vertex shader each tree leans its own way (up to half a metre at the top of an oak),
+  stands up to 10% taller or shorter than its own placed height, and has its crown pushed out or in by up to 0.7 m, out from its trunk, by two crossed
+  waves its seed shifts, so different clumps stand out (`TREE_VARIETY`), less within 2.2 m of the trunk, so a poplar stays narrow; all of it in the
+  tree's own size (a tree placed at half scale bends half as far). The seed comes from the tree's place in the world, to the metre, read from its instance
+  matrix (`placeSeed`), the same in every batch and both shadow maps: a seed from its number in its batch changed when a far block was built again
+  and renumbered its trees, a jump of 2 to 9 pixels at 100 m. Lean and height have seeds of their own. The bulge runs out from the trunk's axis, not
+  along the normal: the far shapes and shadow shapes are flat-faced, with a copy of each corner for every face, and moving the copies along their
+  faces' normals opened gaps of up to 1.1 m. Each shape's bounding sphere is widened by the farthest the bend moves a point, since three culls before
+  the vertex shader bends (an orchard tree bent over the screen's edge vanished). Its shadow stand-in bends with it. No extra batch or triangle.
+- **Brightness:** crown shades (`CROWN_SHADE`) are set so a single broadleaf at midday, from 60 and 300 m, is within 7% of the round crown's mean light
+  and hue, drawn against black in a render test in headless Chrome (`treeShapes.dom.test.ts`). The game's pictures of a summer wood at midday, captured
+  apart from that test, measured 4.7% lighter from 60 m and 0.3% from 300 m, its hue within 1%; no test repeats those figures. The far shapes of High
+  are lighter than Low's (`FAR_LEAFY_SHADE`, oak 1.2, poplar 1.5) so that a wood of 144 bent trees at 1.3 km, at the 1.7 m a pixel the game sees there,
+  keeps its light and cover within 10% at the switch (oaks 1.06 and 0.99, poplars 1.04 and 0.97; in CI's software renderer 0.97 and 0.98, 0.97 and 0.93).
+  The far poplar is 1.8 m out, a little wider than the leafy one: at 1.5 m it covered 9% less, and 14% less in software. In an earlier round, at a shade
+  of 1.22, a poplar wood went 22% darker.
+- **Sizes:** every leafy crown fills the box of the simple shape it replaces, which the far trees and shadow stand-ins were made for. The world gives a
+  tree only its place, turn and scale, and the sim collides with no tree; placement is unchanged. The far broadleaf is sized to the leafy one, and on
+  High poplars get a far shape of their own, tall and narrow. Shadow stand-ins are a ball for each mass, on a trunk that rises to the middle of the
+  lowest mass: they cast no limbs, and a trunk that stopped at the drawn one's top cast a dawn shadow of a crown standing 0.8 m (pollard) or 0.5 m
+  (apple) apart from its trunk's. Hedge pollards have no far shape and keep their near one at every distance; their far blocks cast it through its
+  stand-in too, so the shadow doesn't change at 450 m (it was the leaf cards, uncut: three's shadow pass doesn't use the cutout).
+- **Rejected: clumps of small solid balls** (the same layout, each clump a jittered twenty-sided ball), built and pictured beside the cards in the same
+  scenes: 382 triangles for a broadleaf, and it still read as a heap of balls, with faceted outlines and no sky between the clumps.
+- **Rejected: two or three broadleaf variants, one batch each.** A draw more per cell, in the main pass and both shadow maps; bending each tree in the
+  vertex shader varies the outline for nothing.
+- **Not tried: a mask texture from Blender.** The procedural mask needed no asset, loader or mipmaps, and costs two value-noise lookups a fragment: one leaf-sized noise
+  makes the clump's edge, the holes between leaves and their light and dark (it was four).
+- **Cost** (`perf:layers` on the M3 Max, WebGPU, High, three runs alternating with `feat/visuals-next` and the cheaper painted ground
+  of D-145): woods 2.42 → 2.80 ms a drawing (+0.35, +0.36 and +0.44 ms, **+0.38 ms on average, just inside the 0.4 ms allowed**), the trees' share
+  0.44 → 0.80 ms, with about the same triangles (3.18 M → 3.11 M), so it is the cutout's fragments. Fight 2.61 → 2.65 ms, within its 0.2 ms. The
+  first leafy crowns cost +0.65 ms; reading one leaf-sized noise instead of four and dropping the fade near the eye brought it to about +0.42,
+  and cards a tenth smaller to +0.38 (single runs differ by up to 0.3 ms). `perf:counts` on High is within its limits and compiles no shader after loading; the leafy material has no
+  new shader variant since the first version, whose Low, Medium and Ultra counts passed. The shapes take about 10 ms to make at start-up.
+
 ## D-156 — Pipelines are built in parallel behind the loading screen
 
 The first flight after a release, when no graphics driver cache knows the shaders, took 12.3 s to load on an M3 Max with WebGPU (#74), against 7.0 s for the WebGL game.

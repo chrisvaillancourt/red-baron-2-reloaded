@@ -26,7 +26,14 @@ import { lieOnGround } from './nodes/shared';
 import type { QualityPreset } from './quality';
 import { SnowTopMaterial } from './snowTop';
 import { StillGroup } from './stillGroup';
-import { orchardTreeGeometry, treeMaterial, treeShadowGeometry } from './treeShapes';
+import {
+  leafyShadowGeometry,
+  leafyTreeGeometry,
+  orchardTreeGeometry,
+  treeMaterial,
+  treeShadowGeometry,
+  type TreeMaterial,
+} from './treeShapes';
 import { SHADOW_ONLY_LAYER } from './sceneryBatches';
 import { buildTownTile, TILE, type InstanceSet, type TownTileData, type TownTileRequest } from './townTiles';
 import { instancedStandIns, warmsWithStandIns } from './prewarm';
@@ -172,12 +179,12 @@ export class TownLayer {
   /** Ruins share the wall look without windows (their walls are broken stubs). */
   private readonly ruinMat = new MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   private readonly hedgeGeo = hedgeGeometry();
-  private readonly fruitGeo = orchardTreeGeometry();
+  private readonly fruitGeo: BufferGeometry;
   /** What garden hedges and fruit trees cast in the sun's shadow maps in their place: a few triangles, not ~100–200. */
   private readonly hedgeShadowGeo = hedgeShadowGeometry();
-  private readonly fruitShadowGeo = treeShadowGeometry('orchard');
+  private readonly fruitShadowGeo: BufferGeometry;
   /** Fruit trees are the tree layer's trees, in its material, bare in winter. */
-  private readonly fruitLook = treeMaterial();
+  private readonly fruitLook: TreeMaterial;
   private readonly laneGeo = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2).deleteAttribute('uv');
   /** Hedges: shaded by their vertex colours, toned by the instance colour. */
   private readonly greenMat = settle(new SnowTopMaterial({ roughness: 0.95, metalness: 0, vertexColors: true }, 0.9));
@@ -208,6 +215,9 @@ export class TownLayer {
     private readonly q: QualityPreset,
   ) {
     this.date = date;
+    this.fruitGeo = q.leafyTrees ? leafyTreeGeometry('orchard') : orchardTreeGeometry();
+    this.fruitShadowGeo = q.leafyTrees ? leafyShadowGeometry('orchard') : treeShadowGeometry('orchard');
+    this.fruitLook = treeMaterial(q.leafyTrees);
     this.fruitLook.setSeason(seasonOf(date).name);
     this.group.name = 'towns';
     // Hidden, empty stand-ins for each way addTile draws (geometry, material, shadows, colours): warming up the

@@ -575,6 +575,7 @@ export const SCENES = [
   },
   ...fireSmokeScenes(),
   ...ownShadowScenes(),
+  ...treeScenes(),
 ];
 
 /**
@@ -853,6 +854,96 @@ function fireSmokeScenes() {
     },
   );
   return out;
+}
+
+/**
+ * Trees as a pilot sees them (visuals plan step 6, D-151): woods near and far at midday, a roadside row of poplars, one
+ * oak in a field at midday and at dawn toward and away from the sun, a fruit tree behind a house, a hedge's pollard,
+ * autumn and winter, and a low dawn sun behind a wood. Cameras found from the placement code (hedgeCells, treeCells,
+ * townTiles), so each looks at a real tree from outside it. The sun stands at bearing -168 at midday and 57 at dawn
+ * on 1 July 1917.
+ */
+function treeScenes() {
+  const VG = { town: 'Vert Galand', date: '1917-07-01', tod: 'midday', cover: 0.2 };
+  const POLLARD = { x: -32711, z: 16990, yaw: 30 };
+  // East of a double row of poplars along a lane north of Vert Galand, 40 to 50 m from the nearest.
+  const POPLARS = { x: -32975, z: 18900, yaw: -153 };
+  const ORCHARD = { x: -22105, z: -55490, yaw: 0 };
+  // An oak alone in a field west of the poplars, nothing else within 60 m, seen from 30 m.
+  const OAK = [-34321, 18907];
+  const oak = (yaw) => {
+    const b = (yaw * Math.PI) / 180;
+    return { x: Math.round(OAK[0] - Math.sin(b) * 30), z: Math.round(OAK[1] + Math.cos(b) * 30), yaw, alt: 4, pitch: 7, cover: 0.2 };
+  };
+  const w = (name, title, query) => ({ name, tags: ['trees'], title, page: 'world', query });
+  return [
+    w('trees-wood-300', 'Woods beside Vert Galand from 300 m, midday', { ...VG, alt: 300, pitch: -22, yaw: 45, back: 900 }),
+    w('trees-wood-60', 'Over the woods beside Vert Galand at 60 m, midday', { ...VG, alt: 60, pitch: -12, yaw: 57, back: 900 }),
+    w('trees-wood-25', 'Just over the woods beside Vert Galand, 25 m, midday', { ...VG, alt: 25, pitch: -6, yaw: 150, back: 900 }),
+    w('trees-poplars', 'A double row of poplars along a lane, 40 m away, midday', {
+      ...POPLARS,
+      alt: 8,
+      pitch: 4,
+      date: '1917-07-01',
+      tod: 'midday',
+      cover: 0.2,
+    }),
+    w('trees-oak-noon-toward', 'An oak in a field, 30 m, midday, toward the sun', { ...oak(-168), date: '1917-07-01', tod: 'midday' }),
+    w('trees-oak-noon-away', 'An oak in a field, 30 m, midday, the sun behind', { ...oak(12), date: '1917-07-01', tod: 'midday' }),
+    w('trees-oak-dawn-toward', 'An oak in a field, 30 m, dawn, toward the sun', { ...oak(57), date: '1917-07-01', tod: 'dawn' }),
+    w('trees-oak-dawn-away', 'An oak in a field, 30 m, dawn, the sun behind', { ...oak(-123), date: '1917-07-01', tod: 'dawn' }),
+    w('trees-orchard', 'Fruit trees behind the houses of Cassel, 30 m away', {
+      ...ORCHARD,
+      alt: 5,
+      pitch: -3,
+      date: '1917-06-01',
+      tod: 'midday',
+      cover: 0.2,
+    }),
+    w('trees-pollard-30', 'A pollard in a hedge near Doullens, 30 m away', {
+      ...POLLARD,
+      alt: 6,
+      pitch: -4,
+      date: '1917-07-01',
+      tod: 'morning',
+      cover: 0.2,
+    }),
+    w('trees-autumn-wood', 'The woods beside Vert Galand in autumn, 60 m', {
+      ...VG,
+      date: '1917-10-20',
+      tod: 'morning',
+      alt: 60,
+      pitch: -12,
+      yaw: 57,
+      back: 900,
+    }),
+    w('trees-hedge-autumn', 'The same hedge in autumn', { ...POLLARD, alt: 6, pitch: -4, date: '1917-10-20', tod: 'morning', cover: 0.2 }),
+    w('trees-winter-wood', 'Bare woods beside Vert Galand in winter, 60 m', {
+      ...VG,
+      date: '1917-01-20',
+      tod: 'morning',
+      alt: 60,
+      pitch: -12,
+      yaw: 57,
+      back: 900,
+    }),
+    w('trees-dawn-backlit', 'Woods beside Vert Galand at dawn, looking into the sun', {
+      ...VG,
+      tod: 'dawn',
+      alt: 30,
+      pitch: 0,
+      yaw: 57,
+      back: 900,
+    }),
+    w('trees-far-switch', 'Woods from 1.3 km, where near trees give way to far ones', {
+      ...VG,
+      tod: 'morning',
+      alt: 120,
+      pitch: -5,
+      yaw: 45,
+      back: 1900,
+    }),
+  ];
 }
 
 /** Installed in every page as globals, so scene functions can call them by name. */
