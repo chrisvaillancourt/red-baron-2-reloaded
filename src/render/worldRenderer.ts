@@ -45,6 +45,7 @@ import {
 import { displayToLinear, hazeColor, hazeDensity, hazeFogNode } from './haze';
 import { releaseGpuResources } from './releaseGpu';
 import { PostFx, type PostOverlay } from './post/postFx';
+import { canDrawWarming, drawWarming, pipelinesBuilt } from './pipelineWarmup';
 import { revealEverything } from './prewarm';
 import { gradeFor } from './post/grade';
 import { isPhone, paintedGroundFor, QUALITY, requestedGround, type QualityPreset } from './quality';
@@ -133,6 +134,16 @@ export class WorldRendererImpl implements WorldRenderer {
   }
   /** Set when the device or context is lost; nothing is drawn after that (see onDeviceLost). */
   private deviceLost = false;
+  /**
+   * From whenReady() until it or prewarm() ends, drawings are loading-screen drawings (pipelineWarmup.ts): every new pipeline
+   * is built in parallel, and what would need one still compiling is left out of that drawing.
+   */
+  private warming = false;
+  /** The environment map's first drawing asks for its pipelines (pipelineWarmup.ts); this resolves once it is drawn with them. */
+  private envBuilt: Promise<void> | null = null;
+  private envPending = false;
+  /** Likewise the painted ground's first paint: null until then, true once its pipeline is built and everything repainted. */
+  private paintWarm: Promise<void> | true | null = null;
   /** Called once when the graphics device or context is lost (flights end or recover on it). */
   onDeviceLost: ((message: string) => void) | null = null;
   private mask: FeatureMask;
@@ -338,6 +349,32 @@ export class WorldRendererImpl implements WorldRenderer {
   }
 
   private renderEnvironment(): void {
+    if (this.envPending) return; // drawn once its pipelines are built, as the environment is then
+    if (this.envBuilt) return this.drawEnvironment();
+    const built = this.drawWarming(() => this.drawEnvironment());
+    if (!built) {
+      this.envBuilt = Promise.resolve();
+      return;
+    }
+    this.envPending = true;
+    this.envBuilt = built.then(() => {
+      this.envPending = false;
+      if (!this.deviceLost) this.drawEnvironment();
+    });
+  }
+
+  /**
+   * A warm-up drawing (pipelineWarmup.ts), on WebGPU only; null when it drew as usual. The fallback draws as before:
+   * three checks a WebGL program compiled in parallel once an animation frame until it is done, and for good when it
+   * was deleted meanwhile (an object disposed while loading), which throws once the context is lost.
+   */
+  private drawWarming(draw: () => void): Promise<number> | null {
+    if (this.backend === 'webgpu') return drawWarming(this.renderer, draw);
+    draw();
+    return null;
+  }
+
+  private drawEnvironment(): void {
     const envScene = new Scene();
     const u = this.sky.material.uniforms;
     const prevHaze = (u.hazeColor.value as Color).clone();
@@ -473,15 +510,16 @@ export class WorldRendererImpl implements WorldRenderer {
     this.renderer.info.reset();
     const dt = Math.min(0.1, this.frameTimes[this.frameTimes.length - 1] / 1000);
     // The painted ground first (paintedGround.ts): the strips that came into range, then stale land use within a budget.
-    const painted = this.terrainMaterial.painted;
-    if (painted) {
+    if (this.terrainMaterial.painted) {
       const p0 = performance.now();
-      painted.update(this.renderer, camera, this.terrain.group);
+      this.paint(camera);
       this.lastCpu.paint = performance.now() - p0;
       this.timings.paint = (this.timings.paint ?? 0) * 0.9 + this.lastCpu.paint * 0.1;
     }
     this.output.overlay = this.overlay;
-    this.output.render(this.renderer, this.scene, camera, dt);
+    const draw = () => this.output.render(this.renderer, this.scene, camera, dt);
+    if (this.warming) void this.drawWarming(draw);
+    else draw();
     this.lastCpu.render = performance.now() - t0;
     this.timings.render = (this.timings.render ?? 0) * 0.9 + this.lastCpu.render * 0.1;
   }
@@ -510,6 +548,15 @@ export class WorldRendererImpl implements WorldRenderer {
    * tiles and hedges follow in the first seconds of flight, nearest first.
    */
   async whenReady(): Promise<void> {
+    this.warming = true;
+    try {
+      await this.streamedIn();
+    } finally {
+      this.warming = false;
+    }
+  }
+
+  private async streamedIn(): Promise<void> {
     await this.terrain.whenReady();
     await this.craterGrids.whenReady();
     await new Promise<void>((resolve) => {
@@ -526,16 +573,42 @@ export class WorldRendererImpl implements WorldRenderer {
     const cam = this.lastCamera;
     if (painted && cam && !this.deviceLost) {
       cam.updateMatrixWorld();
-      for (let i = 0; i < 20 && !painted.idle; i++) painted.update(this.renderer, cam, this.terrain.group, Infinity);
+      // Its pipeline first (see paint()). A warm-up paint that found nothing to paint is tried again.
+      for (let i = 0; i < 3 && this.paintWarm !== true && !this.deviceLost; i++) {
+        if (this.paintWarm === null) this.paint(cam, Infinity);
+        if (this.paintWarm instanceof Promise) await Promise.race([this.paintWarm, until(() => this.deviceLost, 30_000)]);
+      }
+      this.paintWarm = true; // still nothing to paint: paint as usual from here on
+      for (let i = 0; i < 20 && !painted.idle && !this.deviceLost; i++) this.paint(cam, Infinity);
     }
+  }
+
+  /**
+   * Paint the ground that is due (paintedGround.ts). The first paint only asks for its pipeline, in parallel
+   * (pipelineWarmup.ts); once that is built, everything is painted again, and until then nothing is.
+   */
+  private paint(camera: Camera, budget?: number): void {
+    const painted = this.terrainMaterial.painted;
+    if (!painted || this.paintWarm instanceof Promise) return;
+    if (this.paintWarm === true) return painted.update(this.renderer, camera, this.terrain.group, budget);
+    const built = this.drawWarming(() => painted.update(this.renderer, camera, this.terrain.group, budget));
+    if (!built) {
+      this.paintWarm = true; // painted as usual
+      return;
+    }
+    this.paintWarm = built.then((asked) => {
+      painted.reset(); // what it painted meanwhile was left out
+      this.paintWarm = asked > 0 ? true : null; // none: nothing was there to paint yet, so ask again next time
+    });
   }
 
   /**
    * Build every pipeline and upload every buffer of everything now in `scene` (and the overlay), hidden or not,
    * and wait for the graphics card to finish, so nothing is compiled in flight (loading screens call it last; see
    * prewarm.ts). It draws through render(), so what it builds is what the flight uses: the same post pass
-   * target and sample count, the same lights and shadow map. Compiling first lets the fallback compile its
-   * programs in parallel where the browser can (KHR_parallel_shader_compile).
+   * target and sample count, the same lights and shadow map, the glow's passes and the pass to the canvas. The first
+   * drawing is a warm-up drawing (pipelineWarmup.ts), which asks for all of those at once, to be built in parallel
+   * (on the fallback too, with KHR_parallel_shader_compile); the second draws with them, once they are built.
    */
   async prewarm(camera: Camera): Promise<void> {
     if (this.deviceLost) return;
@@ -543,7 +616,19 @@ export class WorldRendererImpl implements WorldRenderer {
     const undoOverlay = this.overlay ? revealEverything(this.overlay.scene, null) : () => {};
     try {
       this.output.overlay = this.overlay;
-      await this.output.compile(this.renderer, this.scene, camera);
+      if (this.backend === 'webgpu' && canDrawWarming(this.renderer)) {
+        this.warming = true;
+        try {
+          this.render(camera);
+        } finally {
+          this.warming = false;
+        }
+        // Also those that loading-screen drawings asked for. A lost WebGL context never finishes them: give up then.
+        await Promise.race([
+          Promise.all([pipelinesBuilt(this.renderer), this.envBuilt, this.paintWarm]),
+          until(() => this.deviceLost, 30_000),
+        ]);
+      } else await this.output.compile(this.renderer, this.scene, camera); // three changed: the scene pass at least
       if (!this.deviceLost) this.render(camera);
     } finally {
       undoOverlay();
@@ -615,4 +700,13 @@ export async function createWorldRenderer(canvas: HTMLCanvasElement, opts: World
     releaseRenderer(renderer);
     throw e;
   }
+}
+
+/** Resolves once `done()` is true (checked every 50 ms) or after `ms`. */
+function until(done: () => boolean, ms: number): Promise<void> {
+  const t0 = performance.now();
+  return new Promise((resolve) => {
+    const check = () => (done() || performance.now() - t0 > ms ? resolve() : setTimeout(check, 50));
+    check();
+  });
 }

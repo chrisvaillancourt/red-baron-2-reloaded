@@ -2067,3 +2067,19 @@ Step 8 of the [visuals plan](docs/visuals.md#8-aircraft-up-close).
   They add nothing to the download and survive the move to WebGPU.
 - **Normals are stored as bytes,** which three reads without a decoder, and turned back into full numbers as a model loads. All models together are 17 MB, from 11 MB before this step; without it they would be 21.
 - **Instrument names, screws and sights follow general practice of the period,** not research for each type.
+
+## D-156 — Pipelines are built in parallel behind the loading screen
+
+The first flight after a release, when no graphics driver cache knows the shaders, took 12.3 s to load on an M3 Max with WebGPU (#74), against 7.0 s for the WebGL game.
+three builds a pipeline the first time something is drawn with it, with the blocking `createRenderPipeline`, and the graphics process compiles those one after another.
+On High, 52 of a flight's 61 pipelines were made that way: 48 by the loading screen's own frames (the scene pass, the shadow map, the glow, the pass to the canvas, the paint
+of the ground) and 4 by the environment map. The warm-up's `compileAsync` came last and found only 9 left, the hidden objects (docs/world.md, "Warm-up").
+
+- **Loading-screen drawings are warm-up drawings** (`src/render/pipelineWarmup.ts`): real drawings in which three asks for every new pipeline with `createRenderPipelineAsync`,
+  so they are exactly the ones the flight draws with, and leaves out whatever needs one still compiling. `prewarm` then waits for them all and draws the frame again.
+  It wraps a private method of three's for the length of a drawing, as D-146 does; a test fails if an upgrade takes it away, and the old `compileAsync` path remains for that case.
+- **The environment map and the painted ground** ask for theirs the same way and are drawn again once they are built.
+- **First loads on High, headless Chrome, M3 Max: 2.9 s instead of 12.2 to 13.1,** and 2.1 s instead of 10.0 for the next flight in the same page. Three small mipmap
+  pipelines of three's own are still made the blocking way. `perf:counts` fails above three on WebGPU, and `tools/playtest/first-load.mjs` measures first loads.
+- **Not on the fallback.** three r188 checks a WebGL program compiled in parallel once an animation frame, and for good when it was deleted meanwhile, which throws
+  once the context is lost. The fallback loads as before: 9.4 s the first time, 7.7 later. Its programs were compiled on the main thread before too, so it never had this fault's size.
