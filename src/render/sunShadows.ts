@@ -18,10 +18,15 @@
  * (`addStill`), with `'all'` for layers whose every mesh casts (woods, hedgerows), or `'flagged'` for layers that mark
  * their casters themselves (the aerodromes' hangars; the towns' buildings, garden hedges and fruit trees, not their lanes). The far map draws only those; the near map draws them too, and
  * everything else that has `castShadow`.
+ *
+ * **Phones** (`sceneryInFarOnly`): the near map draws what it drew before there was a far one. Still layers are left out
+ * of it, except those registered to stay (the aerodromes), and a surface inside it takes the darker of the two maps'
+ * shadows, so woods, hedgerows and towns near the camera cast from the far map only. Without a far map (Medium) they
+ * cast nothing.
  */
 import { DirectionalLight, Vector3, type Object3D } from 'three';
 import { ShadowBaseNode, ShadowNode, type Node, type NodeBuilder, type Renderer } from 'three/webgpu';
-import { Fn, If, abs, dot, float, max, mix, positionWorld, renderGroup, smoothstep, uniform } from 'three/tsl';
+import { Fn, If, abs, dot, float, max, min, mix, positionWorld, renderGroup, smoothstep, uniform } from 'three/tsl';
 import {
   farBox,
   farDrawn,
@@ -42,6 +47,15 @@ export interface FarShadowConfig {
   size: number;
   /** Ground covered each way from the map's centre, m. */
   reach: number;
+}
+
+export interface SunShadowOptions {
+  /**
+   * Still layers cast into the far map only, except those registered with `near` (`addStill`), and a surface near the
+   * camera reads that map too (phones: over woods the near map drawn in every frame cost 2.8 to 4.2 ms of the graphics
+   * card's time a frame, D-150). Without a far map they cast nothing. Everything else casts as without the option.
+   */
+  sceneryInFarOnly?: boolean;
 }
 
 /** How far a surface must be behind another to be in the far map's shadow, m, and how far along its normal it is moved first. */
@@ -102,7 +116,12 @@ function edgeOf(u: MapUniforms): Node<'float'> {
   return max(abs(dot(d, u.right)).mul(u.invX), abs(dot(d, u.upL)).mul(u.invY));
 }
 
-/** The sun's shadow node: the near map inside, the far map outside, blended at the near map's edge. */
+/**
+ * The sun's shadow node: the near map inside, the far map outside, blended at the near map's edge. With
+ * `both` (scenery is only in the far map) a surface inside takes the darker of the two, blending to the far map alone
+ * across the same band: one sun is hidden once, however many things stand before it. Chosen when the node is built: a
+ * phone pays for all the code in a shader, taken or not (D-145).
+ */
 class NearFarShadowNode extends ShadowBaseNode {
   constructor(
     light: DirectionalLight,
@@ -110,6 +129,7 @@ class NearFarShadowNode extends ShadowBaseNode {
     private readonly farNode: ShadowNode | null,
     private readonly nearU: MapUniforms,
     private readonly farU: MapUniforms,
+    private readonly both: boolean,
   ) {
     super(light);
   }
@@ -124,6 +144,15 @@ class NearFarShadowNode extends ShadowBaseNode {
       // From the near map to the far one over the outer fifth of the near map.
       const t = smoothstep(0.78, 0.96, edgeOf(this.nearU)).toVar();
       const fade = smoothstep(0.82, 0.98, edgeOf(this.farU)).toVar();
+      if (this.both) {
+        If(t.lessThan(1), () => {
+          out.assign(mix(near, float(1), t));
+        });
+        If(fade.lessThan(1), () => {
+          out.assign(min(out, mix(far, float(1), fade))); // no shadow past the far map
+        });
+        return out;
+      }
       If(t.lessThan(1), () => {
         out.assign(near);
       });
@@ -151,6 +180,8 @@ const tmpCentre = new Vector3();
 export class SunShadows {
   private readonly stillAll = new Set<Object3D>();
   private readonly stillFlagged = new Set<Object3D>();
+  /** Of those, the layers that cast into the near map whatever `sceneryInFarOnly` says. */
+  private readonly stillNear = new Set<Object3D>();
   private readonly stillGroups: StillGroup[] = [];
   private stillVersion = -1;
   private readonly nearU = mapUniforms();
@@ -168,18 +199,23 @@ export class SunShadows {
   constructor(
     private readonly sun: DirectionalLight,
     private readonly far: FarShadowConfig | null,
+    opts: SunShadowOptions = {},
   ) {
     const sc = sun.shadow.camera;
     this.nearHalf = (sc.right - sc.left) / 2;
     this.axes = lightAxes(new Vector3(0, 1, 0));
     this.limits = { recentre: far ? far.reach * 0.3 : Infinity, quietFrames: 30, maxFrames: 150 };
+    const farOnly = opts.sceneryInFarOnly ?? false;
     // A mesh that casts through a simpler stand-in (sceneryBatches.ts) is left out; the stand-in is on a layer only
-    // the shadow cameras see.
-    sun.shadow.camera.layers.enable(SHADOW_ONLY_LAYER);
+    // the shadow cameras see. Woods, hedgerows and towns have them, so with those left out the near camera skips that
+    // layer, and three doesn't even cull them for it.
+    if (!farOnly) sun.shadow.camera.layers.enable(SHADOW_ONLY_LAYER);
     const nearNode = new ChosenShadowNode(
       sun,
       sun.shadow,
-      (o) => !o.userData.castsThroughProxy && (o.castShadow || this.isStill(o, false)),
+      farOnly
+        ? (o) => o.castShadow && !o.userData.castsThroughProxy && !this.inFarOnly(o)
+        : (o) => !o.userData.castsThroughProxy && (o.castShadow || this.isStill(o, false)),
     );
     let farNode: ShadowNode | null = null;
     if (far) {
@@ -195,7 +231,7 @@ export class SunShadows {
       fs.camera.layers.enable(SHADOW_ONLY_LAYER);
       farNode = new ChosenShadowNode(fl, fs, (o) => !o.userData.castsThroughProxy && this.isStill(o, true));
     } else this.farLight = null;
-    sun.shadow.shadowNode = new NearFarShadowNode(sun, nearNode, farNode, this.nearU, this.farU);
+    sun.shadow.shadowNode = new NearFarShadowNode(sun, nearNode, farNode, this.nearU, this.farU, farOnly);
   }
 
   /** The far map's shadow, or null without one (perf checks draw it in every frame through its `autoUpdate`). */
@@ -203,18 +239,32 @@ export class SunShadows {
     return this.farLight?.shadow ?? null;
   }
 
-  /** A layer of still scenery:`'all'` if every mesh in it casts, `'flagged'` if only those with `castShadow`. */
-  addStill(group: StillGroup, mode: 'all' | 'flagged'): void {
+  /**
+   * A layer of still scenery:`'all'` if every mesh in it casts, `'flagged'` if only those with `castShadow`. `near`: its
+   * `castShadow` meshes stay in the near map with `sceneryInFarOnly` too.
+   */
+  addStill(group: StillGroup, mode: 'all' | 'flagged', near = false): void {
     (mode === 'all' ? this.stillAll : this.stillFlagged).add(group);
+    if (near) this.stillNear.add(group);
     this.stillGroups.push(group);
   }
 
   private isStill(o: Object3D, farMap: boolean): boolean {
-    for (let p = o.parent, i = 0; p && i < 4; p = p.parent, i++) {
-      if (this.stillAll.has(p)) return true;
-      if (this.stillFlagged.has(p)) return o.castShadow;
-    }
-    return farMap ? false : o.castShadow;
+    const layer = this.stillLayerOf(o);
+    if (layer && this.stillAll.has(layer)) return true;
+    return layer || !farMap ? o.castShadow : false;
+  }
+
+  /** Whether `o` is in a still layer that `sceneryInFarOnly` leaves out of the near map. */
+  private inFarOnly(o: Object3D): boolean {
+    const layer = this.stillLayerOf(o);
+    return layer !== null && !this.stillNear.has(layer);
+  }
+
+  /** The still layer `o` is in, up to four levels up, or null. */
+  private stillLayerOf(o: Object3D): Object3D | null {
+    for (let p = o.parent, i = 0; p && i < 4; p = p.parent, i++) if (this.stillAll.has(p) || this.stillFlagged.has(p)) return p;
+    return null;
   }
 
   /** A new sun: the maps' axes change, and the far map is drawn again. */

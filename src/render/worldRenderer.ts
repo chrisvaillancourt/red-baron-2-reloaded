@@ -289,11 +289,11 @@ export class WorldRendererImpl implements WorldRenderer {
     });
     this.scene.add(this.effects.group);
     if (this.quality.shadows) {
-      this.sunShadows = new SunShadows(this.sun, this.quality.farShadow);
+      this.sunShadows = new SunShadows(this.sun, this.quality.farShadow, { sceneryInFarOnly: isPhone() });
       this.sunShadows.addStill(this.trees.group, 'all');
       this.sunShadows.addStill(this.towns.group, 'flagged');
       this.sunShadows.addStill(this.hedges.group, 'all');
-      this.sunShadows.addStill(this.aerodromes.group, 'flagged');
+      this.sunShadows.addStill(this.aerodromes.group, 'flagged', true);
     } else this.sunShadows = null;
     // Fire lights sit outside the effects group: hiding the effects must not change the lights every material is built with.
     this.scene.add(this.effects.fireLights.group);
@@ -426,12 +426,22 @@ export class WorldRendererImpl implements WorldRenderer {
   }
 
   /**
-   * A warm-up drawing (pipelineWarmup.ts), on WebGPU only; null when it drew as usual. The fallback draws as before:
+   * Whether loading screens build pipelines in parallel (pipelineWarmup.ts): on WebGPU, but not on a phone. The owner's
+   * iPhone failed to finish loading that way twice in five tries, and it hardly loaded faster (D-156). Decided at the
+   * first drawing and kept: a tablet that gains a trackpad while loading must not change ways halfway.
+   */
+  private get inParallel(): boolean {
+    return (this.parallel ??= this.backend === 'webgpu' && !isPhone());
+  }
+  private parallel: boolean | null = null;
+
+  /**
+   * A warm-up drawing (pipelineWarmup.ts) where pipelines are built in parallel; null when it drew as usual. The fallback draws as before:
    * three checks a WebGL program compiled in parallel once an animation frame until it is done, and for good when it
    * was deleted meanwhile (an object disposed while loading), which throws once the context is lost.
    */
   private drawWarming(draw: () => void): Promise<number> | null {
-    if (this.backend === 'webgpu') return drawWarming(this.renderer, draw);
+    if (this.inParallel) return drawWarming(this.renderer, draw);
     draw();
     return null;
   }
@@ -705,13 +715,13 @@ export class WorldRendererImpl implements WorldRenderer {
    * target and sample count, the same lights and shadow map, the glow's passes and the pass to the canvas. On WebGPU
    * the first drawing is a warm-up drawing (pipelineWarmup.ts), which asks for all of those at once, to be built in
    * parallel. Once they are built it draws again, until a drawing finds nothing left to build: terrain that comes
-   * meanwhile (after a hidden tab, or from a slow worker) brings pipelines of its own. The fallback compiles the scene
+   * meanwhile (after a hidden tab, or from a slow worker) brings pipelines of its own. The fallback and phones compile the scene
    * pass first, in parallel where the browser can (KHR_parallel_shader_compile; drawWarming() says why no more than
    * that), then draws.
    */
   async prewarm(camera: Camera): Promise<void> {
     if (this.gone) return;
-    const warmUp = this.backend === 'webgpu' && canDrawWarming(this.renderer);
+    const warmUp = this.inParallel && canDrawWarming(this.renderer);
     let whole = false; // the last drawing had every pipeline, over ground painted whole
     const undo = revealEverything(this.scene, this.terrain.group);
     const undoOverlay = this.overlay ? revealEverything(this.overlay.scene, null) : () => {};
@@ -740,7 +750,7 @@ export class WorldRendererImpl implements WorldRenderer {
         this.envError = null;
         throw error;
       }
-      if (!warmUp) await this.output.compile(this.renderer, this.scene, camera); // the fallback, or three changed: the scene pass at least
+      if (!warmUp) await this.output.compile(this.renderer, this.scene, camera); // the fallback, a phone, or three changed: the scene pass at least
       if (!whole && !this.gone) {
         this.sunShadows?.drawFarNow(); // its pipelines are built here too
         this.render(camera);
