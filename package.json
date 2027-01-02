@@ -16,6 +16,7 @@
     "check": "pnpm format:check && pnpm typecheck && pnpm lint && pnpm test && vite build",
     "test": "pnpm run \"/^test:(unit|tools)$/\"",
     "test:unit": "vitest run",
+    "test:software": "DOM_SOFTWARE=1 vitest run --project ui-dom",
     "test:fast": "vitest run --project unit --project ui-dom",
     "test:related": "vitest related --run --passWithNoTests=false",
     "test:tools": "node --test tools/dev/*.test.mjs",

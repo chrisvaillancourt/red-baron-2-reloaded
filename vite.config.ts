@@ -138,7 +138,13 @@ export default defineConfig({
             enabled: true,
             headless: true,
             instances: [{ browser: 'chromium' }],
-            provider: playwright({ launchOptions: { channel: process.env.PW_CHANNEL ?? 'chrome' } }),
+            provider: playwright({
+              launchOptions: {
+                channel: process.env.PW_CHANNEL ?? 'chrome',
+                // `pnpm test:software`: draw without the graphics card, as GitHub's machines do.
+                args: process.env.DOM_SOFTWARE ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : [],
+              },
+            }),
           },
         },
       },
