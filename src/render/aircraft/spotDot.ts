@@ -159,7 +159,11 @@ export function createSpotDot(span: number): { points: Mesh; material: SpotDotMa
   // `points` keeps the name callers know from the point-sprite version.
   const points = new Mesh(new PlaneGeometry(1, 1), material);
   points.name = 'SpotDot';
-  points.renderOrder = 3;
+  // After the volumetric clouds' slices (renderOrder 10-12), so a cloud behind the dot leaves it alone; before the
+  // sprite clouds on Low, which cover it as they always did. Set here as well as before each draw: three sorts what it
+  // draws before any onBeforeRender, so a dot made in flight would otherwise spend its first frame behind the cloud.
+  const order = () => (cloudVeilState.active ? 19 : 3);
+  points.renderOrder = order();
   points.frustumCulled = false;
   points.onBeforeRender = (renderer: { domElement: HTMLCanvasElement; getPixelRatio(): number }, _scene, camera: Camera) => {
     drawnHeight = renderer.domElement.height;
@@ -167,9 +171,8 @@ export function createSpotDot(span: number): { points: Mesh; material: SpotDotMa
     const pxPerRad = cssPxPerRad(renderer.domElement.height, renderer.getPixelRatio(), fov);
     const dist = camera.position.distanceTo(points.getWorldPosition(_wp));
     material.opacity = spotDotDrawnOpacity(spotDotOpacity(span, dist, pxPerRad));
-    // After the volumetric clouds' slices (renderOrder 10-12), so a cloud behind the dot leaves it alone; before
-    // the sprite clouds on Low, which cover it as they always did.
-    points.renderOrder = cloudVeilState.active ? 19 : 3;
+    // For the next frame: whether the volumetric clouds draw can change with the weather.
+    points.renderOrder = order();
     material.uniforms.metresPerPx.value = 1 / pxPerRad;
     material.uniforms.pixelRatio.value = renderer.getPixelRatio();
   };
