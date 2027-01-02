@@ -287,3 +287,16 @@ function paintSpread(ms) {
   const at = (q) => round2(s[Math.min(s.length - 1, Math.floor(q * s.length))]);
   return { p50: at(0.5), p99: at(0.99), max: round2(s.at(-1)) };
 }
+
+/**
+ * Pipelines made while a flight loaded (`{ name, blocking }` from the graphics probe): a failure when more than `limit`
+ * were made the blocking way, each of which the graphics process compiles one after another on a first load
+ * (docs/world.md, "Warm-up"), or when none was made in parallel, which means the probe saw no warm-up at all.
+ */
+export function judgeLoading(pipelines, limit) {
+  const blocking = pipelines.filter((p) => p.blocking).map((p) => p.name);
+  if (pipelines.length === blocking.length)
+    return `${blocking.length} pipelines made while loading, none in parallel: no warm-up drawing was seen`;
+  if (blocking.length <= limit) return null;
+  return `${blocking.length} pipelines made the blocking way while loading (at most ${limit}): ${blocking.join(', ')}`;
+}
