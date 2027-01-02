@@ -321,14 +321,6 @@ export class CloudAccumulation {
     return mesh;
   }
 
-  /** The camera the slices are drawn with this frame (call before the scene pass). */
-  setCamera(camera: Camera): void {
-    const u = this.uniforms;
-    u.invProj.value.copy(camera.projectionMatrixInverse);
-    u.camWorld.value.copy(camera.matrixWorld);
-    camera.getWorldPosition(u.cam.value);
-  }
-
   dispose(): void {
     this.march.dispose();
     this.history[0].dispose();
