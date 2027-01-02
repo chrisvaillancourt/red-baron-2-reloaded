@@ -210,7 +210,6 @@ export class CloudField {
     const ix = Math.floor(lx / CLOUD_CELL);
     const iz = Math.floor(lz / CLOUD_CELL);
     let best = 0;
-    let ramp = 0;
     for (let i = -1; i <= 1; i++)
       for (let j = -1; j <= 1; j++)
         for (const c of this.bodiesInCell(ix + i, iz + j)) {
@@ -219,13 +218,12 @@ export class CloudField {
           const dx = lx - c.cx;
           const dz = lz - c.cz;
           if (dx * dx + dz * dz > c.reach * c.reach) continue;
-          const e = bodyDensity(c, lx, y, lz);
-          if (e > best) {
-            best = e;
-            ramp = Math.min(1, (y - c.floor) / BASE_RAMP_M + 0.5);
-          }
+          // Each body's own base fade before the greatest is taken: where a higher base overlaps a lower cloud, the
+          // higher body's faded density must not replace the lower one's.
+          const d = Math.min(1, bodyDensity(c, lx, y, lz) * DOME_GAIN) * Math.min(1, (y - c.floor) / BASE_RAMP_M + 0.5);
+          if (d > best) best = d;
         }
-    return Math.min(1, best * DOME_GAIN) * ramp;
+    return best;
   }
 
   /**
