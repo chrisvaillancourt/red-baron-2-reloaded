@@ -211,7 +211,10 @@ the painted ground (visuals plan step 3; the game's `?ground=`).
     `--headed`.
 - **`pnpm perf:counts`** (seconds with a GPU, minutes without): the same fight held still from
   its first frame, counted from six fixed cameras, then every effect set off at once to catch a
-  shader that `prewarm` missed. The cameras are in `tools/playtest/perf-page.mjs`. Five follow
+  shader that `prewarm` missed. It also lists the pipelines made while the flight loaded, and on WebGPU
+  fails when more than `loadingBlocking` (`perf-limits.json`) were made the blocking way, which on a
+  first load the graphics process compiles one after another ([world.md](world.md#warm-up)).
+  The cameras are in `tools/playtest/perf-page.mjs`. Five follow
   the player; `woods` stands 60 m up beside Vert Galand aerodrome and its woods, the heaviest view
   known (8.1 million triangles on High, against about 1.2 in the fight). A view is counted once
   nothing is left to stream in and the counts have held for a second. Repeat runs and software
@@ -250,6 +253,14 @@ device, or no shader built while the flight loaded: a blind probe would find no 
 the game did. WebGPU pipelines made with `createRenderPipelineAsync` or `createComputePipelineAsync`
 compile without holding up a frame, so both modes list them apart and never fail on them. `tests/e2e/graphics-probe.spec.ts` shows it catching a leak and a late shader on WebGL 2
 and on WebGPU; where WebGPU has no adapter, as when drawing in software, that half is skipped.
+
+**First loads:** `pnpm exec node tools/playtest/first-load.mjs [--runs 3] [--renderer webgpu|webgl] [--dist <dir>]`
+(a few minutes; needs a GPU and a quiet machine) builds the game and, in each of several new
+headless Chromes, flies the same fight twice in one page and once more in a new page. Every shader is changed
+a little for each run, so that no driver cache knows it: the first flight is a player's first after a release,
+the second the next in that page, and the third a later visit. A plain reload measures
+only warm loads, since Chrome and Metal keep compiled shaders between pages and browser starts. Run it after
+changing what a flight loads or how it warms up.
 
 Run `perf:counts` after changing anything drawn, and both after changing the frame loop, the
 effects or what a flight loads. To compare two versions' frame times, alternate several runs of
