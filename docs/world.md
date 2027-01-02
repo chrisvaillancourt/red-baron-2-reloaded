@@ -150,7 +150,10 @@ no shader reads anything of them: the veil and the haze's shafts are left out wh
   level lines 1–4 % more; the hiding places at hiding height as large (median within 4 %) with 10–20 % more volume above
   density 0.3; `densityAt` 1.24–1.32 times the cost, a line of sight about 1.25 times.
 * **The shape** (`cloudShape.ts`). `CloudMap` writes the AI's domes (`CloudField.bodiesInCell`) into a 512² half-float map
-  in the drifting frame, rebuilt when the camera has moved 3 km (a few ms): for each texel, the dome whose surface reaches highest there (outside every
+  in the drifting frame, rebuilt when the camera has moved 3 km, over the frames that follow: at most 1.5 ms a frame (13 steps, 19 ms
+  in all on the M3 Max, into buffers made once), the old map in use until the new one is complete, on the same grid of texels, so
+  nothing moves at the change; all at once only for the first map, a weather change or a jump of over 6 km (a cut, a seek). Its
+  outermost ring of texels is empty, as the march reads it clamped to its edge. For each texel, the dome whose surface reaches highest there (outside every
   surface, the nearest; chosen by its whole column, a tall dome too thin at a texel to reach the surface left a slit between
   domes), as its `q = 1 - ρ²/r²` (written out to q = -3 so the linear filter sees the true quadratic), the flat base,
   the dome's height and the heap's tallest crown; a second map (`aux`) holds the distance to the nearest cloud, the one
@@ -172,10 +175,16 @@ no shader reads anything of them: the veil and the haze's shafts are left out wh
   0.9 a deck with rolls and thin places. The march's band holds the whole deck (`slabExtent`). `densityCpu` is the CPU twin.
 * **The noise** (`cloudNoise.ts`): a 96³ Perlin–Worley volume (the overcast's cells and rolls, and a slow swell of the
   base) and a 32³ volume of three octaves of rounded cellular noise (1 - d², the bulges), bytes built in a worker
-  (`cloudNoise.worker.ts`, about 0.7 s) while the loading screen waits (`whenReady`, `CloudLayer.pendingCount`).
+  (`cloudNoise.worker.ts`, about 0.7 s) while the loading screen waits (`whenReady`, `CloudLayer.pendingCount`). A worker
+  that fails (its error kept from the fatal-error card) or hasn't answered in 8 s is stopped and the noise built on the main
+  thread; a world disposed first stops it and builds nothing.
   `NOISE_STATS` holds their mean and spread (tested), so a push can be centred and given in metres.
 * **The march** (`cloudMarch.ts`): one ray per pixel of a target at 0.35 (High) or 0.4 (Ultra) of the canvas's
-  resolution, 72 steps, fine detail out to 8 or 12 km (D-155; half the resolution and 96 or 128 steps cost up to 7.5 and
+  resolution, 72 steps, then, on a ray with band left and still more than 0.3 of the light, 32 long coarse samples over the
+  rest (`TAIL_STEPS`): a level ray through broken cloud spends its steps in the empty air inside the heaps' footprints,
+  above and between the domes, and read as clear past the opaque cloud beyond (of 2,700 level rays in the band at cover
+  0.55 on High, 19 % did; 0.7 % now, CPU twin). Not counting empty steps, up to twice the budget, did as well but cost
+  2.8 ms more in the overcast. Fine detail out to 8 or 12 km (D-155; half the resolution and 96 or 128 steps cost up to 7.5 and
   10.7 ms in the overcast, and Ultra took 96 until its overcast cost more than the billboards it replaces). In the dev build `?cloudScale=&cloudSteps=&cloudDetail=&deckLight=` change them, to measure variants. The ray ignores the scene's depth: it runs from the camera
   through the cloud band to the clouds' far edge. Each sample is lit by the sun through the cloud toward it (six growing
   steps of the coarse density, which has the largest bulges but not the finer ones, the first 16 m so a bulge's flank sees
@@ -201,24 +210,34 @@ no shader reads anything of them: the veil and the haze's shafts are left out wh
   bulges (where they push the surface in, fully at 30 m) the sky and bounce light drop to 45 %, so the creases are soft
   grey-blue between bright bulges. Sky and bounce light count 0.75 (`AMBIENT`), the sun 4.2 times the phase. In linear high dynamic
   range. The sun's light is the light above the clouds (the overcast's dimming of the ground's sun is the clouds' own doing);
-  its colour and the sky's give the time of day. It writes premultiplied radiance and opacity, and the opacity-weighted mean and spread of the distance
-  along the ray. It also works out the shafts (below). Empty air costs one read of the second map, and a jump to the nearest
+  its colour and the sky's give the time of day. It writes premultiplied radiance and opacity, the opacity-weighted mean and spread of the distance
+  along the ray, and where the ray first met cloud. It also works out the shafts (below). Empty air costs one read of the second map, and a jump to the nearest
   cloud; under or over the overcast deck also no farther than where the ray could first meet the deck's lowest belly or
   highest roll, whose slope the gentle relief bounds (`SLAB_SLOPE`). Behind nearly opaque cloud the steps grow 1.5 times.
 * **The accumulation** (`cloudAccumulation.ts`). Each frame's march, jittered along the ray, is blended with the last frame's
   result (90 %) read where that cloud was on screen (reprojected by its mean distance and the wind's drift since) and clamped to
   this frame's 3×3 neighbourhood, so a cloud that moved or appeared leaves no ghost; a camera jump of 300 m or a turn of 37°
-  in one frame, or a weather change, starts afresh. The result goes to a target whose texture never changes (it is copied back
+  in one frame, a weather change or a jump of the clouds' own time by a second or more (a replay seek, either way; a pause
+  or photo mode holds it) starts afresh; clear weather also puts the veil and the shafts back to "no cloud". The result goes to a target whose texture never changes (it is copied back
   as next frame's history, not ping-ponged: the settled ground samples the shafts, and a swapped texture would refresh it in
-  full every frame). It is drawn in the scene pass as three full-screen sheets, each a
-  third of the cloud's optical depth, at depths spread over its distance range (nearest at least 24 m away), depth-tested
+  full every frame); its distances are kept multiplied by the opacity, so the linear filter across a cloud's soft edge keeps
+  the cloud's distance instead of pushing the sheets far behind it. It is drawn in the scene pass as three full-screen sheets,
+  each a third of what is shown of the cloud, from where the ray first met cloud back over the opacity's mean depth past it (0.25,
+  0.8 and 1.7 times it, `SHEET_AT`; nearest at least 24 m away). From the mean and spread alone the nearest sheet could stand
+  hundreds of metres in front of the cloud, over an aircraft in clear air, and a third of the optical depth each left an aircraft
+  part-way in nearly hidden. Measured through the real shaders (`cloudDepth.dom.test.ts`, 33 lines, all three depth modes): in
+  clear air in front of a cloud every target shows whole, behind an opaque one none shows more than 0.05, and part-way in a
+  target shows within 0.11 on average of the render's own cloud (0.34 before), 0.21 of the AI's, whose shape differs. Three
+  sheets leave steps of a third: a fourth would cut the worst error to a quarter, for a fourth full-screen pass. The
+  clear air in front fades the cloud once for the sight line, at its mean distance, in the measure the owner approved
+  (`shownOpacity`: as when each of three sheets was faded by it; `cloudLook.test.ts` uses the same). Depth-tested
   against the opaque scene at full resolution, hazed at their own distance and faded by the clear air in front of them
   (`airTransmittanceAlong`, below), so the sky behind shows through a distant cloud.
 * **How see-through things meet clouds.** Because the march never sees the scene's depth, no scene edge enters the cloud
   picture: wires, struts and distant aircraft are cut out by the depth test at full resolution and pick up no cloud colour,
   and reprojection never has to guess what was behind an aircraft. An aircraft inside a cloud is covered by the sheets in front
   of it. Smoke, fire and tracers (`renderOrder` 20–22) are drawn after the sheets and dim themselves by `cloudVeil(distance)`,
-  the cloud's transmittance up to their own distance from the stored range, so smoke in front of a cloud is drawn over it and
+  the cloud's transmittance up to their own distance (its opacity spread evenly over twice the mean depth past its beginning), so smoke in front of a cloud is drawn over it and
   smoke behind fades by the cloud between. The spotting dot is drawn after the sheets too (`renderOrder` 19 while the volumetric
   clouds draw, `cloudVeilState`; 3 with Low's sprites, which cover it) and its opacity is multiplied by `cloudVeil` at its
   distance, so a dot in front of a cloud stays whole and one behind or inside fades as the aircraft does.
