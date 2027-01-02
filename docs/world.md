@@ -175,8 +175,8 @@ no shader reads anything of them: the veil and the haze's shafts are left out wh
   (`cloudNoise.worker.ts`, about 0.7 s) while the loading screen waits (`whenReady`, `CloudLayer.pendingCount`).
   `NOISE_STATS` holds their mean and spread (tested), so a push can be centred and given in metres.
 * **The march** (`cloudMarch.ts`): one ray per pixel of a target at 0.35 (High) or 0.4 (Ultra) of the canvas's
-  resolution, 72 or 96 steps, fine detail out to 8 or 12 km (D-155; half the resolution and 96 or 128 steps cost up to 7.5 and
-  10.7 ms in the overcast). In the dev build `?cloudScale=&cloudSteps=&cloudDetail=&deckLight=` change them, to measure variants. The ray ignores the scene's depth: it runs from the camera
+  resolution, 72 steps, fine detail out to 8 or 12 km (D-155; half the resolution and 96 or 128 steps cost up to 7.5 and
+  10.7 ms in the overcast, and Ultra took 96 until its overcast cost more than the billboards it replaces). In the dev build `?cloudScale=&cloudSteps=&cloudDetail=&deckLight=` change them, to measure variants. The ray ignores the scene's depth: it runs from the camera
   through the cloud band to the clouds' far edge. Each sample is lit by the sun through the cloud toward it (six growing
   steps of the coarse density, which has the largest bulges but not the finer ones, the first 16 m so a bulge's flank sees
   the bulge; beyond the fine detail and in the overcast deck four steps over the same 0.9 km; behind nearly opaque cloud, where less than a fifth of
@@ -191,7 +191,11 @@ no shader reads anything of them: the veil and the haze's shafts are left out wh
   1 / (1 + 0.11 τ) of it, brighter toward the sun's place; in a heap only where there is cloud above, as under a base: on a top
   or a side facing away from the sun it made the shade nearly as bright as the light; in the overcast the sample's own cell, half and half with the slab's mean, stands for the cloud above,
   so dense cells have dark bellies and thin places glow, and the deck's light is `DECK_LIGHT` (2.2) times the model's, which left it a
-  dark, stormy grey beside the live game's pale deck), and by grey bounce light from the ground; in a crease between
+  dark, stormy grey beside the live game's pale deck), and by grey bounce light from the ground. **Inside a cloud** the light comes from all sides: the samples within about
+  120 to 400 m of a camera that stands in cloud (by the march's own density there) take at least the sun's and sky's light at
+  the cloud's top (the sun's share 0.16, saturating above 17 degrees) diffused down through the cloud above, 1 / (1 + 0.11 τ) of
+  it over a floor of 0.35 scattered back up (`insideLightCpu`), so the view in the deck is a pale white-out, brighter toward
+  the top than at the base and in proportion to the day's light at dawn and dusk; from outside nothing changes. In a crease between
   bulges (where they push the surface in, fully at 30 m) the sky and bounce light drop to 45 %, so the creases are soft
   grey-blue between bright bulges. Sky and bounce light count 0.75 (`AMBIENT`), the sun 4.2 times the phase. In linear high dynamic
   range. The sun's light is the light above the clouds (the overcast's dimming of the ground's sun is the clouds' own doing);
@@ -245,7 +249,9 @@ no shader reads anything of them: the veil and the haze's shafts are left out wh
 * **Haze** (`haze.ts`, every preset): density falls by e every 1,100 m of height, and the amount is today's squared
   exponential over the distance times the mean density along the ray (`heightFactor`), so along the ground visibility means
   what the weather says, a level view at 2,000 m sees about six times as far and a view up clears. The white-out inside a cloud
-  (`hazeLocalDensity`) doesn't thin. Under a volumetric overcast its colour loses up to 28 % of its brightness, being in the deck's shade
+  (`hazeLocalDensity`) doesn't thin, and applies only with the billboard clouds (`inCloudWhiteOut`): with the volumetric
+  clouds the march draws the cloud round the camera, and the fog painted what the cloud hides a pale colour it did not have,
+  in hard-edged patches where the march's cloud was thinner than the AI's. Under a volumetric overcast its colour loses up to 28 % of its brightness, being in the deck's shade
   (the sky's horizon colour made a bright band under the deck); under the billboards it stays as the live game had it (`atmosphereFor` `deckShade`). The haze is brighter toward the sun (`hazeSunGlow`), and the sky dome's horizon fades
   into the same colour. **Shafts** (with the volumetric clouds): twelve samples along each marched ray, out to the cloud or the ground,
   look up the ground shadow map under them along the sun, and the share in sunlight (`hazeShafts`) darkens the haze's light

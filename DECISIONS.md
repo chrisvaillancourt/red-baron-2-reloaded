@@ -2184,6 +2184,10 @@ underneath; no shading could make it cumulus, and the sprites drawn over it did 
 - **Light:** sun through the cloud toward it with three octaves of multiple scattering; sunlight diffused through a heap seen facing
   the sun, 0.22/(1 + 0.11τ) weighted by (c⁺)⁴, so noon shading is untouched; a face turned from the sun takes the anti-sun sky.
   The view keeps the AI's extinction, so none of the light changes what is hidden.
+- **Inside a cloud** the light comes from all sides: the samples near a camera that stands in cloud take at least the
+  sun's and sky's light at the cloud's top diffused down through the cloud above, over a floor of light scattered back up
+  (`insideLightCpu`); before, a camera in cloud saw only the heaps' interior light, a dark grey (0.097 against the live
+  game's 0.499 in `in-cloud`). Seen from outside nothing changes, so the accepted looks stay.
 - **Distant clouds fade into the sky by the clear air:** the slices' opacity is multiplied by the sky dome's own Preetham Rayleigh
   and Mie transmittance (scale heights 8.4 and 1.25 km, ×`AIR_GAIN` 2.4, by eye). Rejected: thicker weather haze aloft (it would
   change the ground and horizon that match the live game); the sky computed in the slice shader (more arithmetic, no better).
@@ -2201,6 +2205,9 @@ against 0.12 before and the live game's 0.266 (3.0 gives only 0.167; the rest of
   every line of a shader, run or not (D-145), and the march is one long shader; Medium's march was never brought under a limit.
   `?clouds=volumetric` draws them anywhere (to measure them on a phone; a preset without its own march gets Medium's old one, 0.4 of
   the canvas and 72 steps), `?clouds=billboard` never.
+- **The white-out inside a cloud** (the fog thickened by the AI's density at the camera) applies only with the billboards
+  (`inCloudWhiteOut`): the march draws the cloud round the camera, and the fog painted what the cloud hides a pale colour
+  it did not have, in hard-edged patches where the march's cloud was thinner than the AI's (`sky-far-dot-cloud`).
 - **Without them no shader reads anything of them.** The veil over effects and the spotting dot (`cloudVeil`) and the shafts in the
   haze (`hazeColorToward`) are left out when the shader is built, not skipped at run time (`volumetricShaders.ts`, set by the world
   before it builds anything; `volumetricShaders.test.ts` checks that the built nodes sample no texture). The deck's shade on the haze
@@ -2217,12 +2224,12 @@ against 0.12 before and the live game's 0.266 (3.0 gives only 0.167; the rest of
   | Inside the overcast, 1,000 m | 6.60 / 6.91 | 6.53 / 6.56 | 6.65 / 6.63 | 4.96 / 4.83 |
 
   Ultra with the merged march (0.5, 128 steps) took 5.6, 5.7, 4.3, 10.7 and 7.7 ms, and 812eae4's billboards on Ultra 3.5, 4.3,
-  2.9, 7.3 and 7.9; Ultra is now 0.4 and 96 steps: 4.75, 4.98, 3.70, 7.63 and 6.34 (one run), where the live game takes 4.58, 5.00, 4.82, 7.19
-  and 7.60; its overcast is 0.3 ms over the billboards' 7.37. A one-pixel march (a broken knob) cost 2.8, 3.0, 2.5, 3.7 and 3.5: the
+  2.9, 7.3 and 7.9; Ultra at 0.4 and 96 steps took 4.75, 4.98, 3.70, 7.63 and 6.34 (one run), where the live game takes 4.58, 5.00, 4.82, 7.19
+  and 7.60; its overcast was 0.3 ms over the billboards' 7.37, so Ultra now takes 72 steps, as High does (cost not yet measured, H-87). A one-pixel march (a broken knob) cost 2.8, 3.0, 2.5, 3.7 and 3.5: the
   rest of the scene.
 - **The limit** set for this step: no cloud scene over 4.3 ms on High (the live game's fight view) and 6.5 on Ultra. The cumulus
   scenes meet it on High. The two overcast scenes can't with any clouds: the live game itself takes 6.2 and 6.6–6.9 ms there and
-  812eae4's billboards 5.9 and 6.5, so they are held to no more than the billboards they replace on the same preset (5.6 and 4.9 now; on Ultra the overcast is 0.3 ms over, H-87).
+  812eae4's billboards 5.9 and 6.5, so they are held to no more than the billboards they replace on the same preset (5.6 and 4.9 now; on Ultra with 96 steps the overcast was 0.3 ms over, H-87).
 - Rejected: half the canvas's resolution on High (5.0, 4.8 and 7.5 ms among cumulus, over broken cloud and in the overcast); Ultra
   only (it would leave High players the billboards for a look judged superb, where a lower march resolution keeps it, see the
   pictures); reading the deck's tears only near its base as the saving (exact, kept, but no measurable gain).
