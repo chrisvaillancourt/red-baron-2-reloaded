@@ -170,6 +170,9 @@ Shared project policy lives here. `CLAUDE.md` contains only an import of this fi
   again in the importing file. Shared fixtures go in a `testing/` module, like
   `src/game/testing/`. Vitest can swallow `console.log` in tests, so print soak output
   with `process.stdout.write`.
+  In `*.dom.test.ts` nothing printed reaches the terminal: show a figure with a failing
+  `expect.soft` while you work. Put `-u` after the test paths, since `vitest run -u <path>` takes
+  the path as the option's value and runs every test.
 - **After `git mv`, stage only the new path.** A `git add` that names a path already moved
   can fail the whole call and stage nothing. Check `git show --stat HEAD` after committing.
 - **No `@types/node`:** Node-only tests declare what they need locally (e.g.
