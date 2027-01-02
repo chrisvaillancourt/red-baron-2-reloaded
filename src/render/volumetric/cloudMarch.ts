@@ -72,11 +72,15 @@ type V3 = Node<'vec3'>;
  */
 const EMPTY_BOUND = 1;
 /** Coarse samples over what is left of a ray that ran out of budget. */
-const TAIL_STEPS = 32;
+const TAIL_STEPS = 24;
 /** The tail runs only on rays that still let through at least this much light (below it the AI's sight is blocked). */
 const TAIL_MIN = 0.3;
-/** Whether the tail's samples take their own light toward the sun (else the last sample's). */
-const TAIL_LIGHT = true;
+/**
+ * The tail's light toward the sun: its first sample with cloud takes its own and the rest keep it ('once'), each takes
+ * its own ('each', 0.2 ms more in the overcast), or all keep the last step's ('none', which lit a cloud first met in the
+ * tail as if in full sun).
+ */
+const TAIL_LIGHT: 'once' | 'each' | 'none' = 'once';
 
 export interface MarchOptions {
   /** Most samples along one ray. */
@@ -87,7 +91,7 @@ export interface MarchOptions {
   emptyBound?: number;
   tailSteps?: number;
   tailMin?: number;
-  tailLight?: boolean;
+  tailLight?: 'once' | 'each' | 'none';
 }
 
 /** Everything the march reads, set by VolumetricClouds each frame. */
@@ -281,6 +285,7 @@ export function createMarchMaterial(
        * One sample with cloud at p (density d, the bulges' push `crease`), lit and added to the ray: `far` for the
        * coarse samples past the budget, lit as beyond the fine detail.
        */
+      const tailLit = float(0).toVar();
       const addSample = (p: V3, m: Node<'vec4'>, d: F, crease: F, t: F, ds: F, far: boolean): void => {
         const st = d.mul(sigma).toVar();
         // The light toward the sun: six steps in a heap near by, four beyond the fine detail and in the overcast deck (no
@@ -288,7 +293,13 @@ export function createMarchMaterial(
         // the last sample's, a metre or so away in the same cloud.
         If(T.greaterThan(0.2), () => {
           if (far) {
-            if (o.tailLight ?? TAIL_LIGHT) tauS.assign(sunDepthFar(p, fract(jit.add(0.5))));
+            const mode = o.tailLight ?? TAIL_LIGHT;
+            if (mode === 'each') tauS.assign(sunDepthFar(p, fract(jit.add(0.5))));
+            else if (mode === 'once')
+              If(tailLit.equal(0), () => {
+                tauS.assign(sunDepthFar(p, fract(jit.add(0.5))));
+                tailLit.assign(1);
+              });
           } else
             If(t.lessThan(o.detailM).and(m.x.greaterThan(0)), () => {
               tauS.assign(sunDepth(p, fract(jit.add(0.5))));
@@ -452,15 +463,17 @@ export function createMarchMaterial(
       // clear: the rest is crossed in TAIL_STEPS long coarse samples, lit as distant cloud. Of 2,700 level rays in the band
       // at cover 0.55 on High, 19 % read clear before a cloud they crossed without it, 0.7 % with it (CPU twin).
       If(t.lessThan(t1).and(T.greaterThanEqual(o.tailMin ?? TAIL_MIN)), () => {
-        const len = t1
-          .sub(t)
-          .div(o.tailSteps ?? TAIL_STEPS)
-          .toVar();
-        const t2 = t.add(len.mul(jit)).toVar();
-        Loop(o.tailSteps ?? TAIL_STEPS, () => {
+        // Closer together near where the steps ended, as shaftLight's: spread evenly over tens of kilometres, they
+        // stepped over the cloud just beyond.
+        const n = o.tailSteps ?? TAIL_STEPS;
+        const span = t1.sub(t).toVar();
+        Loop(n, ({ i }: { i: Node<'int'> }) => {
           If(T.lessThan(0.01), () => {
             Break();
           });
+          const f = float(i).add(jit).div(n);
+          const t2 = t.add(span.mul(f.mul(f))).toVar();
+          const len = span.mul(f.mul(2).add(1 / n)).div(n);
           const p = u.cam.add(dir.mul(t2)).toVar();
           const q = vec3(p.x.sub(u.drift.x), p.y, p.z.sub(u.drift.y));
           const m = mapAt(su, q.xz).toVar();
@@ -475,7 +488,6 @@ export function createMarchMaterial(
               addSample(p, m, dc.x, dc.y, t2, len, true);
             });
           });
-          t2.addAssign(len);
         });
       });
     });

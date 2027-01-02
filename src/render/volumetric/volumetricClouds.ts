@@ -61,7 +61,7 @@ function devTuned(o: VolumetricOptions, u: MarchUniforms): VolumetricOptions {
     emptyBound: opt('cloudEmpty'),
     tailSteps: opt('cloudTail'),
     tailMin: opt('cloudTailMin'),
-    tailLight: s.has('cloudTailLight') ? s.get('cloudTailLight') !== '0' : undefined,
+    tailLight: (['once', 'each', 'none'] as const).find((m) => m === s.get('cloudTailLight')),
   };
 }
 
