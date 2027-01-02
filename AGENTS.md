@@ -31,7 +31,8 @@ Shared project policy lives here. `CLAUDE.md` contains only an import of this fi
   While editing, run `pnpm test:fast` (seconds: no simulated flights or tool tests); save the full `pnpm test` for each commit.
   DOM behaviour in `src/ui` (focus, Tab order, layout-based visibility, keyboard events) goes in
   `*.dom.test.ts`, which runs in headless installed Chrome (Vitest browser mode, D-120). It is
-  not GPU work. Failure screenshots land in the ignored `.vitest/`.
+  not GPU work. GitHub draws them in software, without WebGPU: after changing a test that draws,
+  run `pnpm test:software [paths]` too. Failure screenshots land in the ignored `.vitest/`.
   This pnpm rejects `-s`: use the plain forms (`pnpm typecheck`, `pnpm test`,
   `pnpm exec vitest run <paths>`).
 - **Commit before you call work done.** Run `git status` before reporting a task complete,
