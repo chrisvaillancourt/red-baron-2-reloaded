@@ -606,9 +606,10 @@ export class WorldRendererImpl implements WorldRenderer {
    * Build every pipeline and upload every buffer of everything now in `scene` (and the overlay), hidden or not,
    * and wait for the graphics card to finish, so nothing is compiled in flight (loading screens call it last; see
    * prewarm.ts). It draws through render(), so what it builds is what the flight uses: the same post pass
-   * target and sample count, the same lights and shadow map, the glow's passes and the pass to the canvas. The first
-   * drawing is a warm-up drawing (pipelineWarmup.ts), which asks for all of those at once, to be built in parallel
-   * (on the fallback too, with KHR_parallel_shader_compile); the second draws with them, once they are built.
+   * target and sample count, the same lights and shadow map, the glow's passes and the pass to the canvas. On WebGPU
+   * the first drawing is a warm-up drawing (pipelineWarmup.ts), which asks for all of those at once, to be built in
+   * parallel; the second draws with them, once they are built. The fallback compiles the scene pass first, in parallel
+   * where the browser can (KHR_parallel_shader_compile; drawWarming() says why no more than that), then draws.
    */
   async prewarm(camera: Camera): Promise<void> {
     if (this.deviceLost) return;
@@ -628,7 +629,7 @@ export class WorldRendererImpl implements WorldRenderer {
           Promise.all([pipelinesBuilt(this.renderer), this.envBuilt, this.paintWarm]),
           until(() => this.deviceLost, 30_000),
         ]);
-      } else await this.output.compile(this.renderer, this.scene, camera); // three changed: the scene pass at least
+      } else await this.output.compile(this.renderer, this.scene, camera); // the fallback, or three changed: the scene pass at least
       if (!this.deviceLost) this.render(camera);
     } finally {
       undoOverlay();
